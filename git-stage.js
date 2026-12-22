@@ -154,7 +154,7 @@ async function apply(dir, files, on, options) {
     } else await unstage(root, names, index);
   } catch (err) {
     // One started between the look and this.
-    if (/index\.lock/.test(err.message)) throw lockedError(lock);
+    if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock);
     throw err;
   }
   const after = (await git.changedFiles(dir)).changes;

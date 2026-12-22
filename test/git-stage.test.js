@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 
 require('../test-support/patient-git'); // before git.js
 const { setStaged } = require('../git-stage');
+const git = require('../git');
 const projects = require('../projects');
 const { gitRaw, gitIn, repoWith, configure } = require('../test-support/git-repo');
 
@@ -249,6 +250,17 @@ test('several at once do not lock each other out', needsGit, async (t) => {
   assert.ok(names.every((name) => codes(repo)[name] === 'A '));
 });
 
+});
+
+test('a lock that cannot be made is not called another Git command', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  const { runBounded } = git;
+  const answers = ['Permission denied', 'File exists'].map((why) => `fatal: Unable to create '${repo}/.git/index.lock': ${why}`);
+  t.mock.method(git, 'runBounded', async (args, ...rest) => { if (args.includes('update-index')) throw new Error(answers[0]); return runBounded(args, ...rest); });
+  await assert.rejects(setStaged(repo, ['a.txt'], true), /Permission denied/);
+  answers.shift();
+  await assert.rejects(setStaged(repo, ['a.txt'], true), { code: 'LOCKED' });
 });
 
 test('only a folder attached to the project, and both ends offer the call', needsGit, async (t) => {
