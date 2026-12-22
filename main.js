@@ -297,6 +297,10 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onStatus: createStatusEffects({
     waiting: sessionWaiting,
+    signals: { // made further down
+      noteBusy: (...args) => sessionSignals.noteBusy(...args),
+      noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
+    },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
     flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
   }),
@@ -559,6 +563,8 @@ function createWindow(opts = {}) {
   // a link click that will-navigate above refuses.
   const pageGone = () => {
     sessionMove.cancelFrom(win.id);
+    // The next page counts its viewers from the start, and would never end these watches.
+    releaseFileWatchers(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
@@ -2805,7 +2811,8 @@ ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, po
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
-    sessionId,
+    // It can have got a new id while the snapshot was taken.
+    sessionId: resolveLiveSession(sessionId).id,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
     snapshot,
     sourceWindowId,
@@ -2933,7 +2940,11 @@ sessionTransitions.init({
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
   // A question that is open while the id changes stays marked, under the new id.
-  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
+  // So does the session a window shows: its page may be down, and never say so.
+  waitingRekeyed: (session) => {
+    sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
+    sessionWaiting.rekeyed(session);
+  },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),

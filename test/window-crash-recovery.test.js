@@ -247,12 +247,13 @@ test('activeIn: what the window shows, or showed last time while its restore is 
 // --- The page ---
 
 /** app.js after a load: the first view, with openSession's own main side faked. */
-async function page({ crashed, remembered = null, ended = [] }) {
+async function page({ crashed, remembered = null, ended = [], adopts = null }) {
   const calls = [];
   Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
   const openSessions = new Map();
   const ctx = load([
     cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
+    cut('public/app.js', '/** The banner an adopt shows', 'window.api.onAdoptSession(adoptSession);'),
     cut('public/app.js', 'const crashedView = ', '// The bar, and the list of what this window reopens'),
   ].join('\n'), {
     file: 'public/app.js',
@@ -270,8 +271,9 @@ async function page({ crashed, remembered = null, ended = [] }) {
       createTerminalEntry: (session) => { const made = { session, closed: false, terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
-      fitUnseen() {}, pollActiveSessions() {},
+      fitUnseen() {}, pollActiveSessions() {}, fitForHistory() {}, sessionOwners: new Map(), myWindowId: 1,
       window: { api: {
+        resizeTerminal() {},
         restoreAfterCrash: async () => crashed,
         openTerminal: async (id, _path, _isNew, options) => {
           calls.push(['open', id, { ...options }]);
@@ -280,6 +282,8 @@ async function page({ crashed, remembered = null, ended = [] }) {
       } },
     },
   });
+  // Main sends it when the page has loaded, which is before the lists are there.
+  if (adopts) ctx.adoptSession(adopts);
   await peek(ctx, 'initialViewReady');
   return { calls, openSessions, ctx };
 }
@@ -289,6 +293,16 @@ test('after a crash the page attaches to every session it showed, starts none, a
   const h = await page({ crashed: { sessions: [running('a'), running('b'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' }, remembered: 'a' });
   assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }], 'show a']);
   assert.equal(h.openSessions.get('t').session.type, 'terminal');
+});
+
+test('a session on its way to a window whose page crashed is on screen in the new page, and is the active one', async () => {
+  // It is among the sessions of the window, and main tells of the move once more.
+  for (const activeSessionId of ['a', null]) {
+    const h = await page({ crashed: { sessions: [running('a'), running('b')], activeSessionId }, adopts: { sessionId: 'b', projectPath: '/work/b' } });
+    assert.equal(h.ctx.activeSessionId, 'b');
+    assert.equal(h.calls.filter((c) => typeof c === 'string').at(-1), 'show b');
+    assert.deepEqual(h.calls.filter((c) => c[0] === 'open').map((c) => c[1]).sort(), ['a', 'b'], 'each is opened once');
+  }
 });
 
 test('a session without a transcript yet gets its row back', async () => {
@@ -306,6 +320,11 @@ test('a session that ended while the page was down is not started again, and is 
   assert.deepEqual(h.calls, [['open', 'b', { adopt: true }], 'active null']);
   const late = await page({ crashed: { sessions: [running('a'), running('b')], activeSessionId: 'a' }, ended: ['a'] });
   assert.deepEqual(late.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], 'active null'], 'one that ends just before the attach does not stop the rest');
+});
+
+test('a session without a transcript that ends just before the attach leaves no row that says it runs', async () => {
+  const h = await page({ crashed: { sessions: [running('new')], activeSessionId: null }, ended: ['new'] });
+  assert.equal(h.ctx.pendingSessions.get('new').exited, true);
 });
 
 test('an ordinary reload is as it was: the remembered session comes back', async () => {

@@ -170,16 +170,18 @@ const ANY_QUESTION = 'Claude Code needs your attention';
 /**
  * What a status does to the app: the onStatus of createCliStatus.
  *   waiting   session-waiting.js
+ *   signals   session-signals.js: the rows, the counts and the project page are drawn from it
  *   send(id, channel, ...args)   to the window that shows the session
  *   flash(id)                    that window's taskbar button
  */
-function createStatusEffects({ waiting, send, flash }) {
+function createStatusEffects({ waiting, signals, send, flash }) {
   function setBusy(id, record, busy) {
     if (!!record._cliBusy === busy) return;
     record._cliBusy = busy;
     record._oscIdle = !busy;
     if (busy) record._busySince = Date.now(); // for a window that gets the session later
     send(id, 'cli-busy-state', id, busy);
+    signals.noteBusy(record, id, busy);
   }
   return function statusChanged(id, record, status, waitingFor) {
     if (status !== 'waiting') {
@@ -192,6 +194,7 @@ function createStatusEffects({ waiting, send, flash }) {
     // The question first. The page takes the end of work for a finished turn otherwise.
     send(id, 'terminal-notification', id, notice.text, notice);
     waiting.noticed(record, notice);
+    signals.noteNeedsYou(record, id);
     setBusy(id, record, false);
     flash(id);
   };
