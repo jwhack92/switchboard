@@ -233,7 +233,7 @@ const PROJECTS_ARCHIVE = cut('public/projects-view.js', 'async function toggleAr
 const STOP_ANSWERS = [
   ['ok', () => ({ ok: true }), { stopped: true, mayArchive: true }],
   ['ok and ended', () => ({ ok: true, ended: true }), { stopped: true, mayArchive: true }],
-  ['ok and not ended', () => ({ ok: true, ended: false }), { stopped: true, mayArchive: false }],
+  ['ok and not ended', () => ({ ok: true, ended: false }), { stopped: false, mayArchive: false }],
   ["'not running'", () => ({ ok: false, error: 'not running' }), { stopped: true, mayArchive: true }],
   ["'stop failed'", () => ({ ok: false, error: 'stop failed' }), { stopped: false, mayArchive: false }],
   ['an error the page does not know', () => ({ ok: false, error: 'busy' }), { stopped: false, mayArchive: false }],
@@ -800,7 +800,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main answers ${said}`, async () => {
       const plain = bootHelpers([answer]);
       assert.equal(await plain.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(plain.calls, [['sess1', { waitMs: 1000 }]], 'the plain helper asks once, and waits a second for the end');
+      assert.deepEqual(plain.calls, [['sess1', { wait: true }]], 'the plain helper asks once, and waits for the end');
       const waiting = bootHelpers([answer]);
       assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), mayArchive);
       assert.deepEqual(waiting.calls, [['sess1', { wait: true }]], 'the waiting helper asks main to wait, once');
@@ -811,7 +811,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
   await t.test('the stop call rejects: not stopped, not to be archived, and neither helper rejects', async () => {
     const plain = bootHelpers([thrown]);
     assert.equal(await plain.ctx.stopSessionPlain('sess1'), false);
-    assert.deepEqual(plain.calls, [['sess1', { waitMs: 1000 }]], 'no second try after a rejection');
+    assert.deepEqual(plain.calls, [['sess1', { wait: true }]], 'no second try after a rejection');
     const waiting = bootHelpers([thrown]);
     assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), false);
     assert.deepEqual(waiting.calls, [['sess1', { wait: true }]]);
@@ -835,7 +835,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main says the id moved and answers the second try with ${said}: the plain helper tries once under the new id and never a third time`, async () => {
       const h = bootHelpers([moved('sess1-new'), second]);
       assert.equal(await h.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(h.calls, [['sess1', { waitMs: 1000 }], ['sess1-new', { waitMs: 1000 }]]);
+      assert.deepEqual(h.calls, [['sess1', { wait: true }], ['sess1-new', { wait: true }]]);
     });
   }
 
@@ -946,6 +946,16 @@ test('stop answer: the Stop button stops the id its session has when the box is 
     assert.deepEqual(paneState(page), PANE_CLEARED);
     assert.equal(page.seen.redraws, 1);
   });
+});
+
+test('stop answer: the header says "Stopping" from the yes until main has answered, whatever the answer is', async () => {
+  for (const [said, answer] of STOP_ANSWERS) {
+    const page = bootStop({ answer: { then: (resolve) => resolve(answer()) } });
+    const headers = [];
+    page.ctx.updateTerminalHeader = () => headers.push(page.ctx.isStopping('sess1'));
+    await page.ctx.confirmAndStopSession('sess1');
+    assert.deepEqual(headers, [true, false], said);
+  }
 });
 
 // An empty list: every row of the group is archived already or unknown to the page.

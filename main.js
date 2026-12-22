@@ -2114,8 +2114,6 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
     return { ok: false, error: 'stop failed' };
   }
   if (options && options.wait === true) return { ok: true, ended: await ptyGuard.whenStopped(session) };
-  // For the Stop button: claude needs 0.4 s to end, and can be resumed at once after the answer.
-  if (options && options.waitMs > 0) await Promise.race([ptyGuard.whenStopped(session), new Promise((done) => setTimeout(done, options.waitMs))]);
   return { ok: true };
 });
 
