@@ -2685,7 +2685,12 @@ function showQuotaUnavailable(usage) {
   quotaGaugeEl.style.display = '';
 }
 refreshQuotaGauge();
-whileVisible(refreshQuotaGauge, 5 * 60 * 1000);
+// "Plan usage" lives on these readings (plan-use.js): its early warning, and when a session that
+// stopped at a limit goes on. So they go on in a window nobody sees while something uses the plan or waits for it.
+const wakeUsage = whileVisible(refreshQuotaGauge, 5 * 60 * 1000, {
+  keepsOn: () => [...sessionSignals.values()].some((s) => s.busy || s.work?.agents > 0 || s.limit),
+});
+window.api.onSessionSignals?.(() => wakeUsage());
 
 // --- Global stop control -------------------------------------------------
 //

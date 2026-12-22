@@ -47,7 +47,7 @@ function bootCheck(globals = {}) {
     getElementById: (id) => (id === 'si-a' ? { querySelector: () => page.timeEl } : null),
   };
   page.age = 'now';
-  load(cut(FILE, 'window.api.onSessionSignals?.(', '// Shared session map so all caches'), {
+  load(cut(FILE, 'window.api.onSessionSignals?.(() => checkSessionsSoon', '// Shared session map so all caches'), {
     file: FILE,
     globals: {
       window: { api: { onSessionSignals: (fn) => { page.listeners.signals = fn; }, onMainFault: (fn) => { page.listeners.fault = fn; } } },
@@ -126,16 +126,31 @@ test('the status bar writes its line when it differs', () => {
     ['1 running \u00b7 2 sessions \u00b7 1 folder', '2 sessions \u00b7 1 folder']);
 });
 
-test('usage: at the start, and every 5 minutes while the window can be seen', () => {
+test('usage: at the start, and every 5 minutes while the window can be seen, or a session uses the plan or waits for it', () => {
   const page = clocks();
   let asks = 0;
-  load(cut(FILE, 'refreshQuotaGauge();\nwhileVisible(', '// --- Global stop control ---'), {
-    file: FILE, globals: { whileVisible: page.whileVisible, refreshQuotaGauge: () => { asks += 1; } },
+  let wakes = 0;
+  let signal;
+  const signals = new Map([['a', { live: true, busy: false }]]);
+  load(cut(FILE, 'refreshQuotaGauge();\n// "Plan usage" lives', '// --- Global stop control ---'), {
+    file: FILE,
+    globals: {
+      whileVisible: (...args) => { page.whileVisible(...args); return () => { wakes += 1; }; },
+      refreshQuotaGauge: () => { asks += 1; }, sessionSignals: signals, window: { api: { onSessionSignals: (fn) => { signal = fn; } } },
+    },
   });
   assert.equal(asks, 1);
   assert.deepEqual(page.started.map((c) => c.everyMs), [300000]);
   page.started[0].run();
   assert.equal(asks, 2);
+  const { keepsOn } = page.started[0].options;
+  assert.equal(keepsOn(), false);
+  for (const more of [{ busy: true }, { work: { agents: 1 } }, { limit: { untilMs: null } }]) {
+    signals.set('a', { live: true, busy: false, ...more });
+    assert.equal(keepsOn(), true, JSON.stringify(more));
+  }
+  signal('a', {});
+  assert.equal(wakes, 1, 'work that begins while the window is hidden starts the clock');
 });
 
 test('stop state: looked at each minute and on every return of the window, drawn when it differs', async () => {

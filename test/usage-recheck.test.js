@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 
-const GAUGE = cut('public/app.js', '// A sign-in that is missing or was refused usually clears', 'whileVisible(refreshQuotaGauge, 5 * 60 * 1000);');
+const GAUGE = cut('public/app.js', '// A sign-in that is missing or was refused usually clears', '// "Plan usage" lives on these readings');
 
 /** The gauge with its first read done; answers are taken in order, the last one again and again. */
 async function boot(answers) {
