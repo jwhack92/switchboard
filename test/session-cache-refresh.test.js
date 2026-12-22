@@ -37,7 +37,7 @@ function boot(t) {
       getAllFolderMeta: () => meta, getAllCached: () => [...cache.values()],
       getAllMeta: () => new Map([...names].map(([id, name]) => [id, { sessionId: id, name }])),
       getSetting: () => ({}), getMeta: (id) => (names.has(id) ? { name: names.get(id) } : null),
-      setName(id, name) { names.set(id, name); nameWrites.push(name); },
+      setName(id, name) { names.set(id, name); nameWrites.push(name); }, getWriteCount: () => performance.now(),
     },
   });
   let tick = 0;
@@ -53,10 +53,15 @@ function boot(t) {
     },
     refresh: (folder) => sessionCache.refreshFolder(folder),
     listed: () => sessionCache.buildProjectsFromCache(false).map((p) => p.projectPath),
-    fullScan: () => new Promise((resolve) => {
+    /** The next time the windows are told of a change. */
+    announced: () => new Promise((resolve) => {
       onBroadcast = (channel) => { if (channel === 'projects-changed') resolve(); };
-      sessionCache.populateCacheViaWorker();
     }),
+    fullScan() {
+      const done = this.announced();
+      sessionCache.populateCacheViaWorker();
+      return done;
+    },
   };
 }
 
@@ -358,4 +363,45 @@ test('what is reported while the whole folder is being scanned is found right af
   h.append('G', 's2', user('/q'));
   await scanned;
   assert.deepEqual([...h.cache.keys()].sort(), ['s1', 's2']);
+});
+
+// --- A computer without any session ---
+
+/** The list request as main.js wires it, on this cache. Counts the scans. */
+function bootLists(h) {
+  const { createProjectLists } = require('../project-lists');
+  const src = require('../test-support/source-cut').cut('main.js', "const projectLists = require('./project-lists').createProjectLists({", '});\nipcMain.handle(\'get-project-lists\'') + '});';
+  const count = { scans: 0 };
+  const lists = new Function('require', 'log', 'isCachePopulated', 'isSearchIndexPopulated', 'populateCacheViaWorker',
+    'reconcileCacheFromFilesystem', 'projectsWatcher', 'sessionCache', 'projects', src + '\nreturn projectLists;')(
+    () => ({ createProjectLists }), { error: (...a) => assert.fail(a.join(' ')) }, () => h.cache.size > 0, () => h.search.size > 0,
+    () => { count.scans++; sessionCache.populateCacheViaWorker(); }, sessionCache.reconcileCacheFromFilesystem, { running: () => true },
+    sessionCache, { buildProjectTrees: (all) => all.map(() => ({ projects: [] })) });
+  return { count, read: () => lists.read().projects.map((p) => p.projectPath) };
+}
+
+test('a computer without a session is scanned once, and a project added there is listed', { timeout: 10000 }, async (t) => {
+  const h = boot(t);
+  const lists = bootLists(h);
+  const scanned = h.announced();
+  assert.deepEqual(lists.read(), []);
+  await scanned;
+  h.append('-w-app', 'seed', seed('/w/app'));
+  sessionCache.refreshFolder('-w-app');
+  assert.deepEqual(lists.read(), ['/w/app']);
+  assert.equal(lists.count.scans, 1);
+});
+
+test('a projects folder that does not exist yet is an empty one, not a failed scan', { timeout: 10000 }, async (t) => {
+  const h = boot(t);
+  fs.rmdirSync(h.root);
+  const lists = bootLists(h);
+  const scanned = h.announced();
+  assert.deepEqual(lists.read(), []);
+  await scanned;
+  assert.deepEqual(lists.read(), []);
+  assert.equal(lists.count.scans, 1);
+  h.append('-w-app', 's1', user('/w/app'));
+  assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
+  assert.deepEqual(lists.read(), ['/w/app']);
 });
