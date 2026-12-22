@@ -93,3 +93,21 @@ test('it formats a real timestamp from this repo\'s own transcript', () => {
   assert.ok(out.length > 0);
   assert.doesNotMatch(out, /Invalid/);
 });
+
+test('the times read as toLocaleString writes them, and 20,000 take no seconds', () => {
+  const old = new Date(2020, 1, 3, 4, 5, 6), today = earlierToday();
+  assert.equal(formatEntryTime(iso(today)), today.toLocaleTimeString());
+  assert.equal(formatEntryTime(iso(old)), old.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + old.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  assert.ok(formatEntryTimeTitle(iso(old)).startsWith(old.toLocaleString()));
+  // Counted, not timed: a formatter made for every message was half of what opening a long history took.
+  const Real = Intl.DateTimeFormat;
+  let made = 0;
+  Intl.DateTimeFormat = function (...a) { made++; return new Real(...a); };
+  const direct = ['toLocaleString', 'toLocaleTimeString', 'toLocaleDateString'].map((n) => [n, Date.prototype[n]]);
+  for (const [n] of direct) Date.prototype[n] = () => { made++; return ''; };
+  try { for (let i = 0; i < 200; i++) { formatEntryTime(iso(old)); formatEntryTimeTitle(iso(old)); } } finally {
+    Intl.DateTimeFormat = Real;
+    for (const [n, f] of direct) Date.prototype[n] = f;
+  }
+  assert.ok(made <= 5, String(made));
+});

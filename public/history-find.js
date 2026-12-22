@@ -1,0 +1,322 @@
+// history-find.js: Ctrl+F (Cmd+F) in the message history (jsonl-viewer.js).
+//
+// The page holds the whole transcript, so the search works on one text made of
+// all its text nodes, built when the first search needs it and dropped when the
+// bar closes. Matches are offsets in that text. They are marked with the CSS
+// Custom Highlight API, which leaves the page as it is, and only the ones near
+// what can be seen: a short word can have a hundred thousand of them.
+//
+// Depends on globals: jsonlViewer, jsonlViewerBody (app.js), isMac
+// (terminal-manager.js), historyPage (jsonl-viewer.js), historyLayOut,
+// historyFirstInView (history-page.js).
+
+const HISTORY_BLOCK_GAP = '\u0000'; // between two blocks; nothing that can be typed matches it
+const HISTORY_MARKED = 1000;        // how many matches are marked on each side of the reader
+const HISTORY_TYPING_MS = 120;
+
+/** parts: [{ node, block, text? }] in page order. Two nodes of one block are one run of text; `text` stands in for a node without one, a <br>. */
+function historyTextIndex(parts) {
+  const nodes = [], starts = [], texts = [];
+  let at = 0, before;
+  for (const { node, block, text = node.data } of parts) {
+    if (nodes.length && block !== before) { texts.push(HISTORY_BLOCK_GAP); at++; }
+    before = block;
+    nodes.push(node);
+    starts.push(at);
+    texts.push(text);
+    at += text.length;
+  }
+  return { text: texts.join(''), nodes, starts };
+}
+
+/** Every match as { starts, ends }, offsets in the index's text. */
+function historyMatches(index, query) {
+  const found = { starts: [], ends: [] };
+  const wanted = query.trim().normalize('NFC');
+  if (!wanted) return found;
+  // Not toLowerCase() on both: that changes the length of some letters. An
+  // accented letter may be stored as one character or as two.
+  let pattern = '';
+  for (const part of wanted.match(/\s+|\S/gu)) {
+    const apart = part.normalize('NFD');
+    pattern += /\s/.test(part) ? '\\s+' : apart !== part ? `(?:${part}|${apart})` : part.replace(/[.*+?^${}()|[\]\\/]/, '\\$&');
+  }
+  const re = new RegExp(pattern, 'giu');
+  if (/^[\x21-\x7e]+$/.test(wanted)) {
+    // Every match has the length of the word, and test() is the quicker one.
+    while (re.test(index.text)) { found.ends.push(re.lastIndex); found.starts.push(re.lastIndex - wanted.length); }
+  } else {
+    for (const m of index.text.matchAll(re)) { found.starts.push(m.index); found.ends.push(m.index + m[0].length); }
+  }
+  return found;
+}
+
+/** The last position in a sorted list whose value is not above `value`, or -1. */
+function historyLastAtOrBelow(list, value) {
+  let low = 0, high = list.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (list[mid] <= value) low = mid + 1; else high = mid;
+  }
+  return low - 1;
+}
+
+/** The match to go to from an offset: the first from there on, else the last one above it. */
+function historyMatchAt(matches, offset) {
+  const next = historyLastAtOrBelow(matches.starts, offset - 1) + 1;
+  return Math.min(next, matches.starts.length - 1);
+}
+
+/** A match as the fields of a StaticRange, but with the nodes named for reading. */
+function historyNodesOf(index, start, end) {
+  const a = historyLastAtOrBelow(index.starts, start);
+  const b = historyLastAtOrBelow(index.starts, end - 1);
+  return {
+    startNode: index.nodes[a], startOffset: start - index.starts[a],
+    endNode: index.nodes[b], endOffset: end - index.starts[b],
+  };
+}
+
+// --- The page ---
+
+const HISTORY_INLINE = new Set(['A', 'B', 'CODE', 'DEL', 'EM', 'I', 'S', 'SPAN', 'STRONG', 'SUB', 'SUP']);
+
+/** The element whose text reads on as one: past bold and code, up to a paragraph, a line of a tool, a cell. */
+function historyBlockOf(node) {
+  let el = node.parentElement;
+  while (HISTORY_INLINE.has(el.tagName) && !el.className) el = el.parentElement;
+  return el;
+}
+
+function historyIndexOf(root) {
+  // The time of a message is only shown under the pointer.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
+    if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
+    return node.classList.contains('jsonl-ts-msg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+  });
+  const parts = [];
+  let parent = null, block = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement !== parent) { parent = node.parentElement; block = historyBlockOf(node); }
+    parts.push(node.nodeType === Node.TEXT_NODE ? { node, block } : { node, block, text: '\n' });
+  }
+  return historyTextIndex(parts);
+}
+
+const historyFind = (() => {
+  if (typeof document === 'undefined') return null;
+  let bar = null, input, count;
+  let index = null, matches = { starts: [], ends: [] }, now = -1;
+  let typing = null, scrolling = null;
+  let waitsFor = null; // the page a search waits for
+  let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
+
+  const isOpen = () => !!bar && !bar.hidden;
+
+  function build() {
+    bar = document.createElement('div');
+    bar.id = 'history-find';
+    bar.className = 'terminal-search-bar';
+    bar.setAttribute('role', 'search');
+    bar.hidden = true;
+    input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'terminal-search-input';
+    input.placeholder = 'Find...';
+    input.setAttribute('aria-label', 'Find in the message history');
+    count = document.createElement('span');
+    count.className = 'terminal-search-count';
+    count.setAttribute('role', 'status');
+    bar.append(input, count);
+    for (const [name, sign, title, run] of [
+      ['prev', '\u25B2', 'Previous (Shift+Enter)', () => step(-1)],
+      ['next', '\u25BC', 'Next (Enter)', () => step(1)],
+      ['close', '\u00D7', 'Close (Escape)', () => close()],
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `terminal-search-${name}`;
+      button.textContent = sign;
+      button.title = title;
+      button.addEventListener('click', run);
+      bar.appendChild(button);
+    }
+    input.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(search, HISTORY_TYPING_MS); });
+    jsonlViewer.appendChild(bar);
+    jsonlViewerBody.addEventListener('scroll', () => {
+      if (!isOpen() || scrolling || !matches.starts.length) return;
+      scrolling = setTimeout(() => { scrolling = null; if (isOpen()) mark(offsetInView()); }, 100);
+    }, { passive: true });
+  }
+
+  function open() {
+    if (!bar) build();
+    const selection = getSelection();
+    if (selection.rangeCount && !selection.isCollapsed && jsonlViewerBody.contains(selection.anchorNode)) {
+      const range = selection.getRangeAt(0), at = range.getBoundingClientRect(), view = jsonlViewerBody.getBoundingClientRect();
+      const words = selection.toString().trim();
+      if (!words.includes('\n')) input.value = words;
+      if (at.bottom > view.top && at.top < view.bottom) picked = { node: range.startContainer, offset: range.startOffset };
+    }
+    bar.hidden = false;
+    input.focus();
+    input.select();
+    if (input.value) search();
+  }
+
+  function close({ focus = true } = {}) {
+    if (!isOpen()) return;
+    bar.hidden = true;
+    clearTimeout(typing);
+    typing = null;
+    // The last match stays selected: visible, and ready to be copied.
+    const at = now >= 0 ? rangeOf(now) : null;
+    forget();
+    if (!focus) return;
+    jsonlViewerBody.tabIndex = -1;
+    jsonlViewerBody.focus({ preventScroll: true });
+    if (at) getSelection().setBaseAndExtent(at.startContainer, at.startOffset, at.endContainer, at.endOffset);
+  }
+
+  /** For a page that is about to be written anew. */
+  function reset() {
+    close({ focus: false });
+    if (input) input.value = '';
+  }
+
+  function forget() {
+    index = null;
+    matches = { starts: [], ends: [] };
+    now = -1;
+    picked = null;
+    count.textContent = '';
+    CSS.highlights.delete('history-find');
+    CSS.highlights.delete('history-find-now');
+  }
+
+  function search() {
+    clearTimeout(typing);
+    typing = null;
+    if (historyPage && historyPage.loading) {
+      if (!input.value.trim()) { count.textContent = ''; return; }
+      // A number that is not the whole number would mislead. It takes a second or so.
+      const page = historyPage;
+      count.textContent = 'Loading\u2026';
+      if (waitsFor !== page) page.whenDone(() => { waitsFor = null; if (isOpen() && historyPage === page) search(); });
+      waitsFor = page;
+      return;
+    }
+    if (!index) index = historyIndexOf(jsonlViewerBody);
+    // While the word grows, stay at the match it was found at.
+    const from = now >= 0 ? matches.starts[now] : offsetPicked() ?? offsetInView();
+    matches = historyMatches(index, input.value);
+    go(historyMatchAt(matches, from));
+  }
+
+  function step(by) {
+    if (typing) { search(); return; }
+    const all = matches.starts.length;
+    if (all) go((now + by + all) % all);
+  }
+
+  function go(at) {
+    now = at;
+    count.textContent = !input.value.trim() ? '' : at < 0 ? 'No results' : `${at + 1} of ${matches.starts.length}`;
+    if (at < 0) { mark(0); return; }
+    const range = rangeOf(at);
+    show(range);
+    mark(matches.starts[at]);
+  }
+
+  function rangeOf(i, Kind = Range) {
+    const n = historyNodesOf(index, matches.starts[i], matches.ends[i]);
+    if (Kind === StaticRange) return new StaticRange({ startContainer: n.startNode, startOffset: n.startOffset, endContainer: n.endNode, endOffset: n.endOffset });
+    const range = document.createRange();
+    range.setStart(n.startNode, n.startOffset);
+    range.setEnd(n.endNode, n.endOffset);
+    return range;
+  }
+
+  function mark(offset) {
+    const near = historyMatchAt(matches, offset);
+    const some = [];
+    for (let i = Math.max(0, near - HISTORY_MARKED); i < Math.min(matches.starts.length, near + HISTORY_MARKED); i++) {
+      if (i !== now) some.push(rangeOf(i, StaticRange));
+    }
+    CSS.highlights.set('history-find', new Highlight(...some));
+    CSS.highlights.set('history-find-now', now < 0 ? new Highlight() : new Highlight(rangeOf(now, StaticRange)));
+  }
+
+  /** Opens what the match is folded away in, and scrolls every box around it. */
+  function show(range) {
+    const inside = range.startContainer.parentElement;
+    historyLayOut(inside);
+    const folded = inside.closest('.jsonl-tool-body');
+    if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
+    for (let box = inside; box && box !== jsonlViewer; box = box.parentElement) {
+      const tall = box.scrollHeight > box.clientHeight, wide = box.scrollWidth > box.clientWidth;
+      if ((!tall && !wide) || !/auto|scroll/.test(getComputedStyle(box).overflow)) continue;
+      const view = box.getBoundingClientRect(), at = range.getBoundingClientRect();
+      // The bar covers the top of the history.
+      const top = view.top + (box === jsonlViewerBody ? 40 : 0);
+      if (tall && (at.top < top || at.bottom > view.bottom)) box.scrollTop += (at.top + at.bottom - view.top - view.bottom) / 2;
+      if (wide && (at.left < view.left || at.right > view.right)) box.scrollLeft += (at.left + at.right - view.left - view.right) / 2;
+    }
+  }
+
+  function offsetPicked() {
+    const at = picked ? index.nodes.indexOf(picked.node) : -1;
+    return at < 0 ? null : index.starts[at] + picked.offset;
+  }
+
+  /** The offset of the first message that reaches into the view. */
+  function offsetInView() {
+    const entry = historyFirstInView();
+    if (!entry) return 0;
+    // The first of its texts: the nodes are in page order.
+    let a = 0, b = index.nodes.length;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      const order = entry.compareDocumentPosition(index.nodes[mid]);
+      if (order & Node.DOCUMENT_POSITION_PRECEDING) a = mid + 1; else b = mid;
+    }
+    return a < index.starts.length ? index.starts[a] : 0;
+  }
+
+  /** Whether something lies over the history. Not every dialog takes the focus. */
+  function covered() {
+    const box = jsonlViewer.getBoundingClientRect();
+    return !jsonlViewer.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  }
+
+  function onKey(e) {
+    if (e.defaultPrevented || e._handled || e.isComposing || !jsonlViewer.getClientRects().length) return;
+    const target = e.target;
+    const here = jsonlViewer.contains(target);
+    // A terminal and the file panel have their own search, a dialog has the keyboard to itself.
+    if (!here && target !== document.body && !(target.closest && target.closest('#sidebar'))) return;
+    if (e.key.toLowerCase() === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      if (covered()) return;
+      e.preventDefault();
+      open();
+    } else if (!here || !isOpen()) {
+      return;
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    } else if (e.key === 'Enter' && target === input) {
+      e.preventDefault();
+      step(e.shiftKey ? -1 : 1);
+    }
+  }
+  document.addEventListener('keydown', onKey);
+  const button = document.getElementById('history-find-btn');
+  if (isMac) button.title = 'Find in the message history (Cmd+F)';
+  button.addEventListener('click', open);
+
+  return { open, close, reset };
+})();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf };
+}

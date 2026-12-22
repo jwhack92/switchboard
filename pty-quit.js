@@ -30,27 +30,41 @@ function createPtyKeeper({
   processKill = (pid, signal) => process.kill(pid, signal),
   now = Date.now, pause = pauseThread,
 }) {
-  const live = new Map(); // terminal -> whether its close was asked for
+  const live = new Map(); // terminal -> when its close was asked for, or null
   let quitting = false;
 
   function spawn(file, args, options) {
     if (quitting) throw new Error('Switchboard is quitting.');
     const terminal = pty.spawn(file, args, options);
-    live.set(terminal, false);
+    live.set(terminal, null);
     terminal.onExit(() => live.delete(terminal));
-    // Closed twice, node-pty would close the same console handle twice.
+    // Closed twice, node-pty closes the same console handle twice for as long as
+    // the program lives, and that ends the whole app (heap corruption, measured).
+    // A Stop followed by a quit did it, and a second Stop. So a second close never
+    // reaches node-pty: the program gets its time to end, after that it is ended.
     const kill = terminal.kill;
     terminal.kill = function (...rest) {
-      if (live.has(terminal)) live.set(terminal, true);
-      return kill.apply(this, rest);
+      const closedAt = live.get(terminal);
+      if (closedAt === undefined) return; // the program has ended
+      if (closedAt !== null) {
+        if (now() - closedAt >= QUIT_WAIT_MS) end(terminal);
+        return;
+      }
+      live.set(terminal, now());
+      // closePty for every caller: node-pty's own kill freezes the app for about
+      // a second on Windows (pty-close.js), and tasks and Stats call kill directly.
+      try { closePty({ _agent: terminal._agent, kill: () => kill.apply(terminal, rest) }); } catch (err) {
+        live.set(terminal, null);
+        throw err;
+      }
     };
     return terminal;
   }
 
   function closeAll() {
     quitting = true;
-    for (const [terminal, closed] of live) {
-      if (closed) continue;
+    for (const [terminal, closedAt] of live) {
+      if (closedAt !== null) continue;
       try { closePty(terminal); } catch (err) {
         log.warn(`[quit] could not close the terminal of pid ${terminal.pid}: ${err.message}`);
       }
@@ -62,6 +76,7 @@ function createPtyKeeper({
   }
 
   function end(terminal) {
+    if (!(terminal.pid > 0)) return; // pid 0 is this app
     try { processKill(terminal.pid, 'SIGKILL'); } catch {}
   }
 

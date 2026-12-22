@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('api', {
   getActiveTerminals: () => ipcRenderer.invoke('get-active-terminals'),
   stopSession: (id, options) => ipcRenderer.invoke('stop-session', id, options),
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
+  getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
+  reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
+  dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
@@ -47,6 +50,9 @@ contextBridge.exposeInMainWorld('api', {
   // array of ids (empty on a malformed request), never an { error } object.
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
   readSessionJsonl: (sessionId) => ipcRenderer.invoke('read-session-jsonl', sessionId),
+  // The agents of a session; `key` is one of the list's.
+  listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
+  readSessionAgent: (sessionId, key) => ipcRenderer.invoke('read-session-agent', sessionId, key),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
@@ -54,6 +60,12 @@ contextBridge.exposeInMainWorld('api', {
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   deleteSetting: (key) => ipcRenderer.invoke('delete-setting', key),
+  getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
+  syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
+  moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  onProjectOrder: (callback) => {
+    ipcRenderer.on('project-order', (_event, order) => callback(order));
+  },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
@@ -187,6 +199,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy) => callback(sessionId, busy));
+  },
+  onSessionSignals: (callback) => {
+    ipcRenderer.on('session-signals', (_event, sessionId, entry) => callback(sessionId, entry));
   },
   onSessionForked: (callback) => {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));

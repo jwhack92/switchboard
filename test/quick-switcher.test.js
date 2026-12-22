@@ -177,6 +177,13 @@ test('opening shows the ranked sessions and takes the keyboard; Escape gives it 
   assert.deepEqual(h.calls, [['focus back']], 'and no session was opened');
 });
 
+test('a session marked unread by hand while it works is shown as working', () => {
+  const h = harness([session('busy')], { running: ['busy'] });
+  h.sessionBusyState.set('busy', true); h.responseReadySessions.add('busy');
+  h.press('KeyP');
+  assert.deepEqual(h.states(), ['Working']);
+});
+
 test('a key-up or a held key does nothing, and is still kept from the shell; a second press closes', () => {
   const h = harness([session('a')]);
   assert.equal(h.press('KeyP', { type: 'keyup' }).handled, true);

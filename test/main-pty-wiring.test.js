@@ -188,6 +188,18 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   // whole file, so a test finishes with one boot before it makes the next.
   const sessionTransitions = require('../session-transitions');
   sessionTransitions.init({ activeSessions });
+  // The session signals, as a recorder: the module has tests of its own
+  // (test/session-signals.test.js). A spawn and an exit also note whether the
+  // record was in the list at that moment.
+  const signalCalls = [];
+  const sessionSignals = {
+    calls: signalCalls,
+    noteSpawn(id) { signalCalls.push(['spawn', id, activeSessions.has(id)]); },
+    noteBusy() {},
+    noteNeedsYou() {},
+    noteInput(_session, id, data) { signalCalls.push(['input', id, data]); },
+    noteExit(_session, ids, how) { signalCalls.push(['exit', [...ids], { ...how }, [...ids].some((id) => activeSessions.has(id))]); },
+  };
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -200,7 +212,9 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionHandover: createSessionHandover(),
     mainFaults,
     sessionTransitions,
+    sessionSignals,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
+    cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
     ...globals,
@@ -1315,6 +1329,7 @@ function spawnFakes() {
     cleanPtyEnv: {},
     TERMINAL_IDENTITY_ENV: require('../pty-env').TERMINAL_IDENTITY_ENV,
     ...require('../launch-plan'),
+    ...require('../osc-text'),
     LAUNCH_HOST: { platform: 'linux', fs: null, gitBash: null },
     getMeta: () => null,
     getCachedSession: () => ({}),
@@ -2226,6 +2241,22 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(watched[0].wraps, a);
     assert.equal(watched[1].wraps, a);
   });
+});
+
+test('main-pty-wiring: a title split over two chunks is read whole, and the window and the replay buffer still get the chunks as they came', async () => {
+  const env = spawnFakes();
+  const titles = [];
+  env.globals.claudeHarness.parseTitleState = (title) => { titles.push(title); return title.startsWith('busy') ? 'busy' : null; };
+  env.globals.titleLogDue = () => ({ due: false });
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const a = h.window();
+  const { session, proc } = await start(h, env, a, 's1');
+  const chunks = ['text\x1b]0;bu', 'sy now\x1b', '\\more', 'end'];
+  for (const chunk of chunks) proc.emitData(chunk);
+  assert.deepEqual(titles, ['busy now']);
+  assert.deepEqual(got(a, 'cli-busy-state'), [['cli-busy-state', 's1', true]]);
+  assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), chunks);
+  assert.deepEqual([...session.outputBuffer], chunks);
 });
 
 // --- Pin 10: open-terminal with adopt (a session moved to this window) ---
@@ -3331,4 +3362,74 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
+});
+
+// --- The session signals ---
+
+test('main-pty-wiring: a spawn tells the session signals after the record is stored; an exit tells noteExit after both deletes, with both ids while the start id is still ours', async (t) => {
+  const crash = { exitCode: 1, signal: 0 };
+
+  await t.test('an exit under the start id', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    const calls = h.globals.sessionSignals.calls;
+    assert.deepEqual(calls, [['spawn', 's1', true]]);
+    proc.emitExit(crash);
+    assert.deepEqual(calls.slice(1), [['exit', ['s1'], { ...crash, stopRequested: false }, false]]);
+  });
+
+  await t.test('a new id the record has not moved to yet: both ids', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const { session, proc } = await start(h, env, a, 's1');
+    session.realSessionId = 's2';
+    proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(1), [['exit', ['s2', 's1'], { ...crash, stopRequested: false }, false]]);
+  });
+
+  await t.test('after a re-key: the id the record moved to, and the stop flag of a Stop under it', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    rekeyByHand(h, 's1', 's2');
+    await h.invoke('stop-session', a, 's2');
+    proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(1), [['exit', ['s2'], { ...crash, stopRequested: true }, false]]);
+  });
+
+  await t.test('another terminal under the start id by then: only the live id', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const first = await start(h, env, a, 's1');
+    rekeyByHand(h, 's1', 's2');
+    await start(h, env, a, 's1');
+    first.proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(2), [['exit', ['s2'], { ...crash, stopRequested: false }, false]]);
+  });
+});
+
+test('main-pty-wiring: terminal-input tells the session signals each write of the owner or of an unowned session, under the live id; a dropped message tells nothing', () => {
+  const h = boot({ blocks: ['input'] });
+  const a = h.window();
+  const b = h.window();
+  h.session('s1', { owner: a });
+  const calls = h.globals.sessionSignals.calls;
+  h.emit('terminal-input', a, 's1', 'ls -la\r');
+  assert.deepEqual(calls, [['input', 's1', 'ls -la\r']]);
+
+  h.session('s-ended', { owner: a, exited: true });
+  h.emit('terminal-input', b, 's1', 'from a window that is not the owner\r');
+  h.emit('terminal-input', NO_WINDOW, 's1', 'from no window\r');
+  h.emit('terminal-input', a, 's-nobody', 'lost\r');
+  h.emit('terminal-input', a, 's-ended', 'too late\r');
+  assert.equal(calls.length, 1);
+
+  h.session('s-new', { owner: a, realSessionId: 's-new', priorIds: ['s-old'], rekeyedAtMs: Date.now() });
+  h.emit('terminal-input', a, 's-old', 'x');
+  assert.deepEqual(calls.slice(1), [['input', 's-new', 'x']]);
 });

@@ -23,6 +23,7 @@ const os = require('os');
 const path = require('path');
 
 const transitions = require('../session-transitions');
+const { createSessionSignals } = require('../session-signals');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-session-transitions-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -1875,4 +1876,18 @@ test('detector: a copyHandoffOff that throws stops nothing and is logged once', 
   assert.deepEqual(h.calls, moveCallsWithHandoffOff(LIVE, NEW, { windowId: 7 }), 'the send and both broadcasts still follow');
   assert.deepEqual(h.lines('warn', 'follow-up failed'),
     [`warn [session-transition] follow-up failed name=copyHandoffOff old=${LIVE} new=${NEW} error=copyHandoffOff failed`]);
+});
+
+test('a fork move keeps the signals the record carried', () => {
+  const h = boot();
+  h.write(LIVE, [userLine(LIVE)]);
+  const record = h.session(LIVE);
+  const signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [] });
+  signals.noteNeedsYou(record, LIVE);
+  h.write(NEW, forkOf(LIVE, NEW));
+  h.pass();
+
+  assertMoved(h, record, LIVE, NEW);
+  assert.equal(signals.snapshot()[NEW].needsYou, true);
+  assert.equal(LIVE in signals.snapshot(), false);
 });
