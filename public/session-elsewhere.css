@@ -1,0 +1,31 @@
+/* A session that runs in another program (session-elsewhere.js): the mark in its
+   row and the note in the terminal header. */
+
+.elsewhere-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: #b5cce0;
+  background: rgba(140,190,230,0.14);
+}
+.elsewhere-chip:empty, #elsewhere-note:empty { display: none; }
+.session-item .session-meta:has(.elsewhere-chip:not(:empty)) .session-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#elsewhere-note {
+  min-width: 0;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 2px 7px;
+  background: rgba(140,190,230,0.12);
+  color: #b5cce0;
+  font-size: 11px;
+}

@@ -882,7 +882,7 @@ function buildSessionItem(session) {
   shortIdEl.className = 'session-short-id';
   shortIdEl.title = session.sessionId;
   shortIdEl.textContent = session.sessionId.split('-')[0];
-  metaEl.append(timeEl, buildWaitingChip(session.sessionId), shortIdEl);
+  metaEl.append(timeEl, buildWaitingChip(session.sessionId), buildElsewhereChip(session.sessionId), shortIdEl);
 
   // Context tokens of a running session, e.g. "412K" (ctx-handoff.js). The
   // span is always created and left empty when there is nothing to show (CSS

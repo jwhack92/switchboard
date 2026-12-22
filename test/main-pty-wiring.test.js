@@ -216,6 +216,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionSignals,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
+    sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },

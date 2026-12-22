@@ -559,9 +559,10 @@ if (typeof window !== 'undefined') {
  * false for Cancel, Escape and a click on the backdrop.
  *   confirm   the confirm button's label: the action's own verb ('Stop')
  *   danger    true where the action destroys or stops something
+ *   other     the label of a third button, between the two. It resolves 'other'.
  */
-function confirmDialog(message, { title, confirm = 'OK', cancel = 'Cancel', danger = false } = {}) {
-  return queueAppDialog({ message, title, confirm, cancel, danger });
+function confirmDialog(message, { title, confirm = 'OK', cancel = 'Cancel', danger = false, other = null } = {}) {
+  return queueAppDialog({ message, title, confirm, cancel, danger, other });
 }
 
 /** Show a message in the page. Resolves, with nothing, once it is closed. */
@@ -667,8 +668,10 @@ function openAppDialog(request, done) {
   // Cancel first, the action last, as in every other dialog here. An alert
   // has the one button.
   const cancelBtn = request.cancel === null ? null : makeButton('add-project-cancel-btn', request.cancel);
+  const otherBtn = request.other ? makeButton('add-project-cancel-btn', request.other) : null;
   const confirmBtn = makeButton('add-project-add-btn' + (request.danger ? ' app-dialog-danger' : ''), request.confirm);
-  const buttons = cancelBtn ? [cancelBtn, confirmBtn] : [confirmBtn];
+  const buttons = [cancelBtn, otherBtn, confirmBtn].filter(Boolean);
+  const answerOf = (btn) => (btn === otherBtn ? 'other' : btn === confirmBtn);
   dialog.appendChild(actions);
   overlay.appendChild(dialog);
 
@@ -737,13 +740,13 @@ function openAppDialog(request, done) {
       // the focus on no button (after a click on the text), the first press
       // puts the ring back and the second one answers.
       const pressed = buttons.find((btn) => btn === document.activeElement);
-      if (pressed) finish(pressed === confirmBtn);
+      if (pressed) finish(answerOf(pressed));
       else confirmBtn.focus();
     }
   }
 
   for (const btn of buttons) {
-    btn.addEventListener('click', () => { if (!tooSoonToClick()) finish(btn === confirmBtn); });
+    btn.addEventListener('click', () => { if (!tooSoonToClick()) finish(answerOf(btn)); });
   }
   // The backdrop is a way out here, unlike in the dialogs that hold typed
   // work: there is nothing in this box to lose. Only a click that began on it,

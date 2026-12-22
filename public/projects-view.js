@@ -627,7 +627,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
-  row.querySelector('.pane-meta').append(buildWaitingChip(id));
+  row.querySelector('.pane-meta').append(buildWaitingChip(id), buildElsewhereChip(id));
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
