@@ -358,7 +358,8 @@ function readJournal(text) {
 // --- All of a session ---
 
 /**
- * dir: the session's transcript without .jsonl. send({ agents, runs }): what is new or different, once it was opened.
+ * dir: the session's transcript without .jsonl. send({ agents, gone, runs }): what is new or different, once it was opened;
+ * gone: the keys of those whose file is no longer there.
  * An agent goes out as facts: see factsOf(). runs: { id: { name, ended } }.
  */
 function createAgentsOf({ dir, send, now = Date.now }) {
@@ -448,6 +449,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       sent.set(key, text);
       agents.push(facts);
     }
+    const gone = [...sent.keys()].filter((key) => !known.has(key));
+    for (const key of gone) sent.delete(key);
     const runs = {};
     for (const run of new Set([...known.values()].map(({ place }) => place.run).filter(Boolean))) {
       runs[run] = { name: main.runs.get(run) || '', ended: !!journals.get(run)?.ended };
@@ -455,12 +458,12 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     const text = JSON.stringify(runs);
     const newRuns = text === sentRuns ? null : runs;
     sentRuns = text;
-    return { agents, runs: newRuns };
+    return { agents, gone, runs: newRuns };
   }
 
   function tell() {
-    const { agents, runs } = news();
-    if (!closed && (agents.length || runs)) send({ agents, runs });
+    const { agents, gone, runs } = news();
+    if (!closed && (agents.length || gone.length || runs)) send({ agents, gone, runs });
   }
 
   /** One after the other. What fails does not stop what comes after it. */

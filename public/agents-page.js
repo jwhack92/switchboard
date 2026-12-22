@@ -376,10 +376,11 @@
     if ('aliveSince' in news) on.aliveSince = news.aliveSince;
     if (news.runs) on.runs = news.runs;
     for (const agent of news.agents || []) on.agents.set(agent.key, agent);
-    if (news.agents?.length) {
+    for (const key of news.gone || []) on.agents.delete(key);
+    if (news.agents?.length || news.gone?.length) {
       historyAgents.setList(forHistory());
       if (query) find();
-      if (news.agents.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
+      if (news.agents?.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
     }
     render();
     if (!on.key && on.agents.size) choose([...rows].find(([, { button }]) => button)?.[0]);

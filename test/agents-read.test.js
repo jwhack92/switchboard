@@ -221,3 +221,14 @@ test('words of a transcript or a journal that every object knows are only words'
   const { agents } = structuredClone(await h.agents.open()); // so it goes to main: what cannot be cloned ends the thread
   assert.deepEqual(agents.map((a) => a.ended), [{ status: 'stopped', ms: T0 + 3000 }, null]);
 });
+
+test('an agent whose file is gone is told as gone', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  h.agent('a2', null, user(1, 'Go'));
+  await h.open();
+  fs.unlinkSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'));
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.deepEqual(h.news, [{ agents: [], gone: ['agent-a1'], runs: null }]);
+  assert.equal(h.agents.fileOf('agent-a1'), null);
+});

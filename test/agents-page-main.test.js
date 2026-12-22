@@ -50,11 +50,11 @@ test('an open page is answered, hears what is new of its session only, and its e
   h.timers[0].fn();
   assert.equal(h.timers.length, 0);
   assert.deepEqual(h.workers[0].posts.at(-1), { type: 'changed', id: 'a', names: ['', 'subagents/agent-x.jsonl'] });
-  h.workers[0].emit('message', { type: 'agents', id: 'a', agents: [2], runs: null });
+  h.workers[0].emit('message', { type: 'agents', id: 'a', agents: [2], gone: ['x'], runs: null });
   h.alive = null;
   h.page.runningChanged();
   h.page.runningChanged();
-  assert.deepEqual(h.sent, [[1, 'agents-page-news', 'a', { agents: [2], runs: null }], [1, 'agents-page-news', 'a', { aliveSince: null }]]);
+  assert.deepEqual(h.sent, [[1, 'agents-page-news', 'a', { agents: [2], gone: ['x'], runs: null }], [1, 'agents-page-news', 'a', { aliveSince: null }]]);
   h.call('leave', one, 'closed');
   assert.equal(h.workers[0].ended, true);
 });

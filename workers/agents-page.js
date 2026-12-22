@@ -9,11 +9,12 @@
 //                   { type: 'more', ask, id, key, from } see readMore()
 //                   { type: 'close', id }
 //   worker -> main  { type: 'answer', ask, answer }     { error } when it could not be read
-//                   { type: 'agents', id, agents, runs } what is new or different since
+//                   { type: 'agents', id, agents, gone, runs } what is new, different or no longer there
 
 const { parentPort } = require('worker_threads');
 const { createAgentsOf, readTexts, readMore } = require('../agents-read');
 
+const NO_FILE = 'This agent has no conversation in the folder of the session.';
 const sessions = new Map(); // id -> createAgentsOf()
 
 async function answerTo(msg) {
@@ -25,7 +26,7 @@ async function answerTo(msg) {
   if (msg.type === 'find') return session ? session.find(msg.text) : [];
   // Looked up in what is in the folder, never made into a path (session-agents.js).
   const file = session?.fileOf(msg.key);
-  if (!file) return { error: 'This agent has no conversation in the folder of the session.' };
+  if (!file) return { error: NO_FILE };
   return msg.type === 'texts' ? readTexts(file) : readMore(file, msg.from);
 }
 
@@ -37,7 +38,7 @@ parentPort.on('message', async (msg) => {
     sessions.get(msg.id)?.changed(msg.names).catch(() => {}); // the next change tells
   } else {
     let answer;
-    try { answer = await answerTo(msg); } catch (err) { answer = { error: err.message }; }
+    try { answer = await answerTo(msg); } catch (err) { answer = { error: err.code === 'ENOENT' ? NO_FILE : err.message }; }
     parentPort.postMessage({ type: 'answer', ask: msg.ask, answer });
   }
 });

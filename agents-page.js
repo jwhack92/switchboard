@@ -61,7 +61,7 @@ function createAgentsPage({
       if (msg.type === 'answer') {
         asked.get(msg.ask)?.(msg.answer);
         asked.delete(msg.ask);
-      } else tell(msg.id, { agents: msg.agents, runs: msg.runs });
+      } else tell(msg.id, { agents: msg.agents, gone: msg.gone, runs: msg.runs });
     });
     mine.on('error', gone);
     mine.on('exit', (code) => gone(new Error(`exit code ${code}`)));
