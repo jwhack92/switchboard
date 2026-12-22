@@ -1569,8 +1569,15 @@ body { display: flex; flex-direction: column; }
 .header-icon-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 #terminal-history-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='6' cy='5' r='3'/%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='8' r='3'/%3E%3Cpath d='M6 8v8M18 11c0 4-12 2-12 5'/%3E%3C/svg%3E"); }
 .fp-files-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'/%3E%3C/svg%3E"); }
-@container terminal-header (max-width: 760px) {
+/* Four buttons with their words, the state and the handoff take some 650 pixels. The
+   words go while the name still has room for itself and for the count of the tasks
+   beside it (task-list.css); earlier when a note about files or a pull request
+   stands there too. The title of the button says the word. */
+@container terminal-header (max-width: 860px) {
   .header-btn-label { display: none; }
+}
+@container terminal-header (max-width: 1120px) {
+  #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) .header-btn-label { display: none; }
 }
 
 #terminal-header-status {

@@ -779,6 +779,7 @@ async function runChecks(run, out, results) {
     const saved = fs.readdirSync(path.join(run.data, 'electron', 'pasted-pictures'));
     if (saved.length !== 1 || !/^picture-.*\.png$/.test(saved[0])) throw new Error(`the folder has: ${saved}`);
     await page.key('c', { code: 'KeyC', keyCode: 67, modifiers: 2 });
+    await sleep(300); // with the interrupt the terminal throws away what is typed right after it
     await page.typeLine('exit 0');
     await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
   });
