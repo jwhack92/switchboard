@@ -107,6 +107,7 @@ function createCloudSessions({ db, openExternal, changed, terminalOf = () => nul
       addedAt: known?.addedAt || now(), lookedAt: looked ? now() : known?.lookedAt || null,
     };
     save({ list: [one, ...stored.list.filter((other) => other.id !== id)], removed: stored.removed.filter((other) => other !== id) });
+    undo.delete(id); // it is there again: an Undo would put the old one over it
   }
 
   function add(link, name, folder) {

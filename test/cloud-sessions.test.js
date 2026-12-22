@@ -148,6 +148,15 @@ test('one removed while the browser opens stays removed', async () => {
   assert.deepEqual(h.ids(), []);
 });
 
+test('one that was added again is not overwritten by the Undo of another window', () => {
+  const h = store();
+  h.cloud.add(ID, 'Old', '/old');
+  h.cloud.remove(ID);
+  h.cloud.add(ID, 'New', '/new');
+  assert.equal(h.cloud.putBack(ID), false);
+  assert.deepEqual(h.cloud.list().map((one) => [one.name, one.folder]), [['New', '/new']]);
+});
+
 test('a name cannot turn the text around it, and is not cut in the middle of a character', () => {
   const h = store();
   h.cloud.add(ID, `\u202egpj.exe\u2066 \u200fdoor ${'\u{1f600}'.repeat(200)}`, null);
