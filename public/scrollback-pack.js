@@ -27,6 +27,7 @@
   // Each piece of work gives one block of memory, so a few lines are not worth one.
   const MIN_LINES = 64;
   const LINES_AT_ONCE = 500; // about 2 ms
+  const SPARE_LINES = 500;   // under 1 MB at 150 columns, for all terminals together
 
   const EMPTY = 1 << 22;     // the content of a cell nothing was written to: no character, one column wide
   const REPEAT_FROM = 8;
@@ -126,6 +127,7 @@
 
   const terminals = new Set(); // the ones that are looked after
   const awake = new Set();     // packed lines that have their cells again
+  const spare = [];            // lines that were packed, for the next ones: xterm writes over all of a recycled line
   let timer = 0;
 
   /** xterm's class of a line, or null when it is not the one this was written for. */
@@ -230,7 +232,7 @@
       const line = recycle.call(this);
       if (!(line instanceof PackedLine)) return line;
       awake.delete(line);
-      const fresh = new Line(0);
+      const fresh = spare.pop() || new Line(0);
       this.set(this.length - 1, fresh);
       return fresh;
     };
@@ -258,7 +260,11 @@
       encode(line._data, line.length);
     }
     const block = bytes.slice(0, size);
-    for (let i = 0; i < count; i++) lines.set(from + i, new PackedLine(lines.get(from + i), block, places[i]));
+    for (let i = 0; i < count; i++) {
+      const line = lines.get(from + i);
+      lines.set(from + i, new PackedLine(line, block, places[i]));
+      if (spare.length < SPARE_LINES) spare.push(line);
+    }
     return count;
   }
 
