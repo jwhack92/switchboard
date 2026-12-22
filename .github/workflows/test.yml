@@ -62,3 +62,16 @@ jobs:
           c=$(grep -E '^(# |ℹ )(tests|pass|fail|cancelled|skipped|todo) [0-9]+' suite.log \
               | sed -E 's/^(# |ℹ )//' | paste -sd' ' -)
           echo "::notice title=Suite counts (${{ matrix.os }})::${c:-no summary found}"
+
+      # The failed tests by name, with the start of each error, as annotations:
+      # they are readable without a login too. Spec output only (Node 20+).
+      - name: Failed tests
+        if: failure()
+        shell: bash
+        run: |
+          sed -n '/^✖ failing tests:/,$p' suite.log | awk '
+            function flush() { if (name != "") printf "::error title=Failed test::%s%%0A%s\n", name, body }
+            /^✖ failing tests:/ { next }
+            /^✖ / { flush(); name = substr($0, index($0, " ") + 1); body = ""; n = 0; gsub(/%/, "%25", name); next }
+            name != "" && n < 12 && NF { line = $0; gsub(/%/, "%25", line); gsub(/\r/, "", line); body = body line "%0A"; n++ }
+            END { flush() }' | head -10
