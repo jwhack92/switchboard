@@ -145,6 +145,7 @@ function createSessionHandover() {
     }
     if (session.move) moves.delete(session.move);
     session.move = null;
+    session.heldUntil = 0; // the next piece brings it back to RECENT_MAX
     session.rendererAttached = true;
     const last = chunks.length - 1;
     return chunks.map((data, i) => (i === last && session.outputMark ? [data, session.outputMark] : [data]));
