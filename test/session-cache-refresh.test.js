@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const sessionCache = require('../session-cache');
+const { readFolder } = require('../folder-projects');
 
 // The line that says "done" is taken away after five seconds. No test is about that, and
 // the file's process would stay for it.
@@ -237,6 +238,43 @@ test('a change nobody reported is found by a recheck and by the next start, not 
   assert.equal(h.cache.get('s2').messageCount, 1);
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.equal(h.cache.get('s2').messageCount, 2);
+});
+
+/** Opening this transcript fails as it does on Windows while another program holds it. */
+function lock(t, id) {
+  const { openSync } = fs;
+  const free = () => { fs.openSync = openSync; };
+  fs.openSync = (file, ...rest) => {
+    if (String(file).endsWith(id + '.jsonl')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    return openSync(file, ...rest);
+  };
+  t.after(free);
+  return free;
+}
+
+test('a transcript that was locked when it was looked at is read later, though nothing in its folder changes', (t) => {
+  for (const reported of [false, true]) {
+    const h = bootChecked(t);
+    h.append('F', 's3', h.later());
+    const free = lock(t, 's3');
+    if (reported) h.report('s3'); else h.refresh('F');
+    assert.equal(h.cache.has('s3'), false);
+    free();
+    sessionCache.reconcileCacheFromFilesystem();
+    assert.equal(h.cache.has('s3'), true, reported ? 'reported by the watcher' : 'found by a look at the folder');
+    assert.equal(sessionCache.reconcileCacheFromFilesystem(), false, 'and then it is known');
+  }
+});
+
+test('the full scan says of a folder with a locked transcript that it is not indexed up to there', (t) => {
+  const h = boot(t);
+  h.append('F', 's1', user('/p'));
+  h.append('F', 's2', user('/p'));
+  const free = lock(t, 's2');
+  const { sessions, indexMtimeMs } = readFolder(h.root, 'F');
+  free();
+  assert.deepEqual(sessions.map((s) => s.sessionId), ['s1']);
+  assert.ok(indexMtimeMs < fs.statSync(path.join(h.root, 'F', 's2.jsonl')).mtimeMs);
 });
 
 test('a folder whose rows were removed is indexed again at the next check', (t) => {
