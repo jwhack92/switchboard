@@ -751,7 +751,7 @@ let historyRequest = 0;
 
 // Who goes on typing in a session has gone on too: what comes then would take the keyboard in the middle of a word.
 let typedInTerminals = 0;
-document.addEventListener('keydown', (e) => {
+if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => {
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('.xterm-helper-textarea')) typedInTerminals++;
 }, true);
 
