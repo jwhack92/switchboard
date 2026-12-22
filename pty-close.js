@@ -49,10 +49,14 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
  * itself (/exit, a task that is done) kept its thread and about 17 MB until the
  * app quit. This stops the thread and does not touch the console: a close now
  * would be a second one. Its last output has been read when onExit is called.
+ *
+ * node-pty never closes the pipe for the input. An open pipe keeps its listeners,
+ * and with them the session and all its output: some 350 KB for each that ended.
  */
 function releasePty(ptyProcess) {
   const reader = ptyProcess && ptyProcess._agent && ptyProcess._agent._conoutSocketWorker;
   if (reader && typeof reader.dispose === 'function') reader.dispose();
+  if (reader) ptyProcess._agent._inSocket?.destroy();
 }
 
 module.exports = { closePty, releasePty, FORCE_END_MS };
