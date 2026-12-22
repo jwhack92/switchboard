@@ -361,6 +361,7 @@ async function runChecks(run, out, results) {
     for (const [i, id] of [one, two].entries()) {
       await startIn(pages[i], id);
       await type(id, 'rest'); // its status file is there, and decides
+      await ask(`api.renameSession(${js(id)}, null)`); // a random step may have named it: then the title is not shown
     }
     await sleep(1500);
     await inMain('globalThis.smokeSilent = true');

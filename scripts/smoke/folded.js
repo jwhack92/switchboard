@@ -8,7 +8,7 @@ const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { sleep, waitFor } = require('./app');
 const { row, shown, isAlive, says, programOf } = require('./checks');
-const { makeTranscript, MORE_SESSIONS } = require('./transcripts');
+const { makeTranscript } = require('./transcripts');
 
 const DAYS_30 = 30 * 86400000;
 const OLD = ['c1', 'c2'].map((n, i) => ({ id: `cccccccc-cccc-4ccc-8ccc-cccccccccc${n}`, project: 'lighthouse', title: `Count the old lamps ${i + 1}` }));
@@ -61,7 +61,7 @@ async function checkFolded({ run, page, tab, picture }) {
   await page.waitFor('the row of the session on screen', `document.querySelector(${JSON.stringify(row(OLD[1]))})?.classList.contains('active')`);
 
   // Behind Stats nothing is drawn; back in the list all is as it is by then.
-  const { id } = MORE_SESSIONS.read;
+  const { id } = OLD[1]; // it runs: a start would show in its row at once
   const asks = `document.getElementById('si-${id}')?.dataset.state === 'attention'`;
   await tab('stats');
   await page.eval(`applySessionSignal('${id}', { ...sessionSignals.get('${id}'), live: true, needsYou: true })`);
