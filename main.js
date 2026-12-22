@@ -2599,8 +2599,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
     ptyLaunches.onStarted(ptyProcess, (started) => {
       if (!started) {
-        // Too late for the answer below, and nobody looks at a terminal that opened unseen.
-        if (!session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
+        if (!session.rendererAttached && !session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
         return;
       }
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {

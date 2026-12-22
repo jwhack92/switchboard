@@ -3586,14 +3586,18 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   const good = await start(h, env, a, 's1', { options: { scheduleId: 'n1' } });
   const bad = await start(h, env, a, 's2', { options: { scheduleId: 'n2' } });
   const stopped = await start(h, env, a, 's3');
+  const unseen = await start(h, env, a, 's4', { options: { scheduleId: 'n4' } });
   assert.deepEqual(said, []);
   answer(good, true);
   answer(bad, false);
   stopped.session.stopRequested = true;
   answer(stopped, false);
   assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+  assert.deepEqual(h.globals.mainFaults.calls, [], 'the window that shows it says so, with the name of the task (schedules.js)');
+  unseen.session.rendererAttached = false; // its window closed, or loads its page again
+  answer(unseen, false);
   assert.deepEqual(h.globals.mainFaults.calls.map(([, kind, text, info]) => [kind, text, info.sessionId]),
-    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's2']]);
+    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's4']]);
   for (const { proc } of [good, bad, stopped]) proc.emitExit({ exitCode: 193 });
   assert.deepEqual(got(a, 'process-exited'), [
     ['process-exited', 's1', 193, undefined, false],
