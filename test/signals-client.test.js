@@ -60,6 +60,21 @@ test('the first session that another window starts is asked for at once, for the
   assert.equal(later.page.polls, 0, 'while one runs it is asked every 3 s');
 });
 
+test('the news of a window begin with what main says first, also when session-news.js loads after that or no project is there yet', async () => {
+  for (const early of [true, false]) {
+    const { ctx, api } = boot({ loaded: false });
+    const begun = [];
+    const news = { begin: (list) => begun.push(list.map(({ id }) => id)), alarms() {} };
+    if (early) ctx.window.SessionNews = news;
+    api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
+    ctx.beginSessionNews();
+    assert.deepEqual(begun, [], 'nothing is known before main has answered');
+    await ctx.refreshSessionSignals();
+    if (!early) { ctx.window.SessionNews = news; ctx.beginSessionNews(); }
+    assert.equal(JSON.stringify(begun.at(-1)), '["a"]');
+  }
+});
+
 test('refreshSessionSignals replaces the map with main\'s snapshot and redraws only when a state changed', async () => {
   const { ctx, api, page, signals } = boot();
   api.snapshot = { a: sig({ live: true, needsYou: true }) };
