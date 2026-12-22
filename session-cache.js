@@ -92,6 +92,18 @@ function nameOnDisk(folder) {
   } catch { return folder; }
 }
 
+/** The other folders that hold a transcript of one of these sessions: a copy, whose row was not kept. */
+function foldersWithCopies(folder, sessionIds) {
+  if (!sessionIds.length) return [];
+  const files = new Set(sessionIds.map((id) => id + '.jsonl'));
+  try {
+    return fs.readdirSync(PROJECTS_DIR).filter((name) => {
+      if (name === folder || name === '.git') return false;
+      try { return fs.readdirSync(path.join(PROJECTS_DIR, name)).some((file) => files.has(file)); } catch { return false; }
+    });
+  } catch { return []; }
+}
+
 /** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
 function forgetFolder(folder) {
   deleteCachedFolder(folder);
@@ -133,8 +145,10 @@ function refreshNow(folder, changedIds = null) {
   const folderPath = path.join(PROJECTS_DIR, folder);
   const known = getFolderMeta(folder);
   if (!fs.existsSync(folderPath)) {
-    const wasListed = !!known?.projectPath || getCachedByFolder(folder).length > 0;
+    const rows = getCachedByFolder(folder);
+    const wasListed = !!known?.projectPath || rows.length > 0;
     forgetFolder(folder);
+    for (const other of foldersWithCopies(folder, rows.map((row) => row.sessionId))) refreshNow(other);
     return wasListed;
   }
 
@@ -226,6 +240,9 @@ function refreshNow(folder, changedIds = null) {
     // the whole file. Fetched per changed session on purpose: a folder holds
     // many sessions and only a couple change per flush.
     const prev = cachedRows.has(sessionId) ? cachedRows.get(sessionId) : getCachedSession(sessionId);
+    // A copy in another folder is newer: the session went on there.
+    if (prev && prev.folder !== folder && prev.fileMtime >= fileMtime
+      && fs.existsSync(path.join(PROJECTS_DIR, prev.folder, sessionId + '.jsonl'))) continue;
     // Not read: the folder stays older than this transcript, so that the next check comes back to it.
     let wasRead = true;
     const s = readSessionFile(path.join(folderPath, sessionId + '.jsonl'), folder, projectPath, prev, () => {
@@ -297,6 +314,7 @@ function refreshNow(folder, changedIds = null) {
   else if (projectPath !== knownPath || !sameEmpty) setFolderMeta(folder, projectPath, known.indexMtimeMs, nowEmpty);
   if (projectPath && !unread) checkedTimes.set(folder, partial ? Math.max(indexMtimeMs, checkedTimes.get(folder)) : indexMtimeMs);
   else checkedTimes.delete(folder);
+  for (const other of foldersWithCopies(folder, sessionsToDelete)) refreshNow(other);
   return changed;
 }
 
@@ -631,8 +649,10 @@ function* writeRows(results) {
   // Asked before the cached rows go: they say which titles are new.
   const typedTitles = new Map(); // sessionId → { title, before }: the name it had then
   const storedName = (sessionId) => getMeta(sessionId)?.name || null;
+  const newest = new Map(); // sessionId → the one to keep, when two folders hold a copy
   for (const { sessions } of results) {
     for (const s of sessions) {
+      if (!(newest.get(s.sessionId)?.fileMtime >= s.fileMtime)) newest.set(s.sessionId, s);
       if (!s.customTitle) continue;
       const before = storedName(s.sessionId);
       typedTitles.set(s.sessionId, { title: titleToStore(s, getCachedSession(s.sessionId), before), before });
@@ -656,7 +676,7 @@ function* writeRows(results) {
         const typed = typedTitles.get(sessionId);
         if (typed?.title && typed.before === storedName(sessionId)) setName(sessionId, typed.title);
       }
-      upsertCachedSessions(some);
+      upsertCachedSessions(some.filter((s) => newest.get(s.sessionId) === s));
       yield;
     }
     for (const sessionId of unread) {

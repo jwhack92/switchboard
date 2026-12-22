@@ -78,3 +78,35 @@ test('a session on screen stays there when the scan cannot read its transcript, 
   fs.utimesSync(file, atime, mtime);
   assert.deepEqual(h.list(), { '/p': ['s1', 's2'] }, 'read again, though its time is the old one');
 });
+
+test('a session with a copy in two folders stays when one of them goes', async (t) => {
+  for (const whole of [false, true]) {
+    const h = projectsFolder(t);
+    h.session('A', 's1', '/a');
+    h.session('B', 's1', '/b');
+    h.session('B', 'other', '/b');
+    await h.scan();
+    assert.deepEqual(h.list(), { '/a': [], '/b': ['other', 's1'] }, 'listed once, where it went on last');
+    if (whole) fs.rmSync(path.join(h.root, 'B'), { recursive: true });
+    else fs.rmSync(h.file('B', 's1'));
+    h.cache.refreshFolder('B', whole ? null : new Set(['s1']));
+    const { projects } = h.cache.buildProjectLists();
+    assert.deepEqual(projects.filter((p) => p.sessions.some((s) => s.sessionId === 's1')).map((p) => p.projectPath), ['/a']);
+    assert.equal(h.db.search.get('s1')?.folder, 'A');
+  }
+});
+
+test('of two copies of a session the one that was written on last is listed, whichever is read last', async (t) => {
+  const h = projectsFolder(t);
+  // The folder with the older copy takes longer, so it is stored after the other one.
+  for (let i = 0; i < 60; i++) h.session('A', 'a' + i, '/a');
+  h.session('A', 's1', '/a');
+  h.session('B', 's1', '/b');
+  h.append('B', 's1', { type: 'user', cwd: '/b', message: { content: 'more' } });
+  await h.scan();
+  assert.deepEqual([h.db.rows.get('s1').folder, h.db.rows.get('s1').messageCount], ['B', 3]);
+  h.session('A', 'new', '/a');
+  h.cache.reconcileCacheFromFilesystem({ recheck: true });
+  assert.equal(h.db.rows.has('new'), true);
+  assert.equal(h.db.rows.get('s1').folder, 'B', 'a check of the other folder does not bring the old copy back');
+});
