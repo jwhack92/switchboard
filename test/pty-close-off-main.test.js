@@ -19,6 +19,11 @@ const { createLateStart } = require('../late-start');
 const { shellArgs, findGitBash } = require('../shell-profiles');
 
 const onWindows = { skip: process.platform !== 'win32' && 'Windows only', timeout: 90000 };
+// Windows tells the programs of one console one after the other. In build 26300 the one next to a deaf
+// program gets no notice at all, with and without this file's subject. In 19045 it does. Others: not known.
+const build = Number(require('os').release().split('.')[2]);
+const tellsAll = process.platform === 'win32' && build >= 26300
+  ? { ...onWindows, skip: `Windows build ${build} does not tell the program next to a deaf one` } : onWindows;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A terminal that a failed test leaves would hold this process for good.
 test.after(() => { setTimeout(() => process.exit(), 5000).unref(); });
@@ -123,7 +128,7 @@ test('a program has its notice, its time and its own exit code, and what it stil
   assert.deepEqual(s.threads, ['pty-connect.js', 'pty-close.js']);
 });
 
-test('a deaf program next to it in the console does not cost a program its notice', onWindows, async (t) => {
+test('a deaf program next to it in the console does not cost a program its notice', tellsAll, async (t) => {
   // Windows tells the programs of one console one after the other, the newest first.
   const s = setUp(t);
   const told = path.join(s.dir, 'told.txt');
@@ -135,7 +140,7 @@ test('a deaf program next to it in the console does not cost a program its notic
   assert.deepEqual(run.exits, [5]);
 });
 
-test('a quit: a program that has its notice only after two deaf ones in its console is not cut short', onWindows, async (t) => {
+test('a quit: a program that has its notice only after two deaf ones in its console is not cut short', tellsAll, async (t) => {
   const s = setUp(t);
   const file = path.join(s.dir, 'told.txt');
   const deaf = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(DEAF)}], { stdio: 'inherit' });`;
