@@ -55,9 +55,9 @@ function list() {
 
 const SPEECH_HELPER = 'speech-summary-warm'; // speech-ipc.js: it words the spoken summaries, and is nobody's work
 
-/** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. */
-function running() {
-  return list().filter((run) => run.tag !== SPEECH_HELPER && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
+/** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. mine: not those of another Switchboard. */
+function running({ mine = false } = {}) {
+  return list().filter((run) => (!mine || run.app === process.pid) && run.tag !== SPEECH_HELPER && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
 }
 
 /**
@@ -78,17 +78,14 @@ function register(rec) {
     armId: rec.armId || null,
     app: process.pid,              // the Switchboard that started it
   };
-  const next = list().filter(r => r.pid !== entry.pid);
-  next.push(entry);
-  _store.writeJsonAtomic(_store.paths().children, next); // throws on failure
+  _store.changeList(_store.paths().children, (all) => [...all.filter(r => r.pid !== entry.pid), entry]); // throws on failure
   _store.appendEvent('CHILD_REGISTERED', entry);
   return entry;
 }
 
 function unregister(pid) {
-  const next = list().filter(r => r.pid !== pid);
   try {
-    _store.writeJsonAtomic(_store.paths().children, next);
+    _store.changeList(_store.paths().children, (all) => all.filter(r => r.pid !== pid));
   } catch (err) {
     // Failing to forget a dead child is not dangerous — the identity check will
     // drop it on the next reap. Failing to *record* one is; that still throws.

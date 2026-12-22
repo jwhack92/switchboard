@@ -16,7 +16,8 @@ function askBeforeQuit({
 }) {
   const look = createQuitWork({
     sessions, signals, tasks, titleOf, log, sampler,
-    runs: () => custody.running().map((run) => run.label),
+    // Those of a second Switchboard go on after this quit.
+    runs: () => custody.running({ mine: true }).map((run) => run.label),
   });
   const question = createQuitQuestion({
     app, ipcMain, registry, log, look, ending, openSession, platform,
