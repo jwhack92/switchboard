@@ -738,6 +738,12 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         summary: '',
       };
       sessionMap.set(sessionId, session);
+      // Without a transcript yet, only the window it comes from has a row for
+      // it (as in openRestoredSession). loadProjects drops this one when there is one.
+      if (meta && !meta.exited && session.type !== 'terminal') {
+        session.summary = 'New session';
+        pendingSessions.set(sessionId, { session, projectPath: session.projectPath, folder: encodeProjectPath(session.projectPath) });
+      }
     }
 
     // A window that has just reloaded can be opening this one already, as its
@@ -766,6 +772,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // because this recurses, and a re-key chain should never be long.
       if (result && result.rekeyedTo && result.rekeyedTo !== sessionId && depth < 3) {
         releaseSessionView(sessionId);
+        pendingSessions.delete(sessionId); // nothing runs under that id any more
         await adoptSession({ sessionId: result.rekeyedTo, projectPath, isPlainTerminal }, depth + 1);
         return;
       }
@@ -775,6 +782,8 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // the entry away, or the entry has a banner with the exit code. Either
       // way the history goes into a new one, with that banner behind it.
       if (result && result.exited) {
+        const pending = pendingSessions.get(sessionId);
+        if (pending) pending.exited = true; // its row must not go on saying that it runs
         showAdoptedCorpse(sessionId, {
           history: result.history,
           projectPath: session.projectPath,

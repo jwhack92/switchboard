@@ -136,6 +136,24 @@ test('while rate limited, no further requests are made', async () => {
   assert.equal(v.reason, 'http_429');
 });
 
+// ---------------------------------------------------------------- the clock is set back
+
+test('a clock that is set back does not make an old reading a fresh one', async () => {
+  const h = harness({ responses: makeResponse(), t0: 10_000_000 });
+  await usage.read();
+  h.now -= 3_600_000;
+  assert.equal(usage.isActionable(usage.lastKnown()), false);
+  assert.equal((await usage.read()).fromCache, false);
+  assert.equal(h.calls, 2);
+});
+
+test('a clock that is set back does not make a rate limit longer', async () => {
+  const h = harness({ responses: [makeResponse({ status: 429 }), makeResponse()], t0: 10_000_000 });
+  await usage.read();
+  h.now -= 3_600_000;
+  assert.equal((await usage.read()).kind, 'ok');
+});
+
 // ---------------------------------------------------------------- blocked
 
 test('a bucket at or over 100 is blocked', async () => {
