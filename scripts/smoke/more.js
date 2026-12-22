@@ -14,6 +14,7 @@ const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, t
 const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
+const { checkAnswers } = require('./answers');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -791,6 +792,10 @@ async function runChecks(run, out, results) {
     await second.typeLine('rest');
     await picture(second);
   });
+
+  await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
+    page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
+  }));
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
