@@ -23,13 +23,6 @@
     return parts.length ? `Left out: ${parts.join('; ')}.` : '';
   }
 
-  /** The paths in several answers of the search. A long note is several rows: "path", "path\u001f1", ... */
-  function hitIds(answers) {
-    const ids = new Set();
-    for (const answer of answers) for (const id of answer?.ids || []) ids.add(id.split('\u001f')[0]);
-    return ids;
-  }
-
   function folderWords({ state, error, leftOut, files }) {
     if (state === 'loading') return 'This folder is being read.';
     if (state === 'missing') return 'This folder was not found.';
@@ -114,7 +107,7 @@
     return found;
   }
 
-  const api = { noteSections, hitIds, leftOutText, plural };
+  const api = { noteSections, leftOutText, plural };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NoteList = api;
 })(typeof window !== 'undefined' ? window : globalThis);

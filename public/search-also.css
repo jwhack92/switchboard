@@ -1,0 +1,26 @@
+/* What a search finds of the other kind (search-also.js): notes in the
+   Sessions tab, sessions in the Memory tab. */
+#search-also { margin: 0 16px 10px; padding: 4px 0; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; background: rgba(255,255,255,0.03); }
+#search-also[hidden] { display: none; }
+#search-also button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  color: #d3d3de;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#search-also button:hover { background: rgba(255,255,255,0.06); }
+#search-also button:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 6px; }
+#search-also .search-also-all { font-size: 11px; color: #8ccbff; }
+#search-also .search-also-row { display: block; }
+.search-also-where { margin-left: 8px; font-size: 11px; color: #a9a9b8; }

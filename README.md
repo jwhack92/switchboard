@@ -82,7 +82,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Memory** — The **Agent Files** tab: view and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per project.
-- **Knowledge** — The **Agent Files** tab also shows your own folders of `.md` files, chosen in **Global Settings**, and the last handoffs. Both are read only. The search box covers them too, and an open note shows which notes link to it. **Graph** draws the notes and their links as a picture, or as a list.
+- **Knowledge** — The **Agent Files** tab also shows your own folders of `.md` files, chosen in **Global Settings**, and the last handoffs. Both are read only. An open note shows which notes link to it. The search box finds sessions and notes together: what matches of the other kind stands above the list. **Graph** draws the notes and their links as a picture, or as a list.
 - **Activity** — The **Stats** tab shows a heatmap of your activity and your usage limits.
 - **Tokens** — The second page of **Stats** counts tokens per project and day, per model and per session. Click a session to see how its context grew.
 

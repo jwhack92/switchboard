@@ -444,6 +444,14 @@ async function runChecks(run, out, results) {
     await page.waitFor('the terminals', shown('#terminal-area'));
   });
 
+  await check('the search box finds notes beside the sessions', async () => {
+    await page.fill('#search-input', 'pier', 'the search box');
+    await page.waitFor('the notes', 'document.getElementById("search-also").textContent.startsWith("2 notes match too")');
+    await picture();
+    await page.click('#search-clear', 'Clear search');
+    await page.waitFor('them to go', 'document.getElementById("search-also").hidden');
+  });
+
   await check('the Projects tab opens a project and closes', async () => {
     const made = await page.eval('window.api.createProject({ name: "Smoke harbor" })');
     if (made.error) throw new Error(made.error);

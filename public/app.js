@@ -1114,6 +1114,7 @@ function forgetSearch() {
   searchReading = false;
   setSearchPassages();
   showSearchStatus('');
+  hideSearchAlso();
 }
 
 function clearSearch() {
@@ -1153,9 +1154,11 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    // The notes are of three types, and draw their own list (plans-memory-view.js).
-    if (tab === 'memory') { await searchMemories(query, searchTitlesOnly, () => mine === searchVersion); return; }
-    answer = await window.api.search(type, query, searchTitlesOnly);
+    // The notes draw their own list (plans-memory-view.js).
+    const asked = tab === 'memory' ? searchMemories(query, searchTitlesOnly, () => mine === searchVersion) : window.api.search(type, query, searchTitlesOnly);
+    searchAlso(tab, query, searchTitlesOnly);   // asked for second, shown when it is there
+    answer = await asked;
+    if (tab === 'memory') return;
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1992,7 +1995,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions...';
+      searchInput.placeholder = 'Search sessions and notes...';
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2040,7 +2043,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files...';
+      searchInput.placeholder = 'Search notes and sessions...';
       memoryContent.style.display = '';
       loadMemories();
     }

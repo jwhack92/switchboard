@@ -175,8 +175,7 @@ function renderMemories() {
 async function searchMemories(query, titlesOnly, isCurrent) {
   const search = { query, ids: new Set(), open: new Map() };
   try {
-    const answers = await Promise.all(['memory', 'kb', 'handoff'].map((type) => window.api.search(type, query, titlesOnly)));
-    search.ids = window.NoteList.hitIds(answers);
+    search.ids = new Set((await window.api.searchNotes(query, titlesOnly)).ids);
   } catch { search.failed = true; }
   if (!isCurrent()) return;
   memorySearch = search;

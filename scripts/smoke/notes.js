@@ -256,6 +256,27 @@ async function runChecks(run, files, out) {
     await page.waitFor('the whole list', '!!document.querySelector(".note-list-title")');
   });
 
+  await check('one search finds notes and sessions, and leads from one tab to the other', async () => {
+    const also = 'document.getElementById("search-also")';
+    await page.click('.sidebar-tab[data-tab="sessions"]');
+    await page.eval('searchInput.focus()');
+    for (const ch of 'tide') await page.key(ch, { code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), text: ch });
+    await page.waitFor('both kinds', `!${also}.hidden && /notes match too/.test(${also}.textContent) && document.getElementById('search-status').textContent.includes('found')`);
+    await page.screenshot(path.join(out, 'notes-search-sessions.png'));
+    for (let i = 0; i < 6 && !await page.eval('document.activeElement.className === "search-also-row"'); i++) await press('Tab');
+    const name = await page.eval('document.activeElement.firstChild.textContent');
+    await page.enter();
+    await title(name);
+    if (await page.eval('activeTab !== "sessions" || searchInput.value !== "tide"')) throw new Error('the search is gone');
+    await page.click('.search-also-all');
+    await page.waitFor('the Memory tab with the same words', `activeTab === 'memory' && searchInput.value === 'tide' && !!document.querySelector('.memory-source-badge') && /sessions? match(es)? too/.test(${also}.textContent)`);
+    await page.click('.search-also-row');
+    await page.waitFor('the messages of the session', '!!jsonlViewer.offsetParent');
+    if (await page.eval('openSessions.size')) throw new Error('a session was started');
+    await page.click('#search-clear');
+    await page.waitFor('nothing of it to be left', `${also}.hidden`);
+  });
+
   await check('a file that changes on disk is read again', async () => {
     await page.eval(`document.querySelector(${JSON.stringify(row(files.index))}).click()`);
     await title('The harbor book');

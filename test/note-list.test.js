@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
-const { noteSections, hitIds, leftOutText } = require('../public/note-list');
+const { noteSections, leftOutText } = require('../public/note-list');
 
 const file = (name, more) => ({ path: '/kb/' + name, rel: name, title: name, modified: '2026-01-01T00:00:00.000Z', ...more });
 const kb = (files, more) => ({ path: '/kb', name: 'kb', state: 'ok', error: '', leftOut: { more: false, large: 0, links: 0, unread: 0 }, files, ...more });
@@ -87,8 +87,4 @@ test('the groups that another window opened are kept when this one opens another
   two.keepMemoryGroup('b', false);
   one.keepMemoryGroup('a', false);
   assert.deepEqual(JSON.parse(store.get('memoryGroups')), [['b', false], ['a', false]]);
-});
-
-test('hits: a long note is several rows and one hit', () => {
-  assert.deepEqual([...hitIds([{ ids: ['/a.md'] }, { ids: ['/b.md\u001f2', '/b.md'] }, null])], ['/a.md', '/b.md']);
 });

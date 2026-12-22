@@ -12,11 +12,13 @@ const os = require('os');
 const path = require('path');
 const { createLinkIndex, slices } = require('./link-index');
 const { createKnowledgeIndex } = require('./knowledge-index');
+const { wordsOf } = require('./search-text');
 
 const KNOWLEDGE_FOLDERS = 'knowledgeFolders'; // the row in the settings: a list of paths
 const MOST_LINKS = 5000;
 const MOST_CHOICES = 20;
 const MOST_BACKLINKS = 200;
+const FIRST_HITS = 3;
 
 const spelling = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir));
 
@@ -24,9 +26,10 @@ const spelling = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLo
  * claudeDir                    ~/.claude
  * projectName(slug)            the name of the project behind a folder of ~/.claude/projects
  * entryIds, deleteRows, writeRows   the search index (db.js)
+ * findRows(type, words, { titleOnly })  its ids that match, the best first
  * Answers the index, for main.js to hand it the memory files and to close it.
  */
-function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows }) {
+function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows, findRows }) {
   function folders() {
     const stored = getSetting(KNOWLEDGE_FOLDERS);
     return Array.isArray(stored) ? stored.filter((dir) => typeof dir === 'string' && path.isAbsolute(dir)) : [];
@@ -58,6 +61,24 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
     return knowledge.list();
   });
   ipcMain.handle('read-note', (_event, file) => knowledge.read(file));
+
+  // { ids, count, top, reading }: the paths of the notes that match, and what the first of each source are.
+  ipcMain.handle('search-notes', async (_event, query, titleOnly) => {
+    const words = typeof query === 'string' ? wordsOf(query) : [];
+    const ids = new Set();
+    const first = [];
+    for (const type of words.length ? ['memory', 'kb', 'handoff'] : []) {
+      await new Promise(setImmediate); // each question holds the main thread
+      const own = new Set();
+      // A long note is several rows: "path", "path\u001f1", ... What was removed a moment ago can still have rows.
+      for (const id of findRows(type, words, { titleOnly: !!titleOnly })) own.add(id.split('\u001f')[0]);
+      const found = [...own].map((file) => links.get(file)).filter((note) => note?.kind === type);
+      for (const note of found) ids.add(note.path);
+      found.slice(0, FIRST_HITS).forEach((note, i) => first.push([i, note]));
+    }
+    const top = first.sort((a, b) => a[0] - b[0]).slice(0, FIRST_HITS).map(([, note]) => note);
+    return { ids: [...ids], count: ids.size, top, reading: knowledge.isReading() };
+  });
 
   // known: false until the file was read once. While `reading`, a link without a target may still get one.
   ipcMain.handle('note-links', async (_event, file, keys) => {

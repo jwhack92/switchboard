@@ -54,7 +54,7 @@ function boot() {
       const { ids } = await globals.window.api.search('memory', query);
       if (isCurrent()) shown.memory = ids;
     },
-    loadStats: nothing, hideAllViewers: nothing, showNoteGraphButton: nothing, loadProjects: async () => {},
+    loadStats: nothing, hideAllViewers: nothing, showNoteGraphButton: nothing, searchAlso: nothing, hideSearchAlso: nothing, loadProjects: async () => {},
     gridViewActive: false, activeSessionId: null, openSessions: new Map(), projectReload: { pending: () => false },
   };
   for (const name of ['sidebarContent', 'projectsContent', 'plansContent', 'statsContent', 'memoryContent', 'sessionFilters',

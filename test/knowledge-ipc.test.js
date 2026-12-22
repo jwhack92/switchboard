@@ -14,7 +14,7 @@ function setup(t, { stored = [], pick = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-kipc-'));
   t.after(() => { h.knowledge.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const channels = {};
-  const h = {
+  const h = { asked: [], hits: {},
     root, settings: new Map([[KNOWLEDGE_FOLDERS, stored]]), sent: [], pick, rows: [],
     at: (...parts) => path.join(root, ...parts),
     ask: (channel, ...args) => channels[channel]({ sender: 1 }, ...args),
@@ -29,6 +29,7 @@ function setup(t, { stored = [], pick = null } = {}) {
     getSetting: (key) => h.settings.get(key) ?? null,
     setSetting: (key, value) => h.settings.set(key, value),
     entryIds: () => [], deleteRows() {}, writeRows: (rows) => h.rows.push(...rows),
+    findRows: (type, words, options) => { h.asked.push([type, words, options]); return h.hits[type] || []; },
   });
   fs.mkdirSync(h.at('notes'));
   fs.writeFileSync(h.at('notes', 'a.md'), '# A\n[[b]] [[none]]');
@@ -81,6 +82,21 @@ test('note-links: targets for the links asked for, and what links here', async (
   assert.deepEqual((await h.ask('note-links', null, 'x')).links, []);
   assert.equal((await h.ask('read-note', a)).content, '# A\n[[b]] [[none]]');
   assert.equal((await h.ask('read-note', h.at('notes', '..', 'x.md'))).ok, false);
+});
+
+test('search-notes: each note once, only what is listed, the first of every source', async (t) => {
+  const h = setup(t);
+  h.pick = h.at('notes');
+  await h.ask('add-knowledge-folder');
+  await h.knowledge.settled();
+  const [a, b] = [h.at('notes', 'a.md'), h.at('notes', 'b.md')];
+  h.knowledge.memoryRows([{ id: '/m.md', title: 'app m.md', body: 'x' }]);
+  h.hits = { memory: ['/m.md', '/hidden.md'], kb: [`${b}\u001f1`, b, a, '/gone.md'] };
+  const found = await h.ask('search-notes', 'Red boat', 1);
+  assert.deepEqual(h.asked, ['memory', 'kb', 'handoff'].map((type) => [type, ['red', 'boat'], { titleOnly: true }]));
+  assert.deepEqual([found.ids, found.count, found.top.map((n) => n.path), found.reading], [['/m.md', b, a], 3, ['/m.md', b, a], false]);
+  for (const odd of ['', '  ', null, 5]) assert.equal((await h.ask('search-notes', odd)).count, 0);
+  assert.equal(h.asked.length, 3);
 });
 
 test('notes-graph: the notes and links for the picture, and whether more are being read', async (t) => {

@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('api', {
   // onNotesChanged tells what comes of it. A folder is only ever chosen in main's own picker.
   getNotes: (fresh) => ipcRenderer.invoke('get-notes', fresh),
   readNote: (filePath) => ipcRenderer.invoke('read-note', filePath),
+  searchNotes: (query, titlesOnly) => ipcRenderer.invoke('search-notes', query, titlesOnly),
   getNoteLinks: (filePath, keys) => ipcRenderer.invoke('note-links', filePath, keys),
   getNotesGraph: () => ipcRenderer.invoke('notes-graph'),
   getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),

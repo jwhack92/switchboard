@@ -1799,6 +1799,7 @@ const knowledge = registerKnowledgeIpc({
   claudeDir: CLAUDE_DIR,
   projectName: (slug) => (getFolderMeta(slug)?.projectPath || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || folderToShortPath(slug),
   entryIds: dbModule.searchEntryIds,
+  findRows: searchByType,
   deleteRows: dbModule.deleteSearchEntries,
   writeRows: upsertSearchEntries,
 });

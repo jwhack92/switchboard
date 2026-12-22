@@ -90,7 +90,7 @@ function element() {
 
 /** The block of app.js, with the answers and the timers in the test's hands. */
 function searchPage(globals = {}) {
-  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [], notes = {};
+  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [], notes = {}, also = [];
   let nextTimer = 1;
   const page = load(cut('public/app.js', '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---'), {
     file: 'public/app.js',
@@ -105,6 +105,7 @@ function searchPage(globals = {}) {
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
+      searchAlso: (...args) => also.push(args), hideSearchAlso: () => also.push(null),
       searchStatusText, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
@@ -119,7 +120,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, passages, notes, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, notes, also, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -198,6 +199,9 @@ test('plans are found by their own type, and counted; the notes are asked by the
   files.type('ab');
   assert.equal(files.notes.isCurrent(), false);
   assert.equal(files.asked.length, 0);
+  assert.deepEqual(files.also, [['memory', 'a', false]], 'the other kind is asked for beside it');
+  files.page.clearSearch();
+  assert.equal(files.also.at(-1), null);
 });
 
 test('titles only: a folder is found when its name holds every word', async () => {
