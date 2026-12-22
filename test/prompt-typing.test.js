@@ -35,7 +35,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
     handoffScreenRead: (id) => page.openSessions.get(id)?.screen || null,
     typingGate,
     catchUpTerminal: (id) => { page.flushed?.(id); return !page.waiting.has(id); },
-    window: { PromptScreen, PromptText, api: { sendInput: (id, data) => { page.sent.push([id, data]); onInput?.(page, id, data); } } },
+    window: { PromptScreen, PromptText, TypingTurn: require('../test-support/free-turn').TypingTurn, api: { sendInput: (id, data) => { page.sent.push([id, data]); onInput?.(page, id, data); } } },
   };
   vm.runInNewContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
   page.typing = ctx.window.PromptTyping;
