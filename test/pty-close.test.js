@@ -191,6 +191,7 @@ test('node-pty shape (installed): the private names the fast path rests on are t
   const killText = agent.slice(killStart, agent.indexOf('WindowsPtyAgent.prototype.', killStart + 1));
   assert.ok(killText.includes('this._getConsoleProcessList().then('));
   assert.ok(agent.includes('this._exitCode = exitCode;'));
+  assert.ok(agent.includes('this._outSocket = new net_1.Socket();'), 'the pipe that pty-quit.js closes at the exit');
   const terminal = fs.readFileSync(path.join(root, 'lib', 'windowsTerminal.js'), 'utf8');
   const termKillStart = terminal.indexOf('WindowsTerminal.prototype.kill = ');
   assert.ok(termKillStart >= 0);

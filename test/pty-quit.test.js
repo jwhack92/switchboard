@@ -198,3 +198,27 @@ test('a terminal is let go when its program has ended, however it ended', () => 
   for (const end of ends) end({ exitCode: 0 });
   assert.deepEqual(freed, [byItself, closed]);
 });
+
+test('the exit of the app closes the pipe of every terminal, also of one that has just ended', () => {
+  const { EventEmitter } = require('node:events');
+  const pipes = [];
+  const keeper = createPtyKeeper({
+    pty: { spawn() {
+      const pipe = Object.assign(new EventEmitter(), { closed: 0, destroy() { this.closed++; } });
+      pipes.push(pipe);
+      return { pid: 1, _agent: { _outSocket: pipe }, kill() {}, onExit(fn) { pipe.ended = fn; } };
+    } },
+    closePty() {}, log: { warn() {} },
+  });
+  for (let i = 0; i < 3; i++) keeper.spawn('claude', [], {});
+  pipes[1].ended({ exitCode: 0 }); // its text can still be on the way
+  pipes[2].emit('close');          // node-pty has closed it
+  keeper.letGo();
+  assert.deepEqual(pipes.map((pipe) => pipe.closed), [1, 1, 0]);
+});
+
+test('a terminal without such a pipe (not on Windows) is left alone at the exit', () => {
+  const s = setup();
+  s.keeper.spawn('claude', [], {});
+  s.keeper.letGo();
+});

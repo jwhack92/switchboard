@@ -4012,6 +4012,7 @@ app.on('before-quit', (event) => {
 
 // The exit after this event waits for every terminal's program.
 app.on('quit', () => pty.endLeft());
+process.on('exit', () => pty.letGo());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
