@@ -767,8 +767,8 @@ class ViewerPanel {
       } else {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
-        // anyone clicking anything. renderMarkdownSafe: markdown-sanitize.js.
-        this.previewEl.innerHTML = renderMarkdownSafe(text);
+        // anyone clicking anything. renderMarkdownDocument: front-matter.js.
+        this.previewEl.innerHTML = renderMarkdownDocument(text);
       }
     }
   }
