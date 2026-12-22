@@ -520,7 +520,7 @@ async function runChecks(run, out, results) {
 
   for (const [name, body] of smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
 
-  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, page, picture }));
+  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;
