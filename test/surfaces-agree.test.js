@@ -43,7 +43,9 @@ function rig() {
     file: 'the pages',
     globals: {
       window: { sessionAlerts: { finished: (id) => { if (!S.isSetAside(page.all.get(id), h.T)) h.told.push('finished'); }, seen() {}, question() {} }, api: { onSessionSignals: (run) => heard.push(run) } },
-      document: { hasFocus: () => false, querySelector: () => null }, SessionState: S, Date: { now: () => h.T },
+      document: { hasFocus: () => false, querySelector: () => null },
+      SessionState: { ...S, callsUser: (one) => S.callsUser(one, h.T), isSetAside: (one) => S.isSetAside(one, h.T) }, // the clock of the test, not the real one
+      Date: { now: () => h.T },
       activePtyIds: new Set(['a']), isSessionRunning: (id) => h.map.has(id), isQuickSwitchRunning: (id) => h.map.has(id),
       openSessions: new Map(), activeSessionId: null, sessionMap: new Map(), speechNameFor: (id) => id,
       setTimeout: setTimer, clearTimeout: clearTimer, refreshSidebar() {},
