@@ -158,8 +158,8 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
       wrong.push(...found);
       return rest;
     },
-    /** The sessions whose list has to be asked for. */
-    asked: () => [...new Set(nexts.filter(({ added, deleted }) => added && !deleted).map(({ id }) => id))],
+    /** The sessions whose list has to be asked for. Also for one that was deleted: Undo brings it back. */
+    asked: () => [...new Set(nexts.filter(({ added }) => added).map(({ id }) => id))],
     look(looks, waiting = null) {
       const live = running(run).filter(({ pid, sessionId, isStats }) => sessionId && !isStats && !isStopped(pid, sessionId));
       return [...wrong, ...files(), ...judgePrograms(live, looks), ...judgeNexts(nexts, waiting, messages), ...judgeStarts(starts, programs().map(({ args }) => args.at(-1)), Date.now())];

@@ -220,6 +220,9 @@ test('a file is somewhere in the projects or in the bin, also under another name
   watch.promised.next('again', 's1');
   watch.take('s1', paste + paste);
   assert.deepEqual(found(), [], 'put on the list twice');
+  watch.promised.added('again');
+  watch.promised.deleted('again');
+  assert.deepEqual(watch.asked(), ['s1'], 'Undo can bring it back');
   fs.unlinkSync(path.join(run.harbor, 'b.md'));
   fs.unlinkSync(path.join(run.trash, '0-empty.md'));
   fs.unlinkSync(path.join(run.trash, '1-s1.jsonl'));
