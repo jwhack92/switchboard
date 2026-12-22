@@ -489,6 +489,7 @@ test('the line at the top: what is only here, and never "nothing" when something
   assert.equal(line_([ANSWER, { error: 'gone' }])[0], 'unknown');
   assert.equal(line_([{ ...ANSWER, problems: ['x'] }])[0], 'unknown');
   assert.match(line_([{ ...ANSWER, files: [{}] }], { shares: 1 })[1], /, and maybe more$/);
+  for (const folderState of ['gone', 'silent', 'share', 'unknown']) assert.equal(line_([], { folderState })[0], 'unknown', folderState);
 });
 
 test('how long it worked, with the days when there are two', () => {
