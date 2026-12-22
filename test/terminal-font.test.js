@@ -199,3 +199,27 @@ test('the settings panel saves an edited font and leaves an unedited one out', a
   assert.equal(edited.merged.terminalFontSize, 32);
   assert.equal(edited.merged.terminalFontFamily, '', 'emptied means back to the built-in list');
 });
+
+test('a change of the terminal theme reaches every window, and the task logs too', () => {
+  const sent = [];
+  let merge = null;
+  load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), { file: 'main.js', globals: {
+    ipcMain: { handle: (_name, cb) => { merge = cb; } },
+    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) },
+  } });
+  merge(null, 'global', { terminalTheme: 'nord' });
+  assert.deepEqual(sent, [['terminal-theme-changed', 'nord']]);
+
+  const entry = () => ({ terminal: { options: {} }, element: { style: {} } });
+  const session = entry(), log = entry();
+  const window = {};
+  load(cut('public/app.js', 'window._applyTerminalTheme = ', '// Terminal themes, utils'), { file: 'public/app.js', globals: {
+    window, currentThemeName: '', TERMINAL_THEME: null, getTerminalTheme: () => ({ background: '#123456' }),
+    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]),
+  } });
+  window._applyTerminalTheme('nord');
+  for (const { terminal, element } of [session, log]) {
+    assert.equal(terminal.options.theme.background, '#123456');
+    assert.equal(element.style.backgroundColor, '#123456');
+  }
+});

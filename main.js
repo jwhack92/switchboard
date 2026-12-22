@@ -1866,6 +1866,7 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
+  if (key === 'global' && 'terminalTheme' in patch) registry.broadcast('terminal-theme-changed', value.terminalTheme);
   return { ok: true, value };
 });
 

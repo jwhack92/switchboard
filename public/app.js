@@ -145,7 +145,7 @@ window._setSessionMaxAge = (v) => { sessionMaxAgeDays = v; };
 window._applyTerminalTheme = (themeName) => {
   currentThemeName = themeName;
   TERMINAL_THEME = getTerminalTheme();
-  for (const [, entry] of openSessions) {
+  for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
     entry.terminal.options.theme = TERMINAL_THEME;
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
@@ -2140,6 +2140,7 @@ terminalsEl.addEventListener('wheel', (e) => {
   if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
 }, { capture: true, passive: false });
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
+window.api.onTerminalThemeChanged?.(name => window._applyTerminalTheme(name));
 
 // Warm up xterm.js renderer so first terminal open is fast
 setTimeout(() => {
