@@ -58,3 +58,24 @@ test('a folder that was there before is never taken away', async (t) => {
   assert.match((await projects.createProject({ name: 'Harbor' })).error, /already exists/);
   assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
 });
+
+test('a worktree deleted outside the app can be attached again, by its project and by a new one of that name', needsGit, async (t) => {
+  const { dir, make } = setUp(t);
+  const repo = path.join(dir, 'app');
+  fs.mkdirSync(repo);
+  for (const args of [['init', '-q'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init']]) {
+    assert.equal(spawnSync('git', args, { cwd: repo }).status, 0);
+  }
+  const spec = { name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] };
+  const first = await make(spec);
+  const checkout = first.folders[0].path;
+  fs.rmSync(checkout, { recursive: true });
+  assert.equal((await projects.detachFolder(first.id, checkout, { removeWorktree: true })).error, undefined);
+  assert.equal((await projects.attachFolder(first.id, { path: repo, mode: 'worktree' })).error, undefined);
+
+  projects.deleteProject(first.id);
+  fs.rmSync(first.root, { recursive: true });
+  const { errors, project } = await projects.createProject(spec);
+  assert.deepEqual(errors, []);
+  assert.equal(fs.existsSync(path.join(project.folders[0].path, '.git')), true);
+});

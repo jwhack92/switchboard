@@ -951,7 +951,16 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
 
   try {
     fs.mkdirSync(path.join(project.root, REPOS_DIR), { recursive: true });
-    await git.worktreeAdd(source, target, branch);
+    try {
+      await git.worktreeAdd(source, target, branch);
+    } catch (err) {
+      // The checkout was deleted by hand, alone or with an earlier project of
+      // this name, and the repository still has it on its list. Only the entry
+      // goes: there is no folder at `target` (asked above).
+      if (!/already registered worktree/.test(err.message)) throw err;
+      await git.worktreeRemove(source, target);
+      await git.worktreeAdd(source, target, branch);
+    }
   } catch (err) {
     return { error: `git worktree add failed: ${err.message}` };
   }
