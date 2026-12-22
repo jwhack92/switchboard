@@ -57,6 +57,23 @@ test('the rows: a live one is marked, one that is gone or whose number another p
   assert.ok(h.signals.every((s) => s === 0), 'no process is ever ended');
 });
 
+test('a row in the background also says that it works or asks', async (t) => {
+  const bg = (pid, id, status, more) => file(pid, id, { kind: 'bg', status, ...more });
+  const h = setup(t, {
+    files: [bg(10, 'busy', 'busy'), bg(11, 'asks', 'waiting', { waitingFor: 'permission prompt' }), bg(12, 'menu', 'waiting', { waitingFor: 'dialog open' }),
+      bg(13, 'rests', 'idle'), bg(14, 'new word', 'constructor'), file(15, 'window', { status: 'busy' }), bg(16, 'both', 'waiting'), file(17, 'both', { status: 'busy' })],
+    processes: Object.fromEntries([10, 11, 12, 13, 14, 15, 16, 17].map((pid) => [pid, NOW])),
+  });
+  const plain = { background: true };
+  assert.deepEqual(await h.look(), {
+    busy: { background: true, state: 'busy' }, asks: { background: true, state: 'waiting' }, menu: plain, rests: plain, 'new word': plain,
+    window: { background: false }, both: { background: true, state: 'waiting' },
+  });
+  h.files[0][1].status = 'idle';
+  assert.deepEqual((await h.look()).busy, plain);
+  assert.deepEqual([h.samples, h.told.length], [1, 2], 'a new status needs no process list');
+});
+
 test('without a process list no row is marked, but a click asks', async (t) => {
   const h = setup(t, { files: [file(10, 'S')], processes: { 10: NOW }, broken: true });
   assert.deepEqual(await h.look(), {});
@@ -130,6 +147,24 @@ test('askClaude: what it prints, or why not', async () => {
 });
 
 // --- The page ---
+
+test('the mark in the row: what it says, and nothing twice for one that is open here', () => {
+  const ctx = load(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-elsewhere.js'), 'utf8'), {
+    file: 'page', globals: {
+      activePtyIds: new Set(['open here']), activeSessionId: null,
+      document: { querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ dataset: {} }) },
+    },
+  });
+  ctx.applySessionsElsewhere({
+    busy: { background: true, state: 'busy' }, asks: { background: true, state: 'waiting' }, rests: { background: true },
+    'open here': { background: true, state: 'waiting' }, window: { background: false },
+  });
+  const said = (id) => { const chip = ctx.buildElsewhereChip(id); return [chip.textContent, chip.dataset.state]; };
+  assert.deepEqual(['busy', 'asks', 'rests', 'open here', 'window', 'none'].map(said), [
+    ['background: works', 'busy'], ['background: asks', 'waiting'], ['background', ''], ['background', ''], ['elsewhere', ''], ['', ''],
+  ]);
+  assert.match(ctx.elsewhereTitle('asks'), /waits for your answer/);
+});
 
 function page(answers, found = null) {
   const calls = [];

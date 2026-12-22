@@ -416,6 +416,15 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
+// "Waiting for you": the open questions, and an answer from any window.
+const sessionAnswer = require('./session-answer').createSessionAnswer({
+  ipcMain, registry, log, findSession: resolveLiveSession, waiting: sessionWaiting,
+  write(session, data) {
+    if (!ptyGuard.write(session, data)) return false;
+    if (!cliStatus.knows(session)) sessionWaiting.typed(session, data); // as for a key in the terminal
+    return true;
+  },
+});
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
 const sessionElsewhere = createSessionElsewhere({
@@ -2913,6 +2922,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // it has opened it: until then the output is held for it (session-handover.js).
     const mark = sessionHandover.note(session, data);
     if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionAnswer.output(session);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -3127,6 +3137,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
   sessionSignals.noteInput(session, liveId, data);
+  session._typedAt = Date.now(); // session-answer.js
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   // The file says at once what a key did. One that answers the first of two questions ends nothing.

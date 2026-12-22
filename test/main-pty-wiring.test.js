@@ -211,6 +211,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
     sessionHandover: createSessionHandover(),
+    sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
     sessionTransitions,
     sessionSignals,

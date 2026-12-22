@@ -23,6 +23,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
+- **Waiting for you** — `Ctrl+Shift+A`, or the count in the status bar, lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. Questions that are long, want text or cannot be read for certain have only **Open**.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all projects or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New Session dialog and the scheduled task dialog offer the same list.
 - **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
@@ -108,6 +109,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 |-----|-----|--------------|-------|
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
+| `Ctrl+Shift+A` | | Open or close **Waiting for you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
@@ -165,8 +167,9 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
+| `Up`, `Down` | same | Previous, next session. `Tab` goes to its choices | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Help, message history, Processes, Git history, Changed files, dragging a session |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

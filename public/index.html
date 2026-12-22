@@ -87,6 +87,7 @@
   <link rel="stylesheet" href="narrow.css">
   <link rel="stylesheet" href="help-view.css">
   <link rel="stylesheet" href="run-command.css">
+  <link rel="stylesheet" href="answer-outside.css">
   <link rel="stylesheet" href="looks.css">
   <link rel="stylesheet" href="forced-colors.css">
 </head>
@@ -213,7 +214,7 @@
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
   </div>
-  <div id="status-bar"><span id="status-bar-info"></span><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
+  <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
@@ -440,6 +441,8 @@
   <!-- After worktree-groups.js, prompt-screen.js and ctx-handoff.js, whose rules they use. -->
   <script src="prompt-text.js"></script>
   <script src="prompt-typing.js"></script>
+  <script src="question-screen.js"></script>
+  <script src="answer-outside.js"></script>
   <script src="command-find.js"></script>
   <script src="run-command.js"></script>
   <script src="session-paste.js"></script>

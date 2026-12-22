@@ -4,11 +4,12 @@
 // another window keeps it. The "needs you" highlight in public/app.js is the
 // other half: it goes as soon as the user looks, this stays until he answers.
 //
-// Two fields of the session record are used:
+// Three fields of the session record are used:
 //   _asked    the texts of the questions since the CLI last worked. The CLI
 //             repeats an open question minutes later, when the time since the idle
 //             title no longer tells it from a finished turn.
 //   _waiting  true while an answer is wanted
+//   _waitingSince  when that began, for the list of session-answer.js
 
 // One key that answers or dismisses a question: Enter, Esc, Ctrl+C or the
 // number of an option. Moving through the options is no answer. A permission
@@ -17,7 +18,7 @@
 const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
 const DISMISS_KEY = /^[\x1b\x03]$/;
 
-function createSessionWaiting({ activeSessions, broadcast }) {
+function createSessionWaiting({ activeSessions, broadcast, now = Date.now }) {
   function ids() {
     const waiting = [];
     for (const [id, session] of activeSessions) if (session._waiting && !session.exited) waiting.push(id);
@@ -38,6 +39,7 @@ function createSessionWaiting({ activeSessions, broadcast }) {
       (session._asked || (session._asked = new Set())).add(notice.text);
       if (session._waiting) return;
       session._waiting = true;
+      session._waitingSince = now();
       broadcast('waiting-sessions', ids());
     },
     /** The CLI works again, so the question is answered. */
