@@ -103,14 +103,14 @@ function addHistoryButton() {
   const controls = document.getElementById('terminal-header-controls');
   if (!controls) return;
   const btn = makeEl('button', 'fp-toolbar-btn header-icon-btn');
-  btn.append(makeEl('span', 'header-btn-label', 'History')); // hidden in a narrow header
-  btn.setAttribute('aria-label', 'History');
+  btn.append(makeEl('span', 'header-btn-label', 'Git history')); // hidden in a narrow header
+  btn.setAttribute('aria-label', 'Git history');
   btn.id = 'terminal-history-btn';
   btn.title = 'Git history of this session\'s folder';
   btn.addEventListener('click', async () => {
     if (activeSessionId) openSessionHistory(activeSessionId);
     // A task's log has the header too, and belongs to no session.
-    else await alertDialog('Open a session first. History shows the repository of its folder.');
+    else await alertDialog('Open a session first. Git history shows the repository of its folder.');
   });
   controls.appendChild(btn);
 }
