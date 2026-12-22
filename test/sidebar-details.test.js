@@ -10,6 +10,7 @@ const path = require('node:path');
 const { load } = require('../test-support/source-cut');
 const D = require('../public/sidebar-details.js');
 const SessionState = require('../public/session-state.js');
+const { samePathKey } = require('../public/worktree-groups.js');
 
 const FILE = 'public/sidebar-details.js';
 const at = (iso) => new Date(iso).toLocaleString();
@@ -271,6 +272,37 @@ test('details: main is asked once for a card, and never for a row the pointer on
   assert.equal(page.card.lines[page.card.lines.indexOf('Branch') + 1], 'main');
   page.details.refresh();
   assert.ok(page.card.lines.includes('Branch'), 'a render keeps the answer');
+});
+
+test('details: the folder it works in is named only when it is another than the one it stands under', () => {
+  const line = (folderNow, projectPath = 'C:\\Work\\App') => new Map(D.detailsLines({ ...session, projectPath }, { st: st({}), worksIn: D.worksInText(folderNow, projectPath, samePathKey) })).get('Works in');
+  assert.equal(line('C:\\Work\\App\\docs'), 'C:\\Work\\App\\docs');
+  assert.deepEqual([line('c:/work/app'), line('/w', null)], [undefined, undefined]);
+  assert.equal(line('/w/App', '/w/app'), '/w/App', 'on Linux these are two');
+});
+
+test('details: the memory is asked for with the card and never again, also for a terminal, which has no transcript', async (t) => {
+  const page = bootCard(t);
+  const asked = [];
+  Object.assign(page.window.api, {
+    sessionMemoryOf: async (id) => { asked.push(`memory ${id}`); return { bytes: 5, processes: 3 }; }, sessionFolderNow: async (id) => { asked.push(`folder ${id}`); return '/elsewhere'; },
+  });
+  Object.assign(page.ctx, { formatProcessMemory: (bytes) => `${bytes} MB`, samePathKey: (p) => p });
+  page.over('a');
+  page.wait(499);
+  assert.deepEqual(asked, []);
+  page.wait(1);
+  await settle();
+  const after = (label) => page.card.lines[page.card.lines.indexOf(label) + 1];
+  assert.deepEqual([after('Memory'), after('Works in')], ['5 MB in 3 processes', '/elsewhere']);
+  page.wait(60000);
+  page.details.refresh();
+  assert.deepEqual(asked, ['memory a', 'folder a']);
+  page.over(null);
+  page.ctx.sessionMap.get('a').type = 'terminal';
+  page.over('a');
+  page.wait(500);
+  assert.deepEqual([asked.length, asked.at(-1), page.answers.place.length], [3, 'memory a', 1]);
 });
 
 test('details: an answer that comes when the card is gone shows nothing, there or on the next card', async (t) => {

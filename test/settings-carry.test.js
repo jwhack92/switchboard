@@ -54,7 +54,7 @@ test('every global setting has a rule or is said to stay, its default fits, and 
 test('every row of the settings that the app writes goes along or is said to stay', () => {
   // name of the constant or the text -> what the dialog says of it; '' for what is no choice of the user
   const ROWS = {
-    appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, global: null,
+    appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, folderColors: null, global: null,
     editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
     nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '',
     sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
@@ -87,7 +87,7 @@ test('what goes into a file comes out of it, and it is the same on the computer 
   const rows = {
     settings: {
       global: { look: 'light', dangerouslySkipPermissions: true, permissionMode: null, windowLayout: [1], hiddenProjects: ['/secret/place'], projectBaseDir: '/home/me', startSetOnStartup: 'set-of-this-computer' },
-      appKeys: { switcher: 'Ctrl+Shift+KeyX', 'new-window': '' }, starredProjects: ['/w/a'], sidebarProjectOrder: { v: 1, order: ['/w/b', '/w/a'] },
+      appKeys: { switcher: 'Ctrl+Shift+KeyX', 'new-window': '' }, starredProjects: ['/w/a'], folderColors: [{ folder: '/w/b', color: 'blue' }], sidebarProjectOrder: { v: 1, order: ['/w/b', '/w/a'] },
       folderGroups: { v: 1, groups: [{ id: 'g', name: 'Apps', folders: ['/w/a', '/w/b'], folded: true }] }, 'project:/w/a': { chrome: true, addDirs: '/w/b, ../lib' },
     },
     prompts: [prompt('Review', 'Look at {branch}\nand say'), prompt('Ship', 'ship it', '/w/a')],
@@ -218,6 +218,19 @@ test('spaces, slashes and line ends are no change, and a folder beside another g
   assert.equal(mac.find((item) => item.id === 'settings:addDirs').there, '/w/a, /w/b, ../lib');
 });
 
+test('the color of a folder comes along, a file from before the colors has none, and one that is not known is named', () => {
+  const rows = { settings: { folderColors: [{ folder: '/h/a', color: 'red' }, { folder: '/h/b', color: 'gray' }] } };
+  const colors = [{ folder: '/w/a', color: 'blue' }, { folder: '/w/b', color: 'gray' }, { folder: '/w/c', color: 'green' }, { folder: '/w/z', color: 'red' }];
+  const { items, same, aside } = compare({ stars: { starred: [], order: [], colors } }, rows, { '/w/a': '/h/a', '/w/b': '/h/b', '/w/c': '/h/c' });
+  assert.deepEqual(items.map((item) => [item.name, item.state, item.here, item.there]), [['Color: a', 'changed', 'Red', 'Blue'], ['Color: c', 'new', '', 'Green']]);
+  assert.deepEqual([same, aside.map((one) => one.name)], [{ stars: 1 }, ['Color: z']]);
+  const old = { ...head, stars: { starred: ['/w/a'], order: [] } };
+  assert.deepEqual(read(old).parts.stars.colors, []);
+  const odd = read({ ...head, stars: { ...old.stars, colors: [{ folder: '/w/a', color: 'mauve' }, { folder: '../x', color: 'red' }] } });
+  assert.deepEqual([odd.parts.stars.colors, odd.unusable.length], [[], 2]);
+  assert.match(refusal({ ...head, stars: { ...old.stars, colors: ['red'] } }), /“Stars/);
+});
+
 test('two prompts of one name are two, and each is compared once', () => {
   const rows = { prompts: [prompt('P', 'one'), { ...prompt('P', 'two'), id: 'second' }] };
   const { items, same } = compare({ prompts: [{ name: 'P', text: 'two' }, { name: 'P', text: 'other' }, { name: 'P', text: 'third' }] }, rows);
@@ -341,7 +354,7 @@ const SEEDED = `
   db.insertSchedule({ id: 's', name: 'S', cwd: a, prompt: 'old', every: 'hour', atMinute: 0, created: made });
   const there = (name) => path.join(dir, 'there', name);
   put({ looks: { look: 'light' }, settings: { chrome: false }, keys: { grid: 'Ctrl+Shift+KeyP' }, prompts: [{ name: 'Q', text: 'new' }, { name: 'N', text: 'n', folder: there('a') }],
-    groups: [{ name: 'Apps', folders: [there('a'), there('b')] }], stars: { starred: [there('b')], order: [there('a'), there('b')] }, folders: [{ folder: there('a'), settings: { permissionMode: 'skip' } }],
+    groups: [{ name: 'Apps', folders: [there('a'), there('b')] }], stars: { starred: [there('b')], order: [there('a'), there('b')], colors: [{ folder: there('a'), color: 'blue' }] }, folders: [{ folder: there('a'), settings: { permissionMode: 'skip' } }],
     schedules: [{ name: 'S', folder: there('a'), prompt: 'new', every: 'hour', atMinute: 0 }, { name: 'In P', folder: there('b'), project: there('b'), prompt: 'x', every: 'day', atHour: 3, options: { claude: { permissionMode: 'bypassPermissions' } } }] });
   const before = state();
 `;
@@ -352,7 +365,7 @@ test('an import writes what is ticked and tells the windows, tasks are off, and 
     const looked = state() === before;
     const result = await importAll(seen);
     const { a: _, ...rows } = { a, global: db.getSetting('global'), folderSettings: db.getSetting('project:' + a), keys: db.getSetting('appKeys'), groups: db.getSetting('folderGroups').groups, order: db.getSetting('sidebarProjectOrder').order.map((one) => path.basename(one)),
-      stars: db.getSetting('starredProjects').map((one) => path.basename(one)), prompts: db.listSavedPrompts().map((one) => [one.name, one.text, one.sortOrder]), schedules: db.listSchedules().map((one) => [one.name, one.prompt, one.enabled, one.projectId]) };
+      stars: db.getSetting('starredProjects').map((one) => path.basename(one)), colors: db.getSetting('folderColors').map((one) => [path.basename(one.folder), one.color]), prompts: db.listSavedPrompts().map((one) => [one.name, one.text, one.sortOrder]), schedules: db.listSchedules().map((one) => [one.name, one.prompt, one.enabled, one.projectId]) };
     rows.groups = rows.groups.map((group) => [group.name, group.folded, group.folders.map((one) => path.basename(one))]);
     const told = sent.splice(0).map(([name]) => name);
     const info = await call('undo-info');
@@ -363,9 +376,9 @@ test('an import writes what is ticked and tells the windows, tasks are off, and 
   assert.deepEqual(out.risky, ['a: Permission mode', 'In P (P)']);
   assert.deepEqual(out.rows, {
     global: { look: 'light', windowLayout: 7 }, folderSettings: { permissionMode: null, dangerouslySkipPermissions: true }, keys: { switcher: '', grid: 'Ctrl+Shift+KeyP' },
-    groups: [['Apps', true, ['a', 'b']]], order: ['a', 'b'], stars: ['b'], prompts: [['Q', 'new', 4], ['N', 'n', 5]], schedules: [['S', 'new', 0, null], ['In P', 'x', 0, 'p']],
+    groups: [['Apps', true, ['a', 'b']]], order: ['a', 'b'], stars: ['b'], colors: [['a', 'blue']], prompts: [['Q', 'new', 4], ['N', 'n', 5]], schedules: [['S', 'new', 0, null], ['In P', 'x', 0, 'p']],
   });
-  const all = ['global', 'app-keys-changed', 'project-order', 'project-stars', 'folder-groups', 'saved-prompts-changed', 'lists'];
+  const all = ['global', 'app-keys-changed', 'project-order', 'project-stars', 'folder-colors', 'folder-groups', 'saved-prompts-changed', 'lists'];
   assert.deepEqual(out.told, all);
   assert.equal(out.info.count, out.items);
   assert.equal(out.undone.left, 0);

@@ -4,7 +4,7 @@
 //
 //   { "app": "Switchboard", "kind": "settings", "version": 1, "platform": "win32", ...,
 //     "settings": {}, "looks": {}, "keys": {}, "prompts": [], "groups": [],
-//     "stars": { "starred": [], "order": [] }, "folders": [], "schedules": [] }
+//     "stars": { "starred": [], "order": [], "colors": [] }, "folders": [], "schedules": [] }
 //
 // A part that was not chosen is not in it. What is read is untrusted: only names that are
 // known are taken, one by one. Something wrong with the file itself refuses all of it; a
@@ -15,6 +15,8 @@ const { ACTIONS, isKey } = require('./public/app-keys');
 const { LIMITS, storedPromptText } = require('./public/prompt-text');
 const { hideSecrets } = require('./hide-secrets');
 const { cleanGroups, NAME_MAX } = require('./folder-groups');
+const { cleanFolderColors, FOLDER_COLORS_KEY } = require('./pin-colors');
+const { cleanColor } = require('./public/pin-colors');
 const { VERSION, PARTS, UNSEEN, FOLDER, SETTINGS, LOOKS, isLine, listOf, valueIn, whyKept } = require('./settings-carry-rules');
 
 const APP = 'Switchboard';
@@ -85,7 +87,8 @@ function buildFile(rows, { defaults, parts, platform, appVersion, now = new Date
       .map(({ name, text, projectPath }) => ({ name, ...(projectPath ? { folder: projectPath } : {}), text })),
     groups: () => cleanGroups(rows.settings.folderGroups).filter((group) => !stays(group.name, [group.name]))
       .map((group) => ({ name: group.name, folders: folders(group.folders) })).filter((group) => group.folders.length),
-    stars: () => ({ starred: folders(rows.settings.starredProjects), order: folders(rows.settings.sidebarProjectOrder?.order) }),
+    stars: () => ({ starred: folders(rows.settings.starredProjects), order: folders(rows.settings.sidebarProjectOrder?.order),
+      colors: cleanFolderColors(rows.settings[FOLDER_COLORS_KEY]).filter(({ folder }) => folders([folder]).length) }),
     folders: () => Object.keys(rows.settings).filter((key) => key.startsWith('project:')).sort().flatMap((key) => {
       const folder = key.slice('project:'.length);
       if (!folders([folder]).length) return [];
@@ -118,7 +121,7 @@ function buildFile(rows, { defaults, parts, platform, appVersion, now = new Date
     part = id;
     const made = make[id]();
     file[id] = made;
-    counts[id] = id === 'stars' ? new Set([...made.starred, ...made.order]).size : Object.keys(made).length;
+    counts[id] = id === 'stars' ? new Set([...made.starred, ...made.order, ...made.colors.map(({ folder }) => folder)]).size : Object.keys(made).length;
   }
   return { file, counts, leftOut };
 }
@@ -209,8 +212,16 @@ function readFile(text, { tasks, mac = process.platform === 'darwin' }) {
       return clean && isLine(group.name, NAME_MAX * 4) ? [{ name: clean.name, folders: clean.folders }] : cannot('groups', group.name, 'it has no name or no folder');
     }),
     stars: () => {
-      const { starred, order } = object('stars', whole.stars);
-      return { starred: folders('stars', starred), order: folders('stars', order) };
+      // A file from before the colors has none.
+      const { starred, order, colors = [] } = object('stars', whole.stars);
+      return {
+        starred: folders('stars', starred), order: folders('stars', order),
+        colors: list('stars', colors).map((one) => object('stars', one)).flatMap(({ folder, color }) => {
+          const [own] = folders('stars', [folder]);
+          if (!own) return [];
+          return cleanColor(color) ? [{ folder: own, color }] : cannot('stars', folder, 'this Switchboard does not know its color');
+        }),
+      };
     },
     folders: () => each('folders').flatMap(({ folder, settings }) => {
       const own = folderPath(folder, platform);

@@ -4,7 +4,7 @@
 // Main puts its own words for the program behind the name (app-build.js).
 //
 // Depends on globals: activeSessionId, sessionMap, openSessions (app.js),
-// cleanDisplayName, shortProjectPath (utils.js); projectViewer, selectedProject
+// cleanDisplayName, shortProjectPath (utils.js); PinColors (pin-colors.js), projectViewer, selectedProject
 // (projects-view.js), isViewShown (view-history.js)
 
 const WINDOW_TITLE_END = ' \u2013 Switchboard';
@@ -16,12 +16,14 @@ function windowTitleOf(session, project = null) {
   const name = (session ? cleanDisplayName(typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session)) || 'New session' : project.name).replace(/\s+/g, ' ').trim();
   const short = name.length > WINDOW_NAME_MAX ? `${name.slice(0, WINDOW_NAME_MAX).trim()}\u2026` : name;
   if (!session) return short + WINDOW_TITLE_END;
+  const sign = typeof PinColors === 'undefined' ? '' : PinColors.signOf(session);
   const folder = session.projectPath ? ` (${shortProjectPath(session.projectPath)})` : '';
-  return short + folder + WINDOW_TITLE_END;
+  return sign + short + folder + WINDOW_TITLE_END;
 }
 
 function showWindowTitle() {
   const session = activeSessionId && (sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session);
+  globalThis.PinColors?.dressHeader(session);
   // The session of before is still the active one behind the page of a project.
   const project = isViewShown(projectViewer) ? selectedProject() : null;
   const title = windowTitleOf(project ? null : session, project);

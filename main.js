@@ -1677,6 +1677,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
   return resolveFileReferences(references, { ...options, names: fileNames });
 });
+ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for the card beside its row
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---
@@ -2439,6 +2440,9 @@ const projectStars = require('./project-stars').createProjectStars({ getSetting,
 ipcMain.handle('get-project-stars', () => projectStars.get());
 ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
 
+// --- The color of a pinned session and of a folder ---
+const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast, changed: () => notifyRendererProjectsChanged('sessions') });
+
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
@@ -2487,6 +2491,7 @@ const diskLow = require('./disk-space').createDiskLow({
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log, diskLow });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
 ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
+ipcMain.handle('session-memory-of', (_event, sessionId) => processView.memoryOf(sessionId));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---
@@ -2584,6 +2589,7 @@ require('./folder-moved').registerFolderMoved({
     registry.broadcast('saved-prompts-changed');
     registry.broadcast('start-sets-changed');
     registry.broadcast('project-stars', projectStars.get());
+    registry.broadcast('folder-colors', folderColors.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
