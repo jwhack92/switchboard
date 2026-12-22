@@ -407,6 +407,7 @@ const sessionSignals = createSessionSignals({
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   tasksOf: (key, session) => (sessionTasks ? sessionTasks.tasksOf(key, session) : null),
+  nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
     of: (id) => sessionAside?.of(id) ?? null,

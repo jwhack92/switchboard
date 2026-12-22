@@ -163,6 +163,7 @@ test('a kept exit keeps the earlier ids of its record and shows no needs-you, bu
   assert.deepEqual(h.s.entry('a'), {
     live: false, busy: false, busySinceMs: null, needsYou: false, exit: { code: 1, signal: 0, atMs: h.T }, stop: null,
     faultId: null, spawnedAtMs: START, isTerminal: false, priorIds: ['old'], workflows: null, work: null, turn: null, aside: null,
+    title: { name: '', projectPath: null },
   });
 });
 
@@ -500,4 +501,19 @@ test('main.js answers report-prompt-screen only for the window that owns the ses
   const handler = main.slice(main.indexOf("ipcMain.handle('report-prompt-screen'"), main.indexOf('// --- IPC: get-active-sessions ---'));
   assert.match(handler, /registry\.ownerId\(sessionId\) != null && !registry\.isOwner\(sessionId, registry\.windowIdOf\(event\)\)/);
   assert.match(handler, /sessionSignals\.noteScreen\(sessionId, state\)/);
+});
+
+test('a session that calls the user has its name and folder along, and no other is asked for them', () => {
+  const asked = [];
+  const h = rig({ nameOf: (id) => { asked.push(id); return 'Mend the pier'; } });
+  h.rec.projectPath = '/work/harbor';
+  const title = { name: 'Mend the pier', projectPath: '/work/harbor' };
+  h.s.noteBusy(h.rec, 'a', true);
+  assert.equal('title' in h.s.entry('a'), false);
+  assert.deepEqual(asked, []);
+  h.s.noteNeedsYou(h.rec, 'a');
+  assert.deepEqual(h.s.entry('a').title, title);
+  h.map.delete('a');
+  crash(h, ['a']);
+  assert.deepEqual(h.s.snapshot().a.title, title);
 });
