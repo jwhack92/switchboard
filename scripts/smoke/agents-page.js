@@ -77,8 +77,9 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
   for (let width = 1100; width <= 1500; width += 25) {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
     try {
-      await page.waitFor(`the words in the search field at a width of ${width}`, `innerWidth === ${width} && (() => { const field = document.querySelector('.ag-search'), style = getComputedStyle(field), pen = document.createElement('canvas').getContext('2d');
-        pen.font = style.font; return pen.measureText(field.placeholder).width <= field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16; /* the button that empties it */ })()`);
+      const room = `(() => { const field = document.querySelector('.ag-search'), style = getComputedStyle(field), pen = document.createElement('canvas').getContext('2d');
+        pen.font = style.font; return [innerWidth, pen.measureText(field.placeholder).width, field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16 /* the button that empties it */, style.font, field.parentElement.clientWidth, document.querySelector('#agents-list').clientWidth]; })()`;
+      await page.waitFor(`the words in the search field at a width of ${width}`, `(([is, words, has]) => Math.abs(is - ${width}) <= 1 /* with the scaling of Windows it is rounded */ && words <= has)(${room})`).catch(async (err) => { throw new Error(`${err.message}: ${JSON.stringify(await page.eval(room))}`); });
     } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   }
 

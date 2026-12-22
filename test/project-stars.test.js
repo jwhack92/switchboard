@@ -35,13 +35,13 @@ test('on Windows one folder has one star, however it is written', () => {
   assert.deepEqual(stars.set('c:/work/harbor', false), []);
 });
 
-async function pageStars(folders) {
+async function pageStars(folders, globals = { projectsLoadedOnce: true }) {
   const calls = [];
   const context = load(fs.readFileSync(path.join(ROOT, 'public/project-stars.js'), 'utf8'), {
     file: 'public/project-stars.js',
     globals: {
       window: { api: { getProjectStars: async () => folders, setProjectStar: async (...args) => { calls.push(args); return args[1] ? [...folders, args[0]] : []; } } },
-      samePathKey, ICONS: { star: () => '' }, SidebarMotion: { letGo() {} }, projectsLoadedOnce: true, refreshSidebar: () => calls.push('sidebar'), renderProjectList: () => calls.push('projects'),
+      samePathKey, ICONS: { star: () => '' }, SidebarMotion: { letGo() {} }, ...globals, refreshSidebar: () => calls.push('sidebar'), renderProjectList: () => calls.push('projects'),
     },
   });
   await new Promise(setImmediate);
@@ -69,4 +69,12 @@ test('a folder with a star that nobody used for a year has its header above an o
   const group = (name, visible) => ({ project: { projectPath: name }, visible, lastUsedMs: 0 });
   const placed = context.placeGroups([group('open', [1]), group('star', []), group('old', []), group('open2', [1])]);
   assert.deepEqual(Array.from(placed, ({ project, closed }) => [project.projectPath, closed]), [['star', true], ['open', false], ['open2', false]]);
+});
+
+test('stars that are there before the first list, or before app.js has run, draw nothing', async () => {
+  for (const globals of [{}, { projectsLoadedOnce: false }]) {
+    const { calls, stars } = await pageStars(['/w/a'], globals);
+    assert.deepEqual(calls, []);
+    assert.equal(stars.has('/w/a'), true, 'the first list has them');
+  }
 });
