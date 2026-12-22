@@ -33,7 +33,7 @@ function rig(t) {
   fs.mkdirSync(path.join(dir, 'P'));
   const h = { changes: [], warnings: [], sessions: new Map([['a', { projectFolder: 'P' }]]) };
   h.start = () => {
-    h.tasks = createSessionTasks({ projectsDir: dir, activeSessions: h.sessions, onChange: (key) => { h.changes.push(key); if (h.breaks) throw new Error('no window'); }, log: { warn: (text) => h.warnings.push(text) } });
+    h.tasks = createSessionTasks({ projectsDir: dir, activeSessions: h.sessions, isSeen: () => !h.isHidden, onChange: (key) => { h.changes.push(key); if (h.breaks) throw new Error('no window'); }, log: { warn: (text) => h.warnings.push(text) } });
   };
   h.start();
   h.file = (id = 'a') => path.join(dir, 'P', `${id}.jsonl`);
@@ -50,7 +50,7 @@ test('TodoWrite: each call has the whole list, and the new one takes the place o
   assert.equal(h.of(), null);
   await h.write(typed('go'), write([todo('Read', 'completed'), todo('Write tests', 'in_progress', 'Writing tests'), todo('Ship')]));
   assert.deepEqual(h.of(), {
-    done: 1, total: 3, doing: 'Writing tests', turnsSince: 0, more: 0,
+    done: 1, total: 3, doing: 'Writing tests', turnsSince: 0, before: 0, more: 0,
     list: [{ text: 'Read', state: 'completed' }, { text: 'Write tests', state: 'in_progress' }, { text: 'Ship', state: 'pending' }],
   });
   await h.write(write([todo('Other', 'in_progress', '')]));
@@ -122,12 +122,39 @@ test('the turns since it was touched: only what the user typed and Claude answer
   assert.equal(h.of().turnsSince, 0);
 });
 
+test('a list that a whole turn left alone is old from the next question on, not from its answer', async (t) => {
+  const h = rig(t);
+  await h.write(typed('go'), write([todo('Read', 'in_progress')]), answer(), typed('something else'), answer());
+  assert.equal(h.of().turnsSince, 1);
+  await h.write(typed('a third thing')); // it works now, and thinks for a minute before it writes
+  assert.equal(h.of().turnsSince, 2);
+  await h.write(write([todo('Read', 'completed'), todo('Write', 'in_progress')]));
+  assert.equal(h.of().turnsSince, 0);
+});
+
 test('texts are one line and not endless, and a long list is cut but counted', async (t) => {
   const h = rig(t);
   await h.write(write([todo(`<b>a</b>\n\u202e  b\u0007${'\u{1f600}'.repeat(500)}`, 'in_progress', ''), ...Array.from({ length: LISTED_MOST + 9 }, (_, i) => todo(`t${i}`, 'completed'))]));
   const { list, more, total, done, doing } = h.of();
   assert.ok(list[0].text.startsWith('<b>a</b> b ') && [...doing].length === TEXT_MOST && doing.isWellFormed(), doing);
   assert.deepEqual([list.length, more, total, done], [LISTED_MOST, 10, LISTED_MOST + 10, LISTED_MOST + 9]);
+});
+
+test('of 300 tasks the windows get those around the one it works on', async (t) => {
+  const h = rig(t);
+  const many = (done, isWorking = true) => write(Array.from({ length: 300 }, (_, i) => todo(`t${i}`, i < done ? 'completed' : i === done && isWorking ? 'in_progress' : 'pending')));
+  const range = () => { const { before, list, more } = h.of(); return [before, list[0].text, list.length, more]; };
+  await h.write(many(150));
+  assert.ok(h.of().list.some((task) => task.state === 'in_progress'));
+  assert.deepEqual(range(), [130, 't130', LISTED_MOST, 70]);
+  await h.write(many(150, false));
+  assert.deepEqual(range(), [130, 't130', LISTED_MOST, 70], 'at rest: the first that is open');
+  await h.write(many(5));
+  assert.deepEqual(range(), [0, 't0', LISTED_MOST, 200]);
+  await h.write(many(299));
+  assert.deepEqual(range(), [200, 't200', LISTED_MOST, 0]);
+  await h.write(many(300));
+  assert.deepEqual(range(), [200, 't200', LISTED_MOST, 0]);
 });
 
 test('lines of another shape do no harm', async (t) => {
@@ -169,6 +196,15 @@ test('after a restart the list is there again, read when the session is asked fo
   assert.equal(h.tasks.bytesRead(), had);
 });
 
+test('after a restart a list that was only looked at near the end is as old as before', async (t) => {
+  const h = rig(t);
+  h.append('a', typed('go'), create(1, 'Read', { activeForm: 'Reading' }), update(1, 'in_progress'), answer(), typed('else'), answer(),
+    filler(FIRST_STEP + 1e5), call('TaskList', {}, { tasks: [{ id: '1', subject: 'Read', status: 'in_progress', blockedBy: [] }] }), answer());
+  h.of();
+  await h.tasks.settled();
+  assert.deepEqual([h.says(), h.of().turnsSince], ['0/1 Reading', 2]);
+});
+
 test('a window that cannot be told does not keep the other sessions from being read', async (t) => {
   const h = rig(t);
   h.sessions.set('b', { projectFolder: 'P' });
@@ -202,6 +238,20 @@ test('/clear: the new transcript has no list. A fork goes on with its copy', asy
   assert.equal(h.of('cleared'), null);
 });
 
+test('the windows are told of the list of a fork, though it is the one they had before', async (t) => {
+  const h = rig(t);
+  await h.write(create(1, 'Read'), update(1, 'in_progress'));
+  const session = h.sessions.get('a');
+  fs.copyFileSync(h.file('a'), h.file('fork'));
+  h.sessions.clear();
+  h.sessions.set('fork', session);
+  session.realSessionId = 'fork';
+  h.changes = [];
+  assert.equal(h.of('fork'), null, 'main tells them of the new id at once, before its transcript is read');
+  await h.tasks.settled();
+  assert.deepEqual([h.changes, h.of('fork').doing], [['fork'], 'Read']);
+});
+
 test('a transcript that became shorter is read anew; a terminal and an ended session have no list', async (t) => {
   const h = rig(t);
   await h.write(typed('x'.repeat(5000)), create(1, 'Read'));
@@ -216,6 +266,52 @@ test('a transcript that became shorter is read anew; a terminal and an ended ses
   assert.equal(h.of(), null);
   h.sessions.set('t', { isPlainTerminal: true, projectFolder: 'P' });
   assert.equal(h.of('t'), null);
+});
+
+test('while no window is seen nothing is read, and what came meanwhile is read when one is', async (t) => {
+  const h = rig(t);
+  for (let i = 0; i < 20; i += 1) h.sessions.set(`s${i}`, { projectFolder: 'P' });
+  await h.write(write([todo('Read', 'in_progress')]));
+  const had = h.tasks.bytesRead();
+  h.changes = [];
+  h.isHidden = true;
+  for (let i = 0; i < 20; i += 1) {
+    h.append(`s${i}`, write([todo(`Of ${i}`)]));
+    h.of(`s${i}`); // the taskbar asks for the signals all the time
+    h.tasks.noteTranscript(path.join('P', `s${i}.jsonl`));
+  }
+  await h.write(write([todo('Read', 'completed')]));
+  h.tasks.recheck();
+  await h.tasks.settled();
+  h.tasks.seen(); // a window came that is none of the app's
+  await h.tasks.settled();
+  assert.equal(h.tasks.bytesRead(), had);
+  assert.equal(h.says(), '0/1 Doing: Read');
+  h.isHidden = false;
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.deepEqual([h.says(), h.of('s7').list[0].text, new Set(h.changes).size], ['1/1 ', 'Of 7', 21]);
+  const all = h.tasks.bytesRead();
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.equal(h.tasks.bytesRead(), all);
+});
+
+test('a fork made while no window is seen is told of when one is', async (t) => {
+  const h = rig(t);
+  await h.write(write([todo('Read', 'in_progress')]));
+  h.isHidden = true;
+  const session = h.sessions.get('a');
+  h.sessions.clear();
+  h.sessions.set('cleared', session);
+  session.realSessionId = 'cleared';
+  h.append('cleared', typed('/clear'));
+  h.changes = [];
+  assert.equal(h.of('cleared'), null, 'not the list of the old id');
+  h.isHidden = false;
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.deepEqual([h.of('cleared'), h.changes], [null, ['cleared']]);
 });
 
 test('100 MB: a list near the end is found there, one far back is put together, and none is given up on', async (t) => {

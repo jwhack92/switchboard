@@ -16,6 +16,7 @@ const { historyTyped } = require('./public/history-text');
 
 const TEXT_MOST = 120;
 const LISTED_MOST = 100;      // the list goes to every window with each change
+const LISTED_BEFORE = 20;     // of those, in front of the task it works on
 const KEPT_MOST = 1000;
 const TYPED_LINE_MOST = 2 * 1024 * 1024; // a longer line of the user's is a picture: that it is there is enough
 
@@ -44,6 +45,7 @@ function createTaskLines() {
   const calls = new Map();   // id of a call without its result -> { name, input }
   let isWhole = false;       // nothing further forward in the file belongs to the list
   let hasCalls = false;
+  let isTouched = false;     // since when the list was left alone is known
   let turnsSince = 0;        // turns that were answered since the list was touched
   let isAsked = false;       // the user typed something, and there is no answer yet
 
@@ -104,6 +106,7 @@ function createTaskLines() {
       if (block.is_error === true || !apply(call, isRecord(entry.toolUseResult) ? entry.toolUseResult : {})) return;
       turnsSince = 0;
       isAsked = false;
+      isTouched = true;
     }
   }
 
@@ -133,22 +136,27 @@ function createTaskLines() {
   }
 
   /**
-   * { done, total, doing, turnsSince, list: [{ text, state }], more }, or null without a list.
-   * doing: the task it works on, in its own words for that. more: tasks that are not in list.
+   * { done, total, doing, turnsSince, before, list: [{ text, state }], more }, or null without a list.
+   * doing: the task it works on, in its own words for that. list: those around it; before and more: how
+   * many stand in front of them and after them.
    */
   function current() {
     if (!tasks.size) return null;
     const all = [...tasks.values()];
     const now = all.find((task) => task.state === 'in_progress');
+    const next = now ? all.indexOf(now) : all.findIndex((task) => task.state !== 'completed');
+    const before = Math.max(0, Math.min((next < 0 ? all.length : next) - LISTED_BEFORE, all.length - LISTED_MOST));
+    const listed = all.slice(before, before + LISTED_MOST);
     return {
       done: all.filter((task) => task.state === 'completed').length, total: all.length,
       doing: now ? now.doing || now.text : '',
-      turnsSince: Math.min(turnsSince, 2), // two are as old as twenty, and nobody is told of the third
-      list: all.slice(0, LISTED_MOST).map(({ text, state }) => ({ text, state })), more: Math.max(0, all.length - LISTED_MOST),
+      // With a new question the last turn is over, and it left the list alone. Two are as old as twenty: nobody is told of the third.
+      turnsSince: Math.min(turnsSince + (turnsSince && isAsked ? 1 : 0), 2),
+      before, list: listed.map(({ text, state }) => ({ text, state })), more: all.length - before - listed.length,
     };
   }
 
-  return { onLine, current, get isWhole() { return isWhole; }, get hasCalls() { return hasCalls; } };
+  return { onLine, current, get isWhole() { return isWhole && (isTouched || !tasks.size); }, get hasCalls() { return hasCalls; } };
 }
 
 module.exports = { createTaskLines, TEXT_MOST, LISTED_MOST };

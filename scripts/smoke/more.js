@@ -28,7 +28,7 @@ const { checkPlanUse } = require('./plan-use');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
-const { checkTasks, tasksStill } = require('./tasks');
+const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkScheduleRuns } = require('./schedules');
@@ -1389,6 +1389,12 @@ async function runChecks(run, out, results) {
     await page.click(`${item} .session-summary`, 'its row in the window that is left');
     await says(page, id, 'stand-in ready');
     if (startsOf(id) !== 1) throw new Error('it was started again');
+  });
+
+  await check('the tasks a session wrote down while no window was seen are there with the window', async () => {
+    await open(here);
+    const main = await app.main();
+    try { await tasksHidden({ run, page, main, session: here }); } finally { main.ws.terminate(); }
   });
 
   await check('two windows closed together come back as two', async () => {

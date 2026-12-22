@@ -2,7 +2,7 @@
 //
 // Claude Code can keep a list of tasks for a long job. Main reads it out of the
 // transcript (session-tasks.js) and puts it on the signals of the session:
-// { done, total, doing, turnsSince, list: [{ text, state }], more }. Here are the
+// { done, total, doing, turnsSince, before, list: [{ text, state }], more }. Here are the
 // words for it, "4/9" in the terminal header with the panel behind it, and the line
 // on a card of the grid. The details card, "Waiting for you" and "Since you were
 // away" ask for their line.
@@ -44,14 +44,14 @@
   const cut = (text) => (text.length > CARD_TEXT ? text.slice(0, CARD_TEXT - 1) + '\u2026' : text);
 
   /** The tasks a card has room for: those around the first that is not done. */
-  function cardLines({ list, more }, most = IN_CARD) {
+  function cardLines({ before = 0, list, more }, most = IN_CARD) {
     const isLong = list.length > most;
     const next = list.findIndex((task) => task.state !== 'completed');
     const from = isLong ? Math.max(0, Math.min((next < 0 ? list.length : next) - 2, list.length - most)) : 0;
     const shown = list.slice(from, from + most);
     const after = list.length - from - shown.length + more;
     return [
-      from ? `${from} before these` : '',
+      before + from ? `${before + from} before these` : '',
       ...shown.map(({ text, state }) => `${SIGN[state]} ${cut(text)}`),
       after ? `${after} after these` : '',
     ].filter(Boolean);
@@ -116,6 +116,7 @@
       button.addEventListener('click', () => { if (!close()) open(); });
       info.firstElementChild.after(button);
     }
+    const hadKeyboard = !now && document.activeElement === button;
     button.hidden = !now;
     if (now) {
       const text = textOf(now);
@@ -125,6 +126,7 @@
       button.classList.toggle('at-rest', now.stand.isOld || now.tasks.done === now.tasks.total);
     }
     if (panel) panel.draw(id, now);
+    if (hadKeyboard && id) restoreFocusAfterAppDialog(null);
   }
 
   // --- The panel ---
@@ -151,6 +153,7 @@
     box.setAttribute('aria-label', 'Tasks of this session');
     const head = make('div', 'tl-head', box);
     head.setAttribute('role', 'status');
+    const before = make('div', 'tl-rest', box);
     const list = make('ul', 'tl-list', box);
     list.tabIndex = 0;    // so that a long one is scrolled with the keys
     list.setAttribute('aria-label', 'Tasks');
@@ -185,7 +188,8 @@
         make('span', 'tl-text', item, task.text);
         return item;
       }));
-      rest.textContent = now.tasks.more ? `${now.tasks.more} more tasks` : '';
+      before.textContent = now.tasks.before ? `${now.tasks.before} before these` : '';
+      rest.textContent = now.tasks.more ? `${now.tasks.more} after these` : '';
       list.scrollTop = scrollTop;
       place();
       if (isFirst) list.querySelector('.is-in_progress')?.scrollIntoView({ block: 'nearest' });
@@ -193,11 +197,12 @@
 
     function closeThis({ focus = true } = {}) {
       if (panel?.box !== box) return;
-      const hadKeyboard = box.contains(document.activeElement);
+      // The button too: a second press on it closes the panel.
+      const hadKeyboard = box.contains(document.activeElement) || document.activeElement === button;
       panel = null;
       document.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('resize', place);
-      box.removeEventListener('focusout', onLeave);
+      document.removeEventListener('focusin', onFocus, true);
       box.remove();
       button.setAttribute('aria-expanded', 'false');
       if (!focus || !hadKeyboard) return;
@@ -207,8 +212,8 @@
 
     // A press on the button closes it there.
     function onPointer(e) { if (!box.contains(e.target) && !button.contains(e.target)) closeThis({ focus: false }); }
-    // To another place of the page. Another window that gets the keyboard leaves it open.
-    function onLeave(e) { if (e.relatedTarget && !box.contains(e.relatedTarget) && e.relatedTarget !== button) closeThis({ focus: false }); }
+    // To another place of the page, also past its end with Tab. Another window that gets the keyboard leaves it open.
+    function onFocus(e) { if (!box.contains(e.target) && !button.contains(e.target)) closeThis({ focus: false }); }
 
     box.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.isComposing) return;
@@ -216,7 +221,7 @@
       e.stopPropagation();
       closeThis();
     });
-    box.addEventListener('focusout', onLeave);
+    document.addEventListener('focusin', onFocus, true);
     document.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('resize', place);
     button.setAttribute('aria-expanded', 'true');

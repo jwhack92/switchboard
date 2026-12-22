@@ -44,7 +44,7 @@
 .tl-list:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .tl-task { display: flex; gap: 9px; padding: 3px 0; }
 .tl-sign { flex: none; width: 1em; text-align: center; }
-.tl-text { min-width: 0; overflow-wrap: anywhere; }
+.tl-text { min-width: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: left; }    /* a text that runs to the left keeps its end there */
 .tl-task.is-completed { color: var(--c-quiet-69d); }
 .tl-task.is-completed .tl-sign { color: var(--c-running-82); }
 .tl-task.is-in_progress { color: var(--c-text-91); font-weight: 600; }

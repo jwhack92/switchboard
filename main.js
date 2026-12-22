@@ -543,7 +543,9 @@ const messageAll = require('./message-all').createMessageAll({
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
   projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
+  isSeen: () => registry.allWindows().some((win) => win.isVisible() && !win.isMinimized()),
 });
+app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore']) win.on(name, sessionTasks.seen); });
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({

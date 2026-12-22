@@ -7,6 +7,7 @@
 // fork, which begins with a copy. /clear begins another transcript, without a list.
 // From then on only what is new is read, when the watch on the projects folder
 // tells of it. Nothing here has a timer, and nothing blocks: pieces, one at a time.
+// While every window is minimized or hidden nothing is read: that waits for seen().
 
 const fsp = require('fs/promises');
 const path = require('path');
@@ -18,13 +19,16 @@ const NO_LIST_BYTES = 32 * 1024 * 1024; // without one word of a list in so much
 
 /**
  * activeSessions   main's: id -> record (projectFolder, exited, isPlainTerminal, realSessionId)
+ * isSeen()         whether a window of the app is on the screen
  * onChange(key)    tasksOf() of this session gives another answer
  */
-function createSessionTasks({ projectsDir, activeSessions, log, onChange = () => {} }) {
-  const known = new WeakMap(); // record -> { id, file, offset, lines, reading, again }
+function createSessionTasks({ projectsDir, activeSessions, log, isSeen = () => true, onChange = () => {} }) {
+  const known = new WeakMap(); // record -> { id, file, offset, lines, reading, again, mustTell }
   const reported = new WeakMap(); // record -> the answer the windows have, as text
   const readings = new Set();
   let firstReadings = Promise.resolve(); // one after the other: at a start there are many
+  const missed = new Set(); // transcripts that changed while no window was seen
+  let isMissed = false;     // then something was asked for that is not read
   let bytes = 0;
 
   const isRead = (session) => !session.exited && !session.isPlainTerminal;
@@ -35,7 +39,8 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
     let place = known.get(session);
     if (place?.id === id && (!file || place.file === file)) return place;
     if (!file && !session.projectFolder) return null;
-    place = { id, file: file || path.join(projectsDir, session.projectFolder, `${id}.jsonl`), offset: null, lines: createTaskLines(), reading: false, again: false };
+    // mustTell: until a new place is read there is no list, and the windows may have been told so.
+    place = { mustTell: !!place, id, file: file || path.join(projectsDir, session.projectFolder, `${id}.jsonl`), offset: null, lines: createTaskLines(), reading: false, again: false };
     known.set(session, place);
     return place;
   }
@@ -44,9 +49,11 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
   function tasksOf(key, session) {
     if (!isRead(session)) return null;
     const had = known.get(session);
+    if (had?.id === (session.realSessionId || key)) return had.lines.current();
+    if (!isSeen()) { isMissed = true; return null; }
     const place = placeOf(key, session);
-    if (place && place !== had) look(session, place);
-    return place ? place.lines.current() : null;
+    if (place) look(session, place);
+    return null; // not read yet
   }
 
   async function readPiece(file, at, length) {
@@ -127,7 +134,8 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
 
   function report(session, place) {
     const text = JSON.stringify(place.lines.current());
-    if (text === (reported.get(session) ?? 'null')) return;
+    if (!place.mustTell && text === (reported.get(session) ?? 'null')) return;
+    place.mustTell = false;
     reported.set(session, text);
     // It can have got another key while it was read.
     for (const [key, held] of activeSessions) if (held === session) { onChange(key); return; }
@@ -140,6 +148,7 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
     const id = path.basename(name, '.jsonl');
     for (const [key, session] of activeSessions) {
       if (!isRead(session) || (session.realSessionId || key) !== id) continue;
+      if (!isSeen()) { missed.add(relative); return; }
       look(session, placeOf(key, session, path.join(projectsDir, folder, name)));
       return;
     }
@@ -147,14 +156,24 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
 
   /** The watch missed something: what is new is read everywhere. */
   function recheck() {
+    if (!isSeen()) { isMissed = true; return; }
     for (const [key, session] of activeSessions) {
       const place = isRead(session) && placeOf(key, session);
       if (place) look(session, place);
     }
   }
 
+  /** A window came on the screen. */
+  function seen() {
+    if (!isSeen()) return;
+    const names = [...missed];
+    missed.clear();
+    for (const relative of names) noteTranscript(relative);
+    if (isMissed) { isMissed = false; recheck(); }
+  }
+
   return {
-    tasksOf, noteTranscript, recheck, bytesRead: () => bytes,
+    tasksOf, noteTranscript, recheck, seen, bytesRead: () => bytes,
     settled: async () => { while (readings.size) await Promise.all(readings); },
   };
 }

@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { sleep } = require('./app');
 const { row, hasKeyboard } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 
@@ -51,6 +52,8 @@ async function checkTasks({ run, page, second, out, session }) {
   await page.waitFor('the panel to close', `!document.getElementById('task-list-panel')`);
   await hasKeyboard(page, session.id, 'after Escape in the panel');
   if (await page.eval(`document.getElementById('terminal-header').offsetHeight`) !== height) throw new Error('the header changed its height');
+
+  await checkKeyboard({ page, session, call, count });
 
   try {
     // Where the count is shown it takes no line from the terminal.
@@ -109,9 +112,91 @@ async function checkTasks({ run, page, second, out, session }) {
   await look('done');
 }
 
+/** Where the keyboard is after each way out of the panel, and a long list with a text that runs to the left. */
+async function checkKeyboard({ page, session, call, count }) {
+  const isOpen = `!!document.getElementById('task-list-panel')`;
+  const wrong = [];
+  // At once: a look after lost focus brings it back a second later, and what is typed until then is gone.
+  const terminalHas = async (when) => { if (!await page.eval(`document.activeElement === window._openSessions.get(${JSON.stringify(session.id)}).terminal.textarea`)) wrong.push(`the terminal does not have the keyboard ${when}`); };
+  const before = await page.eval(`sessionSignals.get(${JSON.stringify(session.id)}).tasks.list.map(({ text, state }) => ({ id: '', subject: text, status: state }))`);
+  before.forEach((task, i) => { task.id = String(i + 1); });
+
+  await page.click('#task-list-btn', 'the count');
+  await page.waitFor('the panel', isOpen);
+  await page.eval('refreshSidebar(); 0'); // any session that writes has the list drawn again
+  await page.waitFor('the panel to stay, and keep the keyboard', `document.activeElement.matches('#task-list-panel .tl-list')`, 1000).catch((err) => wrong.push(err.message));
+  if (!await page.eval(isOpen)) await page.click('#task-list-btn', 'the count');
+  await page.click('#task-list-btn', 'the count again');
+  await page.waitFor('the panel to close', `!${isOpen}`);
+  await terminalHas('after a second click on the count');
+
+  await page.eval(`document.getElementById('task-list-btn').focus()`);
+  await page.enter();
+  await page.waitFor('the panel by key', isOpen);
+  await page.key('Tab', { keyCode: 9 });
+  await page.waitFor('the keyboard to leave the panel', `!document.activeElement.closest('#task-list-panel')`);
+  await page.waitFor('the panel to close behind it', `!${isOpen}`, 2000).catch((err) => wrong.push(err.message));
+  await page.eval('TaskList.close()');
+
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: String(i + 1), subject: `Stone ${i + 1}`, status: i < 150 ? 'completed' : i === 150 ? 'in_progress' : 'pending' }));
+  many[150].subject = '\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd!';
+  call('TaskList', {}, { tasks: many });
+  await page.waitFor('the long list', `${count} === '150/300'`);
+  await page.eval('TaskList.open()');
+  const seen = await page.eval(`(() => {
+    const text = document.querySelector('.tl-task.is-in_progress .tl-text');
+    if (!text) return 'the task it works on is not in the panel';
+    const at = (i) => { const range = document.createRange(); range.setStart(text.firstChild, i); range.setEnd(text.firstChild, i + 1); return range.getBoundingClientRect().left; };
+    if (at(text.textContent.length - 1) > at(0)) return 'the end of a text that runs to the left stands at its right';
+    const [box, list] = [text, document.querySelector('.tl-list')].map((el) => el.getBoundingClientRect());
+    if (box.top < list.top || box.bottom > list.bottom) return 'the task it works on is not in sight';
+    return [...document.querySelectorAll('.tl-rest')].map((el) => el.textContent).join() === '130 before these,70 after these' ? '' : 'the rest is not counted';
+  })()`);
+  if (seen) wrong.push(seen);
+  await page.eval('TaskList.close()');
+
+  await page.eval(`document.getElementById('task-list-btn').focus()`);
+  call('TaskList', {}, { tasks: [] });
+  await page.waitFor('the count to go', `${count} === ''`);
+  await terminalHas('after the list went, with the keyboard on its count');
+  if (wrong.length) throw new Error(wrong.join('; '));
+  call('TaskList', {}, { tasks: before });
+  await page.waitFor('the short list again', `${count} === '2/9'`);
+  await page.eval(`window._openSessions.get(${JSON.stringify(session.id)}).terminal.focus()`);
+}
+
 /** After a new start of the app, with the session opened again. */
 async function tasksStill(page) {
   await page.waitFor('the list to be there again', `document.getElementById('task-list-btn')?.title === 'Tasks: 9 of 9, all done'`);
 }
 
-module.exports = { checkTasks, tasksStill };
+/** main: the connection to the main process. session: open in `page`, without a list. While no window is seen its transcript is not read. */
+async function tasksHidden({ run, page, main, session }) {
+  const file = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), `${session.id}.jsonl`);
+  const windows = async (what) => {
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', { expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach((w) => w.${what}())` });
+    if (thrown) throw new Error(thrown.exception.description);
+  };
+  const lines = (n) => {
+    const todos = Array.from({ length: n }, (_, i) => ({ content: `Stone ${i}`, status: 'pending', activeForm: '' }));
+    const id = `toolu_smoke_hidden_${n}`;
+    return [
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, toolUseResult: { newTodos: todos } },
+    ].map((entry) => JSON.stringify({ isSidechain: false, sessionId: session.id, timestamp: new Date().toISOString(), ...entry }) + '\n').join('');
+  };
+  const total = `sessionSignals.get(${JSON.stringify(session.id)})?.tasks?.total`;
+  fs.appendFileSync(file, lines(2));
+  await page.waitFor('the list', `${total} === 2`);
+  await windows('hide');
+  try {
+    fs.appendFileSync(file, lines(3));
+    await sleep(1000);
+    if (await page.eval(total) !== 2) throw new Error('the transcript was read while no window was seen');
+  } finally {
+    await windows('show');
+  }
+  await page.waitFor('what came while the window was hidden', `${total} === 3`);
+}
+
+module.exports = { checkTasks, tasksStill, tasksHidden };

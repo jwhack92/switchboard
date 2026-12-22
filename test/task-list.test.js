@@ -9,7 +9,7 @@ const { turnOf } = require('../public/session-state');
 const { detailsLines } = require('../public/sidebar-details');
 const { createSessionSignals } = require('../session-signals');
 
-const tasks = (more) => ({ done: 4, total: 9, doing: 'Writing the tests', turnsSince: 0, list: [], more: 0, ...more });
+const tasks = (more) => ({ done: 4, total: 9, doing: 'Writing the tests', turnsSince: 0, list: [], before: 0, more: 0, ...more });
 const says = (list, signals) => lineText(list, standOf(list, signals, turnOf));
 const WORKS = { busy: true, busySinceMs: 1 };
 
@@ -32,6 +32,7 @@ test('a card shows the whole list, or the part around the first task that is not
   assert.deepEqual(cardLines({ list: list(3, 1), more: 0 }), ['\u2713 t0', '\u25b8 t1', '\u25cb t2']);
   const long = cardLines({ list: list(30, 12), more: 5 });
   assert.deepEqual([long[0], long[1], long[3], long.at(-1), long.length], ['10 before these', '\u2713 t10', '\u25b8 t12', '15 after these', IN_CARD + 2]);
+  assert.deepEqual([cardLines({ list: list(30, 12), before: 130, more: 5 })[0], cardLines({ list: list(3, 1), before: 7, more: 0 })[0]], ['140 before these', '7 before these']);
   assert.equal(cardLines({ list: list(30, 30), more: 0 }).at(-1), '\u2713 t29');
   assert.equal(cardLines({ list: list(30, 0), more: 0 })[0], '\u25b8 t0');
   assert.equal(cardLines({ list: [{ text: 'x'.repeat(200), state: 'pending' }], more: 0 })[0].length, 62);
