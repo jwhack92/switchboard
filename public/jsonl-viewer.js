@@ -783,6 +783,7 @@ function enterHistory(session, agents, useMarks) {
   hideAllViewers();
   // The page of a project is none of those. Its strip and its pane stay beside the messages.
   if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';

@@ -1068,7 +1068,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
     const project = selectedProject();
-    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; }
+    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; globalThis.showWindowTitle?.(); }
     else if (reason === 'sessions' || editingInPage()) {
       applySessionStatus(project);
       refreshSideData(project);
@@ -1276,6 +1276,7 @@ function enterWorking(project, session) {
   }
   saveProjectsUi();
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // the session was made the active one while the page was still there
   const wasWorking = projectsUi.working;
   projectsUi.working = true;
   mainEl.classList.add('project-working');
