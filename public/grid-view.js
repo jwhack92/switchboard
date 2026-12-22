@@ -150,6 +150,7 @@ function wrapInGridCard(sessionId) {
   }
 
   gridCards.set(sessionId, card);
+  window.GridAnswers?.refresh();
   // On screen from here on, so what waited for the slow timer is written. Not
   // caught up at once: that would parse the output of every card in one go.
   if (typeof terminalWriteBuffers !== 'undefined' && !(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);

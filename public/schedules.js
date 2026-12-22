@@ -108,9 +108,9 @@ async function toggleScheduleEnabled(schedule) {
 }
 
 async function deleteScheduleFlow(schedule) {
-  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nSessions it already started are kept.`, { confirm: 'Delete', danger: true })) return;
+  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nIts prompt and its times are lost. Sessions it already started are kept.`, { confirm: 'Delete', danger: true })) return;
   const result = await window.api.deleteSchedule(schedule.id);
-  if (result?.error) alert(result.error);
+  if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
   else await refreshSchedules();
 }
 

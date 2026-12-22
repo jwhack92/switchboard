@@ -27,7 +27,7 @@ const HELP_NEWS = [
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
-    { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'With its key, or on the page without a session', key: 'start', show: 'action:start' },
+    { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'With its key, or on the page without a session. Alt+Enter leaves the text unsent', key: 'start', show: 'action:start' },
     { id: 'message-all', group: 'sessions', text: 'Send one message to all running sessions, each when it can take it: not into an open question or a line half written.', where: 'The menu beside + over the list of sessions', key: 'message-all', show: 'action:message-all' },
     { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
     { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, and put one, or a command, a skill or an agent, at the prompt of a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
@@ -44,6 +44,7 @@ const HELP_NEWS = [
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
     { id: 'reading-size', group: 'files', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text Size in Files and Messages', key: 'reading-size', show: 'setting:sv-reading-size' },
     { id: 'light', group: 'files', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
+    { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'Open… beside a file, and in the changes of the Git tab' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
@@ -57,7 +58,7 @@ const HELP_NEWS = [
     { id: 'search-id', group: 'search', text: 'Find a session by the start of its ID, or by a pull request it names, such as #123.', where: 'The same search box, and the quick switcher', show: 'search' },
 
     { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify When a Session Needs You. It is off at first', show: 'setting:sv-notifyNeedsYou' },
-    { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'The count in the status bar', key: 'answers', show: 'action:waiting' },
+    { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'The count in the status bar. In the grid the answers are on the card', key: 'answers', show: 'action:waiting' },
     { id: 'aside', group: 'alerts', text: 'Set a session aside whose question can wait: until a time, or until it does something new.', where: 'Menu of a session' },
     { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'A line in the status bar when you come back, or its key', key: 'away', show: 'action:away' },
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },

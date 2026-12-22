@@ -298,7 +298,7 @@ function renderProjects(projects, resort) {
 
   const byPath = new Map(projects.map((project) => [project.projectPath, project]));
   const paths = [...byPath.keys()];
-  projects = SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }).map((path) => byPath.get(path));
+  projects = ProjectStars.first(SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }), (path) => path).map((path) => byPath.get(path));
 
   const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
   const newSortedOrder = [];
@@ -356,7 +356,7 @@ function renderProjects(projects, resort) {
     const older = [];
     for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
     // One with no session at all goes there too: it stands nowhere else.
-    if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    if (older.length || (!filtered.length && !anyFilterActive && !ProjectStars.has(project.projectPath))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: allItems.map(item => item.id) });
     const lastUsedMs = Math.max(0, ...allItems.map((item) => item.sortTime || 0));
@@ -378,10 +378,14 @@ function renderProjects(projects, resort) {
     const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
     const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
       path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
+      starred: [group, ...(group.worktrees || [])].some((one) => ProjectStars.has(one.project.projectPath)),
       // All that a filter or a search finds is shown in its group.
       hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
     })), Date.now());
-    return [...open.map((path) => ({ ...byPath.get(path), closed: false })), ...recent.map((path) => ({ ...byPath.get(path), closed: true }))];
+    const placed = new Map([...open.map((path) => [path, { ...byPath.get(path), closed: false }]), ...recent.map((path) => [path, { ...byPath.get(path), closed: true }])]);
+    // One with a star keeps its place when its last session is closed.
+    const starred = groups.map((group) => group.project.projectPath).filter((path) => ProjectStars.has(path));
+    return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
   }
 
   function buildProjectGroup({ project, filtered, visible, worktrees, closed }) {
@@ -681,10 +685,7 @@ function rebindSidebarEvents(projects) {
     if (wtHideBtn) {
       wtHideBtn.onclick = async (e) => {
         e.stopPropagation();
-        const name = worktreeName(wtProject.projectPath);
-        if (!await confirmDialog(`Hide worktree "${name}"?\n\nSession files are not deleted.`, { confirm: 'Hide' })) return;
-        await window.api.removeProject(wtProject.projectPath);
-        loadProjects();
+        await hideFolder(wtProject.projectPath, worktreeName(wtProject.projectPath), 'worktree'); // hide-undo.js
       };
     }
   });
@@ -900,6 +901,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
+    star: ProjectStars.item(project.projectPath),
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }
@@ -907,13 +909,14 @@ function openHeaderMenu(project, { anchor, x, y }) {
 async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
+  const kept = []; // did not stop
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
     if (activePtyIds.has(session.sessionId)) {
       const onScreen = activeSessionId === session.sessionId;
       const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-      if (!mayArchive) continue;
+      if (!mayArchive) { kept.push(session); continue; }
       stopped.push(session);
       if (onScreen) shown = session;
     }
@@ -932,6 +935,7 @@ async function archiveSessionList(sessions) {
   pollActiveSessions();
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+  if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
 function buildMark(className, title, html) {

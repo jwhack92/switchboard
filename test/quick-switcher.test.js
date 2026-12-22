@@ -708,7 +708,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
-  assert.deepEqual(h.names(), ['Move this session to a new window', 'Start Claude with a first message', 'Open Help', 'New window'], 'the words of the label alone list no project');
+  assert.deepEqual(h.names(), ['Move this session to a new window', 'Start Claude with a first message', 'Add project…', 'Open Help', 'New window'], 'the words of the label alone list no project');
   h.typeText('session');
   assert.equal(h.names().length, 0, 'nearly every action has that word');
 });
@@ -754,13 +754,13 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
@@ -868,4 +868,12 @@ test('a session is muted and unmuted there without the voice too, for that also 
     h.typeKey('Enter');
     assert.deepEqual(h.calls.at(-1), ['mute', 'a']);
   }
+});
+
+test('a full path that is typed or pasted offers to add that folder, unless the list has it', () => {
+  const { typedFolder } = require('../public/switcher-actions');
+  for (const [query, folder] of [['C:\\work\\new app', 'C:\\work\\new app'], ['"C:\\work\\new"', 'C:\\work\\new'], [' d:/x ', 'd:/x'], ['\\\\nas\\share', '\\\\nas\\share'], ['work\\new', ''], ['c:', ''], ['/home/me', '']]) {
+    assert.equal(typedFolder(query, true), folder, query);
+  }
+  for (const [query, folder] of [['/home/me', '/home/me'], ["'/home/me/a b'", '/home/me/a b'], ['/', ''], ['//', ''], ['home', '']]) assert.equal(typedFolder(query, false), folder, query);
 });

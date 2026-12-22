@@ -129,6 +129,7 @@ class ViewerPanel {
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
+      open: !!window.FileMenu,
       more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
@@ -247,6 +248,7 @@ class ViewerPanel {
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
     toolbar.outlineBtn?.addEventListener('click', () => this._openOutline(toolbar.outlineBtn));
+    toolbar.openBtn?.addEventListener('click', () => window.FileMenu.showOpenMenu(this.filePath, toolbar.openBtn, this.lineInView()));
     toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
@@ -264,6 +266,11 @@ class ViewerPanel {
         if (await copyText(this.getContent())) toolbar.flashCopyContent();
       });
     }
+  }
+
+  /** For an editor outside: the line the user looks at, or null in a preview. The end of a long file does not know its lines. */
+  lineInView() {
+    return this._options.tail || this.editorEl.style.display === 'none' ? null : window.FileMenu.lineInView(this.editorView);
   }
 
   /**

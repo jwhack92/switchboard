@@ -882,7 +882,7 @@ test('app activity: what is told outside the app comes with the same events as t
     const page = bootPage({ hold: true, ...options });
     page.told = [];
     page.window.sessionAlerts = Object.fromEntries(['question', 'finished', 'seen', 'rekey']
-      .map((what) => [what, (...args) => { if (what !== 'seen') page.told.push([what, ...args]); }]));
+      .map((what) => [what, (...args) => { if (what !== 'seen') page.told.push([what, ...args.slice(0, 2)]); if (what === 'question') page.byVoice = args[2].byVoice; }]));
     return page;
   };
   for (const speech of ['recorder', 'none']) {
@@ -897,6 +897,7 @@ test('app activity: what is told outside the app comes with the same events as t
     page.notify('back', 'Claude needs your permission to use Bash');
     page.passHold();
     assert.deepEqual(page.told.slice(1), [['question', 'back', 'Claude needs your permission to use Bash']], 'it was not finished, it asks');
+    if (speech === 'none') assert.equal(page.byVoice, false, 'so there is a sound');
   }
 
   // On screen: nothing while the user looks. While he is away the voice reads the reply, and the notification comes all the same.

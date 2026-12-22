@@ -17,6 +17,7 @@
 // says so once. Nothing restarts by itself.
 
 const fsp = require('fs').promises;
+const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
 
@@ -57,11 +58,12 @@ function installedProgram({ exe, env }) {
  *   updater  electron-updater's, or null
  *   loaded   () => the files the main process has loaded, for a copy that runs from source
  *   running  () => how many sessions a restart would end
+ *   env, home  where SWITCHBOARD_DATA_DIR and the usual data folder are read from
  *   windowOf (id) => a window of the app that is still open, or null
  */
 function createAppBuild({
   app, log, root, getSetting, setSetting, updater = null, loaded, running, windowOf,
-  env = process.env, args = process.argv, now = Date.now, platform = process.platform,
+  env = process.env, args = process.argv, now = Date.now, platform = process.platform, home = os.homedir(),
   fs = fsp, statProgram = require('original-fs').promises.stat, // fs shows app.asar as a folder
 }) {
   const fromSource = !app.isPackaged;
@@ -74,9 +76,13 @@ function createAppBuild({
 
   // ---- which one ----
 
+  // A copy with a data folder of its own runs beside the usual one (SWITCHBOARD_DATA_DIR, main.js).
+  const isSecond = !!env.SWITCHBOARD_DATA_DIR && path.resolve(env.SWITCHBOARD_DATA_DIR) !== path.join(home, '.switchboard');
+  const name = isSecond ? 'Switchboard (2)' : 'Switchboard';
+
   function title() {
-    if (fromSource) return `Switchboard \u2013 source in ${path.basename(root)}${commit && `, ${commit}`}`;
-    return others ? `Switchboard \u2013 ${version} in ${place}` : 'Switchboard';
+    if (fromSource) return `${name} \u2013 source in ${path.basename(root)}${commit && `, ${commit}`}`;
+    return others ? `${name} \u2013 ${version} in ${place}` : name;
   }
 
   /** One line for About and Settings. */

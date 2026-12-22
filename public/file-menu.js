@@ -1,9 +1,11 @@
 // file-menu.js: what can be done with a file of the viewer outside the viewer.
-// The "..." button of a toolbar and the menu of a tab show it (file-panel.js,
-// jsonl-viewer.js), and a file with no preview has it as buttons.
+// "Open…" in a toolbar and in the header of a diff has the ways out of the app,
+// the "..." button and the menu of a tab these and more (file-panel.js,
+// jsonl-viewer.js), and a file with no preview has them as buttons.
 //
-// Whether a file may be opened in another program is main's to say
-// (open-outside.js); one that may not has "Show in folder" only.
+// Whether a file may be opened in its usual program is main's to say
+// (open-outside.js). Main also finds the editors and starts one, and keeps which
+// one it was (open-in-editor.js): that one is a row of its own.
 //
 // Uses, when it runs: showContextMenu (projects-view.js), copyText
 // (copy-text.js), alertDialog (dialogs.js), FileBrowser (file-browser.js).
@@ -11,13 +13,15 @@
   // Main looks at the file first. A dead drive must not keep the menu away.
   const ANSWER_MS = 400;
 
-  const OPEN = 'Open in the default program';
+  const OPEN = 'Open in its usual program';
   const SHOW = 'Show in folder';
 
-  function canOpen(filePath) {
-    const late = new Promise(resolve => { setTimeout(resolve, ANSWER_MS, false); });
-    return Promise.race([root.api.canOpenInDefaultProgram(filePath).catch(() => false), late]);
+  /** What `asked` answers, or `other` when it fails or takes too long. */
+  function inTime(asked, other) {
+    const late = new Promise(resolve => { setTimeout(resolve, ANSWER_MS, other); });
+    return Promise.race([asked.catch(() => other), late]);
   }
+  const canOpen = filePath => inTime(root.api.canOpenInDefaultProgram(filePath), false);
 
   async function run(call, filePath) {
     // The other program takes the focus: a marker for the focus watch.
@@ -28,6 +32,44 @@
   }
   const open = filePath => run(root.api.openInDefaultProgram, filePath);
   const show = filePath => run(root.api.showFileInFolder, filePath);
+
+  /** The editors as rows: the one used last by its name, the others behind one row. */
+  function editorItems({ editors, chosen }, filePath, line, first) {
+    const row = ({ id, name }, label) => ({ label, onClick: () => run(file => root.api.openInEditor({ filePath: file, line, editor: id }), filePath) });
+    const used = editors.find(({ id }) => id === chosen) || (editors.length === 1 ? editors[0] : null);
+    const others = editors.filter(one => one !== used);
+    return [
+      used ? row(used, `${first} ${used.name}`) : null,
+      others.length ? { label: used ? `${first} another editor` : `${first} an editor`, submenu: others.map(one => row(one, one.name)) } : null,
+    ];
+  }
+
+  /**
+   * "Open…": the ways to open a file outside the app. `line` is the one in view,
+   * or null. The labels go on from the word on the button.
+   */
+  async function showOpenMenu(filePath, anchor, line = null) {
+    const [opens, found] = await Promise.all([canOpen(filePath), inTime(root.api.listEditors(), { editors: [], chosen: null })]);
+    if (anchor.isConnected === false) return null;
+    return showContextMenu([
+      { label: 'In its usual program', icon: root.ICONS.outside(14), disabled: !opens, hint: opens ? '' : 'could start something', onClick: () => open(filePath) },
+      { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
+      ...(found.editors.length ? editorItems(found, filePath, line, 'In') : [{ label: 'In an editor', disabled: true, hint: 'none found' }]),
+    ].filter(Boolean), { anchor });
+  }
+
+  /** The line of a text editor that is in view: that of the cursor when it is, else the first one. Null without an editor on screen. */
+  function lineInView(view) {
+    const box = view?.scrollDOM?.getBoundingClientRect?.();
+    if (!box?.height || !view.lineBlockAtHeight) return null;
+    const top = box.top - view.documentTop;
+    const cursor = view.lineBlockAt(view.state.selection.main.head);
+    const first = view.lineBlockAtHeight(top);
+    // One that is cut off at the top is not the first that can be read.
+    const next = first.top < top - 2 && first.to < view.state.doc.length ? view.lineBlockAt(first.to + 1) : first;
+    const isInView = cursor.top >= top - 2 && cursor.bottom <= top + box.height;
+    return view.state.doc.lineAt((isInView ? cursor : next).from).number;
+  }
 
   /** A folder in the file manager. Main opens nothing here that is not a folder. */
   const openFolder = folder => run(async path => {
@@ -54,14 +96,15 @@
    * The menu of a file. `before` and `after` are rows of the caller. `position`
    * is showContextMenu's: { anchor } or { x, y }.
    */
-  async function showFileMenu(filePath, position, { roots = [], before = [], after = [] } = {}) {
-    const opens = await canOpen(filePath);
+  async function showFileMenu(filePath, position, { roots = [], before = [], after = [], line = null } = {}) {
+    const [opens, found] = await Promise.all([canOpen(filePath), inTime(root.api.listEditors(), { editors: [], chosen: null })]);
     // The tab or the toolbar can be gone by now.
     if (position.anchor?.isConnected === false) return null;
     return showContextMenu([
       ...before, before.length ? { sep: true } : null,
       opens ? { label: OPEN, icon: root.ICONS.outside(14), onClick: () => open(filePath) } : null,
       { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
+      ...editorItems(found, filePath, line, 'Open in'),
       { sep: true },
       ...copyItems(filePath, roots),
       after.length ? { sep: true } : null, ...after,
@@ -85,7 +128,7 @@
     return group;
   }
 
-  const api = { showFileMenu, openFolder, outsideButtons, relativePath, copyItems };
+  const api = { showFileMenu, showOpenMenu, lineInView, openFolder, outsideButtons, relativePath, copyItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileMenu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

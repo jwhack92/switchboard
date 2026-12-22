@@ -1220,12 +1220,16 @@ ipcMain.handle('add-project', (_event, typedPath) => {
 });
 
 // --- IPC: remove-project ---
+const hiddenSettings = new Map(); // folder → the settings it had, for Undo
 ipcMain.handle('remove-project', (_event, projectPath) => {
   try {
     // Add to hidden projects list
     const global = getSetting('global') || {};
     const hidden = global.hiddenProjects || [];
-    if (!hidden.includes(projectPath)) hidden.push(projectPath);
+    if (!hidden.includes(projectPath)) {
+      hidden.push(projectPath);
+      hiddenSettings.set(projectPath, getSetting('project:' + projectPath));
+    }
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
@@ -1233,6 +1237,23 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     // can hold another project whose name encodes the same.
     deleteSetting('project:' + projectPath);
 
+    notifyRendererProjectsChanged();
+    return { ok: true };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+// Undo of the above, in the same run of the app (public/hide-undo.js).
+ipcMain.handle('unhide-project', (_event, projectPath) => {
+  try {
+    if (!hiddenSettings.has(projectPath)) return { error: 'It is not known here any more.' };
+    const global = getSetting('global') || {};
+    global.hiddenProjects = (global.hiddenProjects || []).filter((folder) => folder !== projectPath);
+    setSetting('global', global);
+    const settings = hiddenSettings.get(projectPath);
+    if (settings) setSetting('project:' + projectPath, settings);
+    hiddenSettings.delete(projectPath);
     notifyRendererProjectsChanged();
     return { ok: true };
   } catch (err) {
@@ -1302,6 +1323,15 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
       // A kill that threw is news like a failed Stop: the notice and "Did not stop" show for it.
       if (!sent.ok) mainFaults.report('stop-failed', sent.cause, { sessionId: sid });
     }
+  }
+  return result;
+}));
+ipcMain.handle('undo-project-removal', guarded(async (undo) => {
+  const result = await projects.undoRemoval(undo);
+  // Those that run have their track here as well.
+  for (const id of result.trackId ? result.sessionIds : []) {
+    const session = activeSessions.get(id);
+    if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
   }
   return result;
 }));
@@ -1746,6 +1776,7 @@ function releaseFileWatchers(windowId) {
 
 // A file of the viewer in its default program or the file manager.
 registerOpenOutside(ipcMain, { shell });
+require('./open-in-editor').registerOpenInEditor(ipcMain, { getSetting, setSetting, home: os.homedir() });
 
 // The page of a folder's repository, for its menu.
 require('./repo-web-url').registerRepoWebUrl({ ipcMain, originOf: require('./git').originUrl });
@@ -2276,6 +2307,11 @@ const orderLastPaths = [scratchPath()];
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
+// --- IPC: project stars ---
+const projectStars = require('./project-stars').createProjectStars({ getSetting, setSetting, broadcast: registry.broadcast });
+ipcMain.handle('get-project-stars', () => projectStars.get());
+ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
+
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
@@ -2343,6 +2379,7 @@ const SETTING_DEFAULTS = {
   // answer, one when it has finished, and the count on the taskbar button.
   notifyNeedsYou: false,
   notifyFinished: false,
+  questionSound: false, // made by the page (public/question-sound.js)
   taskbarCount: true,
   // From other programs (from-anywhere.js): a key that works everywhere, '' for none, and the icon in the notification area.
   everywhereKey: '',

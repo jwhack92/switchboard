@@ -55,6 +55,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       getSessionFileRoots: async () => page.roots,
       canOpenInDefaultProgram: async () => page.opens,
       openInDefaultProgram: async filePath => { page.outside.push(['open', filePath]); return { ok: false, error: 'No program is set.' }; },
+      listEditors: async () => page.editors || { editors: [], chosen: null },
+      openInEditor: async wanted => { page.outside.push(['editor', wanted]); return { ok: true }; },
       showFileInFolder: async filePath => { page.outside.push(['show', filePath]); return { ok: true }; },
       openPath: async folder => { page.outside.push(['folder', folder]); return { ok: true }; },
       readFileForPanel: (filePath, options) => {
@@ -466,13 +468,51 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await choose(page, 'Show in folder');
   page.opens = true;
   await more();
-  await choose(page, 'Open in the default program');
+  await choose(page, 'Open in its usual program');
   assert.deepEqual(page.outside, [['show', file], ['open', file]]);
   assert.deepEqual(page.alerts, ['No program is set.'], 'only the one that failed is said');
 
   await page.open('A', 'D:\\else\\x.bin');
   await more();
   assert.equal(labelsOf(page).includes('Copy relative path'), false, 'outside the folders of the session');
+});
+
+test('Open… beside a file: its usual program, its folder, and the editor used last by its name', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  const press = async () => { page.viewer.toolbar.openBtn.click(); await tick(); await tick(); };
+  await press();
+  assert.deepEqual(rowsOf(page).map(row => [row.label, !!row.disabled]), [['In its usual program', true], ['Show in folder', false], ['In an editor', true]]);
+
+  page.opens = true;
+  page.editors = { editors: [{ id: 'vscode', name: 'VS Code' }, { id: 'cursor', name: 'Cursor' }], chosen: null };
+  await press();
+  assert.deepEqual(rowsOf(page).at(-1).submenu.map(row => row.label), ['VS Code', 'Cursor']);
+  assert.equal(rowsOf(page)[0].disabled, false);
+
+  page.editors.chosen = 'cursor';
+  await press();
+  assert.deepEqual(labelsOf(page), ['In its usual program', 'Show in folder', 'In Cursor', 'In another editor']);
+  page.viewer.lineInView = () => 41;
+  await press();
+  await choose(page, 'In Cursor');
+  assert.equal(JSON.stringify(page.outside), JSON.stringify([['editor', { filePath: A, line: 41, editor: 'cursor' }]]));
+});
+
+test('the line in view: the one of the cursor, else the first that is whole', () => {
+  const { lineInView } = require('../public/file-menu.js');
+  const row = 20;
+  const view = (scrollTop, cursorLine) => ({
+    documentTop: 100 - scrollTop, scrollDOM: { getBoundingClientRect: () => ({ top: 100, height: 200 }) },
+    state: { selection: { main: { head: cursorLine - 1 } }, doc: { length: 500, lineAt: at => ({ number: at + 1 }) } }, // one character a line
+    lineBlockAt: at => ({ from: at, to: at, top: at * row, bottom: (at + 1) * row }),
+    lineBlockAtHeight(y) { return this.lineBlockAt(Math.floor(y / row)); },
+  });
+  assert.equal(lineInView(view(0, 1)), 1);
+  assert.equal(lineInView(view(410, 1)), 22);
+  assert.equal(lineInView(view(400, 25)), 25);
+  assert.equal(lineInView(null), null);
 });
 
 test('the menu of a tab closes it, or the others that lose nothing', async () => {

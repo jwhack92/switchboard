@@ -27,7 +27,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
   };
   const ctx = {
     console, Date, Map, Set, Promise,
-    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2),
+    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2), clearTimeout,
     openSessions: page.openSessions,
     sessionOnScreen: () => (page.covered ? null : page.shown),
     isOwnedElsewhere: (id) => page.owned.has(id),
@@ -289,4 +289,29 @@ test('a command goes to an empty prompt of the session on screen, without Enter'
     assert.match(reply.why, why);
     assert.deepEqual(one.sent, []);
   }
+});
+
+test('a session just started gets the text once it shows its prompt, after a question it asks first', async () => {
+  const page = setup({ screen: { rows: ['starting'], cursorY: 0 } });
+  const heard = new Set();
+  page.one.terminal.onWriteParsed = (fn) => { heard.add(fn); return { dispose: () => heard.delete(fn) }; };
+  const draw = async (screen) => { page.one.screen = screen; for (const fn of [...heard]) fn(); await new Promise((resolve) => setTimeout(resolve, 20)); };
+  page.shown = 'two'; // the user has gone on
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  await draw(QUESTION);
+  await draw(WORKING);
+  assert.deepEqual(page.sent, []);
+  await draw(BOX(''));
+  assert.equal((await typed).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('fix it')]]);
+  assert.equal(heard.size, 0);
+});
+
+test('a session that ends before it shows its prompt gets nothing, and that is said', async () => {
+  const page = setup({ screen: QUESTION });
+  page.one.terminal.onWriteParsed = () => ({ dispose() {} });
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  page.one.closed = true;
+  assert.deepEqual({ ...await typed }, { typed: false, why: 'The session has ended.' });
+  assert.deepEqual(page.sent, []);
 });

@@ -1343,6 +1343,8 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
+const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing, onDisk });
+
 return {
   getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
@@ -1356,7 +1358,7 @@ return {
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns, ...bookmarks, ...keepTable,
+  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns, ...bookmarks, ...keepTable, ...projectUndo,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,

@@ -57,6 +57,7 @@ function tellWhoNeedsYou() {
   const key = ids.join();
   if (key === needsYouKey) return;
   needsYouKey = key;
+  window.questionSound?.waitingChanged(ids);
   window.AnswerOutside?.waitingChanged(ids);    // it loads later, and asks once itself
 }
 

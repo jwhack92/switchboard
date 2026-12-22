@@ -18,6 +18,7 @@ const { checkMeetings } = require('./meetings');
 const { checkCommands, checkLogDetail } = require('./own-keys');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
+const { gaps } = require('./gaps');
 const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
@@ -535,6 +536,8 @@ async function runChecks(run, out, results) {
   await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
     page, run, out, session: SESSIONS.special, open, tab, picture,
   }));
+
+  for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

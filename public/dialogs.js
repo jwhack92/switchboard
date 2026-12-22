@@ -400,7 +400,8 @@ async function openFirstSession(target, { runtime = null } = {}) {
   }
 }
 
-function showAddProjectDialog() {
+/** path: from the quick switcher. It is added at once, and the dialog stays only if that does not work. */
+function showAddProjectDialog(path = '') {
   const overlay = document.createElement('div');
   overlay.className = 'add-project-overlay';
 
@@ -510,6 +511,11 @@ function showAddProjectDialog() {
     if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
   document.addEventListener('keydown', onKey);
+
+  if (typeof path === 'string' && path) {
+    pathInput.value = path;
+    addProject();
+  }
 }
 
 // --- In-page confirm and alert ---

@@ -29,6 +29,7 @@
     { id: 'sv-notifyNeedsYou', group: 'Notifications', label: 'Notify When a Session Needs You', words: 'alerts popup toast waiting question permission', only: 'global' },
     { id: 'sv-notifyFinished', group: 'Notifications', label: 'Notify When a Session Finishes', words: 'alerts popup toast done ready complete', only: 'global' },
     { id: 'sv-notify-example', group: 'Notifications', label: 'Try a Notification', words: 'test example alerts popup toast', only: 'global' },
+    { id: 'sv-questionSound', group: 'Notifications', label: 'Sound When a Session Needs You', words: 'alerts beep chime audio ring waiting question', only: 'global' },
     { id: 'sv-taskbarCount', group: 'Notifications', label: 'Count on the Taskbar Button', words: 'badge number dock overlay', only: 'global' },
     { id: 'sv-planNotice', group: 'Notifications', label: 'Note When a Limit Will Be Met Early', words: 'usage plan quota pace warning', only: 'global' },
     { id: 'sv-everywhereKey', group: 'From other programs', label: 'Key That Works Everywhere', words: 'global hotkey shortcut system wide keyboard front', only: 'global' },

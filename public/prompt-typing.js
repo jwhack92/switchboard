@@ -30,6 +30,10 @@
   // The time Hand off and Ultracode have for their Enter (ctx-handoff.js).
   const OTHER_LINE_MS = 2000;
 
+  // For a session that has just been started. An end is not always drawn, so it looks by itself as well.
+  const READY_MS = 120000;
+  const READY_LOOK_MS = 2000;
+
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /** The session on screen, to be typed into later, or null. */
@@ -110,6 +114,34 @@
     return { typed: true, why: '', before };
   }
 
+  /** Resolves when the terminal has drawn something new, or at the latest after `most`. */
+  function drawnAnew({ entry }, most) {
+    return new Promise((resolve) => {
+      const heard = entry.terminal.onWriteParsed(() => done());
+      const timer = setTimeout(() => done(), most);
+      function done() { heard.dispose(); clearTimeout(timer); resolve(); }
+    });
+  }
+
+  /**
+   * typeText for a session that has just been started: as soon as it shows its
+   * prompt, by the same rules. It may ask something first (whether the folder is
+   * trusted), so there is time to answer. → { typed, why }
+   */
+  async function typeWhenReady(target, text) {
+    const until = Date.now() + READY_MS;
+    for (;;) {
+      const why = await settled(target) ? whyNot(target, { onScreen: false }) : 'The screen of the session does not come to rest.';
+      if (!why) {
+        const result = await typeText(target, text, { onScreen: false });
+        // Something came between the two looks: wait on. Else the text itself is at fault.
+        if (result.typed || !whyNot(target, { onScreen: false })) return result;
+      }
+      if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why: why || whyNot(target, { onScreen: false }) };
+      await drawnAnew(target, READY_LOOK_MS);
+    }
+  }
+
   /**
    * Presses Enter for a text that typeText typed. The session need not be on
    * screen any more: it is this one, whichever the user looks at. False when
@@ -167,7 +199,7 @@
     return false;
   }
 
-  const api = { settled, targetOnScreen, whyNot, check, typeText, send, typeCommand, typeSlashCommand, sendCommand };
+  const api = { settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -169,6 +169,8 @@ async function runChecks(run, out, results) {
     const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
     await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
+    // It has gone up from Older, and the list slides: a click now would meet what stood there before.
+    await second.waitFor('the row to stand still', `!document.getAnimations().some((a) => a.effect?.target?.contains(document.querySelector(${JSON.stringify(pin)})))`);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
   });
@@ -513,7 +515,7 @@ async function runChecks(run, out, results) {
     if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
     if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
     await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
-    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in its usual program')`);
     await page.escape();
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
     await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);

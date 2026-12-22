@@ -107,6 +107,11 @@ contextBridge.exposeInMainWorld('api', {
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
+  setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  onProjectStars: (callback) => {
+    ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
+  },
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
   // { ok: true, path } or { ok: false, error }
   ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
@@ -164,6 +169,7 @@ contextBridge.exposeInMainWorld('api', {
   browseFolder: () => ipcRenderer.invoke('browse-folder'),
   addProject: (projectPath) => ipcRenderer.invoke('add-project', projectPath),
   removeProject: (projectPath) => ipcRenderer.invoke('remove-project', projectPath),
+  unhideProject: (projectPath) => ipcRenderer.invoke('unhide-project', projectPath),
 
   // ── Projects (a piece of work with a folder on disk; see projects.js) ─
   // Every one of these goes through main's `guarded` wrapper, so a failure
@@ -176,6 +182,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionAssignment: (sessionId, projectId, trackId) => ipcRenderer.invoke('set-session-assignment', sessionId, projectId, trackId),
   createTrack: (projectId, spec) => ipcRenderer.invoke('create-track', projectId, spec),
   updateTrack: (id, patch) => ipcRenderer.invoke('update-track', id, patch),
+  undoProjectRemoval: (undo) => ipcRenderer.invoke('undo-project-removal', undo),
   deleteTrack: (id, options) => ipcRenderer.invoke('delete-track', id, options),
   getProjectsRoot: () => ipcRenderer.invoke('get-projects-root'),
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
@@ -506,6 +513,9 @@ contextBridge.exposeInMainWorld('api', {
   canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
   openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
   showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
+  // The editors on this computer, and one of them with a file at a line (open-in-editor.js).
+  listEditors: () => ipcRenderer.invoke('list-editors'),
+  openInEditor: (wanted) => ipcRenderer.invoke('open-in-editor', wanted),
   onFileChanged: (callback) => {
     // change: { gone: true } when the file was deleted.
     ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));

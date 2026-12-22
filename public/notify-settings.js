@@ -1,10 +1,11 @@
 // The part of the global settings about what the app says outside its windows:
-// the notifications and the count on the taskbar button. settings-panel.js puts
+// the notifications, the sound and the count on the taskbar button. settings-panel.js puts
 // it below the voice and saves what read() returns with the rest.
 
 const NOTIFY_FIELDS = [
   { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
   { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
+  { key: 'questionSound', label: 'Sound When a Session Needs You', text: 'Play a short sound when a session asks you something and you are not looking at it. It is not played when the voice says it.' },
   { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you', on: true },
   { key: 'planNotice', label: 'Note When a Limit Will Be Met Early', text: 'One line in the status bar when, at your pace, a limit of your plan is met more than 45 minutes before it begins anew', on: true },
 ];
@@ -55,6 +56,8 @@ const notifySettings = {
       answer.textContent = text;
       answer.classList.toggle('notify-refused', refused);
     };
+    // Turned on, it is heard at once.
+    root.querySelector('#sv-questionSound')?.addEventListener('change', (e) => { if (e.target.checked) window.questionSound?.play(); });
     window.api.notifyAllowed().then((allowed) => { if (!allowed) say(NOTIFY_REFUSED, true); }, () => {});
     button.addEventListener('click', async () => {
       const result = await window.api.notifyExample().catch(() => 'refused');
