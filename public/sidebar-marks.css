@@ -58,7 +58,7 @@
 @media (forced-colors: active) {
   .session-pill:not([hidden]),
   .edge-chip { border: 1px solid CanvasText; }
-  .ctx-bar { forced-color-adjust: none; }
+  .ctx-bar { forced-color-adjust: none; outline: 1px solid GrayText; }
   #sidebar-content .session-item.jumped .session-row,
   .sessions-more-toggle.jumped { outline: 2px solid Highlight; outline-offset: -2px; }
   #sidebar-content [role="treeitem"]:focus-visible { outline-color: Highlight; }
