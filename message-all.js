@@ -261,7 +261,8 @@ function createMessageAll({
     const { session } = copy;
     const id = idOf(session);
     const typedOver = lastKeyAt.get(session) >= copy.typedAtMs;
-    if (!live(session) || id === null || ownerOf(id) !== windowId || stopStateOf(session) !== 'none' || typedOver) {
+    if (!live(session) || id === null || ownerOf(id) !== windowId || stopStateOf(session) !== 'none' || typedOver
+      || now() - copy.typedAtMs > SENDING_MS) { // the computer slept: the timer is only late
       finish(copy, 'dropped', 'unsent');
       changed();
       return 'stop';
