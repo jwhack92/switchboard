@@ -57,6 +57,8 @@ async function runChecks(run, out, results) {
     await newWindow(page);
     second = (await app.windows(2)).find((one) => one !== page);
     await openOlder(second);
+    // The list holds still under a pointer, and that of whoever sits at this computer may lie on it.
+    for (const one of [page, second]) await one.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 });
     await second.waitFor('the list in the second window', shown(row(SESSION)), 15000);
   });
   if (results.at(-1).outcome !== 'PASS') return;
