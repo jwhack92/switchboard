@@ -54,6 +54,28 @@ test('a session that writes the todos has only what shows them drawn again', asy
   assert.deepEqual(drawn, ['overview: count'], 'cards that show it already stay');
 });
 
+test('a session that writes does not put the terminal of a project over the open settings', () => {
+  const shown = (display) => ({ style: { display } });
+  const visibleOnly = { classList: { contains: () => true, add() {} } };
+  const covered = (settings) => {
+    const terminalArea = shown('none');
+    const page = load(cut(VIEW, 'function ensureWorkingTerminalVisible(', '/**\n * True while the user is typing a todo'), {
+      file: VIEW,
+      globals: {
+        projectsUi: { working: true }, gridViewActive: false, activeTaskView: null, activeSessionId: 's',
+        settingsViewer: shown(settings), jsonlViewer: shown('none'), openSessions: new Map([['s', { element: visibleOnly }]]), sessionMap: new Map(),
+        projectNavigation: () => ({ mode: 'session', sessionId: 's' }), projectForSession: () => null,
+        mainEl: visibleOnly, projectStrip: shown(''), projectPanes: shown(''), terminalArea, placeholder: shown('none'),
+        document: { getElementById: () => shown('') }, fitAndScroll() {},
+      },
+    });
+    page.ensureWorkingTerminalVisible({ id: 'p1' });
+    return terminalArea.style.display === 'none';
+  };
+  assert.equal(covered('flex'), true, 'what is typed there would be out of sight');
+  assert.equal(covered('none'), false, 'a terminal that was lost still comes back');
+});
+
 // --- A new todo ---
 
 function todoPage(append) {

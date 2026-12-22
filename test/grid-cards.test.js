@@ -19,7 +19,7 @@ function element() {
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
     addEventListener: (type, fn) => { on[type] = fn; },
-    fire: (type) => on[type]({ stopPropagation() {} }),
+    fire: (type, target) => on[type]({ target, stopPropagation() {} }),
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
 }
@@ -42,7 +42,8 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {}, focusSessionView() {},
+      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {}, focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      takeViewTurn: () => () => true,
     },
   });
   return { page, log, openSessions };
@@ -59,6 +60,19 @@ test('a card whose session got a new id selects and stops that one, not the id i
   footer.fire('mousedown');
   header.children.at(-1).onclick({ stopPropagation() {} });
   assert.deepEqual(log.filter((line) => /^(active|stop)/.test(line)), ['active a-new', 'active a-new', 'stop a-new']);
+});
+
+test('a click in the find field of another card selects the card and leaves the keyboard in the field', () => {
+  const { page, log, openSessions } = boot();
+  page.wrapInGridCard('a');
+  const { element: container, terminal } = openSessions.get('a');
+  container.fire('focusin', { tagName: 'INPUT' });
+  assert.ok(log.includes('active a'), log.join());
+  assert.ok(!log.includes('keyboard to the terminal of a'), 'what is typed next is looked for, not sent to the session');
+  page.focusGridCard('b');
+  terminal.textarea = { tagName: 'TEXTAREA' };
+  container.fire('focusin', terminal.textarea);
+  assert.equal(log.filter((line) => line === 'active a').length, 2);
 });
 
 test('going to a card puts away what lies over the grid before the marks of its session go', () => {

@@ -412,10 +412,11 @@ test('a window that comes forward closes its own list', () => {
 });
 
 test('whatever covers the terminals is put away first', async () => {
-  const from = async (tab) => { const h = harness([session('a')], { tab }); h.press('KeyP'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
+  const from = async (tab, active) => { const h = harness([session('a'), session('b')], { tab, active }); h.press('KeyP'); h.typeText('a'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
   assert.deepEqual(await from('sessions'), [['uncover'], ['open', 'a']], 'Settings and messages open over the Sessions tab');
   assert.deepEqual(await from('stats'), [['sessions tab'], ['open', 'a']]);
-  assert.deepEqual(await from('projects'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
+  assert.deepEqual(await from('projects', 'a'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
+  assert.deepEqual(await from('projects', 'b'), [['uncover'], ['hide project page'], ['open', 'a']], 'the user has gone on to another one while it opened');
 });
 
 test('from another tab a session that is open here is the active one before the Sessions tab shows anything', async () => {
