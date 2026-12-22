@@ -1,0 +1,8 @@
+# claude/replace-in-files: replace in the files of a project, and go to a symbol
+Start from origin/claude/files-by-hand. The app can find text in all files of a project (public/find-in-files.js, its worker) and has an editor for each file. Two things still need another editor.
+- **Replace** in Find in files: a second field, opened with a small button or `Ctrl+Shift+H` where nothing else uses it. The results then show the new text beside the old one. Replace one, all of a file, or all, after a question with the numbers. Upper and lower case, whole words and regular expressions ($1) as in the search.
+  - Each file is read again right before it is written and compared with what was searched: a session may write there at that moment. A changed file is skipped and named. Written in one step (a new file beside it, then rename), with the encoding, line ends and last line as they were. Not in binary files, files over the limit, ignored folders or outside the project, also not through a link. Files open with unsaved text are changed in the editor, not on disk behind it.
+  - **Undo** takes the whole replace back, file by file, as long as a file is as the replace left it.
+  - A regular expression that takes forever must not hold up the app (it runs in the worker, with a stop).
+- **Go to symbol** in an open file: a list of functions, classes, headings and so on, filtered while typing, Enter goes there, Esc goes back to where you were. From the syntax tree the editor already has (CodeMirror language data), no language server and no new dependency. A key that is free (public/app-keys.js says which are used), and a button beside Find.
+Tests for each rule, with real files; a smoke check; README, Help news.
