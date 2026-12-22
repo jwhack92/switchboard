@@ -66,7 +66,7 @@ test('every name taken from a module of the app is one it has', (t) => {
     }
   }
   assert.ok(wanted.size > 100, `only ${wanted.size} modules were found`);
-  // In a process of its own: a module can open the database when it is loaded.
+  // In Electron's Node, for the database is built for that, and in a process of its own: db.js opens it when it is loaded.
   const script = `
     const wanted = JSON.parse(require('fs').readFileSync(0, 'utf8'));
     const answer = wanted.map(([file, names]) => {
@@ -76,15 +76,14 @@ test('every name taken from a module of the app is one it has', (t) => {
     });
     require('fs').writeSync(1, '\\nANSWER' + JSON.stringify(answer) + '\\n');
     process.exit(0);`;
-  const out = execFileSync(process.execPath, ['-e', script], {
+  const out = execFileSync(require('electron'), ['-e', script], {
     cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 60_000, windowsHide: true,
     input: JSON.stringify([...wanted].map(([file, names]) => [file, [...names.keys()]])),
-    env: { ...process.env, SWITCHBOARD_DATA_DIR: dir },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir },
   });
   const answers = JSON.parse(/\nANSWER(.*)\n/.exec(out)[1]);
   const missing = answers.flatMap(({ file, missing: names = [] }) => names.map((name) => (
     `${path.relative(ROOT, file)} has no ${name}, which ${wanted.get(file).get(name).join(', ')} takes`)));
   assert.deepEqual(missing, []);
-  // Those that need Electron itself cannot be asked here. No other is left out.
   assert.deepEqual(answers.filter(({ error }) => error).map(({ file, error }) => `${path.relative(ROOT, file)}: ${error.split('\n')[0]}`), []);
 });
