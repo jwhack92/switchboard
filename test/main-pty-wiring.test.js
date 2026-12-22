@@ -217,7 +217,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionHandover: createSessionHandover(),
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
-    scheduleRuns,
+    scheduleRuns, nextMessages: { typed() {} },
     sessionTransitions,
     sessionSignals,
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },

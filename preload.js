@@ -52,6 +52,16 @@ contextBridge.exposeInMainWorld('api', {
   onSessionReturned: (callback) => {
     ipcRenderer.on('session-returned', (_event, id) => callback(id));
   },
+  // Next messages for one session (next-messages.js). Answers { error } when it says no.
+  nextMessages: (action, ...args) => ipcRenderer.invoke('next-messages', action, ...args),
+  nextMessageDone: (no, result) => ipcRenderer.send('next-message-done', no, result),
+  nextMessageLook: (id) => ipcRenderer.send('next-message-look', id),
+  onNextMessagesChanged: (callback) => {
+    ipcRenderer.on('next-messages-changed', (_event, change) => callback(change));
+  },
+  onNextMessageSend: (callback) => {
+    ipcRenderer.on('next-message-send', (_event, job) => callback(job));
+  },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),

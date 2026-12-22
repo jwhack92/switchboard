@@ -1,0 +1,430 @@
+'use strict';
+// A list of next messages for one session (next-messages.js), with the real
+// signals (session-signals.js): when a message goes, what pauses the list, and
+// that nothing goes by itself after a start or under a new id. The window that
+// types is played by the test: test/next-messages-send.test.js has the real one.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSessionSignals } = require('../session-signals');
+const { createNextMessages, MAX_ITEMS, MAX_TEXT } = require('../next-messages');
+
+const NOW = new Date(2026, 11, 22, 10, 0).getTime();
+const tick = async () => { for (let i = 0; i < 5; i++) await null; };
+
+/** A main process with one session 'a' shown by window 1. store: what an earlier one has saved. */
+function rig({ store = new Map() } = {}) {
+  const h = {
+    T: NOW, store, map: new Map(), owners: new Map([['a', 1]]), jobs: [], told: [], handlers: {}, listeners: {}, aside: null, work: null,
+    end: null, timers: new Set(), ownerListeners: [],
+  };
+  const setTimer = (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.add(timer); return timer; };
+  const clearTimer = (timer) => h.timers.delete(timer);
+  h.signals = createSessionSignals({
+    activeSessions: h.map, stopStateOf: () => 'none', faults: () => [], now: () => h.T, setTimer: () => 0, clearTimer() {},
+    onChange: (id, entry) => h.next?.changed(id, entry), workOf: () => h.work,
+    aside: { of: () => h.aside, ids: () => [], news: () => false },
+  });
+  h.next = createNextMessages({
+    ipcMain: { handle: (name, run) => { h.handlers[name] = run; }, on: (name, run) => { h.listeners[name] = run; } },
+    registry: {
+      ownerId: (id) => h.owners.get(id) ?? null, isOwner: (id, win) => h.owners.get(id) === win, windowIdOf: (event) => event.win,
+      sendTo: (win, channel, job) => { h.jobs.push({ win, ...job }); return true; },
+      broadcast: (channel, change) => h.told.push(change), onOwnersChanged: (fn) => h.ownerListeners.push(fn),
+    },
+    log: { info() {}, error(...args) { h.logged = args; } },
+    getSetting: (key) => (store.has(key) ? JSON.parse(store.get(key)) : null),
+    setSetting: (key, value) => { if (h.full) throw new Error('disk full'); store.set(key, JSON.stringify(value)); },
+    deleteSetting: (key) => store.delete(key),
+    findSession: (id) => {
+      for (const [key, session] of h.map) if (key === id || session.priorIds?.includes(id)) return { id: key, session };
+      return { id, session: null };
+    },
+    signalsOf: (id) => h.signals.entry(id), turnEnd: async () => h.end,
+    now: () => h.T, setTimer, clearTimer,
+  });
+  h.rec = { _openedAt: NOW };
+  h.map.set('a', h.rec);
+  h.call = (...args) => h.handlers['next-messages']({ win: 1 }, ...args);
+  h.pass = async (ms) => {
+    const until = h.T + ms;
+    for (;;) {
+      await tick();
+      const [due] = [...h.timers].filter((t) => t.at <= until).sort((x, y) => x.at - y.at);
+      if (!due) break;
+      h.timers.delete(due);
+      h.T = due.at;
+      due.fn();
+    }
+    h.T = until;
+    await tick();
+  };
+  h.done = (outcome, why, job = h.jobs.at(-1)) => h.listeners['next-message-done']({ win: job.win }, job.no, { outcome, why });
+  h.busy = (on, id = 'a') => h.signals.noteBusy(h.rec, id, on);
+  /** A turn after what was sent, that ends well unless `end` says how. */
+  h.turn = async (end = 'done', text = '') => {
+    h.busy(true);
+    await h.pass(20000);
+    h.end = { end, text, atMs: h.T };
+    h.busy(false);
+  };
+  h.add = async (...texts) => { for (const text of texts) assert.equal((await h.call('add', 'a', text)).error, undefined); };
+  h.texts = () => h.jobs.map((job) => job.text);
+  h.view = (id = 'a') => h.call('list', id);
+  h.why = async () => { const { paused, why } = await h.view(); return paused ? why : ''; };
+  return h;
+}
+
+test('five messages: each goes when the turn before it has ended, and not before', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one', 'two', 'three');
+  await h.pass(60000);
+  assert.deepEqual(h.texts(), [], 'Claude works');
+  assert.match((await h.view()).state, /when the turn has ended/);
+  h.busy(false);
+  await h.pass(900);
+  assert.deepEqual(h.texts(), [], 'the end shows in several places: a moment of rest first');
+  await h.pass(200);
+  assert.deepEqual(h.jobs, [{ win: 1, no: 1, sessionId: 'a', text: 'one' }]);
+  h.done('sent');
+  await h.pass(3000);
+  assert.deepEqual(h.texts(), ['one'], 'the prompt is empty and nothing works, but its turn has not begun');
+  await h.turn();
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two']);
+  h.done('sent');
+  await h.turn();
+  await h.pass(1100);
+  h.done('sent');
+  await h.turn();
+  await h.pass(60000);
+  const { items, sent, paused } = await h.view();
+  assert.deepEqual([h.texts(), items, paused], [['one', 'two', 'three'], [], false]);
+  assert.deepEqual(sent.map((one) => one.text), ['three', 'two', 'one']);
+  assert.ok(sent[0].atMs > sent[2].atMs && sent[2].atMs > NOW);
+});
+
+test('only the last three that were sent are kept', async () => {
+  const h = rig();
+  await h.add('1', '2', '3', '4');
+  for (let i = 0; i < 4; i++) { await h.pass(1100); h.done('sent'); await h.turn(); }
+  assert.deepEqual((await h.view()).sent.map((one) => one.text), ['4', '3', '2']);
+});
+
+test('never into an open question, a session set aside, or while agents of it still work', async () => {
+  const h = rig();
+  h.signals.noteNeedsYou(h.rec, 'a', 'May I?');
+  await h.add('one');
+  await h.pass(60000);
+  assert.match((await h.view()).state, /asks you something/);
+  h.aside = { untilMs: null, sooner: true, error: '' };
+  h.signals.noteAnswered(h.rec, 'a');
+  await h.pass(60000);
+  assert.match((await h.view()).state, /set aside/);
+  h.aside = null;
+  h.work = { agents: 2, more: 0, list: [] };
+  h.signals.changed('a');
+  await h.pass(60000);
+  assert.match((await h.view()).state, /2 agents/);
+  assert.deepEqual(h.jobs, []);
+  h.work = null;
+  h.signals.changed('a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one']);
+});
+
+test('a question that comes in the second before it goes holds it back', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(900);
+  h.signals.noteNeedsYou(h.rec, 'a', 'May I?');
+  await h.pass(60000);
+  assert.deepEqual(h.jobs, []);
+});
+
+for (const [end, text, why] of [
+  ['stopped', '', /^The last turn was stopped\.$/],
+  ['error', 'API Error: 500', /ended with an error: “API Error: 500”/],
+  ['limit', "You've hit your limit · resets 3pm", /usage limit: “You've hit your limit · resets 3pm”/],
+]) {
+  test(`a turn that ended so pauses the list and says why: ${end}`, async () => {
+    const h = rig();
+    await h.add('one', 'two');
+    await h.pass(1100);
+    h.done('sent');
+    await h.turn(end, text);
+    await h.pass(60000);
+    assert.deepEqual(h.texts(), ['one']);
+    assert.match(await h.why(), why);
+    assert.deepEqual(h.told.at(-1), { id: 'a', count: 1, paused: true, why: await h.why() });
+    // Go on: the same end is no news any more.
+    await h.call('goOn', 'a');
+    await h.pass(1100);
+    assert.deepEqual(h.texts(), ['one', 'two']);
+  });
+}
+
+test('an old error does not hold up a list that is begun after it', async () => {
+  const h = rig();
+  h.end = { end: 'error', text: 'x', atMs: NOW - 1000 };
+  await h.add('one');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one']);
+});
+
+test('Esc before the first word of the answer: the transcript says nothing, the key does', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.done('sent');
+  h.busy(true);
+  await h.pass(500);
+  h.next.typed('a', '\x1b');
+  h.busy(false);
+  await h.pass(60000);
+  assert.deepEqual(h.texts(), ['one']);
+  assert.equal(await h.why(), 'The last turn was stopped with Esc.');
+});
+
+test('Esc that only closed a menu: the turn went on and ended well, and so does the list', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  h.next.typed('a', '\x1b');
+  await h.turn();
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one']);
+});
+
+test('a turn without an answer gets a second look, then pauses', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  await h.pass(10);
+  await h.turn('open');
+  await h.pass(1100);
+  assert.equal(await h.why(), '');
+  await h.pass(3000);
+  assert.match(await h.why(), /without an answer/);
+  assert.deepEqual(h.jobs, []);
+});
+
+test('a command without a turn (/model) is not waited for; for any other message that is odd', async () => {
+  const h = rig();
+  await h.add('/model opus', 'two', 'three');
+  await h.pass(1100);
+  h.done('sent');
+  await h.pass(7000);
+  assert.deepEqual(h.texts(), ['/model opus', 'two']);
+  h.done('sent');
+  await h.pass(7000);
+  assert.match(await h.why(), /No turn began/);
+  assert.equal(h.jobs.length, 2);
+});
+
+test('the window could not type: it stays first, is tried a few times, and at once when the terminal changes', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.done('not', 'There is text at the prompt.');
+  assert.match((await h.view()).state, /text at the prompt/);
+  for (const ms of [2000, 5000, 15000]) { await h.pass(ms + 10); h.done('not', 'There is text at the prompt.'); }
+  assert.equal(h.jobs.length, 4);
+  await h.pass(3600000);
+  assert.equal(h.jobs.length, 4, 'nothing polls');
+  h.listeners['next-message-look']({ win: 2 }, 'a');
+  await h.pass(1100);
+  assert.equal(h.jobs.length, 4, 'a window that does not show it has no say');
+  h.listeners['next-message-look']({ win: 1 }, 'a');
+  await h.pass(1100);
+  assert.equal(h.jobs.length, 5);
+});
+
+test('typed but not sent, or no answer from the window: it pauses, and the message is not lost', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.done('typed', 'It stands at the prompt.');
+  assert.equal(await h.why(), 'It stands at the prompt.');
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  await h.pass(91000);
+  assert.match(await h.why(), /did not answer/);
+  assert.deepEqual((await h.view()).items.map((one) => one.text), ['one']);
+});
+
+test('only the window that was asked can say that it is sent', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.listeners['next-message-done']({ win: 2 }, 1, { outcome: 'sent' });
+  assert.equal((await h.view()).count, 1);
+  h.done('sent');
+  h.done('sent');
+  assert.deepEqual([(await h.view()).count, (await h.view()).sent.length], [0, 1]);
+});
+
+test('the session moves to another window: that one types the next', async () => {
+  const h = rig();
+  h.owners.delete('a');
+  await h.add('one');
+  await h.pass(60000);
+  assert.deepEqual(h.jobs, []);
+  h.owners.set('a', 2);
+  h.ownerListeners.forEach((fn) => fn());
+  await h.pass(1100);
+  assert.equal(h.jobs[0].win, 2);
+});
+
+test('paused by the user: nothing goes until Go on, and a list can be written before it begins', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  await h.add('one', 'two');
+  await h.pass(60000);
+  assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one']);
+});
+
+test('Send now: this one, also out of a paused list, which stays paused; not while Claude works', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  await h.add('one', 'two');
+  const two = (await h.view()).items[1].id;
+  h.busy(true);
+  assert.deepEqual(await h.call('sendNow', 'a', two), { sent: false, why: 'Claude works. The next one goes when the turn has ended.' });
+  h.busy(false);
+  const answer = h.call('sendNow', 'a', two);
+  await tick();
+  assert.deepEqual(h.texts(), ['two']);
+  assert.match((await h.call('remove', 'a', two)).error, /being sent/);
+  h.done('sent');
+  assert.deepEqual(await answer, { sent: true, why: '' });
+  await h.turn();
+  await h.pass(60000);
+  assert.deepEqual([h.texts(), (await h.view()).items.map((one) => one.text)], [['two'], ['one']]);
+});
+
+test('the session ends: the list pauses, is kept, and does not go by itself when it is opened again', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  h.rec.exited = true;
+  h.map.delete('a');
+  h.signals.noteExit(h.rec, ['a'], { exitCode: 0 });
+  assert.equal(await h.why(), 'The session has ended.');
+  assert.match((await h.call('goOn', 'a')).error, /not running/);
+  h.rec = { _openedAt: h.T };
+  h.map.set('a', h.rec);
+  h.signals.noteSpawn('a');
+  await h.pass(60000);
+  assert.deepEqual(h.jobs, []);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one']);
+});
+
+test('a list for a session that does not run waits for Go on', async () => {
+  const h = rig();
+  h.map.clear();
+  await h.add('one');
+  assert.match(await h.why(), /Open it, then press Go on/);
+});
+
+test('after a start of the app every list is there, paused, and nothing is sent', async () => {
+  const before = rig();
+  before.busy(true);
+  await before.add('one', 'two');
+  const h = rig({ store: before.store });
+  assert.deepEqual([(await h.view()).items.map((one) => one.text), await h.why()], [['one', 'two'], 'Switchboard was started again.']);
+  assert.deepEqual(await h.call('all'), { a: { count: 2, paused: true, why: 'Switchboard was started again.' } });
+  h.signals.noteSpawn('a');
+  h.signals.changed('a');
+  await h.pass(60000);
+  assert.deepEqual(h.jobs, []);
+});
+
+test('what is damaged in the store is left out', async () => {
+  const store = new Map([['nextMessages', '["a","b","c"]'], ['nextMessages:a', '{"items":[{"id":"1","text":"one"},{"id":2},null],"sent":"x"}'], ['nextMessages:b', '7']]);
+  const h = rig({ store });
+  assert.deepEqual((await h.view()).items, [{ id: '1', text: 'one' }]);
+  assert.deepEqual([store.get('nextMessages'), store.has('nextMessages:b')], ['["a"]', false]);
+});
+
+test('/clear or a branch: the row that goes on has the list, paused; the old one and a fork have none', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  h.map.delete('a');
+  h.map.set('b', Object.assign(h.rec, { realSessionId: 'b', priorIds: ['a'] }));
+  h.owners.delete('a');
+  h.owners.set('b', 1);
+  h.next.rekey('a', 'b');
+  assert.deepEqual(h.told.at(-1), { id: 'b', count: 1, paused: true, why: h.told.at(-1).why, was: 'a' });
+  assert.match(h.told.at(-1).why, /new ID/);
+  h.busy(false, 'b');
+  await h.pass(60000);
+  assert.deepEqual(h.jobs, []);
+  assert.deepEqual(Object.keys(await h.call('all')), ['b']);
+  assert.deepEqual([...h.store.keys()].sort(), ['nextMessages', 'nextMessages:b']);
+  assert.equal((await h.view('a')).id, 'b', 'a panel that has the old id finds it');
+  assert.deepEqual((await h.view('fork')).items, []);
+});
+
+test('Continue in new session: what waits goes to the session that goes on', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  h.map.set('n', { _openedAt: h.T });
+  await h.call('follow', 'a', 'n');
+  assert.deepEqual([(await h.view('a')).count, (await h.view('n')).items.map((one) => one.text), (await h.view('n')).paused], [0, ['one'], true]);
+});
+
+test('/clear as one of the messages: the rest waits for Go on, and /clear itself is counted as sent', async () => {
+  const h = rig();
+  await h.add('/clear', 'two');
+  await h.pass(1100);
+  h.map.delete('a');
+  h.map.set('b', Object.assign(h.rec, { realSessionId: 'b', priorIds: ['a'] }));
+  h.next.rekey('a', 'b');
+  h.done('sent');
+  const { items, sent, paused } = await h.view('b');
+  assert.deepEqual([items.map((one) => one.text), sent.map((one) => one.text), paused], [['two'], ['/clear'], true]);
+});
+
+test('add, edit, move, delete, bring back; an old picture of the list does no harm', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  await h.add('one', 'two', 'three');
+  const ids = (await h.view()).items.map((one) => one.id);
+  await h.call('move', 'a', ids[2], -1);
+  await h.call('move', 'a', ids[0], -1); // the first stays
+  await h.call('edit', 'a', ids[1], 'two\r\nlines\x1b[31m\n');
+  const texts = async () => (await h.view()).items.map((one) => one.text);
+  assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
+  assert.deepEqual(await h.call('remove', 'a', ids[2]), { at: 1 });
+  await h.call('add', 'a', 'three', 1);
+  assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
+  assert.match((await h.call('edit', 'a', ids[2], 'x')).error, /sent or deleted/);
+});
+
+test('the limits: 50 messages, 20,000 characters, no empty one, no plain terminal', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  assert.match((await h.call('add', 'a', 'x'.repeat(MAX_TEXT + 1))).error, /20,000 characters\. This one has 20,001/);
+  assert.match((await h.call('add', 'a', ' \n ')).error, /empty/);
+  await h.add('x'.repeat(MAX_TEXT), ...Array.from({ length: MAX_ITEMS - 1 }, (_, i) => `m${i}`));
+  assert.match((await h.call('add', 'a', 'one more')).error, /50 next messages/);
+  h.map.set('t', { isPlainTerminal: true });
+  assert.match((await h.call('add', 't', 'x')).error, /plain terminal/);
+  assert.match((await h.call('constructor')).error, /unknown action/);
+});
+
+test('what cannot be saved is not shown as done', async () => {
+  const h = rig();
+  h.full = true;
+  assert.equal((await h.call('add', 'a', 'one')).error, 'It could not be saved.');
+  assert.deepEqual([(await h.view()).count, h.told], [0, []]);
+});
