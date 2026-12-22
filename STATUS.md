@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 13:57
+Last round: 2026-12-22 14:21
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 14:21 suite f17: every failure explained, one real one of mine repaired
 - 2026-12-22 13:57 new candidate 323ada45: four keep-running faults repaired
 - 2026-12-22 13:45 keep-running is in the preview (ff1ebc69); one smoke run decides
 - 2026-12-22 13:34 preview 089487e0: what is pushed is what was seen; suite f16 running
