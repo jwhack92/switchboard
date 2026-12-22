@@ -1,33 +1,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { createThreadHost } = require('../test-support/thread-host');
 
 const APP_DIR = path.join(__dirname, '..');
 // better-sqlite3 is compiled for Electron's ABI, so plain `node` cannot load
 // it (or db.js). Run every DB-touching snippet under Electron-as-Node instead.
 // Under plain node, require('electron') returns the path to the binary.
 const electronBin = require('electron');
+const electronEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+const host = createThreadHost({ execPath: electronBin, cwd: APP_DIR, env: electronEnv });
 
+// One Electron process for the file, a new thread for every snippet: each
+// loads db.js afresh, and its database is closed when it ends.
 function runInElectronNode(code, dataDir) {
-  return spawnSync(electronBin, ['-e', code], {
-    cwd: APP_DIR,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir },
-    encoding: 'utf8',
-  });
+  return host.run({ code, env: { ...electronEnv, SWITCHBOARD_DATA_DIR: dataDir } });
 }
 
 // db.js builds its schema at require() time, so each scenario loads it in a
-// fresh child process pointed at an isolated data dir.
+// fresh thread pointed at an isolated data dir.
 function loadDbModule(dataDir) {
   return runInElectronNode(`require(${JSON.stringify(path.join(APP_DIR, 'db.js'))})`, dataDir);
 }
 
 /** Open the scenario's DB read-only and run `body` (which prints its own JSON). */
-function query(dataDir, body) {
-  const r = runInElectronNode(`
+async function query(dataDir, body) {
+  const r = await runInElectronNode(`
     const Database = require('better-sqlite3');
     const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'), { readonly: true });
     const out = (() => { ${body} })();
@@ -54,10 +54,10 @@ function snapshot(dataDir) {
   `);
 }
 
-function withDataDir(prefix, body) {
+async function withDataDir(prefix, body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   try {
-    return body(dir);
+    return await body(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -85,14 +85,14 @@ const SESSION_META_ADDED = ['projectId', 'trackId', 'formerTrackName', 'schedule
 // Phase 3's session_cache work, which this migration must leave alone.
 const SESSION_CACHE_KEPT = ['sessionId', 'folder', 'projectPath', 'summary', 'firstPrompt',
   'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'fileMtime',
-  'customTitle', 'textContent', 'headHash', 'indexedBytes', 'firstTimestamp', 'lastTimestamp'];
+  'customTitle', 'textContent', 'headHash', 'indexedBytes', 'firstTimestamp', 'lastTimestamp', 'cwd'];
 
 test('fresh database gets every Project View table, index and column', () => {
-  withDataDir('switchboard-projects-fresh-', (dir) => {
-    const r = loadDbModule(dir);
+  return withDataDir('switchboard-projects-fresh-', async (dir) => {
+    const r = await loadDbModule(dir);
     assert.equal(r.status, 0, r.stderr);
 
-    const { objects, cols } = snapshot(dir);
+    const { objects, cols } = await snapshot(dir);
     for (const [table, expected] of Object.entries(REQUIRED)) {
       assert.ok(cols[table], `table ${table} created`);
       for (const col of expected) {
@@ -116,14 +116,14 @@ test('fresh database gets every Project View table, index and column', () => {
 // is not invites a second run to double its effect — which is exactly what
 // happens when someone finds a version gate that looks inert and removes it.
 test('the migration is a no-op when it runs again', () => {
-  withDataDir('switchboard-projects-rerun-', (dir) => {
-    assert.equal(loadDbModule(dir).status, 0);
-    const first = snapshot(dir);
+  return withDataDir('switchboard-projects-rerun-', async (dir) => {
+    assert.equal((await loadDbModule(dir)).status, 0);
+    const first = await snapshot(dir);
 
     // Real rows, including the one shape the migration writes to rather than
     // merely creates: a schedule carrying a legacy sourceFile, which the
     // adoption INSERT copies into the import ledger.
-    const seed = runInElectronNode(`
+    const seed = await runInElectronNode(`
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.prepare("INSERT INTO projects (id, name, slug, root, created, modified) VALUES ('p1', 'P', 'p', '/r', 't', 't')").run();
@@ -133,17 +133,17 @@ test('the migration is a no-op when it runs again', () => {
     `, dir);
     assert.equal(seed.status, 0, seed.stderr);
 
-    assert.equal(loadDbModule(dir).status, 0);
-    assert.deepEqual(snapshot(dir), first, 'second run changed no DDL');
+    assert.equal((await loadDbModule(dir)).status, 0);
+    assert.deepEqual(await snapshot(dir), first, 'second run changed no DDL');
 
     // The adoption INSERT ran for the first time on that second load. A third
     // load must not record the same file again.
-    const afterSecond = query(dir, `return db.prepare('SELECT sourceFile FROM legacy_schedule_imports ORDER BY sourceFile').all();`);
+    const afterSecond = await query(dir, `return db.prepare('SELECT sourceFile FROM legacy_schedule_imports ORDER BY sourceFile').all();`);
     assert.deepEqual(afterSecond, [{ sourceFile: '/x/schedule-a.md' }]);
 
-    assert.equal(loadDbModule(dir).status, 0);
-    assert.deepEqual(snapshot(dir), first, 'third run changed no DDL');
-    const counts = query(dir, `return {
+    assert.equal((await loadDbModule(dir)).status, 0);
+    assert.deepEqual(await snapshot(dir), first, 'third run changed no DDL');
+    const counts = await query(dir, `return {
       imports: db.prepare('SELECT COUNT(*) AS n FROM legacy_schedule_imports').get().n,
       projects: db.prepare('SELECT COUNT(*) AS n FROM projects').get().n,
       tracks: db.prepare('SELECT COUNT(*) AS n FROM tracks').get().n,
@@ -161,12 +161,12 @@ test('the migration is a no-op when it runs again', () => {
 // would crash at startup. Presence-checking has to repair it regardless of the
 // stamp, without disturbing the rows that are already there.
 test('a database with the tables but not the columns is repaired, not skipped', () => {
-  withDataDir('switchboard-projects-partial-', (dir) => {
-    const seed = runInElectronNode(`
+  return withDataDir('switchboard-projects-partial-', async (dir) => {
+    const seed = await runInElectronNode(`
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.exec("CREATE TABLE session_meta (sessionId TEXT PRIMARY KEY, name TEXT, starred INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, projectId TEXT)");
-      db.exec("CREATE TABLE session_cache (sessionId TEXT PRIMARY KEY, folder TEXT NOT NULL, projectPath TEXT, summary TEXT, firstPrompt TEXT, created TEXT, modified TEXT, messageCount INTEGER DEFAULT 0, slug TEXT, aiTitle TEXT, fileMtime TEXT)");
+      db.exec("CREATE TABLE session_cache (sessionId TEXT PRIMARY KEY, folder TEXT NOT NULL, projectPath TEXT, summary TEXT, firstPrompt TEXT, created TEXT, modified TEXT, messageCount INTEGER DEFAULT 0, slug TEXT, aiTitle TEXT, fileMtime TEXT, cwd TEXT)");
       db.exec('CREATE TABLE cache_meta (folder TEXT PRIMARY KEY, projectPath TEXT, indexMtimeMs REAL)');
       db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
       db.prepare("INSERT INTO settings (key, value) VALUES ('db_version', '9')").run();
@@ -199,10 +199,10 @@ test('a database with the tables but not the columns is repaired, not skipped', 
     `, dir);
     assert.equal(seed.status, 0, seed.stderr);
 
-    const r = loadDbModule(dir);
+    const r = await loadDbModule(dir);
     assert.equal(r.status, 0, r.stderr);
 
-    const { cols } = snapshot(dir);
+    const { cols } = await snapshot(dir);
     for (const [table, expected] of Object.entries(REQUIRED)) {
       for (const col of expected) {
         assert.ok(cols[table].includes(col), `${table}.${col} added to an existing table`);
@@ -213,7 +213,7 @@ test('a database with the tables but not the columns is repaired, not skipped', 
     }
     assert.ok(cols.tracks.includes('colourFromAnotherBranch'), 'foreign column preserved');
 
-    const state = query(dir, `return {
+    const state = await query(dir, `return {
       version: db.prepare("SELECT value FROM settings WHERE key = 'db_version'").get().value,
       project: db.prepare("SELECT id, name, slug, defaultCwd, snoozedUntil FROM projects WHERE id = 'p1'").get(),
       schedule: db.prepare("SELECT id, name, sessionConfig, catchUp, lastSessionId FROM schedules WHERE id = 's1'").get(),
@@ -228,8 +228,8 @@ test('a database with the tables but not the columns is repaired, not skipped', 
     assert.deepEqual(state.schedule, { id: 's1', name: 'Nightly', sessionConfig: null, catchUp: 0, lastSessionId: null });
     assert.deepEqual(state.track, { id: 't1', cli: null, sortOrder: 0, colourFromAnotherBranch: 'teal' });
     assert.deepEqual(state.meta, { name: 'Named', starred: 1, trackId: null, scheduleId: null });
-    // The session_cache reconciliation clears the cache only when fileMtime is
-    // missing. It is present here, so the Project View work must not cost a
+    // The session_cache reconciliation clears the cache only when fileMtime or
+    // cwd is missing. Both are present here, so the Project View work must not cost a
     // full re-index.
     assert.equal(state.cacheCount, 1, 'session_cache not cleared by the Project View migration');
   });
@@ -243,8 +243,8 @@ test('a database with the tables but not the columns is repaired, not skipped', 
 // projectId" and the ALTER underneath it never ran. The partial seed above
 // happens to carry projectId already, which is why this passed.
 test('an index never runs before the ALTER that adds its column', () => {
-  withDataDir('switchboard-projects-index-order-', (dir) => {
-    const seed = runInElectronNode(`
+  return withDataDir('switchboard-projects-index-order-', async (dir) => {
+    const seed = await runInElectronNode(`
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
@@ -261,10 +261,10 @@ test('an index never runs before the ALTER that adds its column', () => {
     `, dir);
     assert.equal(seed.status, 0, seed.stderr);
 
-    const r = loadDbModule(dir);
+    const r = await loadDbModule(dir);
     assert.equal(r.status, 0, r.stderr);
 
-    const { objects, cols } = snapshot(dir);
+    const { objects, cols } = await snapshot(dir);
     for (const col of REQUIRED.schedules) {
       assert.ok(cols.schedules.includes(col), `schedules.${col} added to the existing table`);
     }
@@ -274,7 +274,7 @@ test('an index never runs before the ALTER that adds its column', () => {
       assert.ok(indexNames.includes(idx), `index ${idx} created`);
     }
 
-    const state = query(dir, `return {
+    const state = await query(dir, `return {
       schedule: db.prepare("SELECT id, name, projectId, trackId, catchUp, sessionConfig FROM schedules WHERE id = 's1'").get(),
       imports: db.prepare('SELECT sourceFile FROM legacy_schedule_imports ORDER BY sourceFile').all(),
     };`);
@@ -284,7 +284,7 @@ test('an index never runs before the ALTER that adds its column', () => {
     // once the repair has run.
     assert.deepEqual(state.imports, [{ sourceFile: '/x/schedule-a.md' }]);
 
-    assert.deepEqual(snapshot(dir), { objects, cols }, 'a second load changes nothing');
+    assert.deepEqual(await snapshot(dir), { objects, cols }, 'a second load changes nothing');
   });
 });
 
@@ -316,15 +316,15 @@ const WRONG_KEY_SEEDS = {
 
 for (const [table, ddl] of Object.entries(WRONG_KEY_SEEDS)) {
   test(`${table} with the right columns and the wrong key is refused by name`, () => {
-    withDataDir(`switchboard-projects-key-${table}-`, (dir) => {
-      const seed = runInElectronNode(`
+    return withDataDir(`switchboard-projects-key-${table}-`, async (dir) => {
+      const seed = await runInElectronNode(`
         const Database = require('better-sqlite3');
         const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
         db.exec(${JSON.stringify(ddl)});
       `, dir);
       assert.equal(seed.status, 0, seed.stderr);
 
-      const r = loadDbModule(dir);
+      const r = await loadDbModule(dir);
       assert.notEqual(r.status, 0, 'the module must refuse to load against this database');
       assert.match(r.stderr,
         new RegExp(`Table ${table} has the expected columns but the wrong constraints`),
@@ -340,15 +340,15 @@ for (const [table, ddl] of Object.entries(WRONG_KEY_SEEDS)) {
 // it; before the reorder, CREATE INDEX idx_tracks_project got there first and
 // the failure read "no such column: projectId" with no table named.
 test('an unaddable missing column is reported against its table, not by an index', () => {
-  withDataDir('switchboard-projects-unaddable-', (dir) => {
-    const seed = runInElectronNode(`
+  return withDataDir('switchboard-projects-unaddable-', async (dir) => {
+    const seed = await runInElectronNode(`
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.exec('CREATE TABLE tracks (id TEXT PRIMARY KEY, name TEXT NOT NULL, created TEXT NOT NULL)');
     `, dir);
     assert.equal(seed.status, 0, seed.stderr);
 
-    const r = loadDbModule(dir);
+    const r = await loadDbModule(dir);
     assert.notEqual(r.status, 0, 'the module must refuse to load against this database');
     assert.match(r.stderr, /Table tracks is missing projectId, which ALTER cannot add/, r.stderr);
   });

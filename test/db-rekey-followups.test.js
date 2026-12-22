@@ -6,25 +6,24 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { createThreadHost } = require('../test-support/thread-host');
 
 const APP_DIR = path.join(__dirname, '..');
-const electronBin = require('electron');
+const electronEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+const host = createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env: electronEnv });
 
 /** Runs `body` with `db` = the real db.js on a fresh data folder; answers what it returns. */
-function inDb(body) {
+async function inDb(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-rekey-'));
   try {
     const code = `const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
       const out = (() => { ${body} })();
       db.closeDb();
       console.log(JSON.stringify(out));`;
-    const r = spawnSync(electronBin, ['-e', code], {
-      cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, encoding: 'utf8',
-    });
+    const r = await host.run({ code, env: { ...electronEnv, SWITCHBOARD_DATA_DIR: dir } });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout.trim().split('\n').pop());
   } finally {
@@ -32,8 +31,8 @@ function inDb(body) {
   }
 }
 
-test('db re-key follow-ups: copyStar stars the new id when the old id is starred and the new one is not, and changes nothing otherwise', () => {
-  const out = inDb(`
+test('db re-key follow-ups: copyStar stars the new id when the old id is starred and the new one is not, and changes nothing otherwise', async () => {
+  const out = await inDb(`
     db.toggleStar('old-1');
     const a = db.copyStar('old-1', 'new-1');            // old starred, new has no row
     db.toggleStar('old-2'); db.setName('new-2', 'named');
@@ -51,8 +50,8 @@ test('db re-key follow-ups: copyStar stars the new id when the old id is starred
   assert.deepEqual(out, { a: true, b: true, c: false, d: false, e: false, stars: [1, 1, 1, 1, 1, 1, null, null, 0, null], name: 'named' });
 });
 
-test('db re-key follow-ups: copySessionAssignment gives the new id the project and track of the old id, which keeps its own', () => {
-  const out = inDb(`
+test('db re-key follow-ups: copySessionAssignment gives the new id the project and track of the old id, which keeps its own', async () => {
+  const out = await inDb(`
     db.setSessionAssignment('old-1', 'proj-1', 'track-1');
     const a = db.copySessionAssignment('old-1', 'new-1');
     const b = db.copySessionAssignment('old-2', 'new-2');   // nothing filed
@@ -62,8 +61,8 @@ test('db re-key follow-ups: copySessionAssignment gives the new id the project a
   assert.deepEqual(out, { a: true, b: false, rows: [['proj-1', 'track-1'], ['proj-1', 'track-1'], null] });
 });
 
-test('db re-key follow-ups: rekeyPlanLinks moves every plan link of the old id to the new id and no other', () => {
-  const out = inDb(`
+test('db re-key follow-ups: rekeyPlanLinks moves every plan link of the old id to the new id and no other', async () => {
+  const out = await inDb(`
     const link = (itemText, sessionId, at) => db.insertPlanLink({ projectId: 'proj-1', file: 'PLAN.md', itemText, sessionId, kind: 'started', at });
     link('first', 'old-1', '2026-01-01T00:00:01.000Z');
     link('second', 'old-1', '2026-01-01T00:00:02.000Z');
@@ -74,8 +73,8 @@ test('db re-key follow-ups: rekeyPlanLinks moves every plan link of the old id t
   assert.deepEqual(out, { changed: 2, links: [['first', 'new-1'], ['second', 'new-1'], ['third', 'other']] });
 });
 
-test("db re-key follow-ups: rekeyScheduleSession moves the schedule's last session and the session's schedule link to the new id", () => {
-  const out = inDb(`
+test("db re-key follow-ups: rekeyScheduleSession moves the schedule's last session and the session's schedule link to the new id", async () => {
+  const out = await inDb(`
     db.insertSchedule({ id: 'sched-1', name: 'Nightly', prompt: 'run', every: 'day', created: '2026-01-01T00:00:00.000Z' });
     db.recordScheduleRun('sched-1', 'old-1', '2026-01-02T00:00:00.000Z');
     db.rekeyScheduleSession('old-1', 'new-1');

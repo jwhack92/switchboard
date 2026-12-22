@@ -1,0 +1,168 @@
+'use strict';
+// What a window is sent when it takes over a running session.
+//
+// The program in the terminal goes on printing while its session moves to
+// another window, and a new window needs a second or more to load its page. So
+// main holds all of it for the window to come:
+//
+//   note()   every piece of output gets a number and is kept for a while. The
+//            page that shows the session remembers the last number it was sent.
+//   hold()   a page is about to take a snapshot for a move: more is kept.
+//   begin()  a move starts. The page that showed the session hands over a
+//            snapshot, the text of its terminal, and the number of the last
+//            piece in it. From here on no window is sent any output.
+//   attach() a window opened the session: it gets the snapshot, then every
+//            piece after it, in one message, and the live output from then on.
+//
+// Whoever opens the session gets that, so nothing is lost or doubled when the
+// new window loads slowly, reloads, or is closed before it was ready.
+
+const { unfinishedEscape } = require('./escape-tail');
+
+// Output kept while a session is shown: it has to reach back to the last piece
+// the page has got, which is a moment behind.
+const RECENT_MAX = 1024 * 1024;
+// From hold() until a window opened the session. The text of a full terminal
+// takes a good part of a second to make and send, and a program can print more
+// than RECENT_MAX in that time. A terminal keeps 10,000 lines: up to some 400
+// characters a line, what is dropped here would have scrolled out of it.
+const MOVING_MAX = 4 * 1024 * 1024;
+// A page that crashed, or a move that was refused, never gets to begin().
+// Longer than a page waits for its terminal (SNAPSHOT_WAIT_MS).
+const HOLD_MS = 30 * 1000;
+
+const ALT_SCREEN = '\x1b[?1049h';
+const HIDE_CURSOR = '\x1b[?25l';
+
+/** Numbers and keeps one piece of output. Returns the number. */
+function note(session, data) {
+  session.outputMark = (session.outputMark || 0) + 1;
+  const recent = session.recentOutput || (session.recentOutput = []);
+  recent.push(data);
+  session.recentSize = (session.recentSize || 0) + data.length;
+  const max = session.move || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
+  while (session.recentSize > max && recent.length > 1) session.recentSize -= recent.shift().length;
+  return session.outputMark;
+}
+
+/** A page takes a snapshot next. What is printed until the move begins has to be there still. */
+function hold(session) {
+  session.heldUntil = Date.now() + HOLD_MS;
+}
+
+/** Where in recentOutput the output after piece number `mark` begins. Below 0: some of it was dropped. */
+const indexAfter = (session, mark) => (session.recentOutput || []).length - ((session.outputMark || 0) - mark);
+
+/** The sequence piece number `mark` ended in the middle of, or ''. The text of a terminal can't have it. */
+function begunSequence(session, mark) {
+  return unfinishedEscape((session.recentOutput || []).slice(0, Math.max(0, indexAfter(session, mark))).join(''));
+}
+
+/** A snapshot of this very terminal. One of an earlier terminal under the same id can have a higher number. */
+function isUsable(session, snapshot) {
+  return !!snapshot && typeof snapshot.text === 'string'
+    && Number.isInteger(snapshot.mark) && snapshot.mark > 0 && snapshot.mark <= (session.outputMark || 0);
+}
+
+/** The snapshot and all that came after it. Null when no page had one to give. */
+function movedText(session) {
+  const snapshot = session.move && session.move.snapshot;
+  if (!snapshot) return null;
+  const from = indexAfter(session, snapshot.mark);
+  const after = (session.recentOutput || []).slice(Math.max(0, from)).join('');
+  return snapshot.text + (from < 0 ? '' : snapshot.begun) + after;
+}
+
+function createSessionHandover() {
+  const readyPages = new Set(); // ids of the windows whose page listens
+  const moves = new Set();      // the moves a window has yet to answer
+
+  /** What a page needs to take a session over. The id is the one it has now. */
+  const adoptMessage = ({ session, sessionId, projectPath, isPlainTerminal }) => ({
+    sessionId: session.realSessionId || sessionId, projectPath, isPlainTerminal,
+  });
+
+  /**
+   * The session goes to window `windowId`. Returns the adopt-session message to
+   * send now, or null while that page is loading: pageLoaded gives it then.
+   */
+  function begin(session, { sessionId, windowId, snapshot }) {
+    const before = session.move;
+    if (before) moves.delete(before);
+    session.move = {
+      session, sessionId, windowId,
+      projectPath: session.projectPath,
+      isPlainTerminal: !!session.isPlainTerminal,
+      // Moved on before anyone opened it: the snapshot of the first move holds.
+      snapshot: isUsable(session, snapshot) ? { ...snapshot, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
+    };
+    moves.add(session.move);
+    session.rendererAttached = false;
+    return readyPages.has(windowId) ? adoptMessage(session.move) : null;
+  }
+
+  /**
+   * A window has opened the session. Returns what to send it, one list of
+   * arguments per message. The last one carries the number of the last piece,
+   * so a snapshot taken half way through does not claim to have all of it.
+   */
+  function attach(session) {
+    const moved = movedText(session);
+    let chunks = [];
+    if (moved !== null) {
+      chunks.push(moved); // it has the switch to the alternate screen in it
+    } else {
+      if (session.altScreen && !session.isPlainTerminal) chunks.push(ALT_SCREEN);
+      chunks.push(...session.outputBuffer);
+    }
+    // The live output or the resize nudge shows it again at the right place.
+    // Before a sequence that is only half there: its other half comes next.
+    if (!session.isPlainTerminal) {
+      const text = chunks.join('');
+      const begun = unfinishedEscape(text);
+      if (begun) chunks = [text.slice(0, -begun.length), HIDE_CURSOR + begun];
+      else chunks.push(HIDE_CURSOR);
+    }
+    if (session.move) moves.delete(session.move);
+    session.move = null;
+    session.rendererAttached = true;
+    const last = chunks.length - 1;
+    return chunks.map((data, i) => (i === last && session.outputMark ? [data, session.outputMark] : [data]));
+  }
+
+  /** All a session printed that ended on its way to this window; '' when there is none. Given once. */
+  function lastOutput(sessionId, windowId) {
+    for (const move of moves) {
+      const { session } = move;
+      if (move.windowId !== windowId || !session.exited) continue;
+      if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
+      const text = movedText(session) ?? session.outputBuffer.join('');
+      moves.delete(move);
+      session.move = null;
+      return text;
+    }
+    return '';
+  }
+
+  /** The page of a window listens now. Returns the adopt-session messages it has yet to get. */
+  function pageLoaded(windowId) {
+    readyPages.add(windowId);
+    return [...moves].filter((move) => move.windowId === windowId).map(adoptMessage);
+  }
+
+  /** The page is gone, by a reload or a crash. The sessions it showed get no output until they are opened again. */
+  function pageGone(windowId, sessions = []) {
+    readyPages.delete(windowId);
+    for (const session of sessions) if (session) session.rendererAttached = false;
+  }
+
+  /** The window is gone. A session on its way there keeps its snapshot for the next one that opens it. */
+  function windowGone(windowId) {
+    readyPages.delete(windowId);
+    for (const move of moves) if (move.windowId === windowId) moves.delete(move);
+  }
+
+  return { note, hold, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+}
+
+module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

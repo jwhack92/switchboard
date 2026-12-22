@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createPreviewAssetUrl } = require('./preview-assets');
+const { readTextFile } = require('./text-file');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 32 * 1024 * 1024;
@@ -148,7 +149,7 @@ function readPreviewFile(filePath, projectRoot) {
       : IMAGE_MIME_TYPES[path.extname(filePath).toLowerCase()];
     return { ...result, mimeType, base64: fs.readFileSync(filePath).toString('base64') };
   }
-  return { ...result, content: fs.readFileSync(filePath, 'utf8') };
+  return { ...result, ...readTextFile(filePath) };
 }
 
 // Only called for a user opening a file, never for background preview reads.

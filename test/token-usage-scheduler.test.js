@@ -8,7 +8,8 @@
 // Not plain Node: the scheduler only runs when the store is open (noteChanged
 // is a no-op unless state is ok), and the store needs better-sqlite3, which is
 // built for Electron's ABI. So each scenario runs in a child: this same file
-// under the Electron binary as Node, with TOKEN_USAGE_SCENARIO set. Contract
+// in a thread of its own inside one Electron process started as Node
+// (test-support/thread-host.js), with TOKEN_USAGE_SCENARIO set. Contract
 // rule 5 holds as in the database test: temp dataDir, SWITCHBOARD_DATA_DIR on
 // the same folder, and a refusal to open anything outside os.tmpdir().
 //
@@ -703,7 +704,7 @@ function childMain() {
   Promise.resolve()
     .then(() => fn(makeHarness()))
     .then(() => {
-      fs.writeSync(1, '\nRESULT ok\n');
+      process.stdout.write('\nRESULT ok\n');
       process.exit(0);
     })
     .catch((err) => {
@@ -716,18 +717,18 @@ function childMain() {
 
 function parentMain() {
   const test = require('node:test');
-  const { spawnSync } = require('child_process');
+  const { createThreadHost } = require('../test-support/thread-host');
   const electronBin = require('electron');     // under plain node: the path to the binary
+  const host = createThreadHost({ execPath: electronBin, cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 
-  function run(name) {
+  async function run(name) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-sched-'));
     const dataDir = path.join(root, 'data');
     assert.ok(path.resolve(dataDir).toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase() + path.sep));
     try {
-      const r = spawnSync(electronBin, [__filename], {
-        cwd: APP_DIR,
+      const r = await host.run({
+        file: __filename,
         env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir, TOKEN_USAGE_SCENARIO: name },
-        encoding: 'utf8',
       });
       assert.equal(r.status, 0, 'scenario ' + name + ' failed\n' + r.stderr + '\n' + r.stdout);
       assert.ok(r.stdout.includes('RESULT ok'), 'scenario ' + name + ' did not finish\n' + r.stdout + r.stderr);
@@ -750,7 +751,7 @@ function parentMain() {
     broadcast: 'token-stats-changed is sent at most once per second',
   };
   for (const name of Object.keys(titles)) {
-    test(titles[name], () => { run(name); });
+    test(titles[name], async () => { await run(name); });
   }
 }
 

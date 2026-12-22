@@ -1,18 +1,21 @@
 const path = require('path');
 const fs = require('fs');
+const { writesHere } = require('./worktree-folder');
+const { headLines } = require('./session-head');
 
 /**
+ * Loads after the reloader line of main.js: a change here needs an app restart.
  * Every change of a live session's id (fork, plan-accept, /clear) goes through one rekey().
  * The clear pass follows a /clear only by a note that carries the terminal's own tag.
  * resolveInputSession follows the newest earlier id for 5 s, for typed input and resize only.
  * keyOf answers the key under which the live list holds a record.
  * Call init(ctx) once with shared context.
- * Loads after the reloader line of main.js: a change here needs an app restart.
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
 let copyHandoffOff, waitingRekeyed;
-let clearFolders = new Map();
+let clearFolders = new Map(); // by folderKey
+let platform = process.platform;
 
 function init(ctx) {
   for (const state of clearFolders.values()) {
@@ -27,6 +30,7 @@ function init(ctx) {
   sendToOwner = ctx.sendToOwner || (() => false);
   rekeyOwner = ctx.rekeyOwner || (() => {});
   log = ctx.log;
+  platform = ctx.platform || process.platform;
   rekeyMcpServer = ctx.rekeyMcpServer;
   copySessionAssignment = ctx.copySessionAssignment || (() => {});
   rekeyPlanLinks = ctx.rekeyPlanLinks || (() => {});
@@ -40,6 +44,16 @@ function init(ctx) {
   now = ctx.now || (() => Date.now());
   setTimer = ctx.setTimer || setTimeout;
   clearTimer = ctx.clearTimer || clearTimeout;
+}
+
+/**
+ * What two names of one project folder have in common. A session's folder name
+ * is worked out from its path, the watcher reports the name on disk, and on
+ * Windows the two can differ in capitals: Claude once started from c:\work
+ * made c--work, and C:\work lands in the same folder.
+ */
+function folderKey(folder) {
+  return platform === 'win32' && typeof folder === 'string' ? folder.toLowerCase() : folder;
 }
 
 /**
@@ -81,40 +95,37 @@ function forgetPriorId(id) {
 
 /** Read first few lines of a new .jsonl to extract signals.
  *  Skips file-history-snapshot lines which can be very large (tens of KB)
- *  and reads up to 512KB to find the first user/assistant entry. */
+ *  and reads on until it has the first user/assistant entry, whole: a pasted
+ *  screenshot makes that one line larger than a block of 512 KB. What follows
+ *  that entry is looked at for a /clear only as far as it is read already. */
 function readNewSessionSignals(filePath, fileId) {
   try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(524288);
-    const bytesRead = fs.readSync(fd, buf, 0, 524288, 0);
-    fs.closeSync(fd);
-    const head = buf.toString('utf8', 0, bytesRead);
-    const lines = head.split('\n').filter(Boolean);
     let forkedFrom = null;
     let planContent = false;
     let slug = null;
     let parentSessionId = null;
     let hasSnapshots = false;
-    for (const line of lines) {
-      const entry = JSON.parse(line);
+    let clearHead = false;
+    let inMessages = false; // the first user or assistant message has been seen
+    let looked = 0;
+    for (const line of headLines(filePath, () => !inMessages)) {
+      if (inMessages && (clearHead || looked >= 40)) break;
+      let entry;
+      try { entry = JSON.parse(line); } catch (err) {
+        if (inMessages) break;
+        throw err; // still being written: no signals yet
+      }
       // Skip snapshot lines — they carry no fork/session signals
-      if (entry.type === 'file-history-snapshot') { hasSnapshots = true; continue; }
+      if (entry && entry.type === 'file-history-snapshot') { if (!inMessages) hasSnapshots = true; continue; }
+      if (++looked <= 40 && marksClear(entry, fileId)) clearHead = true;
+      // Only up to the first user or assistant message
+      if (inMessages) continue;
       if (entry.forkedFrom) forkedFrom = entry.forkedFrom.sessionId;
       if (entry.planContent) planContent = true;
       if (entry.slug && !slug) slug = entry.slug;
       // --fork-session copies messages with original sessionId
       if (entry.sessionId && !parentSessionId) parentSessionId = entry.sessionId;
-      // Stop after finding a user or assistant message
-      if (entry.type === 'user' || entry.type === 'assistant') break;
-    }
-    let clearHead = false;
-    let looked = 0;
-    for (const line of lines) {
-      let entry;
-      try { entry = JSON.parse(line); } catch { break; }
-      if (entry && entry.type === 'file-history-snapshot') continue;
-      if (++looked > 40) break;
-      if (marksClear(entry, fileId)) { clearHead = true; break; }
+      if (entry.type === 'user' || entry.type === 'assistant') inMessages = true;
     }
     return { forkedFrom, planContent, slug, parentSessionId, hasSnapshots, clearHead };
   } catch {
@@ -235,7 +246,7 @@ function clearNoteMemo() {
 }
 
 function isClearEligible(session, folder) {
-  return session.projectFolder === folder && !!session.hostToken && !session.exited && !session.isPlainTerminal
+  return folderKey(session.projectFolder) === folderKey(folder) && !!session.hostToken && !session.exited && !session.isPlainTerminal
     && !!session.knownJsonlFiles && !(session.forkFrom && !session.realSessionId);
 }
 
@@ -262,15 +273,15 @@ function walkBack(note, key, priorIds, noteOf) {
 
 function clearPass(folder, currentFiles, noteOf) {
   const eligible = [...activeSessions].filter(([, session]) => isClearEligible(session, folder));
-  let state = clearFolders.get(folder);
+  let state = clearFolders.get(folderKey(folder));
   if (eligible.length === 0) {
     if (state && state.timer) clearTimer(state.timer);
-    clearFolders.delete(folder);
+    clearFolders.delete(folderKey(folder));
     return;
   }
   if (!state) {
     state = { files: new Map(), timer: null };
-    clearFolders.set(folder, state);
+    clearFolders.set(folderKey(folder), state);
   }
   const knownToAll = (file) => eligible.every(([, session]) => session.knownJsonlFiles.has(file));
   const held = (id) => {
@@ -343,7 +354,7 @@ function clearPass(folder, currentFiles, noteOf) {
       let files;
       try {
         files = fs.readdirSync(path.join(PROJECTS_DIR, folder)).filter(f => f.endsWith('.jsonl'));
-      } catch { clearFolders.delete(folder); return; }
+      } catch { clearFolders.delete(folderKey(folder)); return; }
       clearPass(folder, files, clearNoteMemo());
     }, 2000);
   } else if (!waits && state.timer) {
@@ -361,10 +372,20 @@ function detectSessionTransitions(folder) {
   } catch { return; }
 
   const noteOf = clearNoteMemo();
+  const clearedIn = (file) => {
+    const id = path.basename(file, '.jsonl');
+    return validClearNote(noteOf(id), id) ? noteOf(id).host_token : null;
+  };
+  for (const [sessionId, session] of activeSessions) {
+    if (!writesHere(session, sessionId, folder, currentFiles, clearedIn)) continue;
+    log.info(`[worktree] session=${sessionId} writes to ${folder}, not ${session.projectFolder}`);
+    session.projectFolder = folder;
+    session.worktreeLaunch = false;
+  }
   clearPass(folder, currentFiles, noteOf);
 
   for (const [sessionId, session] of [...activeSessions]) {
-    if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || session.projectFolder !== folder) {
+    if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || folderKey(session.projectFolder) !== folderKey(folder)) {
       if (!session.exited && !session.isPlainTerminal && session.forkFrom) {
         log.info(`[fork-detect] skipped session=${sessionId} forkFrom=${session.forkFrom||'none'} reason=${session.exited ? 'exited' : session.isPlainTerminal ? 'terminal' : !session.knownJsonlFiles ? 'noKnown' : 'folderMismatch('+session.projectFolder+' vs '+folder+')'}`);
       }

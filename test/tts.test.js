@@ -48,7 +48,13 @@ function load({ voices = [], available = true } = {}) {
   };
 }
 
-test.afterEach(() => { delete global.window; });
+// loadVoices() gives up after 5 s. No test here is about that, and a timer left
+// behind would keep this file running for those 5 s after its last test.
+test.beforeEach(() => test.mock.timers.enable({ apis: ['setTimeout'] }));
+test.afterEach(() => {
+  test.mock.timers.reset();
+  delete global.window;
+});
 
 const voice = (name) => ({ name, lang: 'en-US' });
 

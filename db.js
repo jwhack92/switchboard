@@ -62,7 +62,8 @@ db.exec(`
     headHash TEXT,
     indexedBytes INTEGER DEFAULT 0,
     firstTimestamp TEXT,
-    lastTimestamp TEXT
+    lastTimestamp TEXT,
+    cwd TEXT
   )
 `);
 
@@ -70,7 +71,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS cache_meta (
     folder TEXT PRIMARY KEY,
     projectPath TEXT,
-    indexMtimeMs REAL
+    indexMtimeMs REAL,
+    emptyPaths TEXT
   )
 `);
 
@@ -165,6 +167,20 @@ if (migrations.length > currentDbVersion) {
     'indexedBytes INTEGER DEFAULT 0', 'firstTimestamp TEXT', 'lastTimestamp TEXT',
   ]) {
     if (!cols.has(col.split(' ')[0])) db.exec(`ALTER TABLE session_cache ADD COLUMN ${col}`);
+  }
+  // cwd: the directory a session ran in. projectPath is made from it since two
+  // projects can share one folder (folder-projects.js). Rows from before that
+  // may name the other project, and a dormant one would never be read again, so
+  // the cache is emptied: the next get-projects has the worker read everything.
+  // In one transaction, or a crash in between would keep those rows for good.
+  // cache_meta keeps its folder names, by which reconcile finds a deleted one.
+  ensureColumns('cache_meta', ['emptyPaths TEXT']);
+  if (!cols.has('cwd')) {
+    db.transaction(() => {
+      db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
+      db.exec('DELETE FROM session_cache');
+      db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
+    })();
   }
 }
 
@@ -556,8 +572,8 @@ const stmts = {
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -566,9 +582,10 @@ const stmts = {
       aiTitle = excluded.aiTitle, fileMtime = excluded.fileMtime,
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
-      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp
+      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
+      cwd = excluded.cwd
   `),
-  cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime FROM session_cache WHERE folder = ?'),
+  cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
@@ -577,10 +594,11 @@ const stmts = {
   metaGet: db.prepare('SELECT * FROM cache_meta WHERE folder = ?'),
   metaGetAll: db.prepare('SELECT * FROM cache_meta'),
   metaUpsert: db.prepare(`
-    INSERT INTO cache_meta (folder, projectPath, indexMtimeMs)
-    VALUES (?, ?, ?)
+    INSERT INTO cache_meta (folder, projectPath, indexMtimeMs, emptyPaths)
+    VALUES (?, ?, ?, ?)
     ON CONFLICT(folder) DO UPDATE SET
-      projectPath = excluded.projectPath, indexMtimeMs = excluded.indexMtimeMs
+      projectPath = excluded.projectPath, indexMtimeMs = excluded.indexMtimeMs,
+      emptyPaths = excluded.emptyPaths
   `),
   metaDelete: db.prepare('DELETE FROM cache_meta WHERE folder = ?'),
   // FTS search statements
@@ -736,7 +754,7 @@ const upsertCachedSessionsBatch = db.transaction((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null
     );
   }
 });
@@ -762,9 +780,12 @@ function deleteCachedSession(sessionId) {
   stmts.cacheDeleteSession.run(sessionId);
 }
 
+// Its search entries go too: one that is left is still found, and takes one of
+// the places in the limited list of hits.
 function deleteCachedFolder(folder) {
   stmts.cacheDeleteFolder.run(folder);
   stmts.metaDelete.run(folder);
+  deleteSearchFolder(folder);
 }
 
 function getFolderMeta(folder) {
@@ -774,12 +795,13 @@ function getFolderMeta(folder) {
 function getAllFolderMeta() {
   const rows = stmts.metaGetAll.all();
   const map = new Map();
-  for (const row of rows) map.set(row.folder, row);
+  for (const row of rows) map.set(row.folder, { ...row, emptyPaths: row.emptyPaths ? JSON.parse(row.emptyPaths) : [] });
   return map;
 }
 
-function setFolderMeta(folder, projectPath, indexMtimeMs) {
-  stmts.metaUpsert.run(folder, projectPath, indexMtimeMs);
+/** emptyPaths: projects in this folder that have no session yet. */
+function setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths = []) {
+  stmts.metaUpsert.run(folder, projectPath, indexMtimeMs, emptyPaths.length ? JSON.stringify(emptyPaths) : null);
 }
 
 // --- FTS search functions ---

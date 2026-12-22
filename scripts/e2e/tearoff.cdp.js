@@ -184,9 +184,9 @@ function check(name, ok, detail) {
   check('the destination window id is known (not a disguised tear-off)',
     dst.windowId != null, 'dst=' + dst.windowId);
   const moved = await src.eval(
-    'const s = typeof serializeSession === "function" ? serializeSession(' + SID + ') : "";'
+    'const s = await snapshotSession(' + SID + ');'
     + 'const res = await window.api.moveSession(' + SID + ', ' + dst.windowId + ', s);'
-    + 'return { res, len: s.length, hasMarker: s.indexOf(' + JSON.stringify(MARKER) + ') !== -1 };');
+    + 'return { res, len: s.text.length, hasMarker: s.text.indexOf(' + JSON.stringify(MARKER) + ') !== -1 };');
   check('move reported ok', moved.res && moved.res.ok, JSON.stringify(moved.res));
   check('scrollback was serialized and handed over', moved.len > 0, moved.len + ' chars');
   check('the serialized buffer contains the marker', moved.hasMarker === true);
@@ -236,7 +236,7 @@ function check(name, ok, detail) {
 
   console.log('\n[6] move it back to window ' + src.windowId);
   const back = await dst.eval(
-    'const s = typeof serializeSession === "function" ? serializeSession(' + SID + ') : "";'
+    'const s = await snapshotSession(' + SID + ');'
     + 'return window.api.moveSession(' + SID + ', ' + src.windowId + ', s);');
   check('move back reported ok', back && back.ok, JSON.stringify(back));
   await sleep(5000);
@@ -246,7 +246,7 @@ function check(name, ok, detail) {
     (await dst.eval('return window._openSessions.has(' + SID + ');')) === false);
 
   console.log('\n[7] a no-op move is refused');
-  const noop = await src.eval('return window.api.moveSession(' + SID + ', ' + src.windowId + ', "");');
+  const noop = await src.eval('return window.api.moveSession(' + SID + ', ' + src.windowId + ', null);');
   check('dropping on its own window does nothing', noop && noop.noop === true, JSON.stringify(noop));
 
   console.log('\n[8] closing a window must NOT kill the other window\'s session');
