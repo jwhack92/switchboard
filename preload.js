@@ -465,6 +465,8 @@ contextBridge.exposeInMainWorld('api', {
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
+  sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
+  sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),

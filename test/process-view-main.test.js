@@ -254,6 +254,31 @@ test('the sessions of every window, read anew each time; an ended one is left ou
   assert.deepEqual(sessions.map((s) => [s.sessionId, s.isPlainTerminal, s.stop, s.processCount]), [['live', true, 'stalled', 1], ['no pid yet', false, 'none', 0]]);
 });
 
+test('the memory of one session: one question, no timer, and the helper goes again when nobody else needs it', async () => {
+  const t = setup();
+  const memory = t.view.memoryOf('s1');
+  assert.equal(t.asked.length, 1);
+  await t.answer();
+  assert.deepEqual(await memory, { bytes: 7, processes: 1 });
+  assert.deepEqual([t.timers.length, t.sent.length, t.stops()], [0, 0, 1]);
+  assert.equal(await t.view.memoryOf('nobody'), null);
+  assert.equal(t.asked.length, 1, 'nothing is asked for one that does not run');
+  const failed = t.view.memoryOf('s1');
+  await t.fail('no list');
+  assert.equal(await failed, null);
+  assert.equal(t.timers.length, 0);
+});
+
+test('the memory of one session shares the question of an open view, whose helper stays', async () => {
+  const t = setup();
+  t.look(1, 'visible');
+  const memory = t.view.memoryOf('s1');
+  assert.equal(t.asked.length, 1, 'the helper takes one question at a time');
+  await t.answer();
+  assert.equal((await memory).bytes, 7);
+  assert.deepEqual([t.sent.length, t.stops()], [1, 0]);
+});
+
 test('at quit the helper ends and nothing starts it again', async () => {
   const t = setup();
   t.look(1, 'visible');
