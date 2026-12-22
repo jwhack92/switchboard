@@ -78,11 +78,12 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       // Half a letter cannot be written: it would be another one on the disk.
       if (!text.isWellFormed()) throw new Problem('halved');
       const after = was.editor ? sumOfText(text) : sumOf(text);
+      // Before the file is written: an expression can take forever on the new text, and
+      // when this thread is ended for it, nobody would know what was written.
+      const again = listed(file, text, after, was.editor);
+      const undo = { before: was.sum, after, edits: inverseOf(was.text, edits), editor: was.editor };
       if (!was.editor) write(was, text);
-      return {
-        state: was.editor ? 'editor' : 'done', count: edits.length, again: listed(file, text, after, was.editor),
-        undo: { before: was.sum, after, edits: inverseOf(was.text, edits), editor: was.editor }, ...(was.editor ? { edits } : {}),
-      };
+      return { state: was.editor ? 'editor' : 'done', count: edits.length, again, undo, ...(was.editor ? { edits } : {}) };
     });
   }
 

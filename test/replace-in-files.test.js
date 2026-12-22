@@ -321,3 +321,16 @@ test('an expression never cuts a letter that takes two places', async () => {
   const answer = await app.replace(root, '\\-.', '$&x', half.files, { regex: true });
   assert.deepEqual([states(answer), read(root, 'b.txt')], [{ 'b.txt': 'halved' }, '-😀\n']);
 });
+
+test('a file is written only when its new list is made: an expression can take forever on the new text', async () => {
+  const root = tree('order', { 'a.txt': 'old\n' });
+  const found = await list(root, 'old');
+  const posted = [];
+  const order = [];
+  const { createReplacer } = require('../workers/replace-in-files');
+  const { exec } = RegExp.prototype;
+  const replacer = createReplacer({ post: (message) => posted.push(message), write: () => order.push('write') });
+  RegExp.prototype.exec = function (text) { if (text === 'new') order.push('list'); return exec.call(this, text); };
+  try { await replacer.replace({ root, words: 'old', by: 'new', files: found.files }); } finally { RegExp.prototype.exec = exec; }
+  assert.deepEqual([order, posted[0].state], [['list', 'write'], 'done']);
+});
