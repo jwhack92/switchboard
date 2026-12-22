@@ -1,0 +1,77 @@
+'use strict';
+// What a removed worktree takes with it (git-worktrees.js): nothing goes that
+// the question did not name. Against real repositories in a temporary folder.
+// The rules that are plain to see: git-worktrees.test.js.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+require('../test-support/patient-git'); // before git.js
+const { createGitWorktrees } = require('../git-worktrees');
+const { gitIn, repoWith } = require('../test-support/git-repo');
+
+const log = { info() {}, warn() {} };
+const write = (file, text = 'new\n') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+
+function setUp(t, options = {}) {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktrees-loss-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const repo = repoWith({ 'a.txt': 'one\n', '.gitignore': 'node_modules/\n*.log\n*.db\n.env*\nout/\n' }, path.join(base, 'repo'));
+  const at = (name) => path.join(base, name);
+  const make = (name, ...more) => { gitIn(repo, 'worktree', 'add', '-q', ...(more.length ? more : ['-b', name]), at(name)); return at(name); };
+  return { base, repo, at, make, trees: createGitWorktrees({ log, ...options }) };
+}
+function commitIn(place, name) {
+  write(path.join(place, `${name}.txt`));
+  gitIn(place, 'add', '-A');
+  gitIn(place, 'commit', '-q', '-m', name);
+  return gitIn(place, 'rev-parse', 'HEAD');
+}
+
+test.describe('what goes with a worktree', { concurrency: 4 }, () => {
+test('commits that only the history of its HEAD still has are named, and those that another place has are not', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  // Made on no branch, and then the branch was checked out again.
+  gitIn(place, 'checkout', '-q', '--detach');
+  const lost = commitIn(place, 'forgotten work');
+  gitIn(place, 'checkout', '-q', 'fix');
+  // These stay: in the history of the branch, on a tag, in a stash.
+  commitIn(place, 'first try');
+  gitIn(place, 'commit', '-q', '--amend', '-m', 'second try');
+  gitIn(place, 'checkout', '-q', '--detach');
+  commitIn(place, 'tagged');
+  gitIn(place, 'tag', 'kept');
+  gitIn(place, 'checkout', '-q', 'fix');
+  write(path.join(place, 'a.txt'), 'put away\n');
+  gitIn(place, 'stash', '-q');
+  const seen = await trees.check(repo, place);
+  assert.deepEqual([seen.stays, seen.lost, seen.lostNames], [[], 1, [`${gitIn(repo, 'rev-parse', '--short', lost)} forgotten work`]]);
+  await trees.remove(repo, place, seen);
+  assert.equal(gitIn(repo, 'show', 'stash@{0}:a.txt'), 'put away');
+  // One made since the question is not what was agreed to.
+  const other = make('other');
+  const before = await trees.check(repo, other);
+  assert.equal(before.lost, 0);
+  gitIn(other, 'checkout', '-q', '--detach');
+  commitIn(other, 'later');
+  gitIn(other, 'checkout', '-q', 'other');
+  await assert.rejects(trees.remove(repo, other, before), /more would go/i);
+  assert.ok(fs.existsSync(other));
+});
+
+test('what is known of one without a folder: the commits that go when it is forgotten', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  gitIn(place, 'checkout', '-q', '--detach');
+  commitIn(place, 'forgotten work');
+  gitIn(place, 'checkout', '-q', 'fix');
+  fs.rmSync(place, { recursive: true });
+  const facts = await trees.details(repo, place);
+  assert.deepEqual([facts.only, facts.lost], [0, 1]);
+});
+
+});

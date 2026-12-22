@@ -125,6 +125,7 @@
     return [
       `This folder is deleted: ${check.path}`,
       check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and all of its commits are on another one.',
+      WorktreeDialogs.lostText(check),
       WorktreeDialogs.ignoredText(check),
       check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',
     ].filter(Boolean).join('\n\n');
@@ -150,7 +151,7 @@
     }
     const title = `Remove the worktree “${name}”?`;
     if (!await confirmDialog(questionFor(check), { title, confirm: 'Remove', danger: true })) return;
-    const result = await during('Removing…', 'remove', { branch: check.branch, head: check.head });
+    const result = await during('Removing…', 'remove', { branch: check.branch, head: check.head, question: check.question });
     if (!result.ok) await alertDialog(result.error, { title: `“${name}” was not removed` });
     changed(state);
   }
@@ -158,7 +159,15 @@
   async function forget(state) {
     const gone = state.entries.filter((entry) => entry.gone);
     const isLoose = (entry) => !entry.branch && state.facts.get(entry.path)?.only !== 0;
-    const lines = gone.map((entry) => entry.path + (isLoose(entry) ? ' (on no branch: its commits may be nowhere else)' : ''));
+    // A click can be faster than the look at each of them.
+    for (const { path } of gone.filter((entry) => !state.facts.has(entry.path))) state.facts.set(path, await ask(state, 'details', path));
+    const goes = (entry) => {
+      const lost = state.facts.get(entry.path)?.lost;
+      if (isLoose(entry)) return ' (on no branch: its commits may be nowhere else)';
+      if (lost === undefined) return ' (Git could not say whether commits go with it)';
+      return lost ? ` (${count(lost, 'commit')} that no branch has ${lost === 1 ? 'goes' : 'go'} with it)` : '';
+    };
+    const lines = gone.map((entry) => entry.path + goes(entry));
     const more = lines.length - 10;
     const text = `Git still has ${gone.length === 1 ? 'this worktree' : 'these worktrees'} on its list, but the folder is gone:\n\n${lines.slice(0, 10).join('\n')}${more > 0 ? `\nand ${more} more` : ''}\n\nBranches stay. If a folder is on a drive that is not connected now, connect it first.`;
     const title = gone.length === 1 ? 'Take it off the list?' : `Take ${gone.length} off the list?`;

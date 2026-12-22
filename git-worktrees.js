@@ -29,6 +29,7 @@ const CHANGE_TIMEOUT_MS = 10 * 60_000;
 const MB = 1024 * 1024;
 const MAX_INDEX_BYTES = 64 * MB;
 const NAMED = 3;
+const QUESTIONS_KEPT = 500;
 const WALKER = path.join(__dirname, 'workers', 'walk-folder.js');
 
 // --- Words ---
@@ -190,6 +191,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return entries.map((entry) => ({ ...entry, commit: commits.get(entry.head) || null, stays: reasonsToStay(entry, { only: 0 }) }));
   }
 
+  const toldOf = (lost) => ({ lost: lost.length, lostNames: lost.slice(0, NAMED) });
   const knows = (folder, target) => (lists.get(folder) || []).some((entry) => entry.path === target && !entry.foreign);
   function entryIn(entries, target) {
     const entry = entries.find((one) => one.path === target);
@@ -224,12 +226,40 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return Number(await text(['rev-list', '--count', head, '--not', ...(branch ? [`--exclude=${branch}`] : []), '--branches', '--remotes', '--'], cwd));
   }
 
-  async function describe(entry, cwd, options) {
+  /** "HEAD" of a worktree whose folder is gone, as the main folder calls it. */
+  async function headOfGone(entry, main) {
+    const top = path.join(path.resolve(main, (await text(['rev-parse', '--git-common-dir'], main)).replace(/\r?\n$/, '')), 'worktrees');
+    for (const id of await fsp.readdir(top)) {
+      const file = await fsp.readFile(path.join(top, id, 'gitdir'), 'utf8').catch(() => '');
+      if (file && path.dirname(path.resolve(top, id, file.replace(/\r?\n$/, ''))) === entry.path) return `worktrees/${id}/HEAD`;
+    }
+    throw new Error('Git named a worktree that it keeps nothing of');
+  }
+
+  /**
+   * The commits that go with a worktree: only the history of its own HEAD (the
+   * reflog) still has them. One made on no branch before another was checked out
+   * is there and nowhere else. What a branch, a tag, a stash or their history
+   * has is not among them.
+   */
+  async function lostWith(entry, main) {
+    const [ref, cwd] = entry.gone ? [await headOfGone(entry, main), main] : ['HEAD', entry.path];
+    const past = await text(['rev-list', '--walk-reflogs', '--ignore-missing', ref, '--'], cwd);
+    const hashes = [...new Set(past.split(/\r?\n/).filter(Boolean))];
+    if (!hashes.length) return [];
+    // --single-worktree: the HEAD of the main folder counts, that of a worktree does not.
+    const out = await text(['log', '--stdin', '--ignore-missing', '--single-worktree', '-z', '--no-color', '--no-notes', '--format=tformat:%h %<(80,trunc)%s', '--not', '--all', '--reflog'],
+      main, { input: hashes.join('\n') + '\n' });
+    return out.split('\0').filter(Boolean).map((line) => line.trimEnd());
+  }
+
+  /** main: the main folder. For one without a folder also the commits that go when it is forgotten. */
+  async function describe(entry, cwd, main, options) {
     if (entry.foreign || entry.absent || entry.bare) return { changed: 0, untracked: 0, only: null };
     const only = onlyHere(entry, cwd).catch(() => null);
     try {
       const files = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
-      return { ...files, only: await only };
+      return { ...files, only: await only, ...entry.gone && toldOf(await lostWith(entry, main)) };
     } catch (err) {
       return { error: err.message, only: await only };
     }
@@ -237,8 +267,9 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /** What takes a look into one: { changed, untracked, only, stays, … }. only: null when it is not known. */
   async function details(folder, target) {
-    const entry = entryIn(lists.get(folder) || await entriesOf(folder), target);
-    const facts = await describe(entry, folder);
+    const entries = lists.get(folder) || await entriesOf(folder);
+    const entry = entryIn(entries, target);
+    const facts = await describe(entry, folder, entries[0].path);
     return { ...facts, stays: reasonsToStay(entry, facts) };
   }
 
@@ -304,18 +335,30 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   async function checkEntry(entry, entries, by) {
     const first = reasonsToStay(entry, { only: 0 });
     if (first.length) return { stays: first };
-    const facts = await describe(entry, entries[0].path, { ignored: true });
+    const facts = await describe(entry, entries[0].path, entries[0].path, { ignored: true });
     const stays = reasonsToStay(entry, facts);
     if (!stays.length && facts.cut) stays.push('It has too many files to look at.');
     if (!stays.length) stays.push(...await deepReasons(entry, entries, by));
-    return { ...facts, stays };
+    if (stays.length) return { ...facts, stays };
+    const lost = await lostWith(entry, entries[0].path);
+    return { ...facts, ...toldOf(lost), stays, goes: new Set(lost) };
   }
 
-  /** { stays, branch, head, ignored, ignoredNames, only }: stays is empty when it can go. */
+  // What each question named, for the removal that follows it. The page gets a number.
+  const questions = new Map();
+  let lastQuestion = 0;
+  function asked({ goes, ...rest }) {
+    if (!goes) return rest;
+    questions.set(++lastQuestion, goes);
+    if (questions.size > QUESTIONS_KEPT) questions.delete(questions.keys().next().value);
+    return { ...rest, question: lastQuestion };
+  }
+
+  /** { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go. */
   async function check(folder, target, by) {
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
-    return { path: entry.path, branch: entry.branch, head: entry.head, ...await checkEntry(entry, entries, by) };
+    return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by)) };
   }
 
   // One after the other: two at once would each look at what the other is changing.
@@ -326,13 +369,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return result;
   }
 
-  /** seen: { branch, head } as the question named them. */
+  /** seen: { branch, head, question } as check() or mergedOnes() told them. */
   const remove = (folder, target, seen) => inTurn(async () => {
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
     if (!seen || entry.branch !== seen.branch || entry.head !== seen.head) throw new Error('It has another branch or commit now than a moment ago. Look at it again.');
-    const { stays } = await checkEntry(entry, entries, null); // a view that closes does not stop this
+    const { stays, goes } = await checkEntry(entry, entries, null); // a view that closes does not stop this
     if (stays.length) throw new Error(stays.join('\n'));
+    const agreed = questions.get(seen.question);
+    if (!agreed || [...goes].some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.');
     // A session can have started during the look.
     addSessions(entries);
     const now = reasonsToStay(entry, { only: 0 });
@@ -374,7 +419,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const commits = await commitsOf(those, folder).catch(() => new Map());
     const checked = await some(those, CHECKS_AT_ONCE, async (entry) => ({
       path: entry.path, branch: entry.branch, head: entry.head, sessions: entry.sessions, commit: commits.get(entry.head) || null,
-      ...await checkEntry(entry, entries, by).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; }),
+      ...await checkEntry(entry, entries, by).then(asked).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; }),
     }));
     return { main, safe: checked.filter((one) => !one.stays.length), staying: checked.filter((one) => one.stays.length) };
   }
