@@ -1135,18 +1135,30 @@ require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModu
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
 
 // --- The worktrees of a repository (git-worktrees.js) ---
+const gitHistory = require('./git-graph-service').createGitGraphService();
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
+  gone: (place) => sessionAttempts.removed(place), // made below
+});
+
+// --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---
+const sessionAttempts = require('./session-attempts').registerSessionAttempts({
+  ipcMain, log, ...gitWorktrees, history: gitHistory,
+  load: () => getSetting('sessionAttempts'), save: (value) => setSetting('sessionAttempts', value),
+  changed: (tasks) => registry.broadcast('session-attempts', tasks),
+  sessionsIn: (folder) => require('./session-attempts-in').sessionsIn(folder, getAllCached(), activeSessions),
+  readSession: (id) => sessionFiles.attempt(id),
+  tokensOf: (ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions),
 });
 
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
 require('./git-graph-ipc').registerGitGraphIpc({
-  ipcMain, log, registry,
+  ipcMain, log, registry, service: gitHistory,
   projectFolder: (id, folderPath) => gitWorktrees.folderOf(id, folderPath),
   sessionFolders: (id) => [getCachedSession(id), resolveLiveSession(id).session].map(s => s && s.projectPath).filter(Boolean),
 });

@@ -11,6 +11,7 @@
 //                   { type: 'turn', ask, id, dir }  see turnOf()
 //                   { type: 'away', ask, id, dir, since }  see awayOf()
 //                   { type: 'limit', ask, id, dir }   whether it stopped at a limit of the plan (session-limit.js)
+//                   { type: 'attempt', ask, id, dir }   what it said last and how long it worked (session-attempt-read.js)
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
 //   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
@@ -31,6 +32,7 @@ const { sessionsNear, changedByOf, listedOf } = require('../session-changed-by')
 const { lastTurn } = require('../session-turn-read');
 const { lastWords } = require('../session-away-read');
 const { limitAtEnd } = require('../session-limit');
+const { readAttempt } = require('../session-attempt-read');
 const { committedBy } = require('../session-commits-read');
 
 /** Another session's change counts for this long. */
@@ -289,6 +291,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
   const answers = { list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir),
     away: (msg) => awayOf(msg.id, msg.dir, msg.since),
     limit: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? limitAtEnd(msg.dir + '.jsonl') : null),
+    attempt: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? readAttempt(msg.dir + '.jsonl') : null),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 
   async function run(msg) {

@@ -12,10 +12,11 @@ const { fileKey, fullPath } = require('./file-identity');
  * allSessions()     [{ sessionId, projectPath, modified }]: where each transcript was written
  * liveSessions()    [{ id, folder }]: every terminal that runs, and where it was started
  * elsewhereIds()    the sessions that run in another program
+ * gone(path)        a worktree was removed
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
  */
 function registerGitWorktreesIpc({
-  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, withoutWatches,
+  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, withoutWatches, gone = () => {},
   create = require('./git-worktrees').createGitWorktrees,
 }) {
   function uses() {
@@ -40,7 +41,10 @@ function registerGitWorktreesIpc({
   const attached = new Map(); // worktree → attachedIn(), from before it went: afterwards a link in its path leads nowhere
   const worktrees = create({
     log, uses, tasks, withoutWatches,
-    async onRemoved(place) { for (const { projectId, path } of attached.get(place) || []) await projects.detachFolder(projectId, path); },
+    async onRemoved(place) {
+      for (const { projectId, path } of attached.get(place) || []) await projects.detachFolder(projectId, path);
+      gone(place);
+    },
   });
 
   const actions = {
@@ -73,6 +77,10 @@ function registerGitWorktreesIpc({
   });
 
   return {
+    worktrees,
+    /** For session-attempts.js, which knows the folder itself: (folder, windowId, worktree, …). */
+    check: actions.check,
+    remove: actions.remove,
     /** For the History of a worktree: a folder attached to the project, or a worktree of one that was listed. */
     folderOf(projectId, folderPath) {
       try { return projects.attachedFolder(projectId, folderPath).path; } catch (err) {

@@ -227,6 +227,9 @@ contextBridge.exposeInMainWorld('api', {
   gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
   gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
   onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
+  // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
+  sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
+  onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
   gitWorktrees: (action, projectId, folderPath, ...args) => ipcRenderer.invoke('git-worktrees', action, projectId, folderPath, ...args),
   // { ok, files, defaults } — the .env files a folder has, and the ones the

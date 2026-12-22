@@ -551,8 +551,21 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
     }
     log.info(`[worktrees] made ${place}`);
+    fresh.set(place, { main, place, key, name, start, folders });
     return { path: place, branch: name };
   });
+
+  // Those that add() made and nobody has worked in yet, for whoever makes several and wants all or none.
+  const fresh = new Map();
+  /** Takes back what add() has just made. Answers why something had to stay, or ''. */
+  const undo = (place) => inTurn(async () => {
+    const made = fresh.get(place);
+    if (!made) return 'It was not made just now.';
+    fresh.delete(place);
+    return undoAdd(made);
+  });
+  /** From here on it is somebody's work, and only remove() takes it away. */
+  const settle = (place) => { fresh.delete(place); };
 
   /**
    * Takes away what add() made before it failed: git leaves the branch, and
@@ -576,7 +589,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return '';
   }
 
-  return { list, details, size, check, remove, mergedOnes, prune, plan, add, stop, knows };
+  return { list, details, size, check, remove, mergedOnes, prune, plan, add, undo, settle, stop, knows };
 }
 
 module.exports = { createGitWorktrees, parseList, reasonsToStay };
