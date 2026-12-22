@@ -1,0 +1,101 @@
+'use strict';
+// The sidebar draws a Claude worktree inside its project, on Windows too, and
+// never loses one whose project is not drawn.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { nestWorktrees, worktreeName } = require('../public/worktree-groups');
+const { cut, load } = require('../test-support/source-cut');
+
+const project = (projectPath, ...ids) => ({
+  projectPath, sessions: ids.map((sessionId) => ({ sessionId, modified: new Date().toISOString() })),
+});
+/** nestWorktrees over paths, as { parent path: [worktree paths] }. */
+const nest = (...paths) => Object.fromEntries([...nestWorktrees(paths.map((p) => project(p)))]
+  .map(([parent, list]) => [parent.projectPath, list.map((p) => p.projectPath)]));
+
+test('nestWorktrees: Windows and other paths', () => {
+  assert.deepEqual(nest('C:\\w\\shop\\.claude\\worktrees\\fix-1', 'C:\\w\\shop'), { 'C:\\w\\shop': ['C:\\w\\shop\\.claude\\worktrees\\fix-1'] });
+  assert.deepEqual(nest('/w/shop', '/w/shop/.claude/worktrees/a', '/w/shop/.claude/worktrees/b/'),
+    { '/w/shop': ['/w/shop/.claude/worktrees/a', '/w/shop/.claude/worktrees/b/'] });
+  assert.deepEqual(nest('C:\\W\\Shop', 'c:/w/shop/.claude/worktrees/a'), { 'C:\\W\\Shop': ['c:/w/shop/.claude/worktrees/a'] });
+  assert.deepEqual(nest('/w/Shop', '/w/shop/.claude/worktrees/a'), {}, 'case counts elsewhere');
+});
+
+test('nestWorktrees: without its project a worktree is left where it is', () => {
+  assert.deepEqual(nest('C:\\w\\shop\\.claude\\worktrees\\fix-1', 'C:\\w\\other'), {});
+  // A worktree of a worktree: only one level is drawn, so it stays at the top.
+  assert.deepEqual(nest('/w/a', '/w/a/.claude/worktrees/x', '/w/a/.claude/worktrees/x/.claude/worktrees/y'),
+    { '/w/a': ['/w/a/.claude/worktrees/x'] });
+  assert.deepEqual(nest('/w/a', '/w/a/.claude/worktrees', '/w/a/.claude/worktrees/x/src'), {});
+});
+
+test('worktreeName', () => {
+  assert.equal(worktreeName('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'fix-1');
+  assert.equal(worktreeName('/w/shop/.claude/worktrees/fix-1/'), 'fix-1');
+  assert.equal(worktreeName('C:\\w\\shop'), 'shop');
+});
+
+// --- renderProjects itself, on a page that only remembers its elements ---
+
+class El {
+  constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; }
+  get classList() { return { add: (c) => { this.className += ' ' + c; }, contains: (c) => this.className.split(' ').includes(c) }; }
+  appendChild(el) { this.children.push(el); return el; }
+  setAttribute() {}
+  set innerHTML(html) { this.html = html; }
+  querySelectorAll() { return []; }
+  querySelector() { return null; }
+}
+
+/** What the sidebar shows: [{ path, worktrees: [name], rows: [session ids] }]. */
+function render(projects, globals = {}) {
+  let page;
+  const context = load(cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
+    file: 'public/sidebar.js',
+    globals: {
+      document: { createElement: () => new El(), activeElement: null },
+      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
+      visibleSessionCount: 10, sessionMaxAgeDays: 3, activeSessionId: null, activePtyIds: new Set(), sidebarContent: null,
+      ICONS: { schedule: () => '', gear: () => '', archive: () => '' },
+      isSessionRunning: () => false, escapeHtml: (s) => s, shortProjectPath: (p) => p, folderId: (p) => p,
+      buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
+      morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {},
+      nestWorktrees, worktreeName, ...globals,
+    },
+  });
+  context.renderProjects(projects, true);
+  const all = (el, cls) => [...(el.classList.contains(cls) ? [el] : []), ...el.children.flatMap((c) => all(c, cls))];
+  const rows = (el) => [...(el.row ? [el.row] : []), ...el.children.filter((c) => !c.classList.contains('worktree-group')).flatMap(rows)];
+  return page.children.map((group) => ({
+    path: group.id,
+    ...(group.children[0].classList.contains('collapsed') ? { collapsed: true } : {}),
+    rows: rows(group),
+    worktrees: all(group, 'worktree-group').map((wt) => [/worktree-name">([^<]*)/.exec(wt.children[0].html)[1], ...rows(wt)]),
+  }));
+}
+
+const SHOP = 'C:\\w\\shop';
+const TREE = SHOP + '\\.claude\\worktrees\\fix-1';
+
+test('sidebar on Windows: a worktree is a group inside its project', () => {
+  assert.deepEqual(render([project(TREE, 's2'), project(SHOP, 's1')]),
+    [{ path: SHOP, rows: ['s1'], worktrees: [['fix-1', 's2']] }]);
+});
+
+test('sidebar: a worktree whose project is not drawn is drawn by itself', () => {
+  const alone = [{ path: TREE, rows: ['s2'], worktrees: [] }];
+  assert.deepEqual(render([project(TREE, 's2')]), alone, 'the project is not in the list');
+  // The project is in the list, but the filter leaves none of its sessions.
+  assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { showRunningOnly: true, activePtyIds: new Set(['s2']) }), alone);
+  assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { showRunningOnly: true, activePtyIds: new Set(['s1']) }),
+    [{ path: SHOP, rows: ['s1'], worktrees: [] }]);
+});
+
+test('sidebar: an old project is drawn closed, but not when a worktree inside it was used lately', () => {
+  const old = project(SHOP, 's1');
+  old.sessions[0].modified = '2026-01-01T00:00:00.000Z';
+  assert.equal(render([old])[0].collapsed, true);
+  assert.equal(render([old, project(TREE, 's2')])[0].collapsed, undefined);
+});
