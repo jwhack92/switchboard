@@ -17,9 +17,16 @@ const path = require('path');
 const AGENT_FILE = /^agent-([\w-]+)\.jsonl$/;
 const META_MAX_BYTES = 64 * 1024;
 
-/** Entries of a folder, or none. Links are neither files nor folders here, so they are left out. */
+const AT_ONCE = 32; // files open at a time: a session can have thousands of agents
+
+/** Entries of a folder, or none. A link is neither a file nor a folder here, and not followed, `dir` included. */
 async function entriesOf(dir) {
-  try { return await fsp.readdir(dir, { withFileTypes: true }); } catch { return []; }
+  try {
+    if (!(await fsp.lstat(dir)).isDirectory()) return [];
+    return await fsp.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
 }
 
 const textOf = (value) => (typeof value === 'string' ? value : '');
@@ -34,42 +41,52 @@ async function readMeta(file) {
   }
 }
 
-async function agentsIn(dir, run) {
-  const files = (await entriesOf(dir)).filter((e) => e.isFile() && AGENT_FILE.test(e.name));
-  return Promise.all(files.map(async ({ name }) => {
-    const agentId = AGENT_FILE.exec(name)[1];
-    const file = path.join(dir, name);
-    const meta = await readMeta(path.join(dir, `agent-${agentId}.meta.json`));
-    let startedMs = 0;
-    try { startedMs = (await fsp.stat(file)).birthtimeMs; } catch {}
-    return {
-      file,
-      agent: {
-        key: run ? `${run}/agent-${agentId}` : `agent-${agentId}`,
-        agentId, run,
-        type: textOf(meta.agentType), description: textOf(meta.description),
-        phase: textOf(meta.workflowPhase), toolUseId: textOf(meta.toolUseId),
-        startedMs,
-      },
-    };
-  }));
-}
-
-async function find(sessionDir) {
-  const dir = path.join(sessionDir, 'subagents');
-  const runs = (await entriesOf(path.join(dir, 'workflows'))).filter((e) => e.isDirectory());
-  const all = await Promise.all([agentsIn(dir, null), ...runs.map((e) => agentsIn(path.join(dir, 'workflows', e.name), e.name))]);
-  return all.map((some) => some.sort((a, b) => a.agent.startedMs - b.agent.startedMs || (a.agent.key < b.agent.key ? -1 : 1))).flat();
+/** Where the conversations are: [{ key, agentId, run, file, metaFile }]. */
+async function filesOf(sessionDir) {
+  const found = [];
+  const add = async (dir, run) => {
+    for (const entry of await entriesOf(dir)) {
+      const agentId = entry.isFile() && AGENT_FILE.exec(entry.name)?.[1];
+      if (!agentId) continue;
+      found.push({
+        key: run ? `${run}/agent-${agentId}` : `agent-${agentId}`, agentId, run,
+        file: path.join(dir, entry.name), metaFile: path.join(dir, `agent-${agentId}.meta.json`),
+      });
+    }
+  };
+  const dir = path.join(sessionDir, 'subagents'), runs = path.join(dir, 'workflows');
+  if (!(await entriesOf(dir)).length) return found;
+  await add(dir, null);
+  for (const entry of await entriesOf(runs)) if (entry.isDirectory()) await add(path.join(runs, entry.name), entry.name);
+  return found;
 }
 
 /** [{ key, agentId, run, type, description, phase, toolUseId, startedMs }], each group oldest first. */
 async function listSessionAgents(sessionDir) {
-  return (await find(sessionDir)).map(({ agent }) => agent);
+  const files = await filesOf(sessionDir), agents = [];
+  let next = 0;
+  const work = async () => {
+    while (next < files.length) {
+      const { key, agentId, run, file, metaFile } = files[next++];
+      const meta = await readMeta(metaFile);
+      let startedMs = 0;
+      try { startedMs = (await fsp.stat(file)).birthtimeMs; } catch {}
+      agents.push({
+        key, agentId, run,
+        type: textOf(meta.agentType), description: textOf(meta.description),
+        phase: textOf(meta.workflowPhase), toolUseId: textOf(meta.toolUseId),
+        startedMs,
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return agents.sort((a, b) => order(a.run || '', b.run || '') || a.startedMs - b.startedMs || order(a.key, b.key));
 }
 
 /** { entries } like read-session-jsonl, or { error }. */
 async function readSessionAgent(sessionDir, key) {
-  const found = (await find(sessionDir)).find(({ agent }) => agent.key === key);
+  const found = (await filesOf(sessionDir)).find((agent) => agent.key === key);
   if (!found) return { error: 'This agent has no conversation in the folder of the session.' };
   try {
     const entries = [];

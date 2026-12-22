@@ -42,6 +42,30 @@ test('a space also finds a line break', () => {
   assert.deepEqual(found(index('one\n  two'), 'one two'), ['one\n  two']);
 });
 
+test('a line break inside a message counts as a space', () => {
+  const br = {};
+  const ix = historyTextIndex([{ node: { data: 'must not' }, block: 1 }, { node: br, block: 1, text: '\n' }, { node: { data: 'fail on' }, block: 1 }]);
+  assert.deepEqual(found(ix, 'must not fail'), ['must not\nfail']);
+  assert.deepEqual(found(ix, 'notfail'), []);
+});
+
+test('an accent is found in both ways it can be stored', () => {
+  assert.deepEqual(found(index('caf\u00e9 cafe\u0301 cafe'), 'caf\u00e9'), ['caf\u00e9', 'cafe\u0301']);
+  assert.deepEqual(found(index('CAF\u00c9 x'), 'cafe\u0301'), ['CAF\u00c9']);
+});
+
+test('spaces around what is typed do not matter, so a match never begins or ends in one', () => {
+  assert.deepEqual(found(index('a b  c'), '  b '), ['b']);
+});
+
+test('a long run of spaces does not hold the page up', () => {
+  const ix = index(' '.repeat(200000) + 'a z');
+  const t = process.hrtime.bigint();
+  assert.equal(found(ix, ' z').length, 1);
+  assert.equal(found(ix, 'a z').length, 1);
+  assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 2000);
+});
+
 test('letters whose lower case is longer do not shift what is marked', () => {
   const ix = index('\u0130\u0130 stra\u00dfe x');
   assert.deepEqual(found(ix, 'x'), ['x']);

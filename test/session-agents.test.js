@@ -61,6 +61,37 @@ test('a key that is not in the list reads nothing, whatever it points at', async
   }
 });
 
+test('the folder itself being a link is not followed either', async (t) => {
+  const s = session(t);
+  const other = path.join(s.root, 'other');
+  fs.mkdirSync(path.join(other, 'wf_1'), { recursive: true });
+  fs.writeFileSync(path.join(other, 'agent-z.jsonl'), '{"secret":1}\n');
+  fs.writeFileSync(path.join(other, 'wf_1/agent-y.jsonl'), '{"secret":1}\n');
+  s.put('subagents/agent-a1.jsonl', '');
+  fs.symlinkSync(other, path.join(s.dir, 'subagents/workflows'), 'junction');
+  assert.deepEqual((await listSessionAgents(s.dir)).map((a) => a.key), ['agent-a1']);
+  const second = path.join(s.root, 'second');
+  fs.mkdirSync(second);
+  fs.symlinkSync(other, path.join(second, 'subagents'), 'junction');
+  assert.deepEqual(await listSessionAgents(second), []);
+  assert.ok((await readSessionAgent(second, 'agent-z')).error);
+});
+
+test('only a few files are open at a time, and reading one opens no meta file', async (t) => {
+  const s = session(t);
+  for (let i = 0; i < 200; i++) { s.put(`subagents/agent-a${i}.jsonl`, '{"n":1}\n'); s.put(`subagents/agent-a${i}.meta.json`, { description: 'd' + i }); }
+  const fsp = require('fs/promises');
+  const real = fsp.readFile;
+  let open = 0, most = 0, reads = 0;
+  t.mock.method(fsp, 'readFile', async (...a) => { reads++; most = Math.max(most, ++open); try { return await real(...a); } finally { open--; } });
+  const list = await listSessionAgents(s.dir);
+  assert.ok(list.length === 200 && list.every((a) => a.description === 'd' + a.agentId.slice(1)));
+  assert.ok(most <= 64, String(most));
+  reads = 0;
+  assert.deepEqual(await readSessionAgent(s.dir, 'agent-a7'), { entries: [{ n: 1 }] });
+  assert.equal(reads, 1);
+});
+
 test('a link in the folder is not followed', async (t) => {
   const s = session(t);
   s.put('subagents/agent-a1.jsonl', '');

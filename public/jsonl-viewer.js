@@ -624,11 +624,21 @@ function renderJsonlEntry(entry, toolResultMap, agentsOf) {
   return div;
 }
 
+let historyRequest = 0;
+
+/** What the window shows. When it has changed by the time a history is read, the user has moved on. */
+function historyScreen() {
+  const views = [...document.querySelectorAll('#main > *')].map((el) => el.id + el.style.display);
+  return [activeSessionId, document.getElementById('terminals').className, ...views].join();
+}
+
 async function showJsonlViewer(session) {
+  const mine = ++historyRequest, before = historyScreen();
   const [result, agents] = await Promise.all([
     window.api.readSessionJsonl(session.sessionId),
     window.api.listSessionAgents(session.sessionId).catch(() => []),
   ]);
+  if (mine !== historyRequest || historyScreen() !== before) return;
   hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';

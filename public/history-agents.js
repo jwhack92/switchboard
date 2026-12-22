@@ -47,7 +47,7 @@ const historyAgents = (() => {
   document.getElementById('jsonl-viewer-title').before(back); // app.js, which names it, loads later
 
   let sessionId = null, list = [];
-  let left = [];   // the pages above this one: { page, top, title, id }
+  let left = [];   // the pages above this one: { page, boxes, top, title, id }
   let opening = 0; // a conversation that arrives after the reader went elsewhere is dropped
 
   /** A session's own history is about to be written. */
@@ -58,6 +58,15 @@ const historyAgents = (() => {
     left = [];
     showBack();
   }
+
+  // Nothing leads back to a history once it is hidden, by whichever view.
+  new MutationObserver(() => {
+    if (jsonlViewer.style.display !== 'none') return;
+    opening++;
+    left = [];
+    showBack();
+    historyFind.reset();
+  }).observe(document.getElementById('jsonl-viewer'), { attributes: true, attributeFilter: ['style'] });
 
   function showBack() {
     const to = left[left.length - 1];
@@ -92,8 +101,10 @@ const historyAgents = (() => {
     historyFind.reset();
     // The page is kept as it is, for Back: writing a long one again takes seconds.
     const top = jsonlViewerBody.scrollTop, page = document.createDocumentFragment();
+    // Boxes with a scrollbar of their own lose their place when they are taken out.
+    const boxes = [...jsonlViewerBody.querySelectorAll('pre')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollTop, el.scrollLeft]);
     while (jsonlViewerBody.firstChild) page.appendChild(jsonlViewerBody.firstChild);
-    left.push({ page, top, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
+    left.push({ page, boxes, top, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
     showBack();
@@ -108,6 +119,7 @@ const historyAgents = (() => {
     jsonlViewerBody.replaceChildren(to.page);
     jsonlViewerTitle.textContent = to.title;
     jsonlViewerSessionId.textContent = to.id;
+    for (const [el, y, x] of to.boxes) { el.scrollTop = y; el.scrollLeft = x; }
     jsonlViewerBody.scrollTop = to.top;
     showBack();
   }
