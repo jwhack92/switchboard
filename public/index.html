@@ -65,6 +65,7 @@
   <link rel="stylesheet" href="quick-switcher.css">
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="session-memory.css">
+  <link rel="stylesheet" href="scripted-runs.css">
   <link rel="stylesheet" href="viewer-notice.css">
   <link rel="stylesheet" href="program-notice.css">
   <link rel="stylesheet" href="viewer-more.css">
@@ -107,6 +108,7 @@
         <button id="star-toggle" title="Show pinned only"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1-.707.707c-.28-.28-.576-.49-.888-.656L10.073 9.333l-.07 3.181a.5.5 0 0 1-.853.354l-3.535-3.536-4.243 4.243a.5.5 0 1 1-.707-.707l4.243-4.243L1.372 5.11a.5.5 0 0 1 .354-.854l3.18-.07L8.37.722A3.37 3.37 0 0 1 9.12.074a.5.5 0 0 1 .708.002l-.707.707z"/></svg></button>
         <button id="today-toggle" title="Show today's sessions only"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M11 15h1"/><path d="M12 15v3"/></svg></button>
         <button id="archive-toggle" title="Show archived sessions"></button>
+        <button id="scripted-toggle" title="Show scripted runs"></button>
         <span id="loading-status" style="display:none;"></span>
         <button id="resort-btn" title="Re-sort sessions"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg></button>
         <button id="add-project-btn" title="Add project folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
@@ -344,6 +346,7 @@
   <script src="session-memory.js"></script>
   <script src="search-view.js"></script>
   <script src="worktree-groups.js"></script>
+  <script src="scripted-runs.js"></script>
   <script src="sidebar.js"></script>
   <script src="session-drag.js"></script>
   <!-- ===== Project View, scheduling and snooze =====

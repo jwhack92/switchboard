@@ -99,15 +99,16 @@ function hashHead(fd, stat) {
   // Tag the state so a change to WHAT is accumulated invalidates saved offsets.
   // v2: rows carry the directory the session ran in (cwd), which a row resumed
   // from a v1 offset would never see.
+  // v3: and whether it is a scripted run (scripted).
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v2:' + crypto.createHash('sha1')
+  return 'v3:' + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null };
 }
 
 function stateFrom(prev, folder) {
@@ -122,6 +123,7 @@ function stateFrom(prev, folder) {
     lastTimestamp: prev.lastTimestamp || null,
     // A transcript that was moved here is looked at afresh: see applyLine.
     cwd: (prev.folder === folder && prev.cwd) || null,
+    scripted: prev.scripted ?? null,
   };
 }
 
@@ -138,6 +140,12 @@ function applyLine(line, st, folder) {
   // later one is only a cd. An earlier one that does not fit is where it was
   // before a fork or a move into a worktree.
   if (!st.cwd && typeof entry.cwd === 'string' && belongsToFolder(entry.cwd, folder)) st.cwd = entry.cwd;
+  // How Claude Code was started stands in every message: "cli" in a terminal,
+  // "sdk-cli" for claude -p, "sdk-ts" and "sdk-py" for the Agent SDK. One message
+  // from anywhere else, and somebody has gone on with it: a session like others.
+  if (typeof entry.entrypoint === 'string' && entry.entrypoint) {
+    st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
+  }
   if (entry.slug && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
@@ -222,6 +230,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
+      scripted: st.scripted,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.

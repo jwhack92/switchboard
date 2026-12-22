@@ -621,7 +621,7 @@ test('a stale head hash still forces a full re-read', () => {
     const first = claude.readSessionFile(p, 'f', '/proj');
     fs.appendFileSync(p, userMsg('second question', '2026-01-01T11:00:00.000Z'));
 
-    const lied = { ...first, headHash: 'v2:' + '0'.repeat(40) };
+    const lied = { ...first, headHash: 'v3:' + '0'.repeat(40) };
     const resumed = claude.readSessionFile(p, 'f', '/proj', lied);
     const full = claude.readSessionFile(p, 'f', '/proj', null);
     assert.deepEqual(meaningful(resumed), meaningful(full));
@@ -642,7 +642,7 @@ test('the head hash carries this fork\'s v2 tag', () => {
     fs.writeFileSync(p, userMsg('hello', '2026-01-01T10:00:00.000Z'));
     const s = claude.readSessionFile(p, 'f', '/proj');
     assert.ok(s, 'a one-message transcript still indexes');
-    assert.match(s.headHash, /^v2:[0-9a-f]{40}$/);
+    assert.match(s.headHash, /^v3:[0-9a-f]{40}$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

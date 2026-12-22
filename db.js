@@ -108,7 +108,8 @@ db.exec(`
     indexedBytes INTEGER DEFAULT 0,
     firstTimestamp TEXT,
     lastTimestamp TEXT,
-    cwd TEXT
+    cwd TEXT,
+    scripted INTEGER
   )
 `);
 
@@ -221,9 +222,12 @@ if (migrations.length > currentDbVersion) {
   // In one transaction, or a crash in between would keep those rows for good.
   // cache_meta keeps its folder names, by which reconcile finds a deleted one.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
-  if (!cols.has('cwd')) {
+  // scripted: 1 for a run of claude -p or the Agent SDK, 0 for another session,
+  // null when the transcript does not say. The same goes for it.
+  const added = ['cwd TEXT', 'scripted INTEGER'].filter((col) => !cols.has(col.split(' ')[0]));
+  if (added.length) {
     db.transaction(() => {
-      db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
+      for (const col of added) db.exec(`ALTER TABLE session_cache ADD COLUMN ${col}`);
       db.exec('DELETE FROM session_cache');
       db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
     })();
@@ -605,12 +609,12 @@ const stmts = {
   // text or the parser's resume state.
   cacheGetAll: db.prepare(`
     SELECT sessionId, folder, projectPath, summary, firstPrompt, created, modified,
-           messageCount, slug, aiTitle, fileMtime
+           messageCount, slug, aiTitle, fileMtime, scripted
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -620,7 +624,7 @@ const stmts = {
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
       firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
-      cwd = excluded.cwd
+      cwd = excluded.cwd, scripted = excluded.scripted
   `),
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
@@ -781,7 +785,7 @@ const upsertCachedSessionsBatch = db.transaction((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null
     );
   }
 });
