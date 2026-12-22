@@ -336,7 +336,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // The text of an open diff the user has changed and not answered yet.
   mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
-  readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
+  readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
@@ -369,7 +369,8 @@ contextBridge.exposeInMainWorld('api', {
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;
   // nothing here reaches a shell.
-  resolveTerminalFiles: (references) => ipcRenderer.invoke('resolve-terminal-files', references),
+  resolveTerminalFiles: (references, context) => ipcRenderer.invoke('resolve-terminal-files', references, context),
+  getSessionFileRoots: (sessionId) => ipcRenderer.invoke('session-file-roots', sessionId),
 
   // ── Project tasks (.vscode/tasks.json) ───────────────────────────────
   listTasksForProjects: (projectPaths) => ipcRenderer.invoke('list-tasks-for-projects', projectPaths),

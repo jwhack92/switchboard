@@ -1679,6 +1679,12 @@ function recordLaunchAssignment(sessionId, options) {
   return { projectId, trackId };
 }
 
+/** A session's project folders, root first: the project by id, else by cwd. */
+function sessionProjectFolders({ projectId, cwd } = {}) {
+  const project = (projectId && db.getProject(projectId)) || projectForCwd(cwd);
+  return project ? [project.root, ...db.listProjectFolders(project.id).map(f => f.path)] : [];
+}
+
 // --- The tree ---
 
 /** The project whose root contains cwd, or null. Explicit filing beats this. */
@@ -2111,5 +2117,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTrees,
+  projectForCwd, buildProjectTrees, sessionProjectFolders,
 };

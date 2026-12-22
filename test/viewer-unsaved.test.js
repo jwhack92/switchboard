@@ -251,7 +251,7 @@ test('undo in the first file does not empty it, and undoes what was typed', () =
 
 test('the search bar of the first file is not left for the second', () => {
   const { page, panel } = opened();
-  panel.editorEl._cmSearchBar = {};
+  panel.editorEl._cmSearchBar = { close() {} };
   panel.editorEl.appendChild(new page.El());
   panel.open('b.md', B, 'two');
   assert.equal(panel.editorEl._cmSearchBar, undefined);
@@ -325,12 +325,12 @@ test('a save that fails after the file was left: the text is not lost', async ()
   panel.open('b.md', B, 'two\n');
   await saving;
   assert.equal(notice(panel), null, 'nothing about a.md over b.md');
-  panel.open('a.md', A, 'one\n', { returning: true });
+  panel.open('a.md', A, 'one\n');
   assert.equal(panel.getContent(), 'one\nv2');
   assert.match(panel.notice.el.textContent, /Not saved: File does not exist/, 'said when it is back');
   panel.open('b.md', B, 'two\n');
-  panel.open('a.md', A, 'one\n', { returning: true });
-  assert.equal(notice(panel), null, 'said once');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(notice(panel), 'restored', 'said once');
 });
 
 test('a save that fails when its file is back on screen says so there', async () => {
@@ -366,7 +366,7 @@ test('an image that is written again is shown again, and its watch ends with it'
   page.api.watchFile = (filePath) => watched.push(filePath);
   page.api.unwatchFile = (filePath) => watched.splice(watched.indexOf(filePath), 1);
   page.api.readFileForPanel = async () => ({ ok: true, filePath: P, previewType: 'image', mimeType: 'image/png', base64: 'BBBB' });
-  const src = () => panel.mediaEl.children.map((e) => e.src);
+  const src = () => panel.mediaEl.all().filter((e) => e.tagName === 'IMG').map((e) => e.src);
   panel.open('p.png', P, undefined, { previewType: 'image', mimeType: 'image/png', base64: 'AAAA' });
   assert.deepEqual(watched, [P]);
   await page.write(P, '');
@@ -417,7 +417,7 @@ test('the plan editor starts with the text it is given', () => {
         'cmFloatingSearch', 'markdown', 'syntaxHighlighting'].map((name) => [name, () => {}])),
       ...Object.fromEntries(['defaultKeymap', 'historyKeymap', 'foldKeymap'].map((name) => [name, []])),
       indentWithTab: {}, cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
-      dracula: {}, markdownExtras: {}, appThemePatch: {},
+      dracula: {}, markdownExtras: {}, appThemePatch: {}, cmChangeListener: {}, quietCode: {},
     },
   });
   context.createPlanEditor({}, '# plan A');
@@ -592,7 +592,7 @@ test('both unsaved texts live on when the renamed file has one too', async () =>
     assert.equal(panel.getContent(), 'new\nMINE', 'the file did not leave the screen');
     panel.open('b.md', B, 'two\n');
     panel.relocate((p) => p.replace('old.txt', 'now.txt'));
-    panel.open('now.txt', 'C:\\w\\now.txt', 'new\nMINE', { returning: true });
+    panel.open('now.txt', 'C:\\w\\now.txt', 'new\nMINE');
     assert.equal(panel.getContent(), 'old\nOLD DRAFT', 'and the other one follows the next rename');
     assert.equal(notice(panel), 'changed');
   }
@@ -602,7 +602,7 @@ test('the old text is never put on screen without a word', () => {
   const { page, panel } = withDeletedDraft();
   renameToOld(page, panel);
   panel.open('b.md', B, 'two\n');
-  panel.open('old.txt', OLD, 'old\n', { returning: true });
+  panel.open('old.txt', OLD, 'old\n');
   assert.equal(panel.getContent(), 'old\nOLD DRAFT');
   assert.equal(notice(panel), 'restored');
 });

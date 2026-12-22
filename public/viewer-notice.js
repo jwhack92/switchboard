@@ -2,7 +2,7 @@
 //
 // It says what happened to the file while there is unsaved text, and offers
 // what can be done about it. A bar and not a box: the user is typing, and a box
-// would take the keyboard. It is only shown when text could be lost, was not
+// would take the keyboard. A notice is only shown when text could be lost, was not
 // saved, or was not saved everywhere the user may expect. Which one is shown is decided in viewer-panel.js.
 
 const VIEWER_NOTICES = {
@@ -21,8 +21,10 @@ const VIEWER_NOTICE_BUTTONS = {
 };
 
 /**
- * { el, kind, show(kind, detail), hide() }. `kind` is the notice on screen or
- * null; `detail` is added to its text. A button calls actions[its name].
+ * { el, kind, show(kind, detail), say(text), hide() }. `kind` is the notice on
+ * screen or null; `detail` is added to its text. A button calls actions[its name].
+ * say() is for a line that is not about the text, such as a link that could not be
+ * opened: it stands above a notice and does not take its buttons away.
  */
 function createViewerNotice(actions) {
   const el = document.createElement('div');
@@ -30,27 +32,52 @@ function createViewerNotice(actions) {
   el.setAttribute('role', 'status');
   el.style.display = 'none';
 
+  const line = (text) => {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span;
+  };
+  let detail = '';
+  let said = '';
+
+  function draw(kind) {
+    const parts = said ? [line(said)] : [];
+    if (kind) parts.push(line(VIEWER_NOTICES[kind].text + detail));
+    if (kind && VIEWER_NOTICES[kind].buttons.length) {
+      // Together, so that a narrow panel wraps them as one.
+      const group = document.createElement('div');
+      group.className = 'viewer-notice-actions';
+      for (const name of VIEWER_NOTICES[kind].buttons) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'viewer-notice-action';
+        [button.textContent, button.title] = VIEWER_NOTICE_BUTTONS[name];
+        button.addEventListener('click', () => actions[name]());
+        group.appendChild(button);
+      }
+      parts.push(group);
+    }
+    el.replaceChildren(...parts);
+    el.style.display = parts.length ? '' : 'none';
+  }
+
   return {
     el,
     kind: null,
-    show(kind, detail = '') {
+    show(kind, more = '') {
       this.kind = kind;
-      const text = document.createElement('span');
-      text.textContent = VIEWER_NOTICES[kind].text + detail;
-      el.replaceChildren(text, ...VIEWER_NOTICES[kind].buttons.map((name) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'fp-toolbar-btn';
-        [button.textContent, button.title] = VIEWER_NOTICE_BUTTONS[name];
-        button.addEventListener('click', () => actions[name]());
-        return button;
-      }));
-      el.style.display = '';
+      detail = more;
+      said = '';
+      draw(kind);
+    },
+    say(text) {
+      said = text;
+      draw(this.kind);
     },
     hide() {
       this.kind = null;
-      el.replaceChildren();
-      el.style.display = 'none';
+      said = '';
+      draw(null);
     },
   };
 }

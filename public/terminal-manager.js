@@ -54,6 +54,37 @@ function decodeOsc52Payload(payload) {
   return new TextDecoder().decode(bytes);
 }
 
+// The folder in an OSC 7 report (a file: URL with a host and a folder), or null. The host is
+// ignored; on Windows only a path with a drive letter is a folder here.
+function osc7Folder(value, windows) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'file:') return null;
+    const folder = decodeURIComponent(url.pathname);
+    if (/[\x00-\x1f\x7f]/.test(folder)) return null;
+    if (windows) return /^\/[a-z]:\//i.test(folder) ? folder.slice(1) : null;
+    return folder.startsWith('/') && !folder.startsWith('//') ? folder : null;
+  } catch {
+    return null;
+  }
+}
+
+// A plain terminal's shell says where it is. A Claude session is not listened
+// to: main reads its folder from the transcript.
+function watchTerminalFolder(terminal, entry, windows) {
+  if (entry.session.type !== 'terminal') return null;
+  return terminal.parser.registerOscHandler(7, value => {
+    const folder = osc7Folder(value, windows);
+    if (folder) entry.cwd = folder;
+    return true;
+  });
+}
+
+// What main needs to work out the folders a relative name is looked up in.
+function linkContext(entry) {
+  return { sessionId: entry.session.sessionId, ...(entry.cwd ? { cwd: entry.cwd } : {}) };
+}
+
 // What Enter with a modifier types, or null when it is not ours to take.
 // Shift+Enter is a newline to Claude Code (kitty CSI 13;2u), Ctrl+Enter its
 // "send now" (CSI 13;5u). A plain terminal has no "send now", so there
@@ -661,7 +692,9 @@ function createTerminalEntry(session) {
   // never opened. See public/terminal-links.js.
   const linkTooltip = TerminalFileLinks.createTooltip(container);
   const linkActions = {
-    resolve: references => window.api.resolveTerminalFiles(references),
+    getContext: () => linkContext(entry),
+    resolve: (references, context) => window.api.resolveTerminalFiles(references, context),
+    chooseFile: (event, answer, open) => window.FileRefs?.chooseFile(event, answer, open),
     showTooltip: linkTooltip.show,
     hideTooltip: linkTooltip.hide,
     // Guarded the way the handler it replaces was: file-panel.js is loaded
@@ -843,6 +876,7 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  const folderReports = watchTerminalFolder(terminal, entry, window.api.platform === 'win32');
   // A tooltip is positioned in viewport coordinates, so anything that moves
   // the text out from under the pointer without a mouseout has to dismiss it.
   const linkScroll = terminal.onScroll(linkHandler.leave);
@@ -857,7 +891,7 @@ function createTerminalEntry(session) {
   terminal.loadAddon({
     activate() {},
     dispose() {
-      fileLinks.dispose(); fileLinkRegistration.dispose();
+      fileLinks.dispose(); fileLinkRegistration.dispose(); folderReports?.dispose();
       linkScroll.dispose(); linkResize.dispose();
       container.removeEventListener('mouseleave', linkHandler.leave);
       container.removeEventListener('wheel', linkHandler.leave);
@@ -970,6 +1004,7 @@ function teardownSessionView(sessionId, { notifyMain }) {
   // leaving them would not run away, but a window open all day would still
   // carry a tail for every session it ever showed.
   try { window.TermDiag && window.TermDiag.forgetSession(sessionId); } catch {}
+  if (typeof releaseFilePanel === 'function') releaseFilePanel(sessionId);
   updateGridCount();
   return true;
 }
@@ -1089,7 +1124,7 @@ function setupDragAndDrop(container, getSessionId) {
 // Expose pure key-handling predicates to Node for unit testing. No-op in the
 // browser, where this file is loaded as a plain <script> and `module` is undefined.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { wasIntentionalExit,
+  module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
     isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
     safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS, visibleEscapes,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
