@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
-const { fork } = require('node:child_process');
+const { fork, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { createDriveLook } = require('../drive-look');
 
@@ -57,6 +57,18 @@ test('it ends when nothing is asked for a while', async () => {
   await asked;
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(children[0].killed, 1);
+});
+
+test('many looks that hang hold up no other: the process has a thread for each', () => {
+  const { env } = JSON.parse(spawnSync(process.execPath, ['-e', `
+    const cp = require('child_process');
+    const real = cp.fork;
+    cp.fork = (file, args, options) => { console.log(JSON.stringify({ env: options.env })); return real(file, args, options); };
+    const look = require(${JSON.stringify(path.join(__dirname, '..', 'drive-look.js'))}).createDriveLook();
+    look.behind(${JSON.stringify(path.parse(__dirname).root)}).then(() => look.end());
+  `], { encoding: 'utf8', env: { ...process.env, KEPT: 'yes' } }).stdout);
+  assert.ok(Number(env.UV_THREADPOOL_SIZE) >= 12);
+  assert.equal(env.KEPT, 'yes');
 });
 
 test('the real process: a folder that is there, one that is not, and it goes when the app is gone', async (t) => {

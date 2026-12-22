@@ -11,8 +11,15 @@ const fs = require('fs');
  */
 
 const QUIET_MS = 60000;
+// Each look that hangs holds a thread. With the usual 4, four silent shares held up every other drive.
+// Not more than needed: Windows reserves 8 MB for each.
+const THREADS = 12;
 
-function createDriveLook({ start = () => fork(__filename, [], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }), quietMs = QUIET_MS } = {}) {
+const startProcess = () => fork(__filename, [], {
+  windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...process.env, UV_THREADPOOL_SIZE: THREADS },
+});
+
+function createDriveLook({ start = startProcess, quietMs = QUIET_MS } = {}) {
   let child = null;
   let quiet = null;
   let ended = false;
