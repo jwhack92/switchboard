@@ -112,6 +112,7 @@ class Page {
    */
   async click(selector, what = selector) {
     const mouse = (type, more) => this.send('Input.dispatchMouseEvent', { type, ...more });
+    let over = 'it is not in the page';
     const at = await waitFor(`${what} to be there and not covered`, async () => {
       const place = await this.eval(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
@@ -127,9 +128,12 @@ class Page {
       if (!place) return null;
       await mouse('mouseMoved', { x: place.x, y: place.y });
       if (place.first) return null; // it shows now, and the next look finds it
-      const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
-      return isOnTop && place;
-    });
+      over = await this.eval(`(() => {
+        const el = document.elementFromPoint(${place.x}, ${place.y});
+        return document.querySelector(${JSON.stringify(selector)})?.contains(el) ? '' : 'over it at ${Math.round(place.x)}, ${Math.round(place.y)}: ' + (el ? el.outerHTML.slice(0, 120) : 'nothing');
+      })()`);
+      return !over && place;
+    }).catch((err) => { throw new Error(`${err.message}: ${over}`); });
     this.clicks++;
     await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
