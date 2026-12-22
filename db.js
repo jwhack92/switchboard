@@ -734,6 +734,13 @@ const stmts = {
   planLinksRekey: db.prepare('UPDATE plan_links SET sessionId = ? WHERE sessionId = ?'),
 };
 
+/**
+ * A transaction that takes the right to write at its start, and so waits for it
+ * when another program has it. One that reads first and writes then does not
+ * wait: SQLite refuses it at once, and a setting was lost to a lock of a moment.
+ */
+const writing = (fn) => db.transaction(fn).immediate;
+
 function getMeta(sessionId) {
   return stmts.get.get(sessionId) || null;
 }
@@ -769,7 +776,7 @@ function getAllCached() {
   return stmts.cacheGetAll.all();
 }
 
-const upsertCachedSessionsBatch = db.transaction((sessions) => {
+const upsertCachedSessionsBatch = writing((sessions) => {
   for (const s of sessions) {
     stmts.cacheUpsert.run(
       s.sessionId, s.folder, s.projectPath, s.summary,
@@ -836,7 +843,7 @@ function searchContentMatches(existing, e) {
   return !!row && row.title === (e.title || '').toWellFormed() && row.body === (e.body || '').toWellFormed();
 }
 
-const upsertSearchEntriesBatch = db.transaction((entries) => {
+const upsertSearchEntriesBatch = writing((entries) => {
   for (const e of entries) {
     // Delete any existing FTS row for this (id, type) pair before inserting.
     // search_map uses INSERT OR REPLACE which deletes the old row and creates
@@ -865,7 +872,7 @@ function deleteSearchFolder(folder) {
 }
 
 /** Drops the search rows of one type whose id is not in `ids`. */
-const keepSearchEntries = db.transaction((type, ids) => {
+const keepSearchEntries = writing((type, ids) => {
   const keep = new Set(ids);
   for (const { rowid, id } of stmts.searchMapByType.all(type)) {
     if (keep.has(id)) continue;
@@ -875,7 +882,7 @@ const keepSearchEntries = db.transaction((type, ids) => {
 });
 
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
-const syncSearchType = db.transaction((type, entries) => {
+const syncSearchType = writing((type, entries) => {
   const byId = new Map(entries.map((e) => [e.id, e]));
   keepSearchEntries(type, byId.keys());
   upsertSearchEntriesBatch([...byId.values()]);
@@ -931,7 +938,7 @@ function setSetting(key, value) {
  * on the shared `global` row. Doing it inside one better-sqlite3 transaction
  * makes read-modify-write indivisible.
  */
-const mergeSettingTxn = db.transaction((key, patch) => {
+const mergeSettingTxn = writing((key, patch) => {
   const row = stmts.settingsGet.get(key);
   let current = {};
   if (row) {
@@ -1025,7 +1032,7 @@ function updateProject(id, patch) {
   return updatePatch('projects', PROJECT_PATCH_KEYS, id, patch);
 }
 
-const deleteProjectTx = db.transaction((id) => {
+const deleteProjectTx = writing((id) => {
   stmts.assignmentClearProject.run(id);
   stmts.tracksDeleteByProject.run(id);
   stmts.schedulesDeleteByProject.run(id);
@@ -1097,7 +1104,7 @@ function updateTrack(id, patch) {
   return updatePatch('tracks', TRACK_PATCH_KEYS, id, patch);
 }
 
-const deleteTrackTx = db.transaction((id, archiveSessions) => {
+const deleteTrackTx = writing((id, archiveSessions) => {
   const track = stmts.trackGet.get(id);
   if (!track) return [];
   const sessionIds = stmts.trackSessionIds.all(id).map(row => row.sessionId);
@@ -1147,7 +1154,7 @@ function getImportedScheduleFiles() {
 
 // Both writes commit together. A failed schedule insert leaves the file
 // eligible for retry; a repeated scan cannot create a second schedule.
-const importLegacySchedule = db.transaction((row) => {
+const importLegacySchedule = writing((row) => {
   if (!row.sourceFile) throw new Error('An imported schedule needs a source file');
   const recorded = stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   if (!recorded.changes) return false;
@@ -1163,7 +1170,7 @@ function updateSchedule(id, patch) {
   return updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean);
 }
 
-const deleteScheduleTx = db.transaction((id) => {
+const deleteScheduleTx = writing((id) => {
   const row = stmts.scheduleGet.get(id);
   if (row?.sourceFile) stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   stmts.scheduleLinkClear.run(id);
@@ -1175,7 +1182,7 @@ function deleteSchedule(id) {
 }
 
 /** A session started by a schedule: the row remembers it, and the schedule remembers the run. */
-const recordScheduleRunTx = db.transaction((scheduleId, sessionId, at) => {
+const recordScheduleRunTx = writing((scheduleId, sessionId, at) => {
   stmts.scheduleLinkSet.run(sessionId, scheduleId, at);
   stmts.scheduleRecordRun.run(at, sessionId, scheduleId);
 });
@@ -1187,7 +1194,7 @@ function recordScheduleRun(scheduleId, sessionId, at) {
 // A session that started under a temporary id keeps its schedule link once the
 // real id is known. A session whose id changes while it runs takes that path
 // here (rekey in session-transitions.js).
-const rekeyScheduleSessionTx = db.transaction((fromId, toId) => {
+const rekeyScheduleSessionTx = writing((fromId, toId) => {
   const row = stmts.get.get(fromId);
   if (row?.scheduleId) {
     stmts.scheduleLinkSet.run(toId, row.scheduleId, row.scheduledAt);
