@@ -75,7 +75,7 @@ function sessionRecord(extra = {}) {
  * events the block sent for it.
  */
 function boot({ startId = 'sess-1', session = {} } = {}) {
-  return { startId, session: sessionRecord(session), events: [] };
+  return { startId, session: sessionRecord(session), events: [], kinds: [], flashed: [] };
 }
 
 /**
@@ -90,6 +90,8 @@ const liveId = (h) => h.session.realSessionId || h.startId;
 // it. `currentId` is set by the callback's own statement, taken from main.js
 // as it ships. The names the block takes from the top of main.js are globals.
 let reading = null; // the terminal whose chunk is being read
+const clock = { now: 1800000000000 };   // the fake clock of the block
+class FakeDate extends Date { static now() { return clock.now; } }
 const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_STATEMENT}\n${OSC_BLOCK}\n}`, {
   file: 'main.js',
   globals: {
@@ -98,12 +100,16 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     ...harnesses,
     claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
     log: SILENT_LOG,
+    Date: FakeDate,
+    flashUntilFocused: (win) => { reading.flashed.push(win); },
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
-      sendToOwner(ownerKey, channel, id, value) {
+      sendToOwner(ownerKey, channel, id, value, notice) {
         reading.events.push({ to: ownerKey, channel, id, value });
+        if (notice) reading.kinds.push(notice.kind);
         return true;
       },
+      ownerWindow: (ownerKey) => `window of ${ownerKey}`,
     },
   },
 });
@@ -169,7 +175,8 @@ function bootWithRules(rules) {
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
-      registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; } },
+      flashUntilFocused() {},
+      registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
   });
   const session = sessionRecord();
@@ -721,6 +728,48 @@ test('main osc busy (pin): isSessionBusy is true only for a live session with th
     term.session.exited = true;
     assert.equal(termBusy('term-1'), false);
   });
+});
+
+test('main osc notifications: what a message means is worked out from the title and its time, and only "needs you" flashes the owning window', () => {
+  const note = (text, name = 'Fix the build') => osc9(`Claude Code · ${name}: ${text}`);
+  const h = boot({ session: { realSessionId: 'sess-2' } });
+  feed(h, note('Which color?'));
+  assert.deepEqual([h.kinds, h.flashed], [[null], []], 'before any title: no guess');
+
+  feed(h, working(), finished());
+  clock.now += 6000;
+  feed(h, finished(), note('Which color?'));   // the idle title written again does not restart the time
+  assert.equal(h.kinds.at(-1), 'attention');
+  assert.deepEqual(h.flashed, ['window of sess-2']);
+
+  // An ordinary finished turn: the reminder a minute later is no alarm.
+  feed(h, working());
+  clock.now += 500000;
+  feed(h, finished());
+  clock.now += 40000;
+  feed(h, finished());
+  clock.now += 20000;
+  feed(h, note('All tests pass.'));
+  assert.equal(h.kinds.at(-1), 'idle');
+  assert.equal(h.flashed.length, 1);
+
+  // A question just ahead of its idle title, which comes in a later chunk.
+  feed(h, working(), note('Go on?'), finished());
+  assert.equal(h.kinds.at(-1), 'attention');
+  assert.equal(h.flashed.length, 2);
+
+  // The session title is cut off as the title sequence gave it, colons and alarm words included.
+  const named = boot();
+  const name = 'Reword: Claude needs your permission';
+  feed(named, title(`${SPIN} ${name}`), title(`${IDLE} ${name}`));
+  clock.now += 60000;
+  feed(named, note('Done.', name));
+  assert.deepEqual([named.kinds, named.flashed], [['idle'], []]);
+
+  // The old sentences need no title.
+  const old = boot();
+  feed(old, osc9('Claude needs your permission'), osc9('Claude is waiting for your input'), osc9('Build finished'));
+  assert.deepEqual([old.kinds, old.flashed], [['attention', 'idle', null], ['window of sess-1']]);
 });
 
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {

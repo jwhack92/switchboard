@@ -149,6 +149,7 @@ const { encodeProjectPath } = require('./encode-project-path');
 // makes for every other module of its kind.
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
+const { flashUntilFocused } = require('./window-flash');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -2592,6 +2593,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // over a progress report from any process in the PTY. Only a title
           // that actually says something updates it — a plain title (null)
           // leaves the last real reading standing rather than reading as idle.
+          // _idleSince and _titleText are for the notifications below.
+          if (titleState === 'idle' && session._titleBusy !== false) session._idleSince = Date.now();
+          if (titleState) session._titleText = payload.slice(1).trim();
           if (titleState) session._titleBusy = titleState === 'busy';
           const isBusy = titleState === 'busy';
           const isIdle = titleState === 'idle';
@@ -2659,8 +2663,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           }
         } else {
           // Regular notification (attention, permission, etc.)
-          log.info(`[OSC 9] session=${currentId} message="${payload}"`);
-          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload);
+          const notice = claudeHarness.classifyNotification(payload, {
+            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince,
+          });
+          log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
+          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
+          if (notice.kind === 'attention') flashUntilFocused(registry.ownerWindow(currentId));
         }
       }
     }

@@ -222,6 +222,9 @@ function setActivity(sessionId, active) {
     if (item) item.classList.remove('response-ready');
   }
 
+  // Working again: whatever it asked for has been answered.
+  if (active) clearAttention(sessionId);
+
   if (responseReadySessions.has(sessionId)) {
     return;
   }
@@ -247,7 +250,9 @@ function setActivity(sessionId, active) {
     // A finished turn is the event the Projects tab sorts by.
     bumpSessionEvent(sessionId);
     // Activity ended → response-ready if user isn't looking at this session
-    if (sessionId !== activeSessionId) {
+    if (attentionSessions.has(sessionId)) {
+      // Its question came just ahead of the idle title: blocked, not finished.
+    } else if (sessionId !== activeSessionId) {
       responseReadySessions.add(sessionId);
       const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
       if (item) {
@@ -268,6 +273,26 @@ function setActivity(sessionId, active) {
     if (item) item.classList.toggle('cli-busy', active);
   }
   // The Projects tab rolls working / finished / needs-you up onto its rows.
+  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+}
+
+// The session is blocked on the user. The idle title that goes with a question has
+// usually marked the row finished by now; it is not, so that mark goes.
+function markAttention(sessionId) {
+  attentionSessions.add(sessionId);
+  responseReadySessions.delete(sessionId);
+  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+  if (item) {
+    item.classList.remove('response-ready');
+    item.classList.add('needs-attention');
+  }
+  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+}
+
+function clearAttention(sessionId) {
+  if (!attentionSessions.delete(sessionId)) return;
+  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+  if (item) item.classList.remove('needs-attention');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
 }
 
@@ -297,10 +322,7 @@ function markUnread(sessionId) {
 
 function clearNotifications(sessionId) {
   clearUnread(sessionId);
-  attentionSessions.delete(sessionId);
-  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-  if (item) item.classList.remove('needs-attention');
-  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  clearAttention(sessionId);
 }
 // Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml, shellEscape)
 // are defined in terminal-themes.js and utils.js (loaded before app.js).
@@ -815,25 +837,27 @@ if (window.tts) {
 }
 
 // --- Terminal notifications (iTerm2 OSC 9 — "needs attention") ---
-window.api.onTerminalNotification((sessionId, message) => {
-  // Only mark as needing attention for "attention" messages, not "waiting for input"
-  // Matches all four CLI notification types:
-  // 1. "Claude Code needs your attention"         → attention
-  // 2. "Claude Code needs your approval for the plan" → approval, needs your
-  // 3. "Claude needs your permission to use {tool}"   → permission, needs your
-  // 4. "Claude Code wants to enter plan mode"         → wants to enter
-  if (/attention|approval|permission|needs your|wants to enter/i.test(message) && sessionId !== activeSessionId) {
-    attentionSessions.add(sessionId);
-    // The CLI asking for something is an event: it should move the session up
-    // the Projects tab even mid-turn, which is the one case sessionEventTime's
-    // busy pin must not suppress.
-    bumpSessionEvent(sessionId);
-    const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-    if (item) item.classList.add('needs-attention');
-    if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
-    if (window.speech) window.speech.announceAttention(sessionId, speechNameFor(sessionId), message);
-  } else if (/waiting for your input/i.test(message)) {
-    // "Claude is waiting for your input" — delayed idle notification, mark response-ready
+// What a message means is decided once, in main, by harnesses/claude.js
+// classifyNotification; `notice` is its answer.
+window.api.onTerminalNotification((sessionId, message, notice) => {
+  const onScreen = sessionId === activeSessionId;
+  if (notice?.kind === 'attention') {
+    // The session on screen is marked too, unless the user is at this window.
+    if (!onScreen || !document.hasFocus()) {
+      markAttention(sessionId);
+      // The CLI asking for something is an event: it should move the session up
+      // the Projects tab even mid-turn, which is the one case sessionEventTime's
+      // busy pin must not suppress.
+      bumpSessionEvent(sessionId);
+      // An alert cuts off whatever is being said, so it does not interrupt the
+      // reply of the session on screen.
+      if (window.speech && !(onScreen && window.tts && window.tts.isSpeaking())) {
+        window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
+      }
+    }
+  } else if (notice?.kind === 'idle') {
+    // The delayed reminder of a finished turn. Normally the idle title has ended
+    // the turn a minute earlier and this changes nothing.
     setActivity(sessionId, false);
   }
 
@@ -842,6 +866,11 @@ window.api.onTerminalNotification((sessionId, message) => {
     terminalHeaderPtyTitle.textContent = message;
     terminalHeaderPtyTitle.style.display = '';
   }
+});
+
+// Coming to the window is looking at the session on screen.
+window.addEventListener('focus', () => {
+  if (activeSessionId) clearAttention(activeSessionId);
 });
 
 // --- CLI busy state (OSC 0 title spinner detection) ---

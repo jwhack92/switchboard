@@ -17,13 +17,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
+const claude = require('../harnesses/claude');
 
 const APP = 'public/app.js';
 const SPEECH = 'public/speech.js';
 
-const ACTIVITY = cut(APP, '// --- Activity tracking ---', 'function clearUnread(sessionId) {');
+const ACTIVITY = cut(APP, '// --- Activity tracking ---', '// Terminal themes, utils');
 const SPOKEN_NAME = cut(APP, 'const SPOKEN_NAME_MAX = 48;', "const speechEl = document.getElementById('status-bar-speech');");
-const NOTIFICATION = cut(APP, 'window.api.onTerminalNotification((sessionId, message) => {', '// --- CLI busy state');
+const NOTIFICATION = cut(APP, 'window.api.onTerminalNotification((sessionId, message, notice) => {', '// --- CLI busy state');
 const BUSY_LISTENER = cut(APP, 'window.api.onCliBusyState((sessionId, busy) => {', '// --- Single entry point for all sidebar renders ---');
 const CLEAN_NAME = cut('public/utils.js', 'function cleanDisplayName(name) {', 'function formatDate(date) {');
 const PAGE = [ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER].join('\n');
@@ -70,9 +71,10 @@ function fakeRow() {
  *   voiceOn   real speech only: the status-bar speech switch
  *   rows      the ids that have a row in the sidebar
  *   more      further sessions the window knows (they have no sidebar row)
+ *   focused   whether the user is at this window; page.focus() and page.blur() change it
  * counts.dots is the number of times the Projects tab's dots were redrawn.
  */
-function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, rows = ['back', 'front'], more = [] } = {}) {
+function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, rows = ['back', 'front'], more = [], focused = true } = {}) {
   const clock = { now: T0 };
   class FakeDate extends Date {
     constructor(...args) { if (args.length) super(...args); else super(clock.now); }
@@ -94,7 +96,8 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     onTerminalNotification: (cb) => { listeners.notify = cb; },
     onCliBusyState: (cb) => { listeners.busy = cb; },
   };
-  const window = { api };
+  const page = { focused };
+  const window = { api, addEventListener: (type, cb) => { listeners[type] = cb; } };
   if (speech === 'recorder') {
     const record = (method) => (...args) => { said.push([method, ...args]); };
     window.speech = {
@@ -120,6 +123,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     globals: {
       window,
       document: {
+        hasFocus: () => page.focused,
         querySelector: (selector) => {
           const m = /^\.session-item\[data-session-id="([^"]*)"\]$/.exec(selector);
           return (m && items.get(m[1])) || null;
@@ -138,7 +142,11 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
   return {
     ctx, clock, said, spoken, asked, refreshes, counts, header,
     busy: (id, on) => listeners.busy(id, on),
-    notify: (id, message) => listeners.notify(id, message),
+    // As main sends it: the message with what the harness makes of it.
+    notify: (id, message, about) => listeners.notify(id, message, claude.classifyNotification(message, about)),
+    focus: () => { page.focused = true; listeners.focus(); },
+    blur: () => { page.focused = false; },
+    window,
     classes: (id) => items.get(id).classes(),
     needsYou: peek(ctx, 'attentionSessions'),
     ready: peek(ctx, 'responseReadySessions'),
@@ -314,6 +322,97 @@ test('app activity (pin): working then finished on a background session speaks o
     assert.deepEqual(off.spoken, []);
     assert.deepEqual(off.asked, []);
     assert.deepEqual(off.classes('back'), ['response-ready'], 'the row is marked whether or not speech is on');
+  });
+});
+
+test('app activity: "needs you" on the session on screen, its end, and its place beside "finished"', async (t) => {
+  const ASKS = 'Claude Code · Review Pass: Which color should the button be';
+  const JUST_IDLE = { title: 'Review Pass', titleBusy: false, idleMs: 6000 };
+  const LONG_IDLE = { ...JUST_IDLE, idleMs: 60000 };
+
+  await t.test('a question takes the place of the "finished" mark its idle title left, and working again ends it', () => {
+    const page = bootPage();
+    page.busy('back', true);
+    page.busy('back', false);
+    assert.deepEqual(page.classes('back'), ['response-ready']);
+    page.notify('back', ASKS, JUST_IDLE);
+    assert.deepEqual(page.classes('back'), ['needs-attention']);
+    assert.equal(page.ready.has('back'), false);
+    assert.deepEqual(page.said.at(-1), ['announceAttention', 'back', 'Review Pass', 'Which color should the button be']);
+
+    page.busy('back', true);
+    assert.deepEqual(page.classes('back'), ['cli-busy']);
+    assert.equal(page.needsYou.size, 0);
+    page.busy('back', false);
+    assert.deepEqual(page.classes('back'), ['response-ready'], 'the next turn finishes as usual');
+  });
+
+  await t.test('a question just ahead of the idle title stays a question', () => {
+    const page = bootPage();
+    page.busy('back', true);
+    page.notify('back', ASKS, { title: 'Review Pass', titleBusy: true });
+    page.busy('back', false);
+    assert.deepEqual(page.classes('back'), ['needs-attention']);
+    assert.deepEqual(page.said.map(([what]) => what), ['announceAttention'], 'no "finished" after it');
+  });
+
+  await t.test('the reminder of an ordinary finished turn is no alarm, read or unread, in this window or not', () => {
+    for (const focused of [true, false]) {
+      const page = bootPage({ focused });
+      page.busy('back', true);
+      page.busy('back', false);
+      page.busy('front', true);
+      page.busy('front', false);
+      const before = page.said.length;
+      page.notify('back', ASKS, LONG_IDLE);
+      page.notify('front', ASKS, LONG_IDLE);
+      assert.equal(page.needsYou.size, 0);
+      assert.deepEqual([page.classes('back'), page.classes('front')], [['response-ready'], []]);
+      assert.equal(page.said.length, before);
+    }
+  });
+
+  await t.test('on screen: marked and spoken for while the user is away from the window, until he comes back', () => {
+    const page = bootPage({ focused: false });
+    page.notify('front', ASKS, JUST_IDLE);
+    page.notify('back', ASKS, JUST_IDLE);
+    assert.deepEqual(page.classes('front'), ['needs-attention']);
+    assert.deepEqual(page.said.map(([what, id]) => [what, id]), [['announceAttention', 'front'], ['announceAttention', 'back']]);
+    const dots = page.counts.dots;
+    page.focus();
+    assert.deepEqual(page.classes('front'), []);
+    assert.deepEqual([...page.needsYou], ['back'], 'the others keep theirs');
+    assert.equal(page.counts.dots, dots + 1);
+    page.focus();
+    assert.equal(page.counts.dots, dots + 1, 'nothing to clear, nothing redrawn');
+  });
+
+  await t.test('on screen and answered from elsewhere: working again ends the mark without a focus', () => {
+    const page = bootPage({ focused: false });
+    page.notify('front', ASKS, JUST_IDLE);
+    page.busy('front', true);
+    assert.deepEqual(page.classes('front'), ['cli-busy']);
+    assert.equal(page.needsYou.size, 0);
+  });
+
+  await t.test('on screen: the alert does not cut off a reply that is being read', () => {
+    const page = bootPage({ focused: false });
+    page.window.tts = { isSpeaking: () => true };
+    page.notify('front', ASKS, JUST_IDLE);
+    assert.deepEqual(page.classes('front'), ['needs-attention']);
+    assert.deepEqual(page.said, []);
+    page.notify('back', ASKS, JUST_IDLE);
+    assert.equal(page.said.length, 1, 'a background session interrupts as before');
+  });
+
+  await t.test('the real speech module: the short permission sentence, old and new form, and a question', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    page.notify('back', 'Claude needs your permission');
+    page.notify('back', 'Claude Code · Review Pass: Claude needs your permission: Bash', { title: 'Review Pass' });
+    page.notify('back', 'Claude Code · Review Pass: Is the approval for the plan still open', JUST_IDLE);
+    await settle();
+    assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs your input.']);
   });
 });
 

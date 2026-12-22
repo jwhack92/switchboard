@@ -92,17 +92,18 @@
   /**
    * Turn a CLI notification into a few spoken words.
    *
-   * The four messages the CLI actually emits are enumerated in app.js above the
-   * OSC 9 handler. Read verbatim they are long and all start the same way, so
-   * they collapse to the part that differs — what it wants from you.
+   * The message comes without its "Claude Code · <title>: " prefix (harnesses/claude.js
+   * classifyNotification). The CLI's own sentences are long and all start the same
+   * way, so they collapse to the part that differs — what it wants from you. They
+   * are matched from the start: any other text is a question's own words.
    */
   function stateFromMessage(message) {
     const m = typeof message === 'string' ? message : '';
-    if (/approval for the plan/i.test(m)) return 'needs plan approval';
-    if (/wants to enter plan mode/i.test(m)) return 'wants to enter plan mode';
-    if (/permission to use/i.test(m)) return 'needs permission';
-    if (/waiting for your input/i.test(m)) return 'is waiting for you';
-    if (/needs your attention/i.test(m)) return 'needs your attention';
+    if (/^Claude Code needs your approval for the plan/i.test(m)) return 'needs plan approval';
+    if (/^Claude Code wants to enter plan mode/i.test(m)) return 'wants to enter plan mode';
+    if (/^Claude needs your permission/i.test(m)) return 'needs permission';
+    if (/^Claude is waiting for your input/i.test(m)) return 'is waiting for you';
+    if (/^Claude Code needs your attention/i.test(m)) return 'needs your attention';
     return 'needs your input';
   }
 
