@@ -96,13 +96,21 @@ function projectsRoot() {
   return configured ? path.resolve(expandHome(configured)) : path.join(os.homedir(), DEFAULT_ROOT_NAME);
 }
 
-/** Lowercase, runs of non [a-z0-9] become "-", trimmed, at most SLUG_MAX chars. */
+// Device names: Windows makes no folder that is called so.
+const RESERVED_SLUG_RE = /^(con|aux|nul|prn|com[1-9]|lpt[1-9])$/;
+
+/**
+ * Lowercase, runs of non [a-z0-9] become "-", trimmed, at most SLUG_MAX chars;
+ * a name Windows reserves gets "-project". ASCII only: the slug is also the
+ * default branch name, and BRANCH_NAME_RE takes nothing else.
+ */
 function slugify(name) {
   let slug = String(name || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   if (slug.length > SLUG_MAX) slug = slug.slice(0, SLUG_MAX).replace(/-+$/g, '');
+  if (RESERVED_SLUG_RE.test(slug)) slug += '-project';
   return slug;
 }
 
