@@ -44,14 +44,16 @@
   const CHOSEN = new RegExp(`^(?: +${POINTER} |${POINTER} \\d{1,2}\\. )`);
   const OPTION = /^( *)(\d{1,2})\. +(\S.*)$/;
   // These want text after the number. The number alone is no answer.
-  const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|(?:yes|no), and tell claude\b)/i;
+  const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|tell claude\b|(?:yes|no), and tell claude\b)/i;
+  const HEADER = /^ *[←☐☒☑✔]/u;               // the row above a question of an older version
   const CHECKBOX = /^(?:\[.?\]|[☐☑☒◯◉◻◼✔] )/u;
   const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
   const PANEL = '│';
   const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u; // takes two cells
-  const HIDDEN_PART = /(?:…|\.\.\.) *\+\d+ /;  // "… +12 lines"
-  // Characters that take no place or turn the direction: what is read is not what is there.
-  const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
+  const HIDDEN_PART = /(?:…|\.\.\.) *[([]?\+?\d+ |…$/; // "… +12 lines", "... [12 lines truncated]", or a row that is cut
+  // Characters that take no place, look like a space or turn the direction: what is read is not what is there.
+  // The ones that join letters and choose the look of an emoji are at home there, and nowhere behind plain text.
+  const UNSEEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\u{e0000}-\u{e0fff}]|(?<=[ -~])[\u200c\u200d\ufe00-\ufe0f](?!\u20e3)/gu;
 
   // The lines around a command or a change. They go from edge to edge, and would wrap in a list.
   const DASHES = /^╌{25,}$/;
@@ -86,9 +88,11 @@
   }
 
   /**
-   * read: { rows, cursorY, cursorX, cols }, the screen without its scrollback.
+   * read: { rows, beyond, cursorY, cursorX, cols }, the screen without its scrollback.
+   *   beyond   what each row still holds behind the right edge, where nobody sees it
    * → { text, more, choices, rest, key }
-   *   text     what is asked, or the end of the screen when no box is made out
+   *   text     what is asked, or the end of the screen when no box is made out.
+   *            "…" is its first line when something above it is left out
    *   more     how many lines of it are left out
    *   choices  [{ n, label }], or null when they are not certain
    *   rest     there are more choices, which want text
@@ -181,29 +185,44 @@
     const { cursorY, cursorX } = read;
     const { rows, end, cols, isEdge } = partsOf(read);
 
+    const hint = hintAt(rows, end);
     let first = end - 1;
     while (first >= 0 && !FIRST.test(rows[first])) first--;
     let top = first - 1;
     while (top >= 0 && !isEdge(rows[top])) top--;
 
+    // The terminal was made narrower and the program has not drawn the box again:
+    // its first line goes on behind the edge, and so does the text that is cut there.
+    // Text beside the rest of another line was drawn later, and the box with it.
+    const beyond = top >= 0 && read.beyond?.[top]?.startsWith('─') ? read.beyond : [];
+    const inBox = (y) => y > top && y < end;
+    const isDrawnAnew = rows.some((row, y) => inBox(y) && /^─+$/.test(beyond[y]) && beyond[y].length === beyond[top].length && !row.endsWith('─'));
+    const isCut = (row, y) => !isDrawnAnew && inBox(y) && !!beyond[y]?.trim() && !isEdge(row) && !DASHES.test(row);
+
     /** No buttons: the start of a box that is made out, or the end of the screen. */
-    const unsure = () => {
-      const all = top >= 0 && first > top ? rows.slice(top + 1, end) : rows.slice(0, end).filter((row) => !isEdge(row));
+    const unsure = ({ topUnknown = false } = {}) => {
+      const told = rows.map((row, y) => (isCut(row, y) ? `${row}…` : row));
+      const all = top >= 0 && first > top ? told.slice(top + 1, end) : told.slice(0, end).filter((row) => !isEdge(row));
       const fromTop = top >= 0 && first > top;
       const kept = some(all, MAX_LINES, !fromTop);
       const count = (list) => list.filter(Boolean).length;
-      return { text: count(kept) ? tidy(kept) : '', more: fromTop ? count(all) - count(kept) : 0, choices: null, rest: false, key: null };
+      // What stood above it is not told of by `more`, which counts what comes after.
+      const lead = topUnknown || (!fromTop && (first >= 0 || kept.length < all.length || (hint >= 0 && !rows.slice(0, hint).some(isEdge)))) ? '…\n' : '';
+      return { text: count(kept) ? lead + tidy(kept) : '', more: fromTop ? count(all) - count(kept) : 0, choices: null, rest: false, key: null };
     };
     if (first < 0 || top < 0) return unsure(); // the box, or its beginning, is not on the screen
+    if (rows.some(isCut)) return unsure();
 
     // From the bottom: the hints, an empty row, the choices.
-    const hint = hintAt(rows, end);
     if (hint <= first) return unsure();
     let last = hint - 1;
     while (!rows[last]) last--;
 
     const about = rows.slice(top + 1, first);
     const lines = about.filter((row) => row && !DASHES.test(row));
+    // Older versions draw the text of a question from the left edge on. A line in
+    // it looks like the first one of the box then, and hides what stands above it.
+    if (lines.some((row) => row[0] !== ' ') && (!HEADER.test(lines[0]) || rows.slice(0, top).some(isEdge))) return unsure({ topUnknown: true });
     if (!lines.length || lines.length > MAX_LINES) return unsure();
     // A second box in it, or a part that Claude Code does not show.
     if (lines.some((row) => row.includes(POINTER) || /esc to cancel/i.test(row) || HIDDEN_PART.test(row))) return unsure();

@@ -107,6 +107,11 @@ function createSessionSignals({
     try { return faults().filter((f) => !f.dismissed && f.sessionId); } catch { return []; }
   }
 
+  /** The database is closed before the last sessions end. */
+  function nameFor(id) {
+    try { return nameOf(id); } catch { return ''; }
+  }
+
   /** The newest undismissed fault naming one of the ids; faults() is newest first. */
   function faultIdFor(ids, list) {
     const found = list.find((f) => ids.includes(f.sessionId));
@@ -133,7 +138,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameOf(key), projectPath: kept.projectPath },
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameFor(key), projectPath: kept.projectPath },
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -161,7 +166,7 @@ function createSessionSignals({
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs } }),
-      ...(sig.needsYou && !session.exited && { title: { name: nameOf(key), projectPath: session.projectPath ?? null } }),
+      ...(sig.needsYou && !session.exited && { title: { name: nameFor(key), projectPath: session.projectPath ?? null } }),
     };
   }
 
@@ -358,6 +363,9 @@ function createSessionSignals({
   function noteInput(session, sessionId, data) {
     if (session.exited || typeof data !== 'string') return;
     if (ANSWER_KEY.test(data)) {
+      // For session-answer.js: what is asked after it can have the same words.
+      const sig = sigOf(session);
+      sig.answers = { count: (sig.answers?.count || 0) + 1, atMs: now(), mark: session.outputMark };
       if (!statusFile.knows(session)) {
         if (DISMISS_KEY.test(data)) session._asked = null;
         if (answered(session)) changed(sessionId);

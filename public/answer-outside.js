@@ -89,7 +89,7 @@
     if (Date.now() - card.movedAt < SETTLE_MS) return { ok: false, why: 'It has just changed: look, and press again.', early: true };
     card.busy = true;
     card.el.setAttribute('aria-busy', 'true');
-    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n })
+    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n, asked: row.asked })
       .catch(() => ({ ok: false, why: 'Whether it was sent is not known. Open the session.' }));
     card.busy = false;
     card.el.removeAttribute('aria-busy');

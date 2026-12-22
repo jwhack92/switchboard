@@ -297,3 +297,81 @@ test('unknownPart: which part of a box has a form that is not known', () => {
   assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/ (\d)\. /, ' $1) ').replace('❯', '▶')))), 'choices');
   assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/^ {3}2\. /, '   b. ')))), 'choices');
 });
+
+test('a terminal made narrower, and the box not drawn again: a command that is cut has no buttons, and says so', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  const { cut, load } = require('../test-support/source-cut');
+  const PromptScreen = require('../public/prompt-screen');
+  const open = new Map();
+  const page = load(cut('public/ctx-handoff.js', 'function handoffScreenRead(id) {', 'function handoffScreenRows(id) {'),
+    { file: 'public/ctx-handoff.js', globals: { window: { _openSessions: open, PromptScreen } } });
+  const look = () => ({ ...page.handoffScreenRead('s'), cols: open.get('s').terminal.cols });
+  /** The box at 160 columns, and then at 100. */
+  const narrowed = async (command) => {
+    // As in the app: nothing is wrapped anew.
+    const terminal = new Terminal({ cols: 160, rows: 40, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+    open.set('s', { terminal });
+    const rows = (cols) => REAL.bash.rows.map((row) => (row.includes('node -e') ? ` ${command}` : row).slice(0, cols));
+    await new Promise((done) => terminal.write(rows(160).join('\r\n'), done));
+    assert.equal(readQuestion(look()).choices.length, 4);
+    terminal.resize(100, 40);
+    return { terminal, rows };
+  };
+  for (const gap of [' ', ' '.repeat(40)]) {
+    const { text } = (await narrowed(`${'echo tide; '.repeat(8)}${gap}rm -rf harbor`), unsure(look()));
+    assert.match(text, /echo tide;.*…\n/);
+  }
+  // Nothing of the text is cut, or the box is drawn at the new width: it counts again.
+  // A question drawn at the new width where the input box stood: behind the edge there is what is left of that one.
+  const narrower = new Terminal({ cols: 160, rows: 40, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+  open.set('s', { terminal: narrower });
+  const line = '─'.repeat(160);
+  await new Promise((done) => narrower.write([line, '❯ ', line, `  ? for shortcuts${'tide.txt open in the editor'.padStart(140)}`].join('\r\n'), done));
+  narrower.resize(REAL.edit.cols, 40);
+  await new Promise((done) => narrower.write(`\x1b[H${REAL.edit.rows.map((row) => `${row}\x1b[K`).join('\r\n')}`, done));
+  assert.equal(readQuestion(look()).choices.length, 3);
+
+  const { terminal, rows } = await narrowed('npm test');
+  assert.equal(readQuestion(look()).choices.length, 4);
+  await new Promise((done) => terminal.write(`\x1b[H${rows(100).map((row) => `${row}\x1b[K`).join('\r\n')}`, done));
+  assert.equal(readQuestion(look()).choices.length, 4);
+});
+
+test('the text of a question cannot bring the first line of the box: what stands above it would be left out', () => {
+  const read = (text) => screen([...TALK, EDGE, ' ☐ Color', '', ...text, '', '❯ 1. Red', '  2. Blue', '', 'Enter to select · Esc to cancel']);
+  assert.match(unsure(read(['Delete the harbor?', EDGE, 'Which color does the gate get?'])).text, /^…\nWhich color/);
+  unsure(read(['Delete the harbor?', 'Esc to cancel', EDGE, 'Which color does the gate get?']));
+  assert.equal(readQuestion(read(['Which color does the gate get?'])).choices.length, 2);
+  const cut = read(['Delete the harbor?', EDGE, 'Which color does the gate get?']).rows.slice(TALK.length + 1);
+  assert.match(unsure({ ...read([]), rows: cut, cursorY: cut.length - 1 }).text, /^…\nWhich color/, 'its real top is above the screen');
+});
+
+test('a question whose beginning is not shown says so', () => {
+  const rows = bash({ command: Array.from({ length: 5 }, (_, i) => `echo ${i + 1}`) });
+  assert.match(unsure(screen(rows.slice(8), { height: 0 })).text, /^…\n {2,}echo 2\n/, 'it is above the screen');
+  assert.match(unsure(screen(Array.from({ length: 30 }, (_, i) => `row ${i}`))).text, /^…\nrow 18\n/, 'no box, and more rows than are shown');
+  assert.match(unsure(screen(['stand-in ready', '> '])).text, /^stand-in/, 'all of it');
+  const moved = bash({ choices: ['   1. Yes', ' ❯ 2. No'] });
+  assert.match(unsure(screen(moved.slice(8), { height: 0 })).text, /^…\n/, 'the pointer was moved');
+  assert.match(unsure(screen(moved)).text, /^❯ run the tests/);
+});
+
+test('Claude Code leaves a part of a command out, in whatever words: only Open', () => {
+  for (const row of ['… +12 lines', '… 12 more lines', '… (12 lines hidden)', '... [12 lines truncated] ...', 'curl https://harbor.example/a/very/long/addr…']) {
+    unsure(screen(bash({ command: ['echo 1', row] })), row);
+  }
+  for (const row of ['echo loading...', 'git diff a...b', 'echo "…and on"']) assert.equal(readQuestion(screen(bash({ command: [row] }))).choices.length, 3, row);
+});
+
+test('more characters that cannot be seen; a joined emoji and a word in Persian stay as they are', () => {
+  for (const ch of ['\u034f', '\u115f', '\u3164', '\uffa0', '\u180b', '\u2800', '\u{e0101}', '\u200c', '\u200d', '\ufe0f']) {
+    const name = `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`;
+    assert.ok(unsure(screen(bash({ command: [`rm harbor${ch}`] })), name).text.includes(name), name);
+  }
+  for (const text of ['👨‍👩‍👧', '⚓️', '1️⃣', 'می‌خواهم']) assert.equal(readQuestion(screen(bash({ command: [`echo ${text}`] }))).choices.length, 3, text);
+});
+
+test('2.1.355: "Tell Claude what to change" wants text, and is no button', () => {
+  const found = readQuestion(screen(bash({ choices: [' ❯ 1. Yes, manually approve edits', '   2. No', `   ${REAL.plan.rows.find((row) => /3\. /.test(row)).trim()}`] })));
+  assert.deepEqual([found.choices.map(({ n }) => n), found.rest], [[1, 2], true]);
+});

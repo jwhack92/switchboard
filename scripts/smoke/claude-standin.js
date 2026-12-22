@@ -154,6 +154,7 @@ function askPermission(kind, done) {
   };
   const draw = () => {
     const edge = '\u2500'.repeat(process.stdout.columns);
+    if (keys.length) process.stdout.write('\x1b[H\x1b[2J'); // the box that has its answer is gone
     process.stdout.write(`\r\n\u25cf I need the tide table.\r\n\r\n${[null, ...questions[keys.length]].flatMap((row) => (row === null ? edge : wrapped(row))).join('\r\n')}`);
     tellStatus('waiting', keys.length ? 'input needed' : 'permission prompt');
   };

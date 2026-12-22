@@ -517,3 +517,12 @@ test('a session that calls the user has its name and folder along, and no other 
   crash(h, ['a']);
   assert.deepEqual(h.s.snapshot().a.title, title);
 });
+
+test('sessions end after the database is closed when the app quits: they have no name then, and nothing fails', () => {
+  const h = rig({ nameOf: () => { throw new TypeError('The database connection is not open'); } });
+  h.s.noteNeedsYou(h.rec, 'a');
+  assert.equal(h.s.entry('a').title.name, '');
+  h.map.delete('a');
+  crash(h, ['a']);
+  assert.equal(h.s.snapshot().a.title.name, '');
+});

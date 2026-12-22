@@ -15,7 +15,7 @@ function boot() {
   const h = { warned: [], clock: 1000, sent: [], typed: [], screens: { a: BOX, b: BOX }, onRead: null, timers: [], handlers: {}, owners: new Map([['a', 1], ['b', 2]]) };
   h.sessions = new Map(['a', 'b'].map((id) => [id, { rendererAttached: true, outputMark: 5, projectPath: `/work/${id}` }]));
   h.a = h.sessions.get('a');
-  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {} });
+  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {}, statusFile: { knows: () => !!h.knows, look() {} } });
   const later = (fn, ms) => { const timer = { fn, at: h.clock + ms }; h.timers.push(timer); return timer; };
   h.advance = async (ms) => {
     const end = h.clock + ms;
@@ -252,4 +252,42 @@ test('a question of an unknown form is one line in the log for each version and 
   ]);
   for (const args of [[2, 'a', 'top'], [1, 'a', 'rm tide.txt'], [1, 'a', null], [1, 'gone', 'top']]) tell(...args);
   assert.equal(h.warned.length, 3, 'another window, another word, a session that is gone');
+});
+
+test('two questions with the same words: an answer to the first, given late, does not go to the second', async () => {
+  // It is answered in the terminal, and the same is asked again: after some work, or at once in the same wait (its status file decides).
+  for (const again of [
+    (h) => { h.signals.noteAnswered(h.a, 'a'); h.clock += 10; h.ask('a'); },
+    (h) => { h.knows = true; h.signals.noteInput(h.a, 'a', '1'); },
+  ]) {
+    const h = boot();
+    h.ask('a');
+    const [{ asked }] = await h.list();
+    again(h);
+    h.a.outputMark += 1;
+    assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+    const [now] = await h.list();
+    assert.deepEqual(await h.answer({ asked: now.asked }), { ok: true });
+    assert.deepEqual(h.typed, [['a', '1']]);
+  }
+});
+
+test('a list read right after a key, with the old box still on the screen, is no list of the next question', async () => {
+  const h = boot();
+  h.knows = true;
+  h.ask('a');
+  h.signals.noteInput(h.a, 'a', '1');
+  h.clock += 20;
+  const [{ asked }] = await h.list();
+  h.a.outputMark += 1; // the next one, in the same words
+  assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+  assert.deepEqual(await h.answer({ asked: (await h.list())[0].asked }), { ok: true });
+
+  // A key that did nothing: it holds nothing up for long.
+  const still = boot();
+  still.knows = true;
+  still.ask('a');
+  still.signals.noteInput(still.a, 'a', '9');
+  still.clock += 5000;
+  assert.deepEqual(await still.answer({ asked: (await still.list())[0].asked }), { ok: true });
 });
