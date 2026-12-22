@@ -42,7 +42,7 @@ test('a watched folder that is deleted is no uncaught error, and is watched agai
 test('a .vscode folder that went and came back, as with a branch, is watched again', (t) => {
   const h = boot(t);
   const old = h.on(h.vscode)[0];
-  fs.rmSync(h.vscode, { recursive: true });
+  fs.rmSync(h.vscode, { recursive: true, maxRetries: 10, retryDelay: 200 });
   h.on(h.project)[0].listener('rename', '.vscode');
   h.write();
   h.on(h.project)[0].listener('rename', '.vscode');

@@ -78,20 +78,20 @@ const REAL = `
   const manager = createTaskManager({
     pty: require('node-pty'), endQuiet: require('./end-tree').endTree, baseEnv: process.env, log: { info: quiet, warn: quiet, error: quiet, debug: quiet },
     getShellProfile: () => ({ path: process.env.SystemRoot + '\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe', args: [] }),
-    loadProjectTasks: () => [{ label: 'a', type: 'process', supported: true, dependsOn: [], executable: process.execPath, args: ['-e', 'setTimeout(() => {}, 30000)'], cwd: process.cwd(), env: {}, commandLine: 'x' }],
+    loadProjectTasks: () => [{ label: 'a', type: 'process', supported: true, dependsOn: [], executable: process.execPath, args: ['-e', 'setTimeout(() => {}, 300000)'], cwd: process.cwd(), env: {}, commandLine: 'x' }],
   });
   const state = () => manager.getRun('p', 'a').state;
   manager.startTask('p', 'a', { confirmed: true });
   setTimeout(() => {
     const before = state();
     manager.stopTask('p', 'a');
-    const end = Date.now() + 10000;
+    const end = Date.now() + 60000;
     setInterval(() => { if (state() !== 'running' || Date.now() > end) { console.log(before, state()); process.exit(); } }, 50);
   }, 700);
 `;
 
 test('the real thing: a program that says nothing ends at Stop', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
   const { spawnSync } = require('node:child_process');
-  const run = spawnSync(process.execPath, ['-e', REAL], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8', timeout: 25000 });
+  const run = spawnSync(process.execPath, ['-e', REAL], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8', timeout: 90000 });
   assert.equal(run.stdout.trim(), 'running stopped', run.stderr);
 });

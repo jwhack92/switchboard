@@ -17,7 +17,7 @@ function twoProjects(t) {
   p.db.setName('s1', 'Named');
   return p;
 }
-const remove = (p, folder) => fs.rmSync(path.join(p.root, folder), { recursive: true });
+const remove = (p, folder) => fs.rmSync(path.join(p.root, folder), { recursive: true, maxRetries: 10, retryDelay: 200 });
 
 test('a folder deleted while the app was closed is gone from the list and from search', (t) => {
   const p = twoProjects(t);

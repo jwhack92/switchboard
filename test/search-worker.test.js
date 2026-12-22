@@ -131,8 +131,14 @@ test('the thread, the file and the store together', async () => {
     const { createSearchStore } = require('./search-store');
     const said = [];
     const log = { info() {}, warn: (text) => said.push(text), error: (text) => said.push('error ' + text) };
+    let ended;   // the end of the newest thread, which has closed its files by then
+    const spawn = (file, options) => {
+      const thread = new (require('worker_threads').Worker)(file, options);
+      ended = new Promise((resolve) => thread.once('exit', resolve));
+      return thread;
+    };
     const open = () => {
-      const store = createSearchStore({ workerPath: path.resolve('workers/search.js'), workerData: { dbPath, projectsDir: projects }, log });
+      const store = createSearchStore({ spawn, workerPath: path.resolve('workers/search.js'), workerData: { dbPath, projectsDir: projects }, log });
       store.start();
       return store;
     };
@@ -149,8 +155,8 @@ test('the thread, the file and the store together', async () => {
     store.changed('f', new Set(['b']));
     const gone = await until(async () => await places(store, 'banana') === '');
     store.close();
-    await wait(200);
-    // First these: on Windows they cannot go before the thread has let go of them. Only with recursive is it tried again.
+    await ended;
+    // Only with recursive is it tried again: on Windows a virus scanner can still hold them.
     for (const end of ['-wal', '-shm']) fs.rmSync(dbPath + end, { force: true, recursive: true, maxRetries: 20, retryDelay: 100 });
     const fd = fs.openSync(dbPath, 'r+');
     fs.writeSync(fd, Buffer.alloc(4096, 'x'), 0, 4096, 0);
@@ -159,6 +165,7 @@ test('the thread, the file and the store together', async () => {
     const again = await until(() => store.state().ready);
     const second = [await places(store, 'apple'), await places(store, 'cherry')];
     store.close();
+    await ended;
     return { ready, first, later, gone, again, second, said };`);
   assert.equal(out.said.length, 1, out.said.join('\n'));
   assert.match(out.said[0], /damaged/);

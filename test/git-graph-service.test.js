@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+require('../test-support/patient-git'); // before git.js
 const realGit = require('../git');
 const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS } = require('../git-graph-service');
 const { gitIn, gitWith, initRepo, configure } = require('../test-support/git-repo');

@@ -13,7 +13,7 @@ const { needsFolders } = require('../terminal-file-links');
 const { load, cut } = require('../test-support/source-cut');
 
 const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-folders-')));
-test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+test.after(() => fs.rmSync(outer, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 function dir(...parts) {
   const full = path.join(outer, ...parts);

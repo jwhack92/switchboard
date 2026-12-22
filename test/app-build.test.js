@@ -11,13 +11,20 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { createAppBuild, readCommit, installedProgram } = require('../app-build');
 
-const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 2)); };
+/** fs.promises that knows how many of its calls are under way. */
+let underWay = 0;
+const countedFs = new Proxy(fs.promises, { get: (real, name) => (typeof real[name] !== 'function' ? real[name] : async (...args) => {
+  underWay++;
+  try { return await real[name](...args); } finally { underWay--; }
+}) });
+/** Until the app asks the disk for nothing more: it has no other reason to wait. */
+const settle = async () => { for (let calm = 0; calm < 5; calm = underWay ? 0 : calm + 1) await new Promise((resolve) => setImmediate(resolve)); };
 const ID = '0123456789abcdef0123456789abcdef01234567';
 const OLD = new Date(Date.now() - 3600000);
 
 function folder(t) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'app-build-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return dir;
 }
 
@@ -43,7 +50,7 @@ function boot(root, { packaged = false, settings = {}, updater = null, env = {},
     app, log: { info() {}, warn: (...args) => h.did.push(args.join(' ')) }, root, updater, env, args: ['x', '--a'], platform: 'linux',
     now: () => h.clock, getSetting: (key) => settings[key] ?? null, setSetting: (key, value) => { settings[key] = value; h.did.push('saved'); },
     loaded: () => [path.join(root, 'db.js'), path.join(root, 'node_modules', 'ws', 'index.js'), '/elsewhere/x.js'],
-    running: () => running, windowOf: (id) => h.windows.get(id) || null, statProgram: fs.promises.stat,
+    running: () => running, windowOf: (id) => h.windows.get(id) || null, fs: countedFs, statProgram: countedFs.stat,
   });
   h.window = (id) => {
     const win = Object.assign(new EventEmitter(), {
@@ -120,7 +127,7 @@ test('app-build: an installed copy says which it is while another one is there',
   await again.build.start();
   assert.ok(!again.did.includes('saved'));
 
-  fs.rmSync(a, { recursive: true });
+  fs.rmSync(a, { recursive: true, maxRetries: 10, retryDelay: 200 });
   const alone = boot(b, { packaged: true, settings });
   const last = alone.window(1);
   await alone.start();

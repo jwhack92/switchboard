@@ -6,6 +6,7 @@ const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
 
+require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const projects = require('../projects');
 const { gitRaw: gitIn, configure, repoWith } = require('../test-support/git-repo');

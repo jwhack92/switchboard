@@ -247,7 +247,7 @@ test('db-backup: the list of open sessions does not come back from a backup: som
   const OPEN = `out({ fromBackup: db.recovery && db.recovery.fromBackup, open: db.getSetting('sessionRestore'), global: db.getSetting('global') }); db.closeDb();`;
   await damageTable(dir, 'search_fts_config');
   assert.deepEqual((await withDb(dir, OPEN)).open, { windows: ['now'] }, 'the file itself knows what was open last');
-  fs.rmSync(path.join(dir, 'backups'), { recursive: true });
+  fs.rmSync(path.join(dir, 'backups'), { recursive: true, maxRetries: 10, retryDelay: 200 });
   await withDb(dir, `db.setSetting('sessionRestore', { windows: ['then'] }); db.backupIfDue(); db.closeDb();`);
   fs.writeFileSync(dbFile(dir), crypto.randomBytes(20000));
   const got = await withDb(dir, OPEN);
