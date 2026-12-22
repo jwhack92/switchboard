@@ -27,6 +27,13 @@ const theme = EditorView.theme({
   '.cm-lineNumbers .cm-gutterElement': { color: color('mark') },
   '.cm-lineNumbers .cm-activeLineGutter': { color: color('text') },
   '.cm-foldPlaceholder': { backgroundColor: 'transparent', border: 'none', color: color('text') },
+  // Those of @codemirror/merge.
+  '& .cm-collapsedLines': {
+    color: color('fold-text'),
+    background: `linear-gradient(to bottom, transparent 0, ${color('fold')} 30%, ${color('fold')} 70%, transparent 100%)`,
+  },
+  '&.cm-merge-a .cm-changedLineGutter, & .cm-deletedLineGutter': { background: color('removed') },
+  '&.cm-merge-b .cm-changedLineGutter': { background: color('added') },
   '.cm-tooltip': { border: `1px solid ${color('edge')}`, backgroundColor: color('ground'), color: color('text') },
 }, { dark: true });
 

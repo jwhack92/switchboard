@@ -20,6 +20,7 @@
     { id: 'sv-mcp-emulation', group: 'Claude', label: 'IDE Emulation', words: 'mcp vscode cursor side', only: 'global' },
     { id: 'sv-ctx-limit', group: 'Context Handoff', label: 'Handoff Limit (K tokens)', words: 'maximum window compact', only: 'project' },
     { id: 'sv-ctx-rearm', group: 'Context Handoff', label: 'Ask Again After (K tokens)', words: 'repeat remind rearm', only: 'project' },
+    { id: 'sv-look', group: 'Appearance', label: 'Look', words: 'dark light mode theme colours white black system night day', only: 'global' },
     { id: 'sv-ui-scale', group: 'Appearance', label: 'Text size', words: 'zoom scale font bigger ui interface', only: 'global' },
     { id: 'sv-terminal-theme', group: 'Appearance', label: 'Terminal Theme', words: 'colours dark light scheme background', only: 'global' },
     { id: 'sv-terminal-font-size', group: 'Appearance', label: 'Terminal Font Size', words: 'text zoom bigger smaller larger', only: 'global' },

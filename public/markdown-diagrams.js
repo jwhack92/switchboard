@@ -47,15 +47,18 @@
   const TOO_LARGE = 'This diagram is too large to be drawn here.';
   const NOT_LOADED = 'Diagrams are shown as text: public/diagram-bundle.js could not be loaded. "npm run bundle:diagrams" makes it.';
 
+  /** The app is light (app-look.js). A drawing has its colors in it, so there is one for each look. */
+  const isLight = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
+
   /** The settings, and every one of them locked: `secure` is what a diagram may not set. */
-  function mermaidConfig(defaultKeys) {
+  function mermaidConfig(defaultKeys, light = isLight()) {
     return {
       startOnLoad: false,
       securityLevel: 'strict',
       suppressErrorRendering: true,
       htmlLabels: false,
       flowchart: { htmlLabels: false },
-      theme: 'dark',
+      theme: light ? 'default' : 'dark',
       maxTextSize: MAX_CHARS,
       maxEdges: MAX_EDGES,
       // The named ones have no default, so they are not among the keys.
@@ -200,6 +203,12 @@
   // --- The bundle ---
 
   const bundles = new WeakMap(); // document -> promise
+  const madeFor = new WeakMap(); // mermaid -> whether its settings are those of the light look
+
+  function configure(mermaid) {
+    madeFor.set(mermaid, isLight());
+    mermaid.initialize(mermaidConfig(Object.keys(mermaid.mermaidAPI.defaultConfig)));
+  }
 
   function loadDiagramBundle(doc = document) {
     if (!bundles.has(doc)) {
@@ -211,7 +220,7 @@
         script.addEventListener('load', () => {
           const made = doc.defaultView.SwitchboardDiagrams;
           if (!made) { fail(); return; }
-          made.mermaid.initialize(mermaidConfig(Object.keys(made.mermaid.mermaidAPI.defaultConfig)));
+          configure(made.mermaid);
           resolve(made);
         });
         doc.head.append(script);
@@ -223,7 +232,8 @@
 
   // --- One drawing ---
 
-  const kept = new Map(); // source -> { fragment } or { reason }
+  const kept = new Map(); // look and source -> { fragment } or { reason }
+  const keyOf = (source) => (isLight() ? 'light ' : 'dark ') + source;
   let keptElements = 0, count = 0;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -240,6 +250,7 @@
   async function draw(source, { mermaid, DOMPurify }, doc) {
     let stage = null;
     try {
+      if (madeFor.has(mermaid) && madeFor.get(mermaid) !== isLight()) configure(mermaid);
       const kind = mermaid.detectType(source);
       if (!KINDS.has(kind)) return { reason: 'This kind of diagram is not drawn here.' };
       // Leaving days out can take minutes, and happens while a gantt is read. So it is first read without that.
@@ -295,6 +306,8 @@
   /** Shows a result in the box of its source. */
   function show(box, { fragment, reason }) {
     const doc = box.ownerDocument;
+    const hadSource = box.querySelector('.md-diagram-view')?.hidden === true;
+    for (const part of ['.md-diagram-bar', '.md-diagram-view']) box.querySelector(part)?.remove(); // drawn again
     if (!fragment) {
       box.classList.add('md-diagram-error');
       box.prepend(make(doc, 'div', 'md-diagram-note', reason));
@@ -313,7 +326,7 @@
     button.addEventListener('click', () => showDiagramSource(box, view.hidden === false));
     bar.append(button);
     box.prepend(bar, view);
-    showDiagramSource(box, false);
+    showDiagramSource(box, hadSource);
   }
 
   /** The text of a drawn diagram, or the drawing again. Also for a search that found something in the text. */
@@ -334,13 +347,14 @@
   function inTurn(source, doc, load, isWanted, showIt) {
     const mine = turn.then(async () => {
       if (!isWanted()) return;
-      if (!kept.has(source)) {
+      const key = keyOf(source);
+      if (!kept.has(key)) {
         const made = await load(doc);
         await pause(); // the window answers between two drawings
         if (!isWanted()) return;
-        keep(source, await draw(source, made, doc));
+        keep(key, await draw(source, made, doc));
       }
-      if (isWanted()) showIt(kept.get(source));
+      if (isWanted()) showIt(kept.get(key));
     });
     turn = mine.catch(() => {});
     return mine;
@@ -362,7 +376,7 @@
     for (const code of rootEl.querySelectorAll('pre > code.language-mermaid')) {
       const source = code.textContent.trimEnd();
       const checked = checkDiagramSource(source);
-      const result = checked.ok ? kept.get(source) : checked;
+      const result = checked.ok ? kept.get(keyOf(source)) : checked;
       const box = putInBox(code.parentElement);
       if (fixedHeight && checked.ok) {
         // About the height of the drawing. It is a guess that stays.
@@ -377,6 +391,12 @@
       failed = true;
     };
     await Promise.all(waiting.map(({ box, source }) => drawWhenSeen(box, source, doc, load, sight, notLoaded)));
+  }
+
+  /** After a change of the look: every drawing in the page again, each when it is seen. Until then the old one stays. */
+  function redrawDiagrams(doc, { load = loadDiagramBundle, sight = inSight } = {}) {
+    return Promise.all([...doc.querySelectorAll('.md-diagram')].filter((box) => box.querySelector('.md-diagram-view'))
+      .map((box) => drawWhenSeen(box, box.querySelector('code').textContent.trimEnd(), doc, load, sight, () => {})));
   }
 
   function drawWhenSeen(box, source, doc, load, sight, notLoaded) {
@@ -427,8 +447,8 @@
 
   const api = {
     mermaidConfig, checkDiagramSource, checkDiagramStyles, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
-    loadDiagramBundle, renderDiagrams, showDiagramSource,
+    loadDiagramBundle, renderDiagrams, redrawDiagrams, showDiagramSource,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) Object.assign(root, { renderDiagrams, showDiagramSource });
+  if (root) Object.assign(root, { renderDiagrams, redrawDiagrams, showDiagramSource });
 })(typeof window !== 'undefined' ? window : globalThis);

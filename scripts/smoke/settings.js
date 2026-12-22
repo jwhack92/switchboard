@@ -78,7 +78,7 @@ async function checkSettings({ page, project, picture }) {
   await expect('a value of its own', mark('sv-chrome'), 'Set for this project. Global: Off');
   await slash();
   await type('theme');
-  await page.waitFor('where that is', `document.querySelector('.settings-nothing').textContent.includes('In Global Settings: Terminal Theme')`);
+  await page.waitFor('where that is', `document.querySelector('.settings-nothing').textContent.match(/In Global Settings: .*Terminal Theme/) !== null`);
 
   // The quick switcher, over all that.
   await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });

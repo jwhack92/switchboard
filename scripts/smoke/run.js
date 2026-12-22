@@ -43,7 +43,7 @@ const endurance = require('./endurance');
 const day = require('./day');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
-const { checkNarrow } = require('./looks');
+const { checkNarrow, checkLook } = require('./looks');
 const { checkSettings } = require('./settings');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
@@ -552,6 +552,8 @@ async function runChecks(run, out, results) {
   }));
 
   const tab = async (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+
+  await check('the look goes to light and back in every window', () => checkLook({ pages: [page, second], picture }));
 
   await check('Stats open and close', async () => {
     await tab('stats');

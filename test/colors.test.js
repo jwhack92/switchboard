@@ -41,3 +41,43 @@ test('colors.css comes before the sheets that use it', () => {
   const html = read('index.html');
   assert.ok(html.indexOf('href="colors.css"') > 0 && html.indexOf('href="colors.css"') < html.indexOf('href="style.css"'));
 });
+
+// ── The light look ──────────────────────────────────────────────────
+
+const { light } = require('../test-support/colors');
+const channels = (color) => (color.startsWith('#') ? [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) : color.split(' ').map(Number));
+const brightness = (color) => channels(color).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [high, low] = [brightness(a), brightness(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+function hue(color) {
+  const [r, g, b] = channels(color), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
+  return 60 * (max === r ? ((g - b) / spread + 6) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4);
+}
+
+test('every color has a value for the light look', () => {
+  assert.deepEqual(Object.keys(dark).filter((name) => !(name in light)), []);
+  assert.deepEqual(Object.keys(light).filter((name) => !(name in dark)), []);
+});
+
+test('text in light can be read on the ground and on a raised part', () => {
+  const text = Object.entries(light).filter(([name]) => /^--c-(text|quiet|accent|busy|waiting|failed|running|added|removed|violet|teal|brand)-\d/.test(name));
+  assert.ok(text.length > 200);
+  // Under 57 are what is switched off, and signs. The eight of the chart are bars, with a table beside them.
+  const chart = [...read('style.css').matchAll(/--tok-s\d: var\((--c-[\w-]+)\)/g)].map((match) => match[1]);
+  const weak = text.filter(([name]) => !/^--c-quiet-[45]\d/.test(name) && !chart.includes(name) && !/^--c-(added|removed)-[23]\d$/.test(name))
+    .filter(([, color]) => contrast(color, light['--c-raised-21']) < 4.5 || contrast(color, light['--c-ground']) < 4.5);
+  assert.deepEqual(weak, []);
+  const code = ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment', 'invalid'].filter((part) => contrast(light[`--c-code-${part}`], light['--c-code-ground']) < 4.5);
+  assert.deepEqual(code, []);
+});
+
+test('the dots of the states can be seen in light, told apart, and keep their hue', () => {
+  const dots = ['--c-running-fill-75', '--c-busy-fill-77', '--c-waiting-fill-77', '--c-failed-fill-69'];
+  for (const name of dots) {
+    assert.ok(contrast(light[name], light['--c-ground']) >= 3, name);
+    const apart = Math.abs(hue(light[name]) - hue(dark[name]));
+    assert.ok(Math.min(apart, 360 - apart) < 20, `${name}: ${hue(dark[name])} and ${hue(light[name])}`);
+  }
+  const hues = dots.map((name) => hue(light[name])).sort((a, b) => a - b);
+  hues.forEach((one, i) => assert.ok(((hues[(i + 1) % hues.length] - one + 360) % 360) > 25, `hues ${hues}`));
+});

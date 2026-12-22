@@ -147,6 +147,7 @@
     // switch the user's theme out from under them.
     const themeValue = fieldValue('terminalTheme',
       typeof currentThemeName === 'string' ? currentThemeName : 'switchboard');
+    const lookValue = fieldValue('look', 'dark');
     const fontFamilyValue = fieldValue('terminalFontFamily', '');
     const fontSizeValue = fieldValue('terminalFontSize', 12);
     const uiScaleValue = fieldValue('uiScale', 1);
@@ -305,6 +306,19 @@
         <div class="settings-section-title">Appearance</div>
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Look</span>
+            <div class="settings-description">Colors of all windows.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-look">
+              ${[['dark', 'Dark'], ['light', 'Light'], ['system', 'As the system says']]
+                .map(([v, l]) => `<option value="${v}" ${lookValue === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Text size</span>
             <div class="settings-description">Makes everything in the window larger or smaller.</div>
           </div>
@@ -321,7 +335,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Terminal Theme</span>
-            <div class="settings-description">Colors of the terminals</div>
+            <div class="settings-description">Colors of the terminals. Switchboard Neutral is light when the look is light; the others stay as they are.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-terminal-theme">
@@ -539,7 +553,7 @@
       permissionMode: 'sv-perm-mode', worktree: 'sv-worktree', worktreeName: 'sv-worktree-name', chrome: 'sv-chrome',
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
-        terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
+        look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
         askBeforeQuit: 'sv-ask-quit', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
@@ -604,6 +618,7 @@
         });
         return form;
       }
+      form.look = field('sv-look').value;
       form.terminalTheme = field('sv-terminal-theme').value;
       form.terminalFontFamily = field('sv-terminal-font').value.trim();
       form.uiScale = parseFloat(field('sv-ui-scale').value) || 1;

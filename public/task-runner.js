@@ -564,6 +564,7 @@ function createTaskLogView(projectPath, label) {
   const terminal = new Terminal({
     ...terminalFont.options(),
     theme: TERMINAL_THEME,
+    minimumContrastRatio: TERMINAL_THEME.contrast || 1,
     cursorBlink: false,
     scrollback: 10000,
     convertEol: true,
