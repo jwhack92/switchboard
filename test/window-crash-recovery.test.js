@@ -335,6 +335,7 @@ test('a session without a transcript yet gets its row back', async () => {
   // Started, nothing typed: only the page that crashed knew of it.
   const h = await page({ crashed: { sessions: [running('a'), running('new'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' } });
   const pending = [...h.ctx.pendingSessions];
+  assert.equal(pending[0][1].session.summary, 'New session', 'and its row has words');
   assert.deepEqual(pending.map(([id, p]) => [id, p.session.sessionId, p.projectPath, p.folder]), [['new', 'new', '/work/new', 'folder of /work/new']]);
   const usual = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a' } });
   assert.equal(usual.ctx.pendingSessions.size, 0);

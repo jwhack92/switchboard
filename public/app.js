@@ -2029,7 +2029,7 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
