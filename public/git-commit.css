@@ -1,0 +1,39 @@
+/* The box for a commit (git-commit.js), the files selected in the list and their
+   line (git-picked.js). After git-changes.css. */
+
+.gd-commit-slot { flex: none; min-height: 0; overflow-y: auto; max-height: 70%; }
+.gd-commit { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px 12px; border-top: 1px solid rgb(var(--c-veil) / 0.055); border-right: 1px solid rgb(var(--c-veil) / 0.055); background: rgb(var(--c-well) / 0.08); color: var(--c-quiet-72); font-size: 11px; line-height: 1.45; }
+.gd-commit [hidden] { display: none; }
+.gd-commit-text { box-sizing: border-box; width: 100%; min-height: 56px; max-height: 240px; resize: vertical; padding: 6px 8px; border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 5px; background: rgb(var(--c-well) / 0.2); color: var(--c-text-86b); font: 12px/1.5 inherit; font-family: inherit; }
+.gd-commit-text::placeholder { color: var(--c-quiet-64); }
+.gd-commit-text:focus-visible, .gd-commit button:focus-visible, .gd-commit input:focus-visible, .gd-commit-output:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+.gd-commit-text:read-only { opacity: 0.65; }
+.gd-commit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.gd-commit-btn:not([aria-disabled="true"]) { background: rgb(var(--c-accent-tint) / 0.28); color: var(--c-text-91); }
+.gd-commit-btn:not([aria-disabled="true"]):hover { background: rgb(var(--c-accent-tint) / 0.4); }
+.gd-commit-why { flex: 1 1 90px; min-width: 0; color: var(--c-quiet-72); }
+.gd-commit-long { color: var(--c-waiting-78b); }
+.gd-commit-sessions { overflow-wrap: anywhere; }
+.gd-commit-amend { display: flex; align-items: center; gap: 6px; color: var(--c-quiet-76); cursor: pointer; }
+.gd-commit-amend input { margin: 0; accent-color: var(--c-accent-62); cursor: inherit; }
+.gd-commit-said { color: var(--c-running-78); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gd-commit-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.gd-commit-failed-why { color: var(--c-waiting-78b); overflow-wrap: anywhere; }
+.gd-commit-output { box-sizing: border-box; width: 100%; max-height: 180px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: 5px; background: rgb(var(--c-well) / 0.25); color: var(--c-text-82); font: 11px/1.45 'SF Mono', 'Cascadia Mono', Consolas, 'Fira Code', Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* On the page without changes. */
+#git-clean .gd-commit { max-width: 560px; border-right: 0; background: none; }
+
+.gd-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-right: 1px solid rgb(var(--c-veil) / 0.055); border-bottom: 1px solid rgb(var(--c-veil) / 0.055); color: var(--c-text-83); font-size: 11px; line-height: 1.45; }
+.gd-picked[hidden], .gd-picked [hidden] { display: none; }
+.gd-picked-count { flex: 1 1 80px; min-width: 0; overflow-wrap: anywhere; }
+.gd .git-file-list > .git-file-row.picked, .gd .git-file-line:has(.git-file-row.picked) { background: rgb(var(--c-accent-tint) / 0.2); box-shadow: inset 3px 0 0 var(--c-accent-71); }
+@media (forced-colors: active) { .gd .git-file-row.picked { outline: 2px dashed CanvasText; outline-offset: -4px; } }
+.gd-more { padding: 4px 7px; }
+
+@container (max-width: 720px) {
+  .gd .gd-side { max-height: none; }
+  .gd .git-file-list { max-height: 40vh; }
+  .gd-commit-slot { max-height: none; }
+  .gd-commit, .gd-picked { border-right: 0; }
+}

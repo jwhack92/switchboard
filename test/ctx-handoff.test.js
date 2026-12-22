@@ -3279,6 +3279,15 @@ test('browser: a sibling whose terminal did not open is not remembered', async (
   assert.deepEqual(remembered(localStorage), []);
 });
 
+test('browser: the next messages go along to the session that Continue started, and nowhere when none was', async () => {
+  for (const [id, expected] of [['new-id', [[SID, 'new-id']]], [null, []]]) {
+    const { h } = await bootNamed({ name: 'Relaunch work' }, { ids: [id] });
+    h.run('window.followed = []; window.NextMessages = { follow: (...ids) => window.followed.push(ids) };');
+    await h.click('primary');
+    assert.deepEqual(JSON.parse(h.run('JSON.stringify(window.followed)')), expected);
+  }
+});
+
 // ── the ultracode button, and the mark on a reading that has stopped ────────
 //
 // Added with the ultracode button. The names are taken here and not at the
@@ -7159,6 +7168,19 @@ test('clear re-key (T6): the text for an Ultracode button that has to wait after
 // nothing is carried. It is the text the button already has for a value that is not known.
 test("clear re-key (T2 a): the text for a value that is not carried is the button's not-known text", () => {
   assert.equal(ULTRACODE_UNKNOWN_TITLE, "Not known yet. The hook reports it after the session's first turn.");
+});
+
+test('browser: a /resume of another conversation shows nothing of the one that was left', async () => {
+  const h = await bootUltra(true, {});
+  h.setState(writtenVmState(h, { ultracode: true }));
+  h.setHandoffFile(true);
+  await h.refresh();
+  assert.ok(String(h.header().primary).startsWith('Continue in new session'), 'before: the one that is left has a handoff');
+  h.run(`globalThis.__before = handoffRt.cache.get('${SID}')`);
+  h.listeners.fork(SID, NEW_SID, 'resume');
+  assert.equal(h.run(`handoffRt.cache.get('${NEW_SID}') === __before`), true, 'the entry stays the one of the terminal');
+  const { id, state, handoffReadable } = entryOf(h, NEW_SID);
+  assert.deepEqual([id, state, handoffReadable], [NEW_SID, null, false]);
 });
 
 test('browser: a clear re-key moves the same entry object and leaves the old conversation behind', async () => {

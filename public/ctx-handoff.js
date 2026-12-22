@@ -2182,6 +2182,8 @@ async function handoffContinue(id) {
     options.goesOnFrom = entry.id; // one row with it in the list (session-chains.js)
     const name = handoffContinueName(entry.id);
     const newId = await launchNewSession(target, options, { name });
+    // The messages that still wait are for the session that goes on.
+    if (typeof newId === 'string' && window.NextMessages) window.NextMessages.follow(entry.id, newId);
     // Remembered, so that continuing the sibling counts its number up and
     // does not append another.
     if (name && typeof newId === 'string') {
@@ -2671,8 +2673,8 @@ function handoffInit() {
         // re-key: the typing path and the looks hold it. A fork or a plan-accept continues
         // the conversation and takes everything along. A /clear starts a new conversation
         // in the same terminal: every field gets its fresh value, and only the terminal's
-        // own facts stay (ENTRY_FIELD_CLASS, entryAfterClear).
-        if (reason === 'clear') {
+        // own facts stay (ENTRY_FIELD_CLASS, entryAfterClear). So does a /resume of another one.
+        if (reason === 'clear' || reason === 'resume') {
           Object.assign(entry, entryAfterClear(entry, newId, { clearedAtMs: info && info.clearedAtMs, nowMs: Date.now() }));
         } else {
           entry.id = newId;

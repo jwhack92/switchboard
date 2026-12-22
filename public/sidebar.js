@@ -870,6 +870,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
+    nextMessages: window.NextMessages?.menuItems(session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.
@@ -883,6 +884,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
+    work: () => openSessionWork(session.sessionId),    // work-page.js
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
     labels: () => window.SessionLabels.open(session),

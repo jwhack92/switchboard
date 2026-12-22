@@ -312,7 +312,7 @@ const {
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, getWriteCount,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   getProjectPathsBySlug,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
@@ -340,6 +340,7 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
+  onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -400,6 +401,7 @@ let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let planUse = null;      // too
 let sessionAside = null; // too
+let nextMessages = null; // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -426,6 +428,7 @@ const sessionSignals = createSessionSignals({
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
     if (planUse) planUse.signals(id, entry);
+    if (nextMessages) nextMessages.changed(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -440,6 +443,13 @@ const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
+// A list of messages for one session, each sent when the turn before it has ended.
+nextMessages = require('./next-messages').createNextMessages({
+  ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
+  signalsOf: (id) => sessionSignals.entry(id),
+  turnEnd: async (id, session) => (session?.projectFolder
+    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+});
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
@@ -1114,6 +1124,13 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- "Work of this session" (work-page.js) ---
+require('./work-page').createWorkPage({
+  projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
+  cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
+  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+}).registerIpc(ipcMain);
+
 // --- Branches with work that is not merged, for a project's page ---
 require('./project-branches').registerProjectBranches({
   ipcMain, log, foldersOf: (id) => {
@@ -1386,6 +1403,11 @@ ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, ol
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
 ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
 ipcMain.handle('project-git-stage', guarded((id, folderPath, files, on) => projects.projectGitStage(id, folderPath, files, on)));
+ipcMain.handle('project-git-commit', guarded((id, folderPath, request) => projects.projectGitCommit(id, folderPath, request)));
+ipcMain.handle('project-git-commit-stop', guarded((id, folderPath) => projects.projectGitCommitStop(id, folderPath)));
+ipcMain.handle('project-git-last-commit', guarded((id, folderPath) => projects.projectGitLastCommit(id, folderPath)));
+ipcMain.handle('project-git-discard', guarded((id, folderPath, files) => projects.projectGitDiscard(id, folderPath, files,
+  (file) => fileWatchers.without(file, () => shell.trashItem(file)))));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
@@ -2725,7 +2747,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
-    if (val) sessionAside.takeBack(id); // it is put away for good, and would come back unread
+    if (val) sessionAside.archived(id); // it is put away for good, and would come back unread
   }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
@@ -3535,6 +3557,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
+  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   messageAll.typed(session, data);
@@ -3603,7 +3626,7 @@ sessionTransitions.init({
   sendToOwner: registry.sendToOwner,
   rekeyOwner: registry.rekeyOwner,
   // ...and so must everything that names the session by id. A fork, a
-  // plan-accept or a followed /clear is the ONLY way a session's id changes
+  // plan-accept, a followed /clear or /resume is the ONLY way a session's id changes
   // in this fork, all through rekey() in session-transitions.js (Claude is
   // launched with --session-id, so there is no temp id to resolve), which
   // makes this the one place all three have to be applied:
@@ -3628,7 +3651,17 @@ sessionTransitions.init({
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   copyStartOptions: dbModule.copyStartOptions,
+  // For a followed /resume: the project and track the other conversation is filed under, and
+  // like one that is opened by a click it is taken out of the archive, or it would run without a row.
+  getMeta: dbModule.getMeta,
+  resumed: (_oldId, newId) => {
+    if (!getMeta(newId)?.archived) return;
+    setArchived(newId, 0);
+    notifyRendererProjectsChanged('sessions');
+  },
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
+  // After a /resume it stays with the session that was left, whose work it is, and pauses there.
+  rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
@@ -3722,7 +3755,7 @@ require('./session-delete').registerSessionDelete({
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
-  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.takeBack(id), changed: () => notifyRendererProjectsChanged('sessions'),
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.

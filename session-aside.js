@@ -59,10 +59,19 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   }
   if (returned.length) keep();
 
+  /**
+   * { id, session } of the one a page means by an id. One in the list is meant itself: a terminal can have
+   * left it for another conversation (/resume). Else the page may not know yet of the id it has now.
+   */
+  function meant(id) {
+    const found = findSession(id);
+    return found.id !== id && list.has(id) ? { id, session: null } : found;
+  }
+
   function set(id, { untilMs = null, sooner = true } = {}) {
     if (typeof id !== 'string' || !id) return { ok: false, error: 'This is no session.' };
     if (untilMs !== null && !(isTime(untilMs) && untilMs > now())) return { ok: false, error: 'Pick a time in the future.' };
-    const { id: liveId, session } = findSession(id);
+    const { id: liveId, session } = meant(id);
     if (session?.sig?.needsYou) session.sig.movedOn = false; // whatever was typed into it: this question is not new
     const before = list.get(liveId);
     list.set(liveId, {
@@ -88,14 +97,20 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   }
 
   function takeBack(id) {
-    const { id: liveId } = findSession(id);
+    const { id: liveId } = meant(id);
     if (remove(liveId, 'taken back')) changed(liveId);
     return { ok: true };
   }
 
+  /** This one and no other: the session that went on from it can be set aside still. */
+  function archived(id) {
+    if (remove(id, 'archived')) changed(id);
+  }
+
   /** The question it still has is asked once more; one with none is marked as not read. */
   function tellReturned(id) {
-    const { session } = findSession(id);
+    const found = findSession(id);
+    const session = found.id === id ? found.session : null; // else its terminal is with another conversation
     const owner = registry.ownerId(id);
     if (session?.sig?.needsYou && !session.exited) {
       // One that no window shows is told of by session-outside.js.
@@ -113,7 +128,7 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
 
   return {
-    takeBack,
+    takeBack, archived,
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {
       const one = list.get(id);

@@ -126,6 +126,8 @@ function createSessionFiles({
     quiet = longest = null;
     const transcripts = [...pending.values()];
     pending.clear();
+    const ids = new Set(transcripts.map((one) => one.id));
+    for (const [windowId, view] of views) if (view.visible && ids.has(view.sessionId)) registry.sendTo(windowId, 'session-work-touched', view.sessionId);
     update(); // a new session's folder is known with its first line
     if (worker && transcripts.length) worker.postMessage({ type: 'changed', transcripts });
   }

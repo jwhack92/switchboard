@@ -105,7 +105,9 @@
       if (document.activeElement === at && seen(at)) return true;
       const stops = shownStops();
       const same = stop && stops.find((el) => keyOf(el) === key);
-      const next = same || stops[Math.min(Math.max(place, 0), stops.length - 1)];
+      // Under a group that is folded: its header is as near as it gets.
+      const fold = !same && stop && [...list.querySelectorAll(STOPS)].find((el) => keyOf(el) === key)?.closest('.folder-group')?.firstElementChild;
+      const next = same || (fold && seen(fold) && fold) || stops[Math.min(Math.max(place, 0), stops.length - 1)];
       if (!next) return false;
       moveTo(next);
       // The row first: its buttons can be reached only while the keyboard is on it.

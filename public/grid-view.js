@@ -198,7 +198,7 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);

@@ -33,6 +33,13 @@ const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
+// A copy that takes long: while there is a file `hold`, none ends.
+const { copyFile } = fs.promises;
+fs.promises.copyFile = async (...args) => {
+  while (fs.existsSync(path.join(dir, 'hold'))) await new Promise((resolve) => setTimeout(resolve, 50));
+  return copyFile(...args);
+};
+
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
 

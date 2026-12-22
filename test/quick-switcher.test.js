@@ -148,7 +148,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     showNewSessionDialog: async (at, { launch }) => { calls.push(['options for', at.projectPath]); ctx.startFromDialog = launch; },
     launchNewSession: async (at, options) => { calls.push(['launch', at.projectPath, options]); },
     closeOpenMenus: () => { ctx.menusClosed = (ctx.menusClosed || 0) + 1; }, showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
-    confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), openSessionFiles: did('files'), showJsonlViewer: (s) => did('messages')(s.sessionId),
+    confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), openSessionFiles: did('files'), openSessionWork: did('work'), showJsonlViewer: (s) => did('messages')(s.sessionId),
     toggleSessionStar: (s) => did('star')(s.sessionId), toggleSessionMute: (s) => did('mute')(s.sessionId), refreshSidebar() {},
     SessionChains: require('../test-support/no-session-chains'),
     showPromptDialog: async ({ value }) => { calls.push(['ask name', value]); return typedName; }, saveSessionName: async (s, name) => did('save name')(s.sessionId, name),
@@ -740,7 +740,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('tools');
   assert.deepEqual(h.names(), ['fix the tools', 'New session in work/tools']);
   h.typeText('work');
-  assert.deepEqual(h.names(), ['fix the tools', 'other', 'New session in Webshop', 'New session in work/tools']);
+  assert.deepEqual(h.names(), ['fix the tools', 'other', 'New session in Webshop', 'New session in work/tools', 'Work of this session']);
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
@@ -762,7 +762,7 @@ test('Enter starts a session as the button does; with Ctrl the options come firs
 test('an action runs the function of its button, for the session on screen', async () => {
   const id = 'fix the tools';
   for (const [text, call] of [
-    ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['prompt', ['prompts']],
+    ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['work of', ['work', id]], ['prompt', ['prompts']],
     ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']], ['last runs', ['schedules']], ['shortcuts', ['help', 'keys']], ['what is new', ['help', undefined]],
     ['new window', ['move']], ['copy id', ['copy', id]], ['first message', ['start field']], ['rename', ['ask name', id]], ['message all', ['message all']],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
@@ -790,13 +790,13 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window'], 'no session on screen');
   assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');

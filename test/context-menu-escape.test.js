@@ -27,9 +27,9 @@ function boot() {
     if (i !== -1) listeners.splice(i, 1);
     removeEventListener(type, cb, ...rest);
   };
-  const app = load('let openCtxMenu = null;\n' + KEYS + MENUS, {
+  const app = load('let openCtxMenu = null, submenuTimer = 0;\n' + KEYS + MENUS, {
     file: 'public/projects-view.js',
-    globals: { ...page.globals, setTimeout: cb => timers.push(cb), ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
+    globals: { ...page.globals, setTimeout: cb => timers.push(cb), clearTimeout() {}, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
   });
   const runTimers = () => { for (const cb of timers.splice(0)) cb(); };
   /** Whether the menu took the key. */

@@ -16,7 +16,7 @@
 // Uses, when it runs: filesState, renderFileTree, openFileInProjectEditor,
 // applyProjectFileAction, findTreeProject, selectedProject, showContextMenu,
 // PICONS (projects-view.js), applyBrowserFileAction (file-renames.js),
-// remapFileActionPath (file-actions.js), unsavedTexts (unsaved-reload.js),
+// remapFileActionPath, remapFileActionRelative (file-actions.js), unsavedTexts (unsaved-reload.js),
 // confirmDialog, alertDialog (dialogs.js), showStatusNote (status-note.js).
 (function () {
   const NOTE_MS = 10000;
@@ -73,6 +73,8 @@
     if (shown?.project.id !== project.id || !shown.list.isConnected) return;
     const at = document.activeElement;
     if (at && at !== document.body && !shown.list.parentElement.contains(at)) return;
+    // A copy ends when it ends: a name may be half typed by then, or something in the find field.
+    if (at?.matches('input, textarea')) return;
     let row = rowOf(rel);
     for (let up = rel; !row && up;) { up = folderOf(up); row = rowOf(up); }
     row ||= shown.list.querySelector('.ws-file-row');
@@ -84,7 +86,9 @@
   async function follow(project, change) {
     await applyProjectFileAction(change);
     await applyBrowserFileAction(change);
-    if (chosen.get(project.id) === change.relativePath) chosen.set(project.id, change.newRelativePath);
+    const now = (rel) => remapFileActionRelative(project.root, rel, change);
+    chosen.set(project.id, now(chosen.get(project.id)));
+    if (cut?.projectId === project.id) cut.rel = now(cut.rel);
     goTo(project, change.newRelativePath);
   }
 
@@ -126,6 +130,7 @@
 
     let timer = 0;
     let working = false;
+    let start = '';   // what the field made of the old name: it has no line breaks
     const tell = (text) => {
       clearTimeout(timer);
       if (problem.textContent !== text) problem.textContent = text;
@@ -159,7 +164,7 @@
     async function done({ left = false } = {}) {
       if (working || field !== mine) return;
       const name = typed();
-      if (!name || name === value) { await leave({ keyboard: !left }); return; }
+      if (!name || input.value === start) { await leave({ keyboard: !left }); return; }
       const bad = wrong();
       if (bad) {
         if (!left) { tell(bad.text); return; }
@@ -196,13 +201,14 @@
       if (e.key === 'Enter') { e.preventDefault(); done(); }
       if (e.key === 'Escape') { e.preventDefault(); if (!working) leave(); }
     });
-    // Another window in front is no answer; a click elsewhere is.
-    input.addEventListener('blur', () => { if (document.hasFocus()) done({ left: true }); });
+    // Another window in front is no answer, nor a box that opened by itself and gives the keyboard back; a click elsewhere is.
+    input.addEventListener('blur', (e) => { if (document.hasFocus() && !e.relatedTarget?.closest('.app-dialog')) done({ left: true }); });
 
     input.focus({ preventScroll: true });
     // The ending mostly stays.
     const dot = row && !isFolder(row) ? value.lastIndexOf('.') : -1;
     input.setSelectionRange(0, dot > 0 ? dot : value.length);
+    start = input.value;
     el.scrollIntoView({ block: 'nearest' });
   }
 
@@ -373,7 +379,8 @@
     }
     const { copied, taken, errors, leftOut } = answer;
     if (copied.length) goTo(project, copied[0]);
-    say(`Copied ${copied.length === 1 ? quoted(nameOf(copied[0])) : count(copied.length, 'item')} to ${inFolder(folder)}.${leftOut ? ` ${count(leftOut, 'link')} left out.` : ''}`);
+    if (!copied.length) clearStatusNote(NOTE);   // the boxes below say why
+    else say(`Copied ${copied.length === 1 ? quoted(nameOf(copied[0])) : count(copied.length, 'item')} to ${inFolder(folder)}.${leftOut ? ` ${count(leftOut, 'link')} left out.` : ''}`);
     if (errors.length) await refuse('Not copied', errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\nand ${errors.length - 10} more` : ''));
     if (!taken.length) return;
     const names = taken.map((source) => quoted(source.split(separator).pop()));
@@ -491,9 +498,11 @@
       const rel = dragged;
       const sources = rel === null ? pathsIn(e.dataTransfer) : [];
       markDrop(null);
-      if (rel === null && !sources.length) return;
+      if (rel === null && !e.dataTransfer.types.includes('Files')) return;
       e.preventDefault();
       e.stopPropagation();
+      // A picture out of a browser or a mail: the pointer said that it can go here.
+      if (rel === null && !sources.length) { say('Nothing was copied: this is no file on this computer. Save it first.'); return; }
       stopDrag();
       if (rel === null) copyIn(project, folder, sources);
       else if (canMove(rel, folder)) move(project, rel, folder);

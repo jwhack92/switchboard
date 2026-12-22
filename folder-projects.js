@@ -11,6 +11,7 @@ const { notAhead } = require('./folder-index-state');
 const { deriveProjectPath, firstCwd } = require('./derive-project-path');
 const { belongsToFolder } = require('./encode-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
+const { takeTurns } = require('./jsonl-scan');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 
 /**
@@ -55,6 +56,7 @@ function listFolder(projectsDir, folder) {
 const sharedScan = (count) => ({
   times: new Float64Array(new SharedArrayBuffer(8 * count)), // of each file
   counts: new Int32Array(new SharedArrayBuffer(12)),         // files taken to be looked at, looked at, taken to be read
+  turns: new Int32Array(new SharedArrayBuffer(4)),           // at very long lines: takeTurns in jsonl-scan.js
 });
 
 /**
@@ -62,7 +64,8 @@ const sharedScan = (count) => ({
  * taken by one thread. The time of every file is known before the first one is read, never after:
  * see refreshFolder in session-cache.js.
  */
-function* readShared({ projectsDir, files, times, counts }) {
+function* readShared({ projectsDir, files, times, counts, turns }) {
+  takeTurns(turns);
   const pathOf = (n) => path.join(projectsDir, files[n].folder, files[n].file);
   for (let n; (n = Atomics.add(counts, 0, 1)) < files.length;) {
     try { times[n] = fs.statSync(pathOf(n)).mtimeMs; } catch {}

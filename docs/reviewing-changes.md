@@ -10,6 +10,18 @@
 
 `Ctrl+Shift+L` lists the files you last opened in the session.
 
+## One session: what it left behind
+
+**Work** in the terminal header, or **Work of this session** in the menu of a session and in the quick switcher, opens one page about a session, also about one that has ended.
+
+- The line at the top says whether any of its work is only on this computer: files not committed, commits not pushed, files in no repository. "Pushed" is what the last fetch or push from this computer knew; the page asks no server.
+- Each repository or worktree has its commits, the files the session changed that are not committed yet, and its branches that are not merged. A click on a file opens its diff in the Changes view when the folder is attached to a project, else the Git history.
+- A commit counts as the session's when git answered the session with it, or when you are its author and it was written while the session worked. When another session worked there at the same time, the page says that it may be of that one.
+- Time in which the session waited for you is not in the time it worked.
+- **Copy as text** puts the page on the clipboard as short Markdown, for a stand-up or a handoff.
+
+Files changed by a shell command are only counted, since nothing says whose they are. Whether a pull request is merged is not known.
+
 ## A whole repository: Changes
 
 The Git tab of a project has three views, **Changes**, **History** and **Worktrees**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, unified or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
@@ -20,8 +32,14 @@ The Git tab of a project has three views, **Changes**, **History** and **Worktre
 - Each file names the session that changed it last since its last commit, and how many more did. A click opens the session. This comes from what the sessions reported, so a file changed by a shell command has no session.
 - **By session** groups the list by session, **By folder** shows it as a tree of folders. When you come from the **Changed files** of a session, only its changes are shown.
 - **Stage** and **Unstage**, or `S`, put a file into the index or take it out again; **Stage all** and **Unstage all** do it for the files in the list. A file with a conflict is left to you. While another Git command changes the repository, nothing is done.
+- **Commit**, below the list, commits what is staged. `Ctrl+Enter` in the message does the same. Your hooks and your signing run as in a terminal, and **Stop** ends them. When one refuses, you see what it printed. If the index is not what the list showed, nothing is committed.
+- A message you have not committed stays, also after a restart.
+- **Amend the last commit** is there while no remote branch has that commit.
+- **Discard changes…** is in the menu of a file: a right-click, or `⋯` beside its diff. Select several files with `Ctrl`+click or `Shift`+click. A changed file goes back to what is staged, or else to the last commit; a new file goes to the recycle bin. What a changed file held goes to the recycle bin first. If the bin does not take it, nothing is discarded.
 
-Looking changes nothing in the repository. Staging does, and so do **Add to .gitignore** and saving a file you opened. Switchboard never commits or pushes.
+A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
+
+Looking changes nothing in the repository. Staging, committing and discarding do, and so do **Add to .gitignore** and saving a file you opened. Switchboard never pushes, pulls or fetches.
 
 ## Many folders of one repository: Worktrees
 

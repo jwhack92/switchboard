@@ -21,6 +21,7 @@ const { smallThings } = require('./small-things');
 const { gaps } = require('./gaps');
 const { smallGets: smallGets3 } = require('./small-gets-3');
 const { checkTidySessions } = require('./tidy-sessions');
+const { checkWorkPage } = require('./work-page');
 const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
@@ -34,6 +35,7 @@ const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
+const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -44,6 +46,7 @@ const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
 const { checkWorktrees } = require('./worktrees');
 const { checkMenus } = require('./menus');
+const { checkGitCommit } = require('./git-commit');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -434,7 +437,8 @@ async function runChecks(run, out, results) {
 
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
-    binned: () => outside().filter(({ what }) => what === 'binned').map(({ file }) => path.basename(file)),
+    hold: (on) => { const file = path.join(outsideDir, 'hold'); if (on) fs.writeFileSync(file, ''); else fs.rmSync(file, { force: true }); },
+    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')).map((name) => name.replace(/^\d+-/, '')); } catch { return []; } },
   }));
 
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
@@ -553,7 +557,9 @@ async function runChecks(run, out, results) {
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
 
-  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, page, picture }));
+  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
+  await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
+  await check('the work of a session is on one page, follows it, is copied as text and leads to its diffs', () => checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git: (...args) => String(inHarbor(run, ...args)).trim() }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;
@@ -1021,6 +1027,10 @@ async function runChecks(run, out, results) {
     page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
+  await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
+    page, second, open, picture, session: SESSIONS.dashed,
+  }));
+
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
     await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
@@ -1298,6 +1308,26 @@ async function runChecks(run, out, results) {
     page, hasKeyboard, id: SESSIONS.special.id, row: row(SESSIONS.special), picture,
   }));
 
+  await check('a terminal follows its program over /clear and /resume, without a hook', async () => {
+    const { id } = SESSIONS.read;
+    const inView = (session) => `(${shown(row(session) + '.active')}) && document.getElementById('terminal-header-id').textContent === ${JSON.stringify(session.id)}`;
+    // Out of the data of the list: what does not run may be behind "show all".
+    const title = (session) => `((s) => s?.name || s?.summary)(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${JSON.stringify(session.id)}))`;
+    await open(SESSIONS.read);
+    await page.typeLine('/clear');
+    await page.waitFor('the terminal to have the new id', `activeSessionId !== ${JSON.stringify(id)} && !openSessions.has(${JSON.stringify(id)})`);
+    const next = { id: await page.eval('activeSessionId') };
+    await page.waitFor('its row', `(${inView(next)}) && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await page.waitFor('the cleared one in the list', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)}`);
+    await picture();
+    await talk(page, next.id, 'high tide');
+    await page.typeLine('/resume');
+    await page.waitFor('the first one to have the terminal', `(${inView(SESSIONS.read)}) && !openSessions.has(${JSON.stringify(next.id)})`);
+    await page.waitFor('both with their names', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)} && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await talk(page, id, 'low tide');
+    await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
+  });
+
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
@@ -1360,15 +1390,17 @@ async function runChecks(run, out, results) {
   const early = due - Date.now() < 12000;
   if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
-  await check('a setting changed in one window, and a session set aside, are there after a quit and a new start', async () => {
+  await check('a setting changed in one window, a session set aside and a list of next messages are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
     await second.click('#sv-save-btn', 'Save');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await asideOverQuit(page, SESSIONS.dashed);
+    await nextOverQuit(page, SESSIONS.dashed);
     await quit();
     await start();
     await asideStill(page, SESSIONS.dashed);
+    await nextStill(page, SESSIONS.dashed);
     await page.eval(`window.api.takeSessionBack(${JSON.stringify(SESSIONS.dashed.id)})`);
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');

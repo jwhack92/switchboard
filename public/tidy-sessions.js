@@ -25,6 +25,7 @@
   const SPARE = 6;         // rows built above and below what can be seen
   const READ_AT_ONCE = 24; // sessions for one question to main
   const ARCHIVE_AT_ONCE = 50;
+  const ASK_AT_ONCE = 200;
   const NAMES_SHOWN = 100; // of those that were not done, for each reason
   const DAY = 86400000;
   const NOTE_MS = 12000;
@@ -65,6 +66,17 @@
     // Else its error would come back at once under "Not listed here".
     if (archived) for (const id of done) dismissAlarm(id);
     return { done, left, stopped: ids.length - at };
+  }
+
+  /** How they are now, in groups. Throws when main cannot say. */
+  async function sessionsNow(ids) {
+    const found = [];
+    for (let at = 0; at < ids.length; at += ASK_AT_ONCE) {
+      const answer = await window.api.sessionsNow(ids.slice(at, at + ASK_AT_ONCE));
+      if (answer.error) throw new Error(answer.error);
+      found.push(...answer.sessions);
+    }
+    return found;
   }
 
   /** Undo while the page is closed: the status bar has the button and the answer. */
@@ -235,7 +247,7 @@
     }
 
     function drawFoot() {
-      const { list: chosen, archived, listed, bytes, sizesKnown, marksWait, deleteWaits } = model.choice();
+      const { list: chosen, archived, toDelete, listed, bytes, sizesKnown, marksWait, deleteWaits } = model.choice();
       const text = !chosen.length ? 'Nothing chosen' : `${inWords(chosen.length)} chosen, ${sizeText(bytes)}${sizesKnown ? '' : ' so far'}`;
       const line = [text, note, marksWait && !failed ? 'Waits until all histories are read for links.' : ''].filter(Boolean).join('. ').replace('.. ', '. ');
       if (chosenText.textContent !== line) chosenText.textContent = line;
@@ -245,8 +257,9 @@
       };
       label(archiveBtn, 'Archive', listed, false);
       label(unarchiveBtn, 'Take out of the archive', archived, false);
-      label(deleteBtn, 'Delete for good…', archived, deleteWaits);
-      deleteBtn.title = !archived.length ? 'Only archived sessions can be deleted' : deleteWaits ? 'Waits until their files are read' : '';
+      label(deleteBtn, 'Delete for good…', toDelete, deleteWaits);
+      deleteBtn.title = !archived.length ? 'Only archived sessions can be deleted' : deleteWaits ? (failed ? 'Their files cannot be read' : 'Waits until their files are read')
+        : !toDelete.length ? 'Its transcript is not there any more' : '';
       allBtn.disabled = !!running || !model.shown.length;
       noneBtn.disabled = !!running || !chosen.length;
     }
@@ -276,6 +289,15 @@
       drawRows();
       drawReading();
       drawFoot();
+    }
+
+    /** change() may move rows: the keyboard, and where Shift starts, stay at their sessions. */
+    function keepPlace(change) {
+      const [at, from] = [cursor, anchor].map((i) => model.shown[i]?.id);
+      change();
+      if (model.placeOf(at) !== -1) cursor = model.placeOf(at);
+      cursor = Math.max(0, Math.min(cursor, model.shown.length - 1));
+      anchor = model.placeOf(from) === -1 ? cursor : model.placeOf(from);
     }
 
     function backToTop() {
@@ -315,11 +337,16 @@
     }
 
     list.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); }); // it would select text
+    // By its place: a row that was built anew between press and release is no target of the click.
+    const placeAt = (e) => Math.floor((e.clientY - space.getBoundingClientRect().top) / ROW);
+    let pressed = null; // the session under the button when it went down: the rows can move before it comes up
+    list.addEventListener('mousedown', (e) => { pressed = model.shown[placeAt(e)]?.id ?? null; });
     list.addEventListener('click', (e) => {
-      // By its place: a row that was built anew between press and release is no target of the click.
-      const at = Math.floor((e.clientY - space.getBoundingClientRect().top) / ROW);
+      const at = placeAt(e);
+      const other = pressed !== null && model.shown[at]?.id !== pressed;
+      pressed = null;
       list.focus({ preventScroll: true });
-      if (e.target !== list) choose(at, { range: e.shiftKey });
+      if (e.target !== list && !other) choose(at, { range: e.shiftKey });
     });
 
     function moveTo(i, range) {
@@ -378,8 +405,8 @@
         const got = new Map(answer.sizes.map((one) => [one.id, one]));
         for (const id of ids) readIds.add(id);
         model.addSizes(ids.map((id) => got.get(id) || { id, bytes: null, usedMs: null, points: [] }));
-        // By size the rows find their places at the end: until then they would run away under the pointer.
-        if (model.reading().isDone && model.sort.by === 'size') { const at = model.shown[cursor]?.id; model.refresh(); cursor = anchor = Math.max(0, model.placeOf(at)); }
+        // The rows find their places at the end: until then they would run away under the pointer.
+        if (model.reading().isDone) keepPlace(model.settle);
         draw();
       }
       reading = false;
@@ -407,7 +434,7 @@
       const folders = [...new Set(answer.sessions.map((one) => one.folder).filter(Boolean))];
       const found = await window.api.goneFolders(folders).catch(() => null);
       if (gone || !found?.gone) return;
-      model.setGone(found.gone);
+      keepPlace(() => model.setGone(found.gone));
       draw();
     }
 
@@ -461,7 +488,7 @@
         noteResult(end.text, undo);
         return;
       }
-      model.refresh();
+      keepPlace(model.refresh);
       progress.hidden = true;
       showResult(end.text, end.left, !!undo);
       say('');
@@ -471,11 +498,37 @@
 
     const named = (left) => left.map(({ id, why }) => ({ name: model.get(id)?.name || id, why }));
 
-    function runArchive(archived, ids = null) {
-      const choice = model.choice();
+    let looking = false;
+    /**
+     * The list can be hours old. What was pinned, taken out of the archive, started or deleted
+     * since then loses its choice, and those are the answer; null when nothing can be done now.
+     */
+    async function lookAgain() {
+      if (looking || running) return null;
+      looking = true;
+      try {
+        const before = model.choice().list;
+        const now = await sessionsNow(before.map((one) => one.id));
+        if (gone) return null;
+        keepPlace(() => model.update(before.map((one) => one.id), now));
+        const lost = before.filter((one) => !model.isChosen(one.id));
+        say(lost.length ? `${inWords(lost.length)} left out: changed since the list was read` : '');
+        draw();
+        return lost;
+      } catch (err) {
+        if (!gone) showResult(`Nothing was changed. ${err.message}`, [], !!undo);
+        return null;
+      } finally { looking = false; }
+    }
+
+    async function runArchive(archived, ids = null) {
       const undoing = !!ids;
+      if (!undoing && model.choice().marksWait) return;
+      const lost = archived && !undoing ? await lookAgain() : [];
+      if (!lost || running) return;
+      const choice = model.choice();
       ids ||= (archived ? choice.listed : choice.archived).map((one) => one.id);
-      if (!ids.length || (!undoing && choice.marksWait)) return;
+      if (!ids.length) return;
       undo = null;
       const kind = archived ? 'archive' : 'unarchive';
       run(archived ? 'Archiving' : 'Taking out of the archive', ids.length, async (isStopped, tell) => {
@@ -484,8 +537,10 @@
         // Those in neither list were so already.
         model.setArchived(ids.slice(0, ids.length - stopped).filter((id) => !missed.has(id)), archived);
         if (done.length && !undoing) undo = { ids: done, archived: !archived };
+        if (undoing && stopped) undo = { ids: ids.slice(ids.length - stopped), archived }; // the rest of it
         if (!undoing) model.chooseNone();
-        return { text: resultText(kind, { done: done.length, left: left.length, stopped }), left: named(left) };
+        const all = [...named(left), ...lost.map(({ name }) => ({ name, why: 'It was pinned, labeled, archived, started or deleted since the list was read.' }))];
+        return { text: resultText(kind, { done: done.length, left: all.length, stopped }), left: all };
       });
     }
 
@@ -495,9 +550,10 @@
     }
 
     async function runDelete() {
-      const { archived: list, listed, deleteWaits, marksWait } = model.choice();
-      if (!list.length || deleteWaits || marksWait || running) return;
-      const question = deleteQuestion(list, { notArchived: listed.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
+      if (model.choice().deleteWaits || model.choice().marksWait || !await lookAgain()) return;
+      const { toDelete: list, archived, listed } = model.choice();
+      if (!list.length) return;
+      const question = deleteQuestion(list, { notArchived: listed.length, missing: archived.length - list.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
       if (!await confirmDialog(question, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;
       if (gone || running) return;
       undo = null;
@@ -509,7 +565,12 @@
         for (; at < list.length && !isStopped(); at++) {
           const one = list[at];
           let answer;
-          try { answer = await window.api.deleteSession(one.id, one.usedMs); } catch (err) { answer = { error: err.message }; }
+          try {
+            // One that was marked over the question, or while the others went, was not chosen with that mark.
+            const mark = (await sessionsNow([one.id]))[0]?.marks.find((name) => !one.marks.includes(name));
+            if (mark) model.mark(one.id, mark);
+            answer = mark ? { error: `Since you chose it: ${MARKS[mark][1]}.` } : await window.api.deleteSession(one.id, one.usedMs);
+          } catch (err) { answer = { error: err.message }; }
           if (answer.error) left.push({ name: one.name, why: answer.error });
           else {
             done.push(one);

@@ -16,14 +16,18 @@
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
+//   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
+//           status file. The new conversation begins with the command itself, as by Claude Code 2.1.355
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
 //           "permit" does too and says in the status file that it waits, "plain" ends the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
-//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
-//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
+//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago.
+//           After "turns" each message is a turn: it works for a moment and writes it down;
+//           one with "limit" in it ends at a usage limit. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -31,6 +35,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 /** An answer as Claude Code draws it: inline code in a color and without its backticks, lines broken by itself. */
@@ -63,13 +68,17 @@ if (args[0] === 'agents') {
 }
 const isStats = args.includes('/stats');
 // A fork has both, and is the second one.
-const sessionId = after('--session-id') || after('--resume') || after('attach');
+const startId = after('--session-id') || after('--resume') || after('attach');
+let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+let told = null;  // the id its status file named last
+let since = null; // when it went on to that one
 let note = () => {};
 if (process.env.SMOKE_HEARD && sessionId) {
   note = (data, more) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data, ...more }) + '\n');
@@ -108,6 +117,7 @@ if (isStats) {
       // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
+      if (typed === '/clear' || typed === '/resume') { goOn(typed === '/resume' && startId); typed = ''; continue; }
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
       if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
@@ -127,6 +137,22 @@ if (isStats) {
     }
   };
   process.stdin.on('data', (chunk) => take(String(chunk)));
+}
+
+/** On to another conversation. Without an id it is a new one. */
+function goOn(id) {
+  tellStatus('idle'); // the app knows it by the session it is on
+  const from = sessionId;
+  sessionId = id || randomUUID();
+  setTimeout(() => {
+    tellStatus('idle');
+    if (!id) {
+      transcribe(sessionId, JSON.stringify({ type: 'derived-from', v: 1, sessionId, sessions: ['clear', 'compact'].map((via) => ({ type: 'claude_code_session', id: from, via })) }) + '\n'
+        + lineOf(sessionId, 'user', '<local-command-caveat>The command below was run directly.</local-command-caveat>')
+        + lineOf(sessionId, 'user', '<command-name>/clear</command-name>'));
+    }
+    process.stdout.write(`\r\nnow on ${sessionId}\r\n> `);
+  }, 300);
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */
@@ -199,6 +225,7 @@ function drawBox(done) {
   let shell = false;
   let answer = [];
   let remote = '';
+  let turns = false;
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
@@ -239,6 +266,8 @@ function drawBox(done) {
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
+        if (turns) takeTurn(draft);
+        if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
       }
@@ -247,16 +276,30 @@ function drawBox(done) {
   };
 }
 
-/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
-function remember(text, id = sessionId) {
+const TURN_MS = 1500;
+function takeTurn(text) {
+  tellStatus('busy');
+  setTimeout(() => { remember(text, sessionId, text.includes('limit')); tellStatus('idle'); }, TURN_MS);
+}
+
+function transcribe(id, text) {
   const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()));
   fs.mkdirSync(dir, { recursive: true });
-  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
-  const line = (type, content, more) => JSON.stringify({
-    type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
+  fs.appendFileSync(path.join(dir, `${id}.jsonl`), text);
+}
+
+function lineOf(id, type, content, more, about) {
+  return JSON.stringify({
+    type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more }, ...about,
   }) + '\n';
-  fs.appendFileSync(path.join(dir, `${id}.jsonl`),
-    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+}
+
+/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
+function remember(text, id = sessionId, atLimit = false) {
+  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
+  transcribe(id, lineOf(id, 'user', text)
+    + lineOf(id, 'assistant', [{ type: 'text', text: atLimit ? "You've hit your limit \u00b7 resets 3pm" : `heard: ${text}` }],
+      { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }, atLimit && { isApiErrorMessage: true, error: 'rate_limit' }));
 }
 
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
@@ -275,8 +318,10 @@ function meetLimit() {
 function tellStatus(status, waitingFor, id = sessionId, more = {}) {
   const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
   if (!status) { fs.rmSync(file, { force: true }); return; }
+  if (told && told !== id) since = Date.now();
+  told = id;
   fs.writeFileSync(file, JSON.stringify({
-    pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
-    status, statusUpdatedAt: Date.now(), waitingFor, ...more,
+    pid: process.pid, sessionId: id, cwd: process.cwd(), kind: 'interactive', startedAt,
+    status, statusUpdatedAt: Date.now(), waitingFor, ...(since && { sessionSince: since }), ...more,
   }));
 }
