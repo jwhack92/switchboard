@@ -1,8 +1,8 @@
 'use strict';
 
 // Loaded into the main process before the app (electron -r), by more.js only.
-// Takes the place of the system's notifications and of the count on the
-// taskbar, and notes when the computer is kept awake: a run has nobody to read them, and most Linux runners cannot show
+// Takes the place of the system's notifications, of the recycle bin and of the
+// count on the taskbar, and notes when the computer is kept awake: a run has nobody to read them, and most Linux runners cannot show
 // any. The folder in SMOKE_OUTSIDE gets one line in `log` for each, and a file
 // `click` there is a click on the newest notification, a file `close` one on the
 // close button of the window: the debugging port can only close a page, and the
@@ -32,6 +32,13 @@ Notification.prototype.close = function close() { note('closed', { title: this.t
 const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
+
+// The recycle bin: a folder of the run.
+electron.shell.trashItem = async (file) => {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.renameSync(file, path.join(bin, path.basename(file)));
+};
 
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
