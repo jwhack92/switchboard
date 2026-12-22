@@ -82,7 +82,10 @@
     return lines;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { paceText, hintText, goOnText, linesOf, percent, timeText };
+  /** When who used it is asked for again. 500,000 answers in a week take seconds: at most a thirtieth of the time goes into that. */
+  const againAfter = (tookMs) => Math.max(10000, Math.min(5 * MINUTE, tookMs * 30));
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, hintText, goOnText, linesOf, percent, timeText };
   if (typeof document === 'undefined') return;
 
   const el = makeEl;
@@ -177,7 +180,7 @@
     let range = 'five';
     let showAll = false;
     let gone = false, stale = false, timer = 0;
-    let asks = 0, loads = 0;
+    let asks = 0, loads = 0, tookMs = 0;
 
     async function load() {
       if (document.hidden) { stale = true; return; }
@@ -196,7 +199,9 @@
     async function loadUsed() {
       if (document.hidden) { stale = true; return; }
       const mine = ++asks;
+      const began = performance.now();
       const next = await window.api.planUseSessions(range).catch((err) => ({ error: err.message }));
+      tookMs = performance.now() - began;
       if (gone || mine !== asks) return;
       answer = { range, ...next };
       drawUsed();
@@ -432,7 +437,7 @@
       /** The sessions go on using tokens: a new answer now and then, not with each line. */
       tokensChanged() {
         if (timer) return;
-        timer = setTimeout(() => { timer = 0; loadUsed(); }, 10000);
+        timer = setTimeout(() => { timer = 0; loadUsed(); }, againAfter(tookMs));
       },
     };
   }

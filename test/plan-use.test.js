@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPlanUse, AFTER_MS } = require('../plan-use');
-const { paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
+const { againAfter, paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;
@@ -415,6 +415,10 @@ test('the words of the page', () => {
   assert.match(hintText({ kind: 'agents', agents: 12, model: 'Opus 5.5', share: 0.2 }, '').text, /^12 agents .* Opus 5\.5/);
   assert.match(goOnText([], 'continue', T0), /^Tick/);
   assert.match(goOnText([{ dueMs: T0 + MIN }, { dueMs: T0 + HOUR }], 'continue', T0), /^2 sessions get “continue” from /);
+});
+
+test('a long query is asked for less often', () => {
+  assert.deepEqual([0, 80, 2300, 60000].map(againAfter), [10000, 10000, 69000, 5 * MIN]);
 });
 
 test('the line breaks where the limit began anew and where readings are missing', () => {
