@@ -107,6 +107,11 @@ function childOptions(cwd, timeout, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
   };
 }
 
+// Without it git for Windows fails on a file or an object past 260 characters,
+// also below a folder that is much shorter. Not for "worktree": it would make a
+// checkout that the user's own git cannot read.
+const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 /**
  * execFile, with the child's stdin closed. execFile passes no stdio option
  * through to spawn, so the child always gets a stdin pipe this side never
@@ -114,7 +119,8 @@ function childOptions(cwd, timeout, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
  * it. Ending it hands git EOF instead. See FORK NOTE 2.
  */
 function spawnGit(args, cwd, timeout, done, options) {
-  const child = execFile('git', args, childOptions(cwd, timeout, options), done);
+  const argv = args[0] === 'worktree' ? args : [...LONG_PATHS, ...args];
+  const child = execFile('git', argv, childOptions(cwd, timeout, options), done);
   if (child.stdin) {
     child.stdin.on('error', () => {}); // a child that exits first is not an error here
     child.stdin.end();
