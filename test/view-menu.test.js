@@ -88,3 +88,13 @@ test('the folder list with one kind of folder has no line around it, and an empt
   const [none] = V.folderItems([], NOW, () => {});
   assert.equal(none.disabled, true);
 });
+
+test('a click on the menus while the page still loads does nothing: what they show comes with app.js', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const buttons = {}, listeners = {};
+  const document = { getElementById: (id) => (buttons[id] ||= { classList: { toggle() {} } }), addEventListener: (type, run) => { listeners[type] = run; } };
+  load(cut('public/view-menu.js', '(function () {'), { file: 'public/view-menu.js', globals: { window: {}, document, AppKeys: { onChange() {}, inBrackets: () => '', label: () => '' } } });
+  for (const id of ['view-menu-btn', 'new-tmp-btn', 'new-menu-btn']) buttons[id].onclick?.({ detail: 1 });
+  listeners.DOMContentLoaded();
+  for (const id of ['view-menu-btn', 'new-tmp-btn', 'new-menu-btn']) assert.equal(typeof buttons[id].onclick, 'function', id);
+});

@@ -125,6 +125,9 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
+    // The rule of the rows (session-state.js), as far as a list needs it. agents: go on after the turn. failed: in error.
+    agents: new Set(), failed: new Set(),
+    stateForId: (id) => ({ state: ctx.failed.has(id) ? 'error' : ctx.aside.has(id) ? 'aside' : ctx.needsYou.has(id) ? 'attention' : ctx.sessionBusyState.get(id) || ctx.agents.has(id) ? 'running' : ctx.responseReadySessions.has(id) ? 'ready' : '' }),
     activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
@@ -209,6 +212,13 @@ test('a session marked unread by hand while it works is shown as working', () =>
   h.sessionBusyState.set('busy', true); h.responseReadySessions.add('busy');
   h.press('KeyP');
   assert.deepEqual(h.states(), ['Working']);
+});
+
+test('the list says what the row says: working while agents go on, and not "set aside" of one that has failed since', () => {
+  const h = harness([session('agents'), session('failed')], { running: ['agents', 'failed'] });
+  h.responseReadySessions.add('agents'); h.agents.add('agents');
+  h.aside.add('failed'); h.failed.add('failed');
+  assert.deepEqual([h.quickSwitchStatus('agents'), h.quickSwitchStatus('failed')], ['working', '']);
 });
 
 test('a key-up or a held key does nothing, and is still kept from the shell; a second press closes', () => {

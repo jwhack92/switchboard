@@ -407,6 +407,7 @@ const sessionSignals = createSessionSignals({
     of: (id) => sessionAside?.of(id) ?? null,
     ids: () => sessionAside?.ids() ?? [],
     news: (id, kind) => !!sessionAside?.news(id, kind),
+    began: (id) => sessionAside?.began(id),
   },
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
@@ -514,7 +515,7 @@ workflowScanner = createWorkflowScanner({
 workflowScanner.start();
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
 sessionWork = require('./session-work').createSessionWork({
-  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
+  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.noteWork(key),
 });
 
 // "Message all sessions" (message-all.js). It types through the same gate as the keyboard.
@@ -547,6 +548,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown();
 // --- "Since you were away": what each session did since the user last looked at it ---
 whileAway = require('./while-away').createWhileAway({
   activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
   readAway: (id, since) => sessionFiles.away(id, since),
 });
 whileAway.registerIpc(ipcMain);
@@ -3661,9 +3663,10 @@ let scheduleTickerStop = null;
 // interactive session sits at its prompt until someone closes it, and a
 // schedule must not be blocked forever by its own last run having a terminal
 // left open. `_cliBusy` is maintained by the OSC 0 / OSC 9;4 handlers above.
+// Agents that go on after its turn are its work too.
 function isSessionBusy(sessionId) {
   const session = activeSessions.get(sessionId);
-  return !!session && !session.exited && !!session._cliBusy;
+  return !!session && !session.exited && (!!session._cliBusy || sessionWork?.workOf(sessionId, session)?.agents > 0);
 }
 
 /**

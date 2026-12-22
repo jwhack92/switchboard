@@ -81,7 +81,7 @@ const currentId = (session, key) => session.realSessionId || key;
 
 /**
  * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
- * aside: session-aside.js. of(id), ids(), and news(id, kind), true when that brings the session back.
+ * aside: session-aside.js. of(id), ids(), began(id), and news(id, kind), true when that brings the session back.
  */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
@@ -90,7 +90,7 @@ function createSessionSignals({
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
-  aside = { of: () => null, ids: () => [], news: () => false },
+  aside = { of: () => null, ids: () => [], news: () => false, began() {} },
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -219,6 +219,7 @@ function createSessionSignals({
 
   function noteSpawn(sessionId) {
     const dropped = dropExit(sessionId);
+    aside.began(sessionId);
     changed(sessionId);
     for (const id of dropped) if (id !== sessionId) changed(id);
   }
@@ -262,7 +263,22 @@ function createSessionSignals({
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
-    if (!sig.busy) aside.news(sessionId, 'finished');
+    sig.ended = !sig.busy;
+    tellFinished(session, sessionId);
+    changed(sessionId);
+  }
+
+  /** Its turn has ended, and nothing it started goes on: only then has it finished. */
+  function tellFinished(session, sessionId) {
+    if (!session.sig?.ended || workOf(sessionId, session)?.agents > 0) return;
+    session.sig.ended = false;
+    aside.news(sessionId, 'finished');
+  }
+
+  /** Its agents or shells are others now (session-work.js). */
+  function noteWork(sessionId) {
+    const session = activeSessions.get(sessionId);
+    if (session) tellFinished(session, sessionId);
     changed(sessionId);
   }
 
@@ -374,7 +390,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, changed, entry, snapshot,
   };
 }

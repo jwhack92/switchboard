@@ -155,8 +155,8 @@ function assertOnlyKnownChannels(h) {
   for (const e of h.events) assert.ok(e.channel === 'cli-busy-state' || e.channel === 'terminal-notification', e.channel);
 }
 
-function bootBusy(entries) {
-  const ctx = load(BUSY_BLOCK, { file: 'main.js', globals: { activeSessions: new Map(entries) } });
+function bootBusy(entries, agents = {}) {
+  const ctx = load(BUSY_BLOCK, { file: 'main.js', globals: { activeSessions: new Map(entries), sessionWork: { workOf: (id) => (agents[id] ? { agents: agents[id] } : null) } } });
   assert.equal(typeof ctx.isSessionBusy, 'function');
   return ctx.isSessionBusy;
 }
@@ -740,7 +740,9 @@ test('main osc busy (pin): isSessionBusy is true only for a live session with th
       // And the other way round: neither of those makes an idle session count as working.
       ['idle-not-shown', sessionRecord({ _cliBusy: false, rendererAttached: false })],
       ['idle-plain-terminal', sessionRecord({ isPlainTerminal: true })],
-    ]);
+      ['agents-go-on', sessionRecord({ _cliBusy: false })],
+    ], { 'agents-go-on': 1 });
+    assert.equal(isSessionBusy('agents-go-on'), true, 'the next time of its schedule must not start a second run beside them');
     assert.equal(isSessionBusy('busy-stop-requested'), true, 'still working until it has ended');
     assert.equal(isSessionBusy('idle-stop-requested'), false);
     assert.equal(isSessionBusy('busy-not-shown'), true, 'a window showing it is not the question');

@@ -31,6 +31,8 @@ async function checkAgents({ run, page, second, picture, session, there }) {
     toolUseResult: { isAsync: true, status: 'async_launched', agentId: AGENT, description: 'Look up <b>the tide</b>' } });
   for (const where of [page, second]) await where.waitFor('the row to say that an agent works', rowSays('running', '1 agent'));
 
+  for (const where of [page, second]) await where.waitFor('the switcher to say the same', `quickSwitchStatus(${JSON.stringify(session.id)}) === 'working'`);
+
   await pointAt(`${row(session)} .session-summary`);
   await page.waitFor('the agent in the card', `(${line('Agents')}).startsWith('Look up <b>the tide</b> · running for ')`);
   await page.waitFor('the branch in the card', `/^(main|master)$/.test(${line('Branch')})`);

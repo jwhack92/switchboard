@@ -211,18 +211,26 @@ function isUserLookingAt(sessionId) {
 // itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
 // is held back that long and dropped when it was not true.
 const FINISHED_HOLD_MS = 7000;
-const finishedAlerts = new Map(); // sessionId → { timer, aloud }
+// Its agents can go on after the turn. It has finished when they have: they are
+// asked about when the time is over, and at each change after that.
+const finishedAlerts = new Map(); // sessionId → { timer, aloud, waits }
+const agentsGoOn = (sessionId) => stateForId(sessionId).agents > 0;
 
 /** aloud: false when the voice reads the reply itself, and only the notification is wanted. */
 function announceFinishedSoon(sessionId, aloud = true) {
   dropFinishedAlert(sessionId);
   const timer = setTimeout(() => {
+    if (agentsGoOn(sessionId)) { finishedAlerts.get(sessionId).waits = true; return; }
     finishedAlerts.delete(sessionId);
     if (aloud && window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
     window.sessionAlerts?.finished(sessionId);
   }, FINISHED_HOLD_MS);
-  finishedAlerts.set(sessionId, { timer, aloud });
+  finishedAlerts.set(sessionId, { timer, aloud, waits: false });
 }
+window.api.onSessionSignals((sessionId) => {
+  const held = finishedAlerts.get(sessionId);
+  if (held?.waits && !agentsGoOn(sessionId)) announceFinishedSoon(sessionId, held.aloud);
+});
 
 /** Returns what was held back, if anything. */
 function dropFinishedAlert(sessionId) {
