@@ -19,6 +19,7 @@ It holds for sessions started after you turned it on. One that was running befor
 - **They work and cost while nobody looks.** A session that works goes on using your plan. One that asks waits, and no notification comes while Switchboard is closed.
 - **Tasks end** with Switchboard, and text that is not saved is lost, as before. The question still names both.
 - **A schedule starts nothing** while Switchboard is closed. A run that has already started goes on.
+- **A session that finished its work meanwhile** still runs and waits for you. **Since you were away** lists it as finished ([what needs you](what-needs-you.md)). In a window that has it on screen its row shows no mark, like any idle session.
 - **A session that ended meanwhile** is named in the status bar at the next start. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once a window has the output, at a start more than a week later without showing it, and when you turn the setting off.
 - **A session you stopped that does not end** is ended by force 20 seconds after Switchboard has closed.
 - **Turning the setting off** does not stop anything at once. Sessions that were kept end at the next quit.
