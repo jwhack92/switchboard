@@ -927,12 +927,15 @@ function renderProjectList() {
     if (projectsUi.doneOpen) for (const project of done) list.appendChild(buildProjectRow(project));
   }
 
+  // A row that goes into a group or out of one loses the keyboard on the way, and a dissolved group takes it along.
+  const giveBack = rememberFocus(projectsContent);
   FolderGroupsView.seat('projects', projectsContent, list, '.proj-row');
   morphdom(projectsContent, list, {
     childrenOnly: true,
     getNodeKey(node) { return node.id || undefined; },
   });
   bindProjectList();
+  giveBack();
   // Every project, not the search's subset: a wake outside the filter still changes the shelf count.
   const all = tree?.projects || [];
   projectsUi.snoozedKey = projectSnoozedKey(all);

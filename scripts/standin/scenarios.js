@@ -208,6 +208,8 @@
     }
     ${say("wrong.join('; ') || 'ok'")}
   })()`;
+  const FOCUS = (id) => `document.getElementById('${id}').focus({ focusVisible: true });`;
+  const FOCUSED = say('document.activeElement.id');
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
   const CLOSED = GROUPS + '.closed';
@@ -790,6 +792,9 @@
         ].map(([step, equals]) => ({ ...text('#said', equals), before: [step, { action: 'wait', ms: 300 }, { action: 'inject', code: ORDER }] })),
         // The keyboard goes with it.
         { ...text('#said', 'fgh-list-shop'), before: [{ action: 'inject', code: PRESS('fgh-list-shop', 'ArrowDown') }, { action: 'wait', ms: 300 }, { action: 'inject', code: say('document.activeElement.id') }] },
+        // In the Projects tab it stays with what moved, and after dissolving goes to what stands there now.
+        ...[['proj-p2', `void FolderGroups.put(['${DIRS[6]}'], { id: 'shop' });`, 'proj-p2'], ['fgh-projects-shop', "void FolderGroups.dissolve('shop');", 'proj-p1']]
+          .map(([id, then, equals]) => ({ ...text('#said', equals), before: [{ action: 'inject', code: `document.querySelector('[data-tab=projects]').click(); ${FOCUS(id)} ${then}` }, { action: 'wait', ms: 300 }, { action: 'inject', code: FOCUSED }] })),
         // One folder on another asks for the name of their group, and without one nothing happens.
         ...[['', 'h3', 'Group apps/mobile-client and release-bot'],
           ["document.querySelector('.ws-prompt input').value = 'Phones'; document.querySelector('.ws-prompt .add-project-add-btn').click();", '#sidebar-content .folder-group-name', 'Phones'],
