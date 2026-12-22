@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const net = require('net');
+const { once } = require('events');
 const { readTextFile } = require('./text-file');
 const folderAccess = require('./folder-access');
 
@@ -24,18 +24,6 @@ const servers = new Map();
 
 function ensureIdeDir() {
   fs.mkdirSync(IDE_DIR, { recursive: true });
-}
-
-/** Get a random free port from the OS. */
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
 }
 
 /** Build the JSON-RPC 2.0 response envelope. */
@@ -351,17 +339,20 @@ async function handleGetDiagnostics(entry, rpcId) {
 async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   ensureIdeDir();
 
-  const port = await findFreePort();
   const authToken = crypto.randomUUID();
 
   const wss = new WebSocketServer({
-    port,
+    port: 0, // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
     host: '127.0.0.1',
     handleProtocols: (protocols) => {
       if (protocols.has('mcp')) return 'mcp';
       return false;
     },
   });
+
+  // Only a port that is ours has a file of ours: another Switchboard writes into the same folder.
+  await once(wss, 'listening');
+  const { port } = wss.address();
 
   const lockFilePath = path.join(IDE_DIR, `${port}.lock`);
   const lockData = JSON.stringify({
