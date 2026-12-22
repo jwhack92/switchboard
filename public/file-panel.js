@@ -353,7 +353,7 @@ function navigate(direction) {
   markShown();
   if (!state.tabs[direction]()) return;
   renderPanel();
-  if (focused && state.tabs.active?.type === 'folder') folderList.focus();
+  if (focused && state.tabs.active?.type === 'folder') focusFolder(state);
   // The element that had the focus may be gone; the panel keeps it.
   else if (focused && !filePanelEl.contains(document.activeElement)) filePanelEl.focus();
 }
@@ -909,7 +909,7 @@ function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
   state.tabs.openFolder({ root: projectPath, path: relativePath });
   if (currentPanelSessionId === sessionId) {
     renderPanel();
-    if (focus) folderList.focus();
+    if (focus) focusFolder(state);
   }
   loadRoots(sessionId);
 }
@@ -945,6 +945,12 @@ function focusPanel() {
   if (shownTab && fpViewerPanel.editorView && !fpViewerPanel.previewMode) fpViewerPanel.editorView.focus();
   else if (shownTab && fpViewerPanel.previewMode) fpViewerPanel.previewEl.focus();
   else filePanelEl.focus();
+}
+
+/** What a search has found lies over the list, which can take no keys then. */
+function focusFolder(state) {
+  if (state.finder?.active) state.finder.focus();
+  else folderList.focus();
 }
 
 function focusTerminal() {
@@ -1334,7 +1340,7 @@ function handleFilesButton() {
   } else if (!tabs.visible && tabs.active) {
     tabs.show();
     renderPanel();
-    if (tabs.active.type === 'folder') folderList.focus();
+    if (tabs.active.type === 'folder') focusFolder(filePanelState.get(currentPanelSessionId));
   } else {
     const folder = tabs.tabs.find(tab => tab.type === 'folder');
     openFileBrowser(currentPanelSessionId, folder?.path || '', { root: folder?.root, focus: true });

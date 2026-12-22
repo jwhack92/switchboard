@@ -1120,6 +1120,17 @@ test('a line that was found opens with the match marked, and the list and the ke
   assert.equal(page.shown('file-panel-viewer'), true);
 });
 
+test('a folder shown while a search covers its list gives the keyboard to the field of the search', async () => {
+  const page = await searched();
+  page.focused = null;
+  page.context.openFileBrowser('A', 'src', { focus: true });
+  assert.equal(page.focused, page.field);
+  page.filesButton();
+  page.focused = null;
+  page.filesButton();
+  assert.equal(page.focused, page.field, 'and with the Files button');
+});
+
 test('a line in a page or a picture opens as source, a name as the page', async () => {
   const page = await searched();
   const asked = [];
