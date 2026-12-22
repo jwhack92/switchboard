@@ -23,6 +23,7 @@ const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
+const { checkOneThread } = require('./one-thread');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -916,6 +917,12 @@ async function runChecks(run, out, results) {
   await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
     run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
   }));
+
+  await check('work that went on in new sessions is one row, with its parts in the card, the search and the history', async () => {
+    await checkOneThread({ run, page, second, picture, project: { path: run.harbor } });
+    await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
+    await hasKeyboard(page, SESSIONS.main.id);
+  });
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
