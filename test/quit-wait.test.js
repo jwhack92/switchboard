@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { holdQuitForTerminals, QUIT_WAIT_MS, CREATE_WAIT_MS } = require('../quit-wait');
+const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, CREATE_WAIT_MS } = require('../quit-wait');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -23,6 +23,7 @@ function setUp({ live = 0 } = {}) {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
       endStarting: () => s.steps.push('endStarting'),
+      endLeft: () => { s.endedLeftAt = [...(s.endedLeftAt || []), s.time]; },
       whenAllEnded: (ms) => new Promise((resolve, reject) => { s.answer = (all) => { if (!all) s.time += ms; resolve(all); }; s.fail = reject; }),
     },
   });
@@ -72,6 +73,19 @@ test('a program that does not end, or a wait that fails: the quit goes on all th
     assert.equal(s.log.length, 1);
     assert.match(s.log[0], line);
   }
+});
+
+test('what is left after its time is ended, once, and the wait goes on for its end', async () => {
+  const s = setUp({ live: 2 });
+  s.willQuit();
+  await s.pass(END_LEFT_MS - 1);
+  assert.deepEqual([s.endedLeftAt, s.quits], [[END_LEFT_MS], 0]);
+  await s.pass(END_LEFT_MS + 2000);
+  assert.equal(s.endedLeftAt.length, 1);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
+  assert.match(s.log[0], /^info .*2 terminals ended in 8000 ms/);
 });
 
 test('a program Windows is still creating keeps the quit back, up to a limit of its own', async () => {

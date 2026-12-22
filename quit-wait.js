@@ -11,8 +11,15 @@
 // handler after this one closes, are still open for what an ending terminal
 // writes.
 
-/** A program that ignores the close is ended after 5 s. */
 const QUIT_WAIT_MS = 10000;
+/**
+ * Every console is closed at once. Windows ends a program that does not react
+ * after 5 s, and tells the next one in the same console only then: that one is
+ * claude when a program it started is the deaf one, and it needs about 0.4 s. It
+ * also closes no more than about 16 consoles at a time. What is left after this
+ * time is ended by its pid.
+ */
+const END_LEFT_MS = 6000;
 /**
  * While Windows is still creating a program the wait goes on, up to this. An
  * exit in the middle of that call crashed, or left the process there for good,
@@ -25,7 +32,8 @@ const STEP_MS = 1000;
  * holdQuitForTerminals({ app, launches, log })
  *   app        Electron's; its 'will-quit' is listened to here, so this comes
  *              before any handler that asks holding()
- *   launches   pty-spawn.js: liveCount, creatingCount, endStarting, whenAllEnded
+ *   launches   pty-spawn.js: liveCount, creatingCount, endStarting, endLeft,
+ *              whenAllEnded
  *   holding()  the quit is held back now: a will-quit handler does nothing
  *   begun()    the wait has begun, and may be over: every step of before-quit
  *              has been done, so another app.quit() does none again
@@ -39,11 +47,16 @@ function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
 
   async function allEnded(started) {
     let until = started + QUIT_WAIT_MS;
+    let endedLeft = false;
     for (;;) {
       if (await launches.whenAllEnded(STEP_MS)) return true;
       const at = now();
       // One that has just been created is ended at once, and that takes a moment too.
       if (launches.creatingCount() && at - started < CREATE_WAIT_MS) until = Math.max(until, at + QUIT_WAIT_MS / 2);
+      if (at - started >= END_LEFT_MS && !endedLeft) {
+        endedLeft = true;
+        launches.endLeft();
+      }
       if (at >= until) return false;
     }
   }
@@ -76,4 +89,4 @@ function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
   return { holding: () => state === 'holding', begun: () => state !== 'none', startAgain };
 }
 
-module.exports = { holdQuitForTerminals, QUIT_WAIT_MS, CREATE_WAIT_MS };
+module.exports = { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, CREATE_WAIT_MS };

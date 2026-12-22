@@ -152,6 +152,73 @@ test('pty-spawn: a start that fails after a Stop does not close the console a se
   assert.equal(term._agent._outSocket.destroyed, true);
 });
 
+/** A pool as pty-natives.js makes it, with copies that only take notes. */
+function copies() {
+  const p = { given: [], did: [], made: 0 };
+  p.take = () => {
+    const name = 'copy' + (++p.made);
+    const note = (what) => (...args) => { p.did.push([name, what, ...args]); return { pid: 700 }; };
+    return { file: name, native: { startProcess: note('startProcess'), connect: note('connect'), kill: note('kill'), resize: note('resize'), clear: note('clear') } };
+  };
+  p.give = (copy) => p.given.push(copy.file);
+  return p;
+}
+
+test('pty-spawn: a terminal with its own copy of the native part is started with it, closed once on a thread, and gives it back when all is over', () => {
+  const pool = copies();
+  const s = setUp({ pool });
+  const { startProcess } = s.native;
+  const term = s.spawner.spawn('a', '');
+  assert.equal(s.native.startProcess, startProcess);
+  const [connecting] = s.workers;
+  assert.equal(connecting.posted[0].file, 'copy1');
+  connecting.answer({ id: 1, type: 'connected', pid: 8 });
+  const agent = term._agent;
+  const reader = agent._conoutSocketWorker;
+  agent._ptyNative.resize(1, 80, 25, false);
+  // As node-pty's agent does it.
+  const kill = () => { agent._ptyNative.kill(1, false); reader.dispose(); };
+  kill();
+  kill();
+  agent._ptyNative.resize(1, 90, 25, false);
+  assert.deepEqual(pool.did, [['copy1', 'resize', 1, 80, 25, false]], 'nothing touches a console that is being closed');
+  assert.equal(s.workers.length, 2);
+  const closing = s.workers[1];
+  assert.equal(path.basename(closing.file), 'pty-close.js');
+  assert.equal(reader._isDisposed, false, 'the output is read until the close is over');
+  connecting.answer({ id: 1, type: 'exit', exitCode: 3 });
+  assert.deepEqual([s.calls.exits, s.spawner.liveCount(), pool.given], [[[1, 3]], 1, []]);
+  closing.given.workerData.claim[0] = 1; // the thread has made the call
+  closing.emit('exit', 0);
+  assert.deepEqual([reader._isDisposed, s.spawner.liveCount(), pool.given], [true, 0, ['copy1']]);
+  assert.equal(pool.did.length, 1);
+  assert.deepEqual(s.calls.kill, []);
+});
+
+test('pty-spawn: a terminal whose program ended by itself is not closed any more: its copy may belong to another one', () => {
+  const pool = copies();
+  const s = setUp({ pool });
+  const term = s.spawner.spawn('a', '');
+  s.workers[0].answer({ id: 1, type: 'connected', pid: 8 });
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+  assert.deepEqual(pool.given, ['copy1']);
+  term._agent._ptyNative.kill(1, false);
+  assert.equal(s.workers.length, 1);
+});
+
+test('pty-spawn: endLeft ends by pid what still runs, not one that has ended and is being closed', () => {
+  const killed = [];
+  const s = setUp({ pool: copies(), processKill: (pid) => killed.push(pid) });
+  const terms = [s.spawner.spawn('a', ''), s.spawner.spawn('b', ''), s.spawner.spawn('c', '')];
+  s.workers[0].answer({ id: 1, type: 'connected', pid: 11 });
+  s.workers[1].answer({ id: 2, type: 'connected', pid: 12 });
+  terms[0]._agent._ptyNative.kill(1, false);
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+  s.spawner.endLeft();
+  assert.deepEqual(killed, [12]);
+  assert.match(s.log.at(-1), /^warn \[quit\] pid 12 /);
+});
+
 for (const [name, breakIt] of [
   ['a worker that cannot load', (worker) => { worker.emit('error', new Error('no such module')); worker.emit('exit', 1); }],
   ['a worker with its own copy of the native part', (worker) => worker.answer({ id: 1, type: 'failed', message: 'Invalid pty handle' })],
