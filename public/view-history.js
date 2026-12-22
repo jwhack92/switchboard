@@ -21,7 +21,7 @@
 //   quick-switcher.js: showTerminalArea, closeCoveringViews, showQuickSwitchNote, ignoreHeldKey
 //   history-page.js: historyKeyPlace, historyIsCovered
 //   grid-view.js, plans-memory-view.js, projects-view.js, task-runner.js,
-//   jsonl-viewer.js, settings-panel.js, dialogs.js: the function that opens each view
+//   jsonl-viewer.js, agents-page.js, settings-panel.js, dialogs.js: the function that opens each view
 
 const VIEW_HISTORY_MAX = 50;
 /** A view on screen for less than this was only passed through. */
@@ -126,6 +126,7 @@ function viewOnScreen() {
     const { scope, projectPath } = window._settingsOf || { scope: 'global' };
     return { kind: 'settings', id: scope === 'project' ? projectPath : '', scope, projectPath };
   }
+  if (isViewShown(jsonlViewer) && window.AgentsPage?.isOpen()) return { kind: 'agents', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(jsonlViewer)) return historySessionId && { kind: 'messages', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(planViewer)) return { kind: 'plan', id: currentPlanFilename };
   if (isViewShown(memoryViewer)) return { kind: 'memory', id: currentMemoryFilePath };
@@ -145,6 +146,7 @@ function canShowView(view) {
   switch (view.kind) {
     case 'session': return openSessions.has(view.id) && !isOwnedElsewhere(view.id);
     case 'grid': return view.id === null || (openSessions.has(view.id) && !isOwnedElsewhere(view.id));
+    case 'agents':
     case 'messages': return sessionMap.has(view.id);
     case 'plan': return !!planOf(view);
     case 'memory': return !!memoryOf(view);
@@ -192,10 +194,11 @@ async function showPastView(view) {
     case 'task':
       showTerminalArea(null);
       return showTaskLog(view.projectPath, view.label);
+    case 'agents':
     case 'messages':
       if (activeTab === 'projects') hideProjectChrome();
       else clickTab('sessions');
-      return showJsonlViewer(sessionMap.get(view.id));
+      return view.kind === 'agents' ? window.AgentsPage.open(view.id) : showJsonlViewer(sessionMap.get(view.id));
     case 'plan':
       clickTab('plans');
       return currentPlanFilename === view.id ? uncoverPage(planViewer) : openPlan(planOf(view));

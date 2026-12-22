@@ -765,6 +765,19 @@ async function showJsonlViewer(session, at = null) {
     window.api.listSessionAgents(session.sessionId).catch(() => []),
   ]);
   if (mine !== historyRequest || historyScreen() !== before) return;
+  window.AgentsPage?.leave();
+  enterHistory(session, agents);
+  jsonlViewerTitle.textContent = session.name || session.aiTitle || session.summary || session.sessionId;
+  jsonlViewerSessionId.textContent = session.sessionId;
+  writeHistory(result, agents, read);
+  // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
+  if (at && historyPage) historyFind.openAt(at);
+  else HistoryLeft.goBack(session.sessionId);
+  if (!at) jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
+}
+
+/** The view comes on screen for this session, with nothing in it yet. Also for the Agents page (agents-page.js). */
+function enterHistory(session, agents) {
   hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
@@ -778,14 +791,6 @@ async function showJsonlViewer(session, at = null) {
   HistoryLeft.reset();
   historyAgents.start(session.sessionId, agents);
   historySessionId = session.sessionId;
-  const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
-  jsonlViewerTitle.textContent = displayName;
-  jsonlViewerSessionId.textContent = session.sessionId;
-  writeHistory(result, agents, read);
-  // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
-  if (at && historyPage) historyFind.openAt(at);
-  else HistoryLeft.goBack(session.sessionId);
-  if (!at) jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
