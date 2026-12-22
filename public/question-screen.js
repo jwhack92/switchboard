@@ -89,7 +89,8 @@
    * read: { rows, beyond, cursorY, cursorX, cols }, the screen without its scrollback.
    *   beyond   what each row still holds behind the right edge, where nobody sees it
    * → { text, more, choices, rest, key }
-   *   text     what is asked, or the end of the screen when no box is made out
+   *   text     what is asked, or the end of the screen when no box is made out.
+   *            "…" is its first line when something above it is left out
    *   more     how many lines of it are left out
    *   choices  [{ n, label }], or null when they are not certain
    *   rest     there are more choices, which want text
@@ -182,6 +183,7 @@
     const { cursorY, cursorX } = read;
     const { rows, end, cols, isEdge } = partsOf(read);
 
+    const hint = hintAt(rows, end);
     let first = end - 1;
     while (first >= 0 && !FIRST.test(rows[first])) first--;
     let top = first - 1;
@@ -193,19 +195,20 @@
     const isCut = (row, y) => y > top && y < end && !!beyond[y]?.trim() && !isEdge(row) && !DASHES.test(row);
 
     /** No buttons: the start of a box that is made out, or the end of the screen. */
-    const unsure = () => {
+    const unsure = ({ topUnknown = false } = {}) => {
       const told = rows.map((row, y) => (isCut(row, y) ? `${row}…` : row));
       const all = top >= 0 && first > top ? told.slice(top + 1, end) : told.slice(0, end).filter((row) => !isEdge(row));
       const fromTop = top >= 0 && first > top;
       const kept = some(all, MAX_LINES, !fromTop);
       const count = (list) => list.filter(Boolean).length;
-      return { text: count(kept) ? tidy(kept) : '', more: fromTop ? count(all) - count(kept) : 0, choices: null, rest: false, key: null };
+      // What stood above it is not told of by `more`, which counts what comes after.
+      const lead = topUnknown || (!fromTop && (first >= 0 || kept.length < all.length || (hint >= 0 && !rows.slice(0, hint).some(isEdge)))) ? '…\n' : '';
+      return { text: count(kept) ? lead + tidy(kept) : '', more: fromTop ? count(all) - count(kept) : 0, choices: null, rest: false, key: null };
     };
     if (first < 0 || top < 0) return unsure(); // the box, or its beginning, is not on the screen
     if (rows.some(isCut)) return unsure();
 
     // From the bottom: the hints, an empty row, the choices.
-    const hint = hintAt(rows, end);
     if (hint <= first) return unsure();
     let last = hint - 1;
     while (!rows[last]) last--;
@@ -214,7 +217,7 @@
     const lines = about.filter((row) => row && !DASHES.test(row));
     // Older versions draw the text of a question from the left edge on. A line in
     // it looks like the first one of the box then, and hides what stands above it.
-    if (lines.some((row) => row[0] !== ' ') && rows.slice(0, top).some(isEdge)) return unsure();
+    if (lines.some((row) => row[0] !== ' ') && rows.slice(0, top).some(isEdge)) return unsure({ topUnknown: true });
     if (!lines.length || lines.length > MAX_LINES) return unsure();
     // A second box in it, or a part that Claude Code does not show.
     if (lines.some((row) => row.includes(POINTER) || /esc to cancel/i.test(row) || HIDDEN_PART.test(row))) return unsure();

@@ -330,7 +330,17 @@ test('a terminal made narrower, and the box not drawn again: a command that is c
 
 test('the text of a question cannot bring the first line of the box: what stands above it would be left out', () => {
   const read = (text) => screen([...TALK, EDGE, ' ☐ Color', '', ...text, '', '❯ 1. Red', '  2. Blue', '', 'Enter to select · Esc to cancel']);
-  unsure(read(['Delete the harbor?', EDGE, 'Which color does the gate get?']));
+  assert.match(unsure(read(['Delete the harbor?', EDGE, 'Which color does the gate get?'])).text, /^…\nWhich color/);
   unsure(read(['Delete the harbor?', 'Esc to cancel', EDGE, 'Which color does the gate get?']));
   assert.equal(readQuestion(read(['Which color does the gate get?'])).choices.length, 2);
+});
+
+test('a question whose beginning is not shown says so', () => {
+  const rows = bash({ command: Array.from({ length: 5 }, (_, i) => `echo ${i + 1}`) });
+  assert.match(unsure(screen(rows.slice(8), { height: 0 })).text, /^…\n {2,}echo 2\n/, 'it is above the screen');
+  assert.match(unsure(screen(Array.from({ length: 30 }, (_, i) => `row ${i}`))).text, /^…\nrow 18\n/, 'no box, and more rows than are shown');
+  assert.match(unsure(screen(['stand-in ready', '> '])).text, /^stand-in/, 'all of it');
+  const moved = bash({ choices: ['   1. Yes', ' ❯ 2. No'] });
+  assert.match(unsure(screen(moved.slice(8), { height: 0 })).text, /^…\n/, 'the pointer was moved');
+  assert.match(unsure(screen(moved)).text, /^❯ run the tests/);
 });
