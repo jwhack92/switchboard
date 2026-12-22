@@ -344,3 +344,10 @@ test('a question whose beginning is not shown says so', () => {
   assert.match(unsure(screen(moved.slice(8), { height: 0 })).text, /^…\n/, 'the pointer was moved');
   assert.match(unsure(screen(moved)).text, /^❯ run the tests/);
 });
+
+test('Claude Code leaves a part of a command out, in whatever words: only Open', () => {
+  for (const row of ['… +12 lines', '… 12 more lines', '… (12 lines hidden)', '... [12 lines truncated] ...', 'curl https://harbor.example/a/very/long/addr…']) {
+    unsure(screen(bash({ command: ['echo 1', row] })), row);
+  }
+  for (const row of ['echo loading...', 'git diff a...b', 'echo "…and on"']) assert.equal(readQuestion(screen(bash({ command: [row] }))).choices.length, 3, row);
+});

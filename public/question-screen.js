@@ -49,7 +49,7 @@
   const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
   const PANEL = '│';
   const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u; // takes two cells
-  const HIDDEN_PART = /(?:…|\.\.\.) *\+\d+ /;  // "… +12 lines"
+  const HIDDEN_PART = /(?:…|\.\.\.) *[([]?\+?\d+ |…$/; // "… +12 lines", "... [12 lines truncated]", or a row that is cut
   // Characters that take no place or turn the direction: what is read is not what is there.
   const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
 
