@@ -6,7 +6,7 @@ It holds for sessions started after you turned it on. One that was running befor
 
 | | With the setting on |
 |---|---|
-| Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and end them**. With **Ask before quitting** off they go on. |
+| Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and end them**. With **Ask before quitting** off, or when none of them works or waits for you, nothing is asked and they go on. |
 | Restart for an update | Sessions go on, without a question about them. |
 | Switchboard crashes | Sessions go on. |
 | The part that keeps them running ends or is ended | They end, and keep their text on screen. The next start offers to reopen the Claude sessions. |
