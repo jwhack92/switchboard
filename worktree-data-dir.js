@@ -11,6 +11,8 @@ const nodeFs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const FOLDER = 'switchboard-worktrees';
+
 /**
  * Names a data folder in env.SWITCHBOARD_DATA_DIR for a start from a worktree that
  * has none. Returns that folder, or null when env was left as it is.
@@ -22,9 +24,14 @@ function useOwnDataDir({ appDir, env = process.env, tmpdir = os.tmpdir(), fs = n
   } catch {
     return null;
   }
-  const dir = path.join(tmpdir, 'switchboard-worktrees', path.basename(appDir));
+  const dir = path.join(tmpdir, FOLDER, path.basename(appDir));
   env.SWITCHBOARD_DATA_DIR = dir;
   return dir;
 }
 
-module.exports = { useOwnDataDir };
+/** Whether a data folder was named above, and not by the user. It is for that one app (pty-env.js). */
+function isOwnDataDir(dir, { tmpdir = os.tmpdir() } = {}) {
+  return !!dir && path.dirname(dir) === path.join(tmpdir, FOLDER);
+}
+
+module.exports = { useOwnDataDir, isOwnDataDir };
