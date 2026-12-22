@@ -4091,6 +4091,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   // Enter while the first request was out made a second project, and now a
   // second session with it. Given back only when the dialog stays open.
   let creating = false;
+  // Cancel and Escape while main is at it: the project is still made, but the
+  // user is not taken to it, and no session opens (as in dialogs.js).
+  let dismissed = false;
+  function dismiss() {
+    dismissed = true;
+    close();
+  }
 
   async function create() {
     if (creating) return;
@@ -4125,6 +4132,12 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     }
     createBtn.disabled = false;
     createBtn.textContent = 'Create project';
+    if (dismissed) {
+      await loadProjects();
+      const why = result?.error ? [result.error] : result?.errors || [];
+      if (why.length) await alertDialog(`${name}: ${result.error ? 'the project was not made' : 'the project was made, but some worktrees were not'}.\n\n${why.join('\n')}`);
+      return;
+    }
     if (!result || result.error) { creating = false; showError(result?.error || 'Could not create the project.'); return; }
     close();
     projectsUi.selectedProjectId = result.project?.id || null;
@@ -4154,14 +4167,14 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {}
     return addFolder(await window.api.browseFolder());
   };
-  q('.add-project-cancel-btn').onclick = close;
+  q('.add-project-cancel-btn').onclick = dismiss;
   createBtn.onclick = create;
   nameInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   branchInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   sharedBox.addEventListener('change', () => { renderFolders(); renderPreview(); });
 
   function onKey(e) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }
   document.addEventListener('keydown', onKey);

@@ -843,3 +843,22 @@ test('New project on the Projects tab: Enter does not skip the question what to 
   await app.ctx.create();
   assert.equal(app.calls.create[0].folders[0].mode, 'worktree');
 });
+
+test('New project on the Projects tab, dismissed while the request is out: the list is reloaded, nothing opens, a failure is said', async () => {
+  for (const [answer, alerts] of [
+    [{ ok: true, project: PROJECT, errors: [] }, []],
+    [{ ok: true, project: PROJECT, errors: ['repo: no'] }, [/Alpha: the project was made, but some worktrees were not\.\n\nrepo: no/]],
+    [{ error: 'disk full' }, [/Alpha: the project was not made\.\n\ndisk full/]],
+  ]) {
+    const reply = deferred();
+    const app = bootProjectsTab({ reply: () => reply.promise, tree: [PROJECT] });
+    const pending = app.ctx.create();
+    await settle();
+    app.ctx.dismiss();
+    reply.resolve(answer);
+    await pending;
+    assert.deepEqual(app.calls.order.filter((step) => !/alert|dismissed/.test(step)), ['create', 'load']);
+    assert.equal(app.calls.alerts.length, alerts.length);
+    alerts.forEach((text, i) => assert.match(app.calls.alerts[i], text));
+  }
+});
