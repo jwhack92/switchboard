@@ -386,3 +386,16 @@ test('a signal that comes after sidebar.js has loaded and before app.js has is k
   Object.assign(ctx, { activePtyIds, isSessionRunning });
   assert.equal(peek(ctx, 'sessionSignals').size, 1);
 });
+
+test('the number of agents redraws the list; what else runs tells only the card', () => {
+  const { ctx, page } = boot();
+  const told = [];
+  ctx.window.SidebarDetails = { signalled: (id) => told.push(id) };
+  const work = (agents, name) => sig({ live: true, work: { agents, more: 0, list: [{ kind: 'shell', name }] } });
+  ctx.applySessionSignal('a', work(1, 'x'));
+  ctx.applySessionSignal('a', work(2, 'x'));
+  assert.equal(page.redraws.length, 2);
+  ctx.applySessionSignal('a', work(2, 'y'));
+  assert.equal(page.redraws.length, 2);
+  assert.deepEqual(told, ['a', 'a', 'a']);
+});

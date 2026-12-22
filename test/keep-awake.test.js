@@ -100,3 +100,11 @@ test('nothing is held after the quit, nor begun by what comes later', () => {
   h.now({ a: working });
   assert.equal(h.held.size, 0);
 });
+
+test('agents in the background are work, a shell there is none', () => {
+  const h = boot();
+  h.now({ a: { ...resting, work: { agents: 0, list: [{ kind: 'shell' }] } } });
+  assert.equal(h.held.size, 0);
+  h.now({ a: { ...resting, work: { agents: 1, list: [] } } });
+  assert.equal(h.held.size, 1);
+});

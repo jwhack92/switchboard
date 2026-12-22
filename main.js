@@ -388,6 +388,7 @@ const { createSessionSignals, readTurnMarkerFile } = require('./session-signals'
 const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
+let sessionWork = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 const sessionSignals = createSessionSignals({
@@ -396,6 +397,7 @@ const sessionSignals = createSessionSignals({
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   statusFile: cliStatus,
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
@@ -478,6 +480,10 @@ workflowScanner = createWorkflowScanner({
   onTick: () => { sessionSignals.refreshTurns(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
+// The agents and background shells of the running sessions, told of a transcript by the watch further down.
+sessionWork = require('./session-work').createSessionWork({
+  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -3392,6 +3398,7 @@ function startProjectsWatcher() {
     noteTranscript: (filename) => {
       tokenUsage.noteChanged(filename);
       sessionFiles.noteTranscript(filename);
+      sessionWork.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
@@ -3404,6 +3411,7 @@ function startProjectsWatcher() {
       searchStore.check();
       tokenUsage.catchUp();
       sessionFiles.recheck();
+      sessionWork.recheck();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }

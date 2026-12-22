@@ -12,7 +12,7 @@ const LINGER_MS = 60 * 1000;
 
 /** By the rule of the question before a quit (quit-work.js): a session that waits for the user does not work. */
 const works = (entry) => entry.live && !entry.isTerminal && !entry.needsYou
-  && (turnOf(entry).running || entry.workflows?.count > 0);
+  && (turnOf(entry).running || entry.workflows?.count > 0 || entry.work?.agents > 0);
 
 /**
  * signals()    session-signals.js snapshot()

@@ -120,7 +120,7 @@ test('a live record with nothing noted: every field at rest, the spawn time take
   const { s } = rig();
   assert.deepEqual(s.entry('a'), {
     live: true, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
-    spawnedAtMs: START, isTerminal: false, priorIds: [], workflows: null, turn: null,
+    spawnedAtMs: START, isTerminal: false, priorIds: [], workflows: null, work: null, turn: null,
   });
   assert.equal(s.entry('nobody'), null);
   assert.equal(s.entry(undefined), null);
@@ -162,7 +162,7 @@ test('a kept exit keeps the earlier ids of its record and shows no needs-you, bu
   crash(h, ['a']);
   assert.deepEqual(h.s.entry('a'), {
     live: false, busy: false, busySinceMs: null, needsYou: false, exit: { code: 1, signal: 0, atMs: h.T }, stop: null,
-    faultId: null, spawnedAtMs: START, isTerminal: false, priorIds: ['old'], workflows: null, turn: null,
+    faultId: null, spawnedAtMs: START, isTerminal: false, priorIds: ['old'], workflows: null, work: null, turn: null,
   });
 });
 
@@ -242,7 +242,7 @@ test('fault link: the newest undismissed fault naming the key, the real id or a 
   h.faults = [{ id: 'f9', sessionId: 'gone', dismissed: false }, { id: 'f8', sessionId: null, dismissed: false }];
   assert.deepEqual(h.s.snapshot().gone, {
     live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: 'f9',
-    spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null,
+    spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, work: null, turn: null,
   });
   assert.deepEqual(Object.keys(h.s.snapshot()).sort(), ['a', 'gone']);
 
@@ -290,6 +290,16 @@ test('every note calls onChange once with the id and its new entry', () => {
   assert.deepEqual(h.changes.map(([, e]) => e && e.needsYou), [false, true, true, false, false]);
   assert.equal(h.changes[3][1].exit.code, 1);
   assert.equal(h.changes[4][1].exit, null);
+});
+
+test('agents and shells come from workOf for a live, non-plain record only', () => {
+  const work = { agents: 1, more: 0, list: [] };
+  const h = rig({ workOf: () => work });
+  assert.deepEqual(h.s.entry('a').work, work);
+  h.map.set('t', { isPlainTerminal: true });
+  assert.equal(h.s.entry('t').work, null);
+  h.rec.exited = true;
+  assert.equal(h.s.entry('a').work, null);
 });
 
 test('workflow counts come from workflowsOf for a live, non-plain record only', () => {
