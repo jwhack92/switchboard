@@ -28,8 +28,15 @@ async function checkOwnKeys({ pages, session, picture }) {
   await letter(page, 'R');
   await says('that something else has it', 'switcher', 'Ctrl+Shift+R');
   await picture();
+  // Help that is open in the other window meanwhile says the new key too.
+  const inHelp = (label) => `[...document.querySelectorAll('.help-key-row')].some((el) => !el.hidden && el.textContent.includes('quick switcher') && el.textContent.includes('${label}'))`;
+  await second.eval(`Help.open('keys'); 1`);
+  await second.waitFor('the old key in Help', inHelp('Ctrl+Shift+P'));
   await letter(page, 'X');
   for (const one of pages) await keyIs(one, 'switcher', 'Ctrl+Shift+X');
+  await second.waitFor('the new key in the open Help', inHelp('Ctrl+Shift+X'));
+  await second.escape();
+  await second.waitFor('Help to close', '!Help.isOpen()');
 
   // Another window, without a restart: the new key acts and the old one does not.
   await letter(second, 'P');
