@@ -67,8 +67,9 @@ function modifiedEnterSequence(e, { mac, plainTerminal }) {
 
 function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, isPlainTerminal = () => false } = {}) {
   const handleKey = (e) => {
+    const pressed = e.key.toLowerCase(); // with Caps Lock on it is the capital
     // Cmd/Ctrl+F → open terminal search bar
-    if (e.key === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
+    if (pressed === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
       if (e.type === 'keydown' && onFind) onFind();
       return false;
     }
@@ -106,13 +107,13 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // On Windows/Linux, Ctrl+V is captured by xterm as a control character (0x16)
     // instead of triggering a paste. Return false to block xterm's key pipeline and
     // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste.
-    if (!isMac && e.key === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && pressed === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       return false;
     }
 
     // On Windows/Linux, Ctrl+C with a selection should copy instead of sending SIGINT.
     // When nothing is selected, Ctrl+C falls through to xterm (sends SIGINT as normal).
-    if (!isMac && e.key === 'c' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && pressed === 'c' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       if (terminal.hasSelection()) {
         if (e.type === 'keydown') {
           copyText(terminal.getSelection());

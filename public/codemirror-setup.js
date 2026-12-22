@@ -150,8 +150,8 @@ function createCMSearchBar(parent, view) {
   input.addEventListener('keydown', (e) => {
     const mod = isMacPlatform ? e.metaKey : e.ctrlKey;
     if (e.key === 'Escape') { close(); e.preventDefault(); }
-    else if (e.key === 'g' && mod) { openGotoLine(view); e.preventDefault(); }
-    else if (e.key === 's' && mod) { view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true })); e.preventDefault(); }
+    else if (e.key.toLowerCase() === 'g' && mod && !e.shiftKey) { openGotoLine(view); e.preventDefault(); }
+    else if (e.key.toLowerCase() === 's' && mod && !e.shiftKey) { view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true })); e.preventDefault(); }
     else if (e.key === 'Enter' && e.shiftKey) { goTo(activeIdx - 1); e.preventDefault(); }
     else if (e.key === 'Enter') { goTo(activeIdx + 1); e.preventDefault(); }
   });
@@ -185,7 +185,7 @@ const cmFindDomHandler = ViewPlugin.fromClass(class {
   constructor(view) {
     this._handler = (e) => {
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-      if (e.key === 'f' && mod && !e.shiftKey && !e.altKey) {
+      if (e.key.toLowerCase() === 'f' && mod && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         openCMSearch(view);
       }
@@ -247,8 +247,8 @@ function createGotoLineBar(parent, view) {
   input.addEventListener('keydown', (e) => {
     const mod = isMacPlatform ? e.metaKey : e.ctrlKey;
     if (e.key === 'Escape') { close(); e.preventDefault(); }
-    else if (e.key === 'f' && mod) { openCMSearch(view); e.preventDefault(); }
-    else if (e.key === 's' && mod) { view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true })); e.preventDefault(); }
+    else if (e.key.toLowerCase() === 'f' && mod && !e.shiftKey) { openCMSearch(view); e.preventDefault(); }
+    else if (e.key.toLowerCase() === 's' && mod && !e.shiftKey) { view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true })); e.preventDefault(); }
     else if (e.key === 'Enter') { goTo(); e.preventDefault(); }
   });
   bar.querySelector('.terminal-search-close').addEventListener('click', close);
@@ -284,7 +284,7 @@ const cmGotoLineDomHandler = ViewPlugin.fromClass(class {
   constructor(view) {
     this._handler = (e) => {
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-      if (e.key === 'g' && mod && !e.shiftKey && !e.altKey) {
+      if (e.key.toLowerCase() === 'g' && mod && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         openGotoLine(view);
       }
@@ -299,7 +299,7 @@ const cmSaveDomHandler = ViewPlugin.fromClass(class {
   constructor(view) {
     this._handler = (e) => {
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-      if (e.key === 's' && mod && !e.shiftKey && !e.altKey) {
+      if (e.key.toLowerCase() === 's' && mod && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true }));
       }
