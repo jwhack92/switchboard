@@ -276,7 +276,8 @@ function createScheduleRuns({
     const session = sessions.get(id);
     const track = session?._scheduleRun;
     if (!track || !entry) return;
-    const seen = entry.needsYou ? 'waiting' : entry.busy ? 'working' : 'resting';
+    // Agents that go on after its turn are the run too: its last word is still to come.
+    const seen = entry.needsYou ? 'waiting' : entry.busy || entry.work?.agents > 0 ? 'working' : 'resting';
     if (seen === track.seen) return;
     track.seen = seen;
     track.isNew = false;

@@ -3482,7 +3482,8 @@ let scheduleTickerStop = null;
 // left open. `_cliBusy` is maintained by the OSC 0 / OSC 9;4 handlers above.
 function isSessionBusy(sessionId) {
   const session = activeSessions.get(sessionId);
-  return !!session && !session.exited && !!session._cliBusy;
+// Agents that go on after its turn are its work too.
+  return !!session && !session.exited && (!!session._cliBusy || sessionWork?.workOf(sessionId, session)?.agents > 0);
 }
 
 /**
