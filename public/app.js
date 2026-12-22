@@ -1655,7 +1655,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
     'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
-    'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'showMovePopover',
+    'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',
     // schedules.js

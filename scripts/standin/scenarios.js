@@ -125,6 +125,8 @@
     delete d.signals[first.sessionId];
     d.active[0] = 'cleared';
     ${REREAD}`;
+  const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
+    .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -250,6 +252,8 @@
       expect: [
         count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin.pinned', 2),
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
+        after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
       ],
     },
     'chips-18': {

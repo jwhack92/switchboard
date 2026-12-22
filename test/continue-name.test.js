@@ -865,7 +865,7 @@ test('rename box: a click inside it does not reach the session row', async () =>
 });
 
 test('rename box: a right-click inside it does not reach the session row either', async () => {
-  // The row's own right-click opens "Move to project" (sidebar.js
+  // The row's own right-click opens its menu (sidebar.js
   // item.oncontextmenu), on top of a name that is half typed.
   const box = bootRename({ sessionId: 's1', name: null, aiTitle: 'Auto' });
   box.input.value = 'Half an idea';

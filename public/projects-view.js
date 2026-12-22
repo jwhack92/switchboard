@@ -68,7 +68,7 @@
 // updateProjectStatusDots, onSessionShown, onMessagesShown, onTaskLogShown,
 // rekeyProjectSessionState, forgetProjectSessionState, dedupTree,
 // injectPendingIntoTree, removeSessionFromTrees, treeTaskPaths,
-// renderProjectList, selectProject, showMovePopover, projectRootLabel,
+// renderProjectList, selectProject, sessionMoveItems, projectRootLabel,
 // projectFolderMode, updateProjectTaskIndicators, taskPseudoProject,
 // findTreeProject, showContextMenu, showPromptDialog, showNewProjectDialog,
 // applyProjectFileAction
@@ -3255,10 +3255,8 @@ function sessionMoveItems(session) {
         ? { label: p.name, submenu: [{ label: 'General', onClick: () => move(p.id, null) }, ...tracks.map(t => ({ label: t.name, onClick: () => move(p.id, t.id) }))] }
         : { label: p.name, onClick: () => move(p.id, null) };
     });
-    // Inside a project the other projects sit behind one row, so the menu
-    // reads as an action. From the Sessions tab they are the whole menu.
-    if (project) moveItems.push({ sep: true }, { label: 'Move to another project', icon: PICONS.folder(14), submenu: projectRows });
-    else moveItems.push({ sep: true }, { head: 'Move to project' }, ...projectRows);
+    // Behind one row, so the menu reads as an action.
+    moveItems.push({ sep: true }, { label: project ? 'Move to another project' : 'Move to project', icon: PICONS.folder(14), submenu: projectRows });
   }
   if (session.projectId) moveItems.push({ sep: true }, {
     label: `Remove from ${project ? project.name : 'project'}…`,
@@ -3730,13 +3728,6 @@ function dismissProjectPopover(event) {
   if (!openProjectPopover) return;
   if (openProjectPopover.element.contains(event.target) || openProjectPopover.anchor.contains(event.target)) return;
   closeProjectPopover();
-}
-
-/** The Sessions tab's Move button: the same menu the Projects tab uses. */
-function showMovePopover(session, anchor) {
-  const items = sessionMoveItems(session);
-  if (!items.length) items.push({ label: 'No projects yet. Create one from the Projects tab.', disabled: true });
-  showContextMenu(items, { anchor });
 }
 
 // --- New project dialog ---

@@ -7,6 +7,8 @@
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
+// SidebarMenu: the items of a row's menu (sidebar-menu.js); showContextMenu and
+// sessionMoveItems (projects-view.js), openMoveMenu (session-drag.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
@@ -686,51 +688,22 @@ function rebindSidebarEvents(projects) {
 
     item.onclick = () => openSession(session);
 
-    // Right-click a session row: "Move to project…", the same menu the
-    // Projects tab puts on its own session rows (projects-view.js:627,
-    // showMovePopover → sessionMoveItems). Upstream hangs this off a "…"
-    // button; this fork has no "…" button — the six hover controls on the row
-    // already cover the rest of that menu — so the right-click is the one
-    // route to it, and it needs no button chrome the stylesheet has not got.
-    //
-    // Three guards, in order:
-    //  - the drag handle has its OWN contextmenu ("move to another window",
-    //    session-drag.js:273). That is a capture-phase document listener, so
-    //    it has already run and preventDefault()ed by the time this bubble
-    //    handler fires; without the check both menus would open and the
-    //    second would replace the first.
-    //  - a raw terminal is skipped, as upstream skips it: moving one calls
-    //    persistTerminalSession, which this fork's terminal-manager.js does
-    //    not have yet (see needsWiring).
-    //  - no projects-view.js loaded → leave the native menu alone.
+    // The drag handle has a right-click of its own ("move to another window",
+    // session-drag.js), which runs first: without the checks the second menu
+    // would replace it.
     item.oncontextmenu = (e) => {
       if (e.defaultPrevented) return;
       if (e.target.closest && e.target.closest('.session-drag-handle')) return;
-      if (session.type === 'terminal') return;
-      if (typeof showMovePopover !== 'function') return;
+      if (typeof showContextMenu !== 'function') return;
       e.preventDefault();
-      showMovePopover(session, item);
+      openSessionMenu(session, { x: e.clientX, y: e.clientY });
     };
 
     const pin = item.querySelector('.session-pin');
-    if (pin) {
-      pin.onclick = async (e) => {
-        e.stopPropagation();
-        const { starred } = await window.api.toggleStar(session.sessionId);
-        session.starred = starred;
-        refreshSidebar({ resort: true });
-      };
-    }
+    if (pin) pin.onclick = (e) => { e.stopPropagation(); togglePin(session); };
 
     const mute = item.querySelector('.session-mute');
-    if (mute) {
-      mute.onclick = (e) => {
-        e.stopPropagation();
-        if (!window.speech) return;
-        window.speech.toggleMuted(session.sessionId);
-        refreshSidebar();
-      };
-    }
+    if (mute) mute.onclick = (e) => { e.stopPropagation(); toggleSpeechMute(session); };
 
     const summaryEl = item.querySelector('.session-summary');
     if (summaryEl) {
@@ -749,17 +722,7 @@ function rebindSidebarEvents(projects) {
     }
 
     const unreadBtn = item.querySelector('.session-unread-btn');
-    if (unreadBtn) {
-      unreadBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (responseReadySessions.has(session.sessionId)) {
-          clearUnread(session.sessionId);
-        } else {
-          markUnread(session.sessionId);
-        }
-        refreshSidebar();
-      };
-    }
+    if (unreadBtn) unreadBtn.onclick = (e) => { e.stopPropagation(); toggleUnread(session); };
 
     const launchConfigBtn = item.querySelector('.session-launch-config-btn');
     if (launchConfigBtn) {
@@ -770,18 +733,7 @@ function rebindSidebarEvents(projects) {
     }
 
     const forkBtn = item.querySelector('.session-fork-btn');
-    if (forkBtn) {
-      forkBtn.onclick = async (e) => {
-        e.stopPropagation();
-        // Find the project for this session
-        const project = [...cachedAllProjects, ...cachedProjects].find(p =>
-          p.sessions.some(s => s.sessionId === session.sessionId)
-        );
-        if (project) {
-          forkSession(session, project);
-        }
-      };
-    }
+    if (forkBtn) forkBtn.onclick = (e) => { e.stopPropagation(); forkRow(session); };
 
     const jsonlBtn = item.querySelector('.session-jsonl-btn');
     if (jsonlBtn) {
@@ -792,20 +744,7 @@ function rebindSidebarEvents(projects) {
     }
 
     const archiveBtn = item.querySelector('.session-archive-btn');
-    if (archiveBtn) {
-      archiveBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const newVal = session.archived ? 0 : 1;
-        if (newVal && activePtyIds.has(session.sessionId)) {
-          const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-          pollActiveSessions();
-          if (!mayArchive) return;
-        }
-        await window.api.archiveSession(session.sessionId, newVal);
-        session.archived = newVal;
-        loadProjects();
-      };
-    }
+    if (archiveBtn) archiveBtn.onclick = (e) => { e.stopPropagation(); return toggleArchived(session); };
   });
 
   // Auto-expand slug group if it contains the active session
@@ -817,6 +756,89 @@ function rebindSidebarEvents(projects) {
       saveExpandedSlugs();
     }
   }
+}
+
+// --- What the row's buttons and its menu do ---
+
+async function togglePin(session) {
+  const { starred } = await window.api.toggleStar(session.sessionId);
+  session.starred = starred;
+  refreshSidebar({ resort: true });
+}
+
+function toggleSpeechMute(session) {
+  if (!window.speech) return;
+  window.speech.toggleMuted(session.sessionId);
+  refreshSidebar();
+}
+
+function toggleUnread(session) {
+  if (responseReadySessions.has(session.sessionId)) clearUnread(session.sessionId);
+  else markUnread(session.sessionId);
+  refreshSidebar();
+}
+
+function forkRow(session) {
+  const project = [...cachedAllProjects, ...cachedProjects].find((p) => p.sessions.some((s) => s.sessionId === session.sessionId));
+  if (project) forkSession(session, project);
+}
+
+async function toggleArchived(session) {
+  const newVal = session.archived ? 0 : 1;
+  if (newVal && activePtyIds.has(session.sessionId)) {
+    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
+    pollActiveSessions();
+    if (!mayArchive) return;
+  }
+  await window.api.archiveSession(session.sessionId, newVal);
+  session.archived = newVal;
+  loadProjects();
+}
+
+/** Nothing of it runs, and something would otherwise keep the row there: a kept exit, a fault, a start that never was. */
+function isRowDismissible(sessionId) {
+  const signals = sessionSignals.get(sessionId);
+  return !isSessionRunning(sessionId) && !!(signals?.exit || signals?.faultId || isDismissibleSession(sessionId));
+}
+
+function dismissRow(session) {
+  dismissAlarm(session.sessionId);
+  if (isDismissibleSession(session.sessionId)) dismissSession(session.sessionId);
+}
+
+/** The one menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
+function openSessionMenu(session, position) {
+  const id = session.sessionId;
+  const facts = {
+    alive: isSessionRunning(id),
+    dismissible: isRowDismissible(id),
+    unread: responseReadySessions.has(id),
+    starred: !!session.starred,
+    muted: !!(window.speech && window.speech.isMuted(id)),
+    isTerminal: session.type === 'terminal',
+    archived: !!session.archived,
+  };
+  const items = SidebarMenu.sessionItems(session, facts, {
+    stop: () => confirmAndStopSession(session.sessionId),
+    dismiss: () => dismissRow(session),
+    fork: () => forkRow(session),
+    viewMessages: () => showJsonlViewer(session),
+    toggleUnread: () => toggleUnread(session),
+    resumeWithConfig: () => showResumeSessionDialog(session),
+    togglePin: () => togglePin(session),
+    toggleMute: () => toggleSpeechMute(session),
+    moveToWindow: () => {
+      const box = position.anchor?.getBoundingClientRect();
+      openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y);
+    },
+    copyId: () => copyText(session.sessionId),
+    toggleArchive: () => toggleArchived(session),
+  });
+  // Not for a terminal: filing one needs persistTerminalSession(), which
+  // terminal-manager.js does not have.
+  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
+  if (moves.length && !moves[0].sep) items.push({ sep: true });
+  showContextMenu([...items, ...moves], position);
 }
 
 async function archiveSessionList(sessions) {
@@ -949,9 +971,7 @@ function buildSessionItem(session) {
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(session.sessionId);
   stopBtn.className = 'session-stop-btn' + (dismissible ? ' session-dismiss-btn' : '');
   stopBtn.title = dismissible ? 'Dismiss session' : 'Stop session';
-  stopBtn.innerHTML = dismissible
-    ? '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>'
-    : '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>';
+  stopBtn.innerHTML = dismissible ? SidebarMenu.DISMISS_ICON : SidebarMenu.STOP_ICON;
 
   const archiveBtn = document.createElement('button');
   archiveBtn.className = 'session-archive-btn';
@@ -1033,7 +1053,7 @@ function startRename(summaryEl, session) {
   // moves the keyboard to its terminal: that blurs the box and closes it.
   input.addEventListener('click', (e) => e.stopPropagation());
   // A right-click in the box (to paste) is not one on the row either: the
-  // row's would open "Move to project" on top of the half-typed name.
+  // row's would open its menu on top of the half-typed name.
   input.addEventListener('contextmenu', (e) => e.stopPropagation());
 
   summaryEl.replaceWith(input);
