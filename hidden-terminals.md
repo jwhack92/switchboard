@@ -1,0 +1,7 @@
+# claude/hidden-terminals: many streaming sessions cost less
+
+With 10 to 20 sessions printing at once, every page parses all output of all its terminals, also of those nobody sees (public/terminal-manager.js: terminalWriteBuffers, and the main process that sends the data).
+1. **Measure first**: `npm run bench` (see scripts/bench/run.js, --sessions 16 --printing 12) for processor use and pauses with one terminal visible; profile where the time goes: sending between processes, joining, parsing, drawing, title and status handling.
+2. **Then make it cheap**, in this order and only as far as the numbers justify it: a terminal that is not visible gets its output in larger, rarer pieces, bounded in size so that showing it never stalls for more than 50 ms; output of one session is joined in the main process for a few milliseconds before it is sent; what is visible and what the user types into stays as direct as now.
+3. **What must not break**: titles, bells, notifications and "needs you" of hidden sessions arrive at once (they are read from the stream, partly in the main process); the handoff meter and prompt check read hidden terminals (ctx-handoff.js, prompt-screen.js), so they must see the newest state when they read; nothing is lost or doubled when a session moves to another window, a window closes or a page is loaded again (session-snapshot.js, session-handover.js); scrolling back keeps every line; the size of the pseudo terminal is not touched.
+4. A test for each of these, and the numbers before and after, five runs each, with their spread.

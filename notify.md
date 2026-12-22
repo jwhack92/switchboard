@@ -1,0 +1,8 @@
+# claude/notify: told outside the app when a session needs you
+
+Today the app speaks (public/speech.js) and flashes its window (window-flash.js). When another program is in front, the user wants to know which session needs them and get there with one click.
+1. **A Windows notification** (Electron's Notification) when a session needs an answer, and as a separate choice when one has finished. Title: the session's name and project. Text: the question or the reason, at most two lines, nothing that looks like a secret. Clicking it brings the right window to the front, also from minimized, shows the session and gives its terminal the keyboard.
+2. **Restraint.** None while the session is visible in a focused window. One per session at a time: a new one replaces the old, and it is taken back when the question is answered. Several within two seconds become one that says how many. Muted, snoozed and archived sessions stay silent, as they do for speech: use the same decision, not a copy. Only one window sends it.
+3. **A count on the taskbar button** (setOverlayIcon on Windows, drawn with a canvas or a small built-in image; setBadgeCount elsewhere) of the sessions that need the user; gone at zero.
+4. **Settings**, in the part where speech and flashing are: notifications for "needs you" and for "finished" and the count, each on its own. Notifications start off, the count starts on. A button "Show an example". If the system does not allow notifications, say so there in one sentence.
+On Windows a notification needs the app user model id; look at how main.js sets it, and say in the report whether a run from the source folder (electron .) can show them.
