@@ -84,6 +84,12 @@ function settingsCarryStore(db, { writing }) {
 
   const forCompare = (kind, one) => (kind === 'schedule' && one ? { value: { ...one.value, ...Object.fromEntries(RUNS.map((name) => [name, null])) } } : one);
 
+  /** A task as it was, with its last run. One that is on again did not miss what passed while the import had it off. */
+  const taskBack = (was, current) => ({
+    ...was, ...Object.fromEntries(RUNS.map((name) => [name, current[name]])),
+    ...(was.enabled && was.catchUp && !current.enabled ? { armedAt: new Date().toISOString() } : {}),
+  });
+
   /** { back: the changes that were taken back, left: how many were changed again since }, or null when there is nothing. */
   const carryUndo = writing(() => {
     const kept = read(UNDO_KEY)?.value;
@@ -93,8 +99,7 @@ function settingsCarryStore(db, { writing }) {
     for (const change of [...kept.done].reverse()) {
       const current = now(change);
       if (!same(forCompare(change.kind, current), forCompare(change.kind, change.to))) { left++; continue; }
-      const was = change.kind === 'schedule' && change.was && current
-        ? { value: { ...change.was.value, ...Object.fromEntries(RUNS.map((name) => [name, current.value[name]])) } } : change.was;
+      const was = change.kind === 'schedule' && change.was && current ? { value: taskBack(change.was.value, current.value) } : change.was;
       put(change, was);
       back.push({ ...change, to: change.was });
     }

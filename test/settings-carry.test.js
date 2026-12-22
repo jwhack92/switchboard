@@ -318,6 +318,21 @@ test('Undo leaves alone what was changed since, and a run of a task is no change
   assert.deepEqual([out.task.prompt, out.task.enabled, out.task.lastSessionId], ['old', 1, 'session']);
 });
 
+test('a task that Undo turns on again does not run at once for the time it was off', async (t) => {
+  const out = await inDb(t, `${SEEDED}
+    const { missedRun } = require(at('public/schedule-time.js'));
+    const later = Date.now() + 1000;
+    db.updateSchedule('s', { catchUp: 1, lastRunAt: new Date(Date.now() - 3 * 3600e3).toISOString() });
+    put({ schedules: [{ name: 'S', folder: a, prompt: 'new', every: 'hour', atMinute: new Date(later + 30 * 60e3).getMinutes() }] });
+    db.updateSchedule('s', { atMinute: new Date(later + 30 * 60e3).getMinutes() });
+    await importAll(await call('open'));
+    const off = db.getSchedule('s').enabled;
+    const undone = await call('undo');
+    const task = db.getSchedule('s');
+    return { off, undone, on: task.enabled, catchUp: task.catchUp, prompt: task.prompt, missed: missedRun(task, later) };`);
+  assert.deepEqual(out, { off: 0, undone: { back: 1, left: 0 }, on: 1, catchUp: 1, prompt: 'old', missed: false });
+});
+
 test('nothing is half done: a write that fails, a change here meanwhile, a folder that is not there, a file that is closed', async (t) => {
   const out = await inDb(t, `${SEEDED}
     const Database = require(at('node_modules/better-sqlite3'));
