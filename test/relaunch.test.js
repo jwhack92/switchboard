@@ -75,6 +75,20 @@ test('a fork that could not be started is started as a fork by Retry', async () 
   assert.deepEqual(p.opens[2].options, { forkFrom: 'source', preLaunchCmd: 'repaired --', chrome: true, filed: true, relaunch: true }, 'it has run by now');
 });
 
+test('what is chosen in the Resume dialog replaces the choice of the first start for good', async () => {
+  const p = page();
+  await p.ctx.launchNewSession({ projectPath: '/work/app' }, { dangerouslySkipPermissions: true, forkFrom: 'source' });
+  p.exit('new-id', 1, 0, false);
+  const chosen = { permissionMode: 'plan', dangerouslySkipPermissions: false };
+  RelaunchOptions.chose(p.ctx.pendingSessions.get('new-id').launch, chosen, Promise.resolve({}));
+  await p.click(chosen);
+  p.exit('new-id', 1, 0, false);
+  await p.click();
+  const { permissionMode, dangerouslySkipPermissions, forkFrom } = p.opens[2].options;
+  assert.deepEqual([permissionMode, dangerouslySkipPermissions, forkFrom], ['plan', false, 'source']);
+  assert.match(cut('public/dialogs.js', 'async function showResumeSessionDialog(', '// Settings viewer is in'), /RelaunchOptions\.chose\(pendingSessions\.get\(session\.sessionId\)\?\.launch, options, settings\)/);
+});
+
 test('a fork that ran for a moment says that it is filed already: main leaves it where the user moved it', async () => {
   const p = page();
   await p.ctx.launchNewSession(PROJECT, { forkFrom: 'source' });
