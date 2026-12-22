@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
+const { Worker } = require('node:worker_threads');
 const { runGit } = require('../git-off-main');
 
 // Any program does: these tests are about the way there and back.
@@ -45,13 +46,29 @@ test('an exit code, too much output, the time limit and a program that is not th
   assert.match((await node('0', { cwd: 'a\0b' })).err.message, /null byte/i, 'what spawn refuses is an answer too');
 });
 
-test('a worker that ends leaves nobody waiting, and the next git gets a new one', async (t) => {
-  const { Worker } = require('node:worker_threads');
+/** The worker, taken from the next message it gets. */
+function catchWorker(t) {
   const real = Worker.prototype.postMessage;
-  let worker;
-  t.mock.method(Worker.prototype, 'postMessage', function (...args) { worker = this; return real.apply(this, args); });
+  const caught = {};
+  t.mock.method(Worker.prototype, 'postMessage', function (...args) { caught.worker = this; return real.apply(this, args); });
+  return caught;
+}
+
+test('a worker that ends leaves nobody waiting, and the next git gets a new one', async (t) => {
+  const caught = catchWorker(t);
   const waiting = node('setTimeout(() => {}, 3000)');
-  await worker.terminate();
+  await caught.worker.terminate();
   assert.match((await waiting).err.message, /thread that runs git ended/);
+  assert.equal((await node('console.log("again")')).stdout, 'again\n');
+});
+
+test('some time after the last git the worker goes', async (t) => {
+  const caught = catchWorker(t);
+  node('0');
+  await caught.worker.terminate(); // the one of the tests before
+  await node('0', {}, { keepMs: 50 });
+  const { worker } = caught;
+  worker.ref(); // it would not keep this process waiting
+  await new Promise((resolve) => worker.once('exit', resolve));
   assert.equal((await node('console.log("again")')).stdout, 'again\n');
 });
