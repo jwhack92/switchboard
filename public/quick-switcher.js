@@ -316,7 +316,7 @@ function openQuickSwitcher() {
   const input = make('quick-switch-input', box, 'input');
   input.type = 'text';
   input.spellcheck = false;
-  input.placeholder = 'Go to a session, start one in a project, or find an action or a setting';
+  input.placeholder = 'Go to a session, start one in a project, add a folder by its path, or find an action or a setting';
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'quick-switch-list');
@@ -355,7 +355,7 @@ function openQuickSwitcher() {
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
       found: rankQuickSwitchItems(filterQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined }), picked),
-      others: [...more.projects, ...more.actions, ...more.settings],
+      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings],
       left: more.left,
     };
   }

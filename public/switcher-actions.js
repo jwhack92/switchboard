@@ -8,7 +8,8 @@
 //   app.js: cachedProjects, cachedProjectTree, sessionMap, openSessions,
 //     sessionEventTime, confirmAndStopSession, refreshSidebar, gridViewActive
 //   view-history.js: viewOnScreen, showStats, showGrid
-//   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
+//   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
+//   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
@@ -99,6 +100,22 @@ function switcherProjects() {
   return list;
 }
 
+// --- Add a project ---
+
+/** The full path in what was typed or pasted, or ''. Windows' "Copy as path" puts it in quotes. */
+function typedFolder(query, windows) {
+  const text = String(query || '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  return (windows ? /^(?:[a-z]:[\\/]|\\\\[^\\])/i : /^\/[^/]/).test(text) ? text : '';
+}
+
+/** "Add project" with that path, unless the list has the folder already. Main looks whether there is one. */
+function addTypedFolder(query, projects) {
+  const folder = typedFolder(query, window.api.platform === 'win32');
+  const plain = (at) => samePathKey(at).replace(/[\\/]+$/, '');
+  if (!folder || projects.some(({ target }) => plain(target.projectPath) === plain(folder))) return [];
+  return [{ type: 'action', key: 'action:add-project', name: 'Add project', where: folder, run: () => { closeCoveringViews({ focus: false }); showAddProjectDialog(folder); } }];
+}
+
 // --- What the app can do now ---
 
 async function askSessionName(session) {
@@ -156,6 +173,7 @@ function switcherActions(here) {
   add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: shortcut('S') });
   add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
+  add(true, 'add-project', 'Add project…', onPage(() => showAddProjectDialog()), { also: 'new folder open' });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
   // The key only switches the grid itself: behind a page it would not be seen.
@@ -198,5 +216,5 @@ function findSwitcherExtras(query, { projects, actions, settings = () => [] }, p
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS, SWITCHER_MAX_SETTINGS };
+  module.exports = { typedFolder, findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS, SWITCHER_MAX_SETTINGS };
 }

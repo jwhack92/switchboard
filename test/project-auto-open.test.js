@@ -162,6 +162,28 @@ test('openFirstSession: the folder defaults, an optional runtime, and it never t
   assert.equal(bad.calls.errors.length, 1, 'the reason is logged once');
 });
 
+test('a path from the quick switcher is added at once; when it is wrong the dialog stays with it and says why', async () => {
+  const app = boot({ addReply: { ok: true, folder: 'x', projectPath: 'C:\\work\\alpha', created: true } });
+  app.ctx.showAddProjectDialog('C:\\work\\alpha');
+  await settle();
+  assert.deepEqual(app.calls.addProject, ['C:\\work\\alpha']);
+  assert.equal(app.calls.launches.length, 1);
+  assert.equal(app.listeners(), 0, 'the dialog is closed');
+
+  const wrong = boot({ addReply: { error: 'There is no folder at this path.' } });
+  const dialog = wrong.open('');
+  wrong.press('Escape');
+  wrong.ctx.showAddProjectDialog('C:\\nowhere');
+  await settle();
+  assert.ok(dialog);
+  assert.equal(wrong.listeners(), 1, 'the dialog is still there');
+  assert.equal(wrong.calls.launches.length, 0);
+  // A click hands its event over: that is no path.
+  const clicked = boot({});
+  clicked.ctx.showAddProjectDialog({ type: 'click' });
+  assert.deepEqual(clicked.calls.addProject, []);
+});
+
 test('Add project, created: the list is reloaded, then exactly one session opens in the path main returned', async () => {
   const app = boot({
     // Main put the typed path right: other slashes, no trailing separator.
