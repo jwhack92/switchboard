@@ -28,6 +28,10 @@
 //
 // Every view, menu and dialog opened once, and what the app says to that (tour.js).
 //
+//   npm run smoke -- --only screen-reader [--out <dir>]
+//
+// The same walk: what a screen reader is told on it, and which text is pale (screen-reader.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // A built app instead of this folder, in a copy without resources/app-update.yml:
@@ -783,6 +787,9 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+  if (only !== null && only !== 'screen-reader') throw new Error('--only can be: screen-reader');
+
   const from = Date.now();
   const results = [];
   const forHowLong = process.argv.indexOf('--endurance');
@@ -800,7 +807,7 @@ async function main() {
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
-  else if (process.argv.includes('--tour')) await runSet(tour, out, results);
+  else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
