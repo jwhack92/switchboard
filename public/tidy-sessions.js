@@ -247,7 +247,7 @@
     }
 
     function drawFoot() {
-      const { list: chosen, archived, listed, bytes, sizesKnown, marksWait, deleteWaits } = model.choice();
+      const { list: chosen, archived, toDelete, listed, bytes, sizesKnown, marksWait, deleteWaits } = model.choice();
       const text = !chosen.length ? 'Nothing chosen' : `${inWords(chosen.length)} chosen, ${sizeText(bytes)}${sizesKnown ? '' : ' so far'}`;
       const line = [text, note, marksWait && !failed ? 'Waits until all histories are read for links.' : ''].filter(Boolean).join('. ').replace('.. ', '. ');
       if (chosenText.textContent !== line) chosenText.textContent = line;
@@ -257,8 +257,9 @@
       };
       label(archiveBtn, 'Archive', listed, false);
       label(unarchiveBtn, 'Take out of the archive', archived, false);
-      label(deleteBtn, 'Delete for good…', archived, deleteWaits);
-      deleteBtn.title = !archived.length ? 'Only archived sessions can be deleted' : deleteWaits ? 'Waits until their files are read' : '';
+      label(deleteBtn, 'Delete for good…', toDelete, deleteWaits);
+      deleteBtn.title = !archived.length ? 'Only archived sessions can be deleted' : deleteWaits ? (failed ? 'Their files cannot be read' : 'Waits until their files are read')
+        : !toDelete.length ? 'Its transcript is not there any more' : '';
       allBtn.disabled = !!running || !model.shown.length;
       noneBtn.disabled = !!running || !chosen.length;
     }
@@ -550,9 +551,9 @@
 
     async function runDelete() {
       if (model.choice().deleteWaits || model.choice().marksWait || !await lookAgain()) return;
-      const { archived: list, listed } = model.choice();
+      const { toDelete: list, archived, listed } = model.choice();
       if (!list.length) return;
-      const question = deleteQuestion(list, { notArchived: listed.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
+      const question = deleteQuestion(list, { notArchived: listed.length, missing: archived.length - list.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
       if (!await confirmDialog(question, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;
       if (gone || running) return;
       undo = null;

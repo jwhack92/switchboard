@@ -176,6 +176,7 @@
         const swept = list.some((one) => chosen.get(one.id) === false);
         return {
           list, archived,
+          toDelete: archived.filter((one) => one.usedMs !== null), // the others have no transcript any more
           listed: list.filter((one) => !one.archived),
           bytes: sum(list),
           sizesKnown: list.every((one) => one.bytes !== undefined),
@@ -204,14 +205,15 @@
 
   const newestOf = (list) => list.reduce((newest, one) => (one.used > (newest?.used || 0) ? one : newest), null);
 
-  /** The question before some are deleted. notArchived: how many chosen ones stay. */
-  function deleteQuestion(list, { notArchived = 0, sizeText, timeText, bin }) {
+  /** The question before some are deleted. notArchived, missing: how many chosen ones stay, the latter without a transcript. */
+  function deleteQuestion(list, { notArchived = 0, missing = 0, sizeText, timeText, bin }) {
     const newest = newestOf(list);
     const marked = list.filter((one) => one.marks.length).length;
     const bytes = list.reduce((sum, one) => sum + (one.bytes || 0), 0);
     const lines = [sizeText(bytes) + (newest ? `. ${list.length === 1 ? 'It is' : 'The newest of them is'} “${newest.name}”, last used ${timeText(newest.used)}.` : '.')];
     if (marked) lines.push(`${count(marked)} of them ${marked === 1 ? 'has' : 'have'} a mark, such as pinned or named by another session.`);
     if (notArchived) lines.push(`${sessions(notArchived)} you chose ${notArchived === 1 ? 'is' : 'are'} not archived and will stay.`);
+    if (missing) lines.push(`${sessions(missing)} you chose ${missing === 1 ? 'has' : 'have'} no transcript any more and will stay.`);
     return `Delete ${sessions(list.length)}?\n\n${lines.join('\n')}\n\n`
       + `The conversations, those of their agents and what Claude Code keeps to undo their changes go to the ${bin}. The files of your projects stay as they are.`;
   }

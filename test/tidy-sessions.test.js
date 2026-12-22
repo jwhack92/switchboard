@@ -305,6 +305,14 @@ test('one that was used after the list was read shows that, and leaves a filter 
   assert.deepEqual([names(m), chosen(m), m.get('a').used], ['b', 'b', NOW]);
 });
 
+test('one without a transcript is not among those that are deleted', () => {
+  const m = model([session('a', { archived: true }), session('b', { archived: true })]);
+  m.chooseAll();
+  m.addSizes([{ id: 'a', bytes: 1, usedMs: 1 }, { id: 'b', bytes: 0, usedMs: null }]);
+  const { toDelete, archived } = m.choice();
+  assert.deepEqual([toDelete.map((one) => one.id), archived.length], [['a'], 2]);
+});
+
 test('what a filter hides is not chosen any more', () => {
   const m = model([session('a'), session('b')]);
   m.chooseAll();
@@ -344,6 +352,7 @@ test('the question names the number, the size and the newest, and what stays', (
   const ask = (some, more) => deleteQuestion(some, { sizeText: (n) => `${n} B`, timeText: (ms) => `day ${ms}`, bin: 'Trash', ...more });
   const text = ask(list, { notArchived: 2 });
   assert.match(text, /^Delete 2 sessions\?\n\n15 B\. The newest of them is “y”, last used day 3\.\n1 of them has a mark.*\n2 sessions you chose are not archived and will stay\.\n\n.*Trash/);
+  assert.match(ask([list[0]], { missing: 1 }), /\n1 session you chose has no transcript any more and will stay\.\n/);
   assert.match(ask([list[0]]), /^Delete 1 session\?\n\n10 B\. It is “x”, last used day 1\.\n\n/);
 });
 
