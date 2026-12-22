@@ -83,7 +83,7 @@ async function checkTasks({ run, page, second, out, session }) {
       await page.waitFor('the tasks in the card beside the row', `document.querySelector('#sidebar-details-card:not([hidden])')?.textContent.includes('2 of 9, now: Step 3 of the harbor')`);
       if (await page.eval(`document.getElementById('sidebar-details-card').getBoundingClientRect().bottom > innerHeight`)) throw new Error('the card stands out of the window');
       await look(`card-800-${scale}00`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 590 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 790, y: 590 }); // beside the card, however long it is
       await page.waitFor('the card to go', `document.getElementById('sidebar-details-card').hidden`);
     }
   } finally {
