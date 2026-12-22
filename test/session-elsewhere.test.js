@@ -237,3 +237,18 @@ test('the sessions of the last run are not asked about, and stay closed', async 
   assert.equal((await open(null, { focus: false })).error, 'it runs in another program');
   assert.deepEqual(calls, [['start', ''], ['drop']]);
 });
+
+test('a file that a scanner holds, or that is half written, does not say that nobody runs the session', async (t) => {
+  const h = setup(t, { files: [file(10, 'live')], processes: { 10: NOW - 500 } });
+  const { readFile } = fs.promises;
+  let held = 2;
+  t.mock.method(fs.promises, 'readFile', async (...args) => {
+    if (held-- <= 0) return readFile(...args);
+    if (held) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return '{"pid":10,';
+  });
+  assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false });
+  held = Infinity;
+  assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false }, 'held for long: what it said before counts');
+  assert.equal(await h.elsewhere.check('other'), null);
+});
