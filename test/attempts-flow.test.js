@@ -151,3 +151,10 @@ test('a diff that is read anew stays where the user was reading it', async () =>
   assert.notEqual(second(), before);
   assert.deepEqual([second().scrollTop, second().scrollLeft, page.document.activeElement === second()], [400, 30, true]);
 });
+
+test('attempts that do not stand together any more offer no choice', async () => {
+  const page = await compare();
+  assert.equal(page.body.querySelectorAll('.at-keep').some((el) => el.hidden), false);
+  page.tell([]);
+  assert.ok(page.body.querySelectorAll('.at-keep').every((el) => el.hidden));
+});

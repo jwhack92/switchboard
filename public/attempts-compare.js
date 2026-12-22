@@ -121,10 +121,11 @@
       parts.said.setAttribute('role', 'region');
       parts.said.setAttribute('aria-label', `Last answer of attempt ${attempt.n}`);
       parts.open = button('at-btn', 'Open session', `Open the session of attempt ${attempt.n}`, () => openSessionOf(attempt));
+      parts.keep = button('at-btn at-keep', 'Keep this one…', `Keep attempt ${attempt.n}`, () => keep(attempt));
       const actions = el('div', 'at-actions');
       actions.append(parts.open,
         button('at-btn', 'Terminal', `Open a terminal in the folder of attempt ${attempt.n}`, () => leave(() => launchTerminalSession({ projectPath: attempt.folder }))),
-        button('at-btn at-keep', 'Keep this one…', `Keep attempt ${attempt.n}`, () => keep(attempt)));
+        parts.keep);
       const head = el('div', 'at-head');
       head.append(el('h4', 'at-name', `Attempt ${attempt.n}`), el('span', 'at-how', Attempts.howText(attempt) || 'as the settings say'));
       const branch = el('div', 'at-branch mono', attempt.branch);
@@ -300,7 +301,11 @@
     /** main's list changed: a worktree can be gone, or all of it. */
     function changed() {
       const task = Attempts.byId(id);
-      if (!task) { about.textContent = 'These attempts do not stand together any more.'; again.hidden = true; return; }
+      if (!task) {
+        about.textContent = 'These attempts do not stand together any more.';
+        for (const btn of [again, ...columns.map(({ parts }) => parts.keep)]) btn.hidden = true; // main has nothing to say of them
+        return;
+      }
       if (task.attempts.map(({ n }) => n).join() === columns.map(({ attempt }) => attempt.n).join()) return;
       columns = task.attempts.map((attempt) => columns.find((one) => one.attempt.n === attempt.n) || makeColumn(attempt));
       root.style.setProperty('--attempts', String(columns.length));
