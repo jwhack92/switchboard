@@ -578,14 +578,16 @@ test('the page\'s session keys stay out of a field, but not out of a terminal', 
   const block = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Warm up xterm.js renderer');
   let listener;
   const moved = [];
-  const load = (code) => vm.runInNewContext(code, {
-    isMac: false, handleQuickSwitchKey: () => false, toggleGridView() {}, window: { api: {} },
+  let switched = 0;
+  const ctx = {
+    isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
     document: { addEventListener: (_type, fn) => { listener = fn; } },
     handleSessionNavKey: (e) => { moved.push(e.target.name); },
-  });
-  load('{' + block);
-  const press = (name, { tag = 'div', cls = '', editable = false } = {}) => listener({
-    key: 'ArrowLeft', ctrlKey: true, preventDefault() {},
+  };
+  vm.runInNewContext('{' + block, ctx);
+  const arrow = { key: 'ArrowLeft' }, bracket = { key: '{', code: 'BracketLeft', shiftKey: true };
+  const press = (name, { tag = 'div', cls = '', editable = false, k = arrow } = {}) => listener({
+    ...k, ctrlKey: true, preventDefault() {},
     target: { name, isContentEditable: editable, classList: { contains: (c) => c === cls }, closest: (list) => (list.split(', ').includes(tag) ? {} : null) },
   });
   press('search', { tag: 'input' });
@@ -595,6 +597,21 @@ test('the page\'s session keys stay out of a field, but not out of a terminal', 
   press('page');
   press('terminal', { tag: 'textarea', cls: 'xterm-helper-textarea' });
   assert.deepEqual(moved, ['page', 'terminal']);
+
+  moved.length = 0;
+  for (const tag of ['input', 'textarea', 'select']) press(tag, { tag, k: bracket });
+  press('editor', { editable: true, k: bracket });
+  press('terminal', { tag: 'textarea', cls: 'xterm-helper-textarea', k: bracket });
+  assert.deepEqual(moved, ['input', 'textarea', 'select', 'terminal']);
+
+  // With the focus on the page body the panel itself does not see the key.
+  moved.length = 0;
+  ctx.historyPanel = { close() {} };
+  press('page');
+  press('page', { k: bracket });
+  assert.deepEqual(moved, [], 'History is open: the session behind it stays');
+  press('page', { k: { key: 'P', code: 'KeyP', shiftKey: true } });
+  assert.equal(switched, 1);
 });
 
 test('page, preload and main are wired', () => {

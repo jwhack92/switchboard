@@ -2011,6 +2011,8 @@ initGridObservers();
     if (e._handled) return;
     // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
     if (handleQuickSwitchKey(e)) return;
+    // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
+    if (typeof historyPanel !== 'undefined' && historyPanel) return;
     // Cmd/Ctrl+Shift+G → toggle grid view
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (e.key === 'g' && mod && e.shiftKey && !e.altKey) {
@@ -2032,9 +2034,11 @@ initGridObservers();
       }
       return;
     }
-    // In a field these keys move the text cursor. A terminal's own hidden
-    // textarea is not a field to anybody.
-    const field = e.target.closest?.('input, textarea, select') || e.target.isContentEditable;
+    // In a field the arrows move the text cursor, and in the editor the
+    // brackets fold code. A terminal's own hidden textarea is not a field to
+    // anybody.
+    if (e.target.isContentEditable) return;
+    const field = !e.shiftKey && e.target.closest?.('input, textarea, select');
     if (field && !e.target.classList.contains('xterm-helper-textarea')) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
