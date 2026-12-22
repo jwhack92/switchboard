@@ -38,6 +38,7 @@ const READ_BY_HAND = {
   'taskbar.js': [...Array(9).keys()].map((i) => `public/taskbar-count/${i + 1}.png`).concat('public/taskbar-count/9plus.png'),
   'pty-spawn.js': ['node_modules/node-pty/lib/utils.js'],
   'workers/pty-connect.js': ['node_modules/node-pty/lib/utils.js'],
+  'workers/console-pids.js': ['node_modules/node-pty/lib/utils.js'],
   'workers/pty-close.js': [], // a copy of conpty.node in the user's data folder (pty-natives.js)
 };
 const START = ['main.js', 'preload.js', 'package.json', ...Object.values(READ_BY_HAND).flat()];
