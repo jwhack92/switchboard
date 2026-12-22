@@ -520,9 +520,9 @@ function chooseHeaderNote(notes, nowMs) {
  *
  * `busyKnown` says whether `busy` can be believed. Main sends cli-busy-state
  * only when a session CHANGES between busy and idle, and once more, when it is
- * busy, to a window that has just loaded or takes it over. Such a window starts
- * with an empty busy map: "not busy" there means "not told". It is true once this
- * window has had a busy or idle event for the session since it loaded, or
+ * busy, to a window that has just loaded or takes it over, with the time the
+ * work began. Such a window starts with an empty busy map: "not busy" there
+ * means "not told". It is true once this window has had a busy or idle event for the session since it loaded, or
  * main itself reported the flag (readCtxState with a boolean `busy`).
  * Anything but true turns a plain enabled control into an override.
  */
@@ -2555,13 +2555,15 @@ function handoffInit() {
   // loads first), so sessionBusyState still holds the OLD value while it runs:
   // hence the deferred render.
   if (typeof api.onCliBusyState === 'function') {
-    api.onCliBusyState(handoffGuard('busy listener failed', (sessionId, busy) => {
+    api.onCliBusyState(handoffGuard('busy listener failed', (sessionId, busy, sinceMs) => {
       if (typeof sessionId !== 'string' || !HANDOFF_ID_RE.test(sessionId)) return;
       const entry = handoffEntry(sessionId);
       // Busy or idle: either way this window now knows which.
       entry.seenBusyEvent = true;
       if (busy) {
-        entry.lastBusyAtMs = Date.now();
+        // Told late, on a load or a move, main says since when: that may be before
+        // the last Stop (a workflow keeps the spinner on), and then no turn runs.
+        entry.lastBusyAtMs = typeof sinceMs === 'number' ? sinceMs : Date.now();
       } else {
         // Busy and now idle again: a whole turn, watched (staleReading).
         if (entry.lastBusyAtMs !== null && (!entry.turn || entry.turn.busyAtMs !== entry.lastBusyAtMs)) {

@@ -185,7 +185,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('waiting-sessions', (_event, ids) => callback(ids));
   },
   onCliBusyState: (callback) => {
-    ipcRenderer.on('cli-busy-state', (_event, sessionId, busy) => callback(sessionId, busy));
+    ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
   },
   onSessionForked: (callback) => {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));

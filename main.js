@@ -2175,7 +2175,7 @@ ipcMain.handle('get-session-owners', (event) => {
   for (const [sessionId, session] of activeSessions) {
     if (session.exited) continue;
     out[sessionId] = registry.ownerId(sessionId);
-    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true);
+    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
   }
   return out;
 });
@@ -2385,8 +2385,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
-    // is under way. Never of an idle session: "not busy" is what a page announces as finished.
-    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true);
+    // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
+    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
     return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
   }
 
@@ -2726,6 +2726,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
+            session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
             sessionWaiting.working(session);
@@ -2764,6 +2765,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
               session._cliBusy = true;
+              session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
               sessionWaiting.working(session);

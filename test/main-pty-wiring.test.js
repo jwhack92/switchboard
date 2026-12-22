@@ -2217,12 +2217,12 @@ test('main-pty-wiring: a title split over two chunks is read whole, and the wind
   assert.deepEqual([...session.outputBuffer], chunks);
 });
 
-test('main-pty-wiring: a window that takes over a working session, or has just loaded, is told that it works; nothing is said about one that does not', async () => {
+test('main-pty-wiring: a window that takes over a working session, or has just loaded, is told that it works and since when; nothing is said about one that does not', async () => {
   const env = spawnFakes();
   const h = boot({ blocks: ['resolve', 'open', 'owners'], globals: env.globals });
   const a = h.window();
   const b = h.window();
-  h.session('working', { owner: a, _cliBusy: true });
+  h.session('working', { owner: a, _cliBusy: true, _busySince: 1234 });
   h.session('finished', { owner: a, _cliBusy: false });
   h.session('new', { owner: a });
   h.session('unshown', { _cliBusy: true });
@@ -2232,7 +2232,7 @@ test('main-pty-wiring: a window that takes over a working session, or has just l
   // The page asks once, when it loads. Only its own sessions are named.
   const owners = await h.invoke('get-session-owners', a);
   assert.deepEqual({ ...owners }, { working: a.id, finished: a.id, new: a.id, unshown: null });
-  assert.deepEqual(busyNews(a), [['cli-busy-state', 'working', true]]);
+  assert.deepEqual(busyNews(a), [['cli-busy-state', 'working', true, 1234]]);
   await h.invoke('get-session-owners', b);
   await h.invoke('get-session-owners', NO_WINDOW);
   assert.deepEqual(busyNews(b), []);
@@ -2240,7 +2240,7 @@ test('main-pty-wiring: a window that takes over a working session, or has just l
   for (const [id, options] of [['working', { adopt: true, skipReplay: true }], ['finished'], ['new']]) {
     assert.equal((await h.invoke('open-terminal', b, id, PROJECT, false, options)).reattached, true);
   }
-  assert.deepEqual(busyNews(b), [['cli-busy-state', 'working', true]]);
+  assert.deepEqual(busyNews(b), [['cli-busy-state', 'working', true, 1234]]);
   assert.equal(busyNews(a).length, 1, 'the window it left hears no more of it');
 });
 
