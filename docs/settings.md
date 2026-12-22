@@ -20,7 +20,7 @@ A key that another action, the terminal or the system needs is refused, with the
 
 ## Help
 
-**Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen. It is there at the first start too.
+**Help** in the status bar, or `F1` outside a terminal, lists what is new, what else there is, and all keys, with one search over all of it. Type a word for what you want, such as `queue` or `dark`. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen. It is there at the first start too.
 
 `Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **Keyboard shortcuts** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
 

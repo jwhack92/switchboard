@@ -42,7 +42,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 9. **Find an old conversation.** The box above the list finds words in all of them. **Message history** in the menu of a session shows one without starting it.
 10. **Stop for today.** Quitting asks first when a session still works. The next start offers to reopen your sessions.
 
-**Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both.
+**Help** in the status bar, or `F1` outside a terminal, has every feature and all keys, with one search. Type a word for what you want, such as `queue` or `dark`.
 
 ## Everything else
 
