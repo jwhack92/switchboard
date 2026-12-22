@@ -2,10 +2,10 @@
 // list shows), "+" for a Scratch session, and the menu of other things to start.
 // The menus are plain data, so node can test them; the page part is at the end.
 // Depends on: showContextMenu, PICONS (projects-view.js), ICONS (icons.js),
-// startScratchSession, startScratchTerminal, folderDisplayName (scratch-session.js),
+// startScratchSession, startScratchTerminal (scratch-session.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
 // (grid-view.js), QUICK_SWITCH_DIALOGS (quick-switcher.js), isMac (terminal-manager.js),
-// isSessionRunning (sidebar.js), stateForSession (signals-client.js),
+// isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects
 (function () {
   'use strict';
@@ -114,8 +114,8 @@
     const at = new Map(sortedOrder.map((entry, i) => [entry.projectPath, i]));
     const place = (project) => at.get(project.projectPath) ?? sortedOrder.length;
     return [...cachedAllProjects].sort((a, b) => place(a) - place(b)).map((project) => ({
-      name: folderDisplayName(project.projectPath),
-      open: project.sessions.some((s) => !s.archived && (isSessionRunning(s.sessionId) || s.starred || stateForSession(s).alarm)),
+      name: listedFolderName(project.projectPath),
+      open: project.sessions.some((s) => !s.archived && isListedAbove(s)),
       lastUsedMs: Math.max(0, ...project.sessions.map((s) => new Date(s.modified).getTime() || 0)),
       project,
     }));

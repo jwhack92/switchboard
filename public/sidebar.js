@@ -4,7 +4,7 @@
 // searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly,
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
-// Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
+// Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js),
 // folderDisplayName (scratch-session.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
@@ -27,6 +27,23 @@ function isSessionRunning(sessionId) {
   return !!pending && !pending.exited;
 }
 
+/** Whether a session has a row in its project's group, or is one of the older ones. */
+function isListedAbove(session) {
+  const id = session.sessionId;
+  return SidebarModel.isAboveFold({
+    // A signal can report a start before this window's list of running ids has it.
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,
+    alarm: stateForSession(session).alarm,
+    starred: !!session.starred,
+  });
+}
+
+/** What a folder is called where it does not stand under its parent. */
+function listedFolderName(projectPath) {
+  const worktree = projectPath.match(/^(.+?)[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)[\\/]?$/);
+  return worktree ? `${folderDisplayName(worktree[1])} · ${worktree[2]}` : folderDisplayName(projectPath);
+}
+
 /** With its folder: one plan can have old sessions in two of them, and an id is on the page once. */
 function slugId(fId, slug) {
   return 'slug-' + fId + '-' + slug.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -46,8 +63,7 @@ function buildSlugGroup(fId, slug, sessions) {
   const mostRecent = sessions.reduce((a, b) =>
     new Date(b.modified) > new Date(a.modified) ? b : a);
   const displayName = cleanDisplayName(mostRecent.name || mostRecent.aiTitle || mostRecent.summary || slug);
-  const mostRecentTime = new Date(mostRecent.modified);
-  const timeStr = formatDate(mostRecentTime);
+  const age = SidebarModel.ageText(new Date(mostRecent.modified).getTime(), Date.now());
 
   const header = document.createElement('div');
   header.className = 'slug-group-header';
@@ -70,7 +86,7 @@ function buildSlugGroup(fId, slug, sessions) {
 
   const meta = document.createElement('div');
   meta.className = 'slug-group-meta';
-  meta.innerHTML = `<span class="slug-group-dot${hasRunning ? ' running' : ''}"></span><span class="slug-group-count">${sessions.length} sessions</span> ${escapeHtml(timeStr)}`;
+  meta.innerHTML = `<span class="slug-group-dot${hasRunning ? ' running' : ''}"></span><span class="slug-group-count" title="${sessions.length} sessions of one plan">${sessions.length}</span><span class="slug-group-age">${age}</span>`;
 
   const archiveSlugBtn = document.createElement('button');
   archiveSlugBtn.className = 'slug-group-archive-btn';
@@ -160,6 +176,78 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
   button('project-more-btn', 'More actions', PICONS.dots(14));
 }
 
+const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
+const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
+
+/** The one line for all sessions that have no row above, and under it, once opened, their folders. */
+function buildOlderFold(folders) {
+  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now() });
+  if (!older.sessionCount) return null;
+  const open = isOlderFoldOpen();
+  const fold = document.createElement('div');
+  fold.id = 'older-fold';
+  const head = document.createElement('div');
+  head.className = 'older-fold-head' + (open ? '' : ' collapsed');
+  head.innerHTML = `<span class="arrow">&#9660;</span> <span class="fold-label">${SidebarModel.foldLabel(older)}</span>`;
+  fold.append(head);
+  // Closed it holds no rows: there can be hundreds, and a render would build them all.
+  if (open) {
+    const list = document.createElement('div');
+    list.className = 'older-folders';
+    list.append(...older.folders.map(buildOlderFolder));
+    fold.append(list);
+  }
+  return fold;
+}
+
+function buildOlderFolder({ path, name, sessions, preview, total }) {
+  const fId = folderId(path);
+  const folder = document.createElement('div');
+  folder.className = 'older-folder';
+  folder.id = 'older-folder-' + fId;
+
+  const line = document.createElement('div');
+  line.className = 'sessions-more-toggle';
+  line.id = 'older-' + fId;
+  line.title = path;
+  const label = document.createElement('span');
+  label.className = 'older-folder-name';
+  label.textContent = name;
+  line.append(label);
+
+  const list = document.createElement('div');
+  list.className = 'sessions-older';
+  list.id = 'older-list-' + fId;
+  const shown = new Set(preview);
+  let hasRest = false;
+  for (const item of SidebarModel.groupBySlug(sessions, { fold: true })) {
+    const isShown = item.kind === 'slug' ? item.sessions.some((s) => shown.has(s)) : shown.has(item.session);
+    const el = item.kind === 'slug' ? buildSlugGroup(fId, item.slug, item.sessions) : buildSessionItem(item.session);
+    if (!isShown) { el.classList.add('older-rest'); hasRest = true; }
+    list.append(el);
+  }
+
+  // The stylesheet shows the one that applies.
+  if (hasRest) {
+    for (const [className, text] of [['sessions-more-label', `show all ${total}`], ['sessions-fewer-label', 'show fewer']]) {
+      const el = document.createElement('span');
+      el.className = className;
+      el.textContent = text;
+      line.append(el);
+    }
+  }
+  if (sessions.some((s) => !s.archived)) {
+    const archiveBtn = document.createElement('button');
+    archiveBtn.className = 'sessions-older-archive-btn';
+    archiveBtn.title = 'Archive older sessions of this folder';
+    archiveBtn.setAttribute('aria-label', archiveBtn.title);
+    archiveBtn.innerHTML = ICONS.archive(14);
+    line.append(archiveBtn);
+  }
+  folder.append(line, list);
+  return folder;
+}
+
 let shownView = null;    // the filters and the search the list on screen was drawn for
 
 function renderProjects(projects, resort) {
@@ -202,10 +290,11 @@ function renderProjects(projects, resort) {
   }
 
   const newSortedOrder = [];
+  const olderFolders = [];    // what stays below the fold, by folder
 
-  // Process a project's sessions: filter, sort, order, truncate, and fold the
-  // older ones by plan slug. A recent session is always a row of its own.
-  // Returns { filtered, visible, older, sortOrderEntry } or null if project should be skipped.
+  // Process a project's sessions: filter, sort, order, and take out the ones that
+  // go below the fold. A session above it is always a row of its own.
+  // Returns { filtered, visible, sortOrderEntry } or null if project should be skipped.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
     if (showStarredOnly) filtered = filtered.filter(s => s.starred);
@@ -235,7 +324,6 @@ function renderProjects(projects, resort) {
     // One item per session, in the order just made.
     const allItems = filtered.map((session) => ({
       session, id: 'si-' + session.sessionId, sortTime: new Date(session.modified).getTime(),
-      pinned: !!session.starred, running: isSessionRunning(session.sessionId),
     }));
 
     // Between two re-sorts the rows stay where they are; a new one goes on top.
@@ -252,71 +340,24 @@ function renderProjects(projects, resort) {
       });
     }
 
-    // Truncate
-    let visible = [];
-    let older = [];
-    if (searchMatchIds !== null || showStarredOnly || showRunningOnly || showTodayOnly) {
-      visible = allItems;
-    } else {
-      const ageCutoff = Date.now() - sessionMaxAgeDays * 86400000;
-      for (const item of allItems) {
-        const alarm = () => stateForSession(item.session).alarm;
-        if (item.running || item.pinned || (visible.length < visibleSessionCount && item.sortTime >= ageCutoff) || alarm()) {
-          visible.push(item);
-        } else {
-          older.push(item);
-        }
-      }
-    }
-    const asItems = (items, fold) => SidebarModel.groupBySlug(items.map((item) => item.session), { fold });
-    visible = asItems(visible, false);
-    older = asItems(older, true);
-    // Nothing recent: the old ones are the list.
-    if (visible.length === 0) { visible = older; older = []; }
+    // With a search or a filter on, everything it finds is in its group.
+    const visible = [];
+    const older = [];
+    for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
+    if (older.length) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), sessions: older });
 
     return {
-      filtered, visible, older,
+      filtered, visible,
       sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.id) },
     };
   }
 
-  const buildListItem = (fId, item) => (item.kind === 'slug' ? buildSlugGroup(fId, item.slug, item.sessions) : buildSessionItem(item.session));
-
   // Build the sessions list DOM (shared between projects and worktrees)
-  function buildSessionsList(fId, visible, older) {
+  function buildSessionsList(fId, visible) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
-    for (const item of visible) sessionsList.appendChild(buildListItem(fId, item));
-    if (older.length > 0) {
-      const moreBtn = document.createElement('div');
-      moreBtn.className = 'sessions-more-toggle';
-      moreBtn.id = 'older-' + fId;
-
-      const moreLabel = document.createElement('span');
-      moreLabel.className = 'sessions-more-label';
-
-      const archiveOlderBtn = document.createElement('button');
-      archiveOlderBtn.className = 'sessions-older-archive-btn';
-      archiveOlderBtn.title = 'Archive all older sessions';
-      archiveOlderBtn.setAttribute('aria-label', 'Archive all older sessions');
-      archiveOlderBtn.innerHTML = ICONS.archive(14);
-
-      moreBtn.appendChild(moreLabel);
-      moreBtn.appendChild(archiveOlderBtn);
-      const olderList = document.createElement('div');
-      olderList.className = 'sessions-older';
-      olderList.id = 'older-list-' + fId;
-      olderList.style.display = 'none';
-      for (const item of older) olderList.appendChild(buildListItem(fId, item));
-      // An older render item can be a slug group containing several sessions.
-      // Count the actual unarchived session rows so this label matches the
-      // archive confirmation and the work the archive button will perform.
-      const olderSessionCount = olderList.querySelectorAll('.session-item:not(.archived-item)').length;
-      moreLabel.textContent = `+ ${olderSessionCount} older`;
-      sessionsList.appendChild(moreBtn);
-      sessionsList.appendChild(olderList);
-    }
+    sessionsList.append(...visible.map(buildSessionItem));
     return sessionsList;
   }
 
@@ -326,7 +367,7 @@ function renderProjects(projects, resort) {
 
     const result = processProjectSessions(project, resort);
     if (!result) continue;
-    const { filtered, visible, older, sortOrderEntry } = result;
+    const { filtered, visible, sortOrderEntry } = result;
     newSortedOrder.push(sortOrderEntry);
     const fId = folderId(project.projectPath);
 
@@ -358,17 +399,7 @@ function renderProjects(projects, resort) {
 
     addHeaderButtons(header, project);
 
-    const sessionsList = buildSessionsList(fId, visible, older);
-
-    // Auto-collapse if most recent session is older than threshold, or project matched with no sessions
-    if (project._projectMatchedOnly) {
-      header.classList.add('collapsed');
-    } else if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
-      const mostRecent = filtered[0]?.modified;
-      if (mostRecent && (Date.now() - new Date(mostRecent)) > sessionMaxAgeDays * 86400000) {
-        header.classList.add('collapsed');
-      }
-    }
+    const sessionsList = buildSessionsList(fId, visible);
 
     group.appendChild(header);
     group.appendChild(sessionsList);
@@ -407,16 +438,8 @@ function renderProjects(projects, resort) {
       groupStates.push(...wtStates);
       wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
 
-      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible, wtResult.older);
+      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible);
       wtSessionsList.className = 'worktree-sessions';
-
-      // Auto-collapse worktree if stale
-      if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
-        const mostRecent = wtResult.filtered[0]?.modified;
-        if (mostRecent && (Date.now() - new Date(mostRecent)) > sessionMaxAgeDays * 86400000) {
-          wtHeader.classList.add('collapsed');
-        }
-      }
 
       wtGroup.appendChild(wtHeader);
       wtGroup.appendChild(wtSessionsList);
@@ -426,6 +449,9 @@ function renderProjects(projects, resort) {
     header.querySelector('.project-name').after(buildRollup(groupStates));
     newSidebar.appendChild(group);
   }
+
+  const fold = buildOlderFold(olderFolders);
+  if (fold) newSidebar.append(fold);
 
   const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
   const rowless = buildRowlessGroup(new Set(listedIds));
@@ -470,13 +496,8 @@ function renderProjects(projects, resort) {
           toEl.classList.remove('collapsed');
         }
       }
-      if (fromEl.classList.contains('sessions-older') && fromEl.style.display !== 'none') {
-        toEl.style.display = '';
-      }
       if (fromEl.classList.contains('sessions-more-toggle') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
-        const label = toEl.querySelector('.sessions-more-label');
-        if (label) label.textContent = '- hide older';
       }
       if (fromEl.classList.contains('slug-group-older') && fromEl.style.display !== 'none') {
         toEl.style.display = '';
@@ -564,6 +585,23 @@ function rebindSidebarEvents(projects) {
     const fId = folderId(project.projectPath);
     const header = document.getElementById('ph-' + fId);
     if (header) bindHeader(header, project);
+    const olderLine = document.getElementById('older-' + fId);
+    if (olderLine) {
+      olderLine.oncontextmenu = (e) => {
+        e.preventDefault();
+        openHeaderMenu(project, { x: e.clientX, y: e.clientY });
+      };
+    }
+  }
+
+  const foldHead = sidebarContent.querySelector('.older-fold-head');
+  if (foldHead) {
+    foldHead.onclick = () => {
+      sessionStorage.setItem(OLDER_FOLD_KEY, isOlderFoldOpen() ? '0' : '1');
+      refreshSidebar({ reason: 'sessions' });
+      // It is the last thing in the list, so what it opens is often out of view.
+      if (isOlderFoldOpen()) document.getElementById('older-fold')?.scrollIntoView({ block: 'nearest' });
+    };
   }
 
   // Bind worktree header events
@@ -615,14 +653,8 @@ function rebindSidebarEvents(projects) {
   sidebarContent.querySelectorAll('.sessions-more-toggle').forEach(moreBtn => {
     const olderList = moreBtn.nextElementSibling;
     if (!olderList || !olderList.classList.contains('sessions-older')) return;
-    const count = olderList.querySelectorAll('.session-item:not(.archived-item)').length;
-    const moreLabel = moreBtn.querySelector('.sessions-more-label');
     moreBtn.onclick = (e) => {
-      if (e.target.closest('.sessions-older-archive-btn')) return;
-      const showing = olderList.style.display !== 'none';
-      olderList.style.display = showing ? 'none' : '';
-      moreBtn.classList.toggle('expanded', !showing);
-      if (moreLabel) moreLabel.textContent = showing ? `+ ${count} older` : '- hide older';
+      if (!e.target.closest('.sessions-older-archive-btn')) moreBtn.classList.toggle('expanded');
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
@@ -840,8 +872,7 @@ function buildRowActions(session) {
   const actions = document.createElement('div');
   actions.className = 'session-actions';
   const shown = SidebarMenu.rowActions({
-    // A signal can report a start before this window's list of running ids has it.
-    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,    // as in isListedAbove
     dismissible: isRowDismissible(id),
     isTerminal: session.type === 'terminal',
   });

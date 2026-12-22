@@ -143,6 +143,9 @@
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
+  const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
+  /** Opens the Older fold, or closes it. */
+  const FOLD = "document.querySelector('.older-fold-head').click();";
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -155,13 +158,18 @@
         for (let k = 0; k < 300; k++) {
           const folder = folders[k % folders.length];
           const age = (4 + (k % folders.length) * 2) * DAY + Math.floor(k / folders.length) * DAY;
-          project(data, folder).sessions.push(session(100 + k, folder, nowMs - age));
+          // The last folder has two of one plan.
+          project(data, folder).sessions.push(session(100 + k, folder, nowMs - age, k === 39 || k === 79 ? { slug: 'same-plan' } : {}));
         }
         return data;
       },
       expect: [
-        { check: 'count', selector: '#sidebar-content .session-item', min: 12 },
         count(RUNNING_ROWS, 12),
+        text('#older-fold .fold-label', 'Older · 300 sessions in 40 folders'),
+        count('#sidebar-content > .project-group .sessions-more-toggle', 0),
+        count('#sidebar-content .session-item', 12),
+        ...[count('#older-fold .older-folder', 40), count('#older-fold .session-item', 300), count('#older-fold .slug-group', 1)]
+          .map((check) => after(FOLD, check)),
         count('#__pageErrors li', 0),
       ],
     },
@@ -209,9 +217,9 @@
         // No name pushes an age out of its row.
         NO_ROW_CUT,
         // Ended with /exit: main has no signal for it any more, and its id leaves the running ones a moment later.
-        after(`const d = __standin.data; delete d.signals['${sid(3)}'];
+        after(`sessionStorage.setItem('olderFoldOpen', '1'); const d = __standin.data; delete d.signals['${sid(3)}'];
           __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
-          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, count('#si-' + sid(3) + '[data-state=""]', 1)),
+          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
         { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
         { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
@@ -229,30 +237,60 @@
         after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
       ],
     },
-    // Three folders with old sessions, two of each of one plan.
+    // Three folders with old sessions, two of each of one plan. The first folder has more than are shown at first.
     'fit-older': {
       build(nowMs) {
         const data = emptyData();
         running(data, nowMs, [5, 5, 5]);
-        for (let i = 0; i < 9; i++) {
-          project(data, DIRS[i % 3]).sessions.push(session(30 + i, DIRS[i % 3], nowMs - (10 + i) * DAY, i < 6 ? { slug: 'same-plan' } : {}));
+        for (let i = 0; i < 21; i++) {
+          const dir = DIRS[i < 9 ? i % 3 : 0];
+          project(data, dir).sessions.push(session(30 + i, dir, nowMs - (10 + i) * DAY, i < 6 ? { slug: 'same-plan' } : {}));
         }
         return data;
       },
       expect: [
-        count('.sessions-more-toggle', 3), count('.sessions-older > .slug-group', 3),
-        after(say('new Set([...document.querySelectorAll("#sidebar-content [id]")].map((el) => el.id)).size === document.querySelectorAll("#sidebar-content [id]").length'),
-          text('#said', 'true')),
+        text('.older-fold-head', '▼ Older · 21 sessions in 3 folders'),
+        count('.older-folder', 0),
         { check: 'noScroll' },
-        { check: 'metric', name: 'rowPx', min: 26, max: 31 },
-        // One in a closed fold asks something while the pointer holds the list: the fold is in view.
-        ...[count('.edge-chip', 0), text('#sidebar-countline', '1 needs you · 15 idle')].map((check) => ({ ...check,
-          before: [HOVER, { action: 'inject', code: `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();` }] })),
-        // Out of view, its chip draws it and goes there.
-        ...[[count('.edge-chips-bottom .edge-chip.attention', 1), ''], [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('.edge-chip.attention').click();"]]
+        ...[
+          count('.older-folder', 3), count('.sessions-older > .slug-group', 3),
+          text('.older-folder .older-folder-name', 'apps/storefront'),
+          text('.older-folder .sessions-more-label', 'show all 15'),
+          visible('.sessions-more-label', { equals: 1 }),
+          visible('.older-rest', { equals: 0 }),
+        ].map((check) => after(FOLD, check)),
+        // It opens at once, though the pointer is on it, and is in view.
+        { ...count('.older-folder', 3), before: [HOVER, { action: 'inject', code: FOLD }] },
+        after(FOLD + say("document.querySelector('.older-folder').getBoundingClientRect().top < innerHeight - 100"), text('#said', 'true')),
+        after(FOLD + FOLD, count('.older-folder', 0)),
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click(); refreshSidebar();", visible('.older-rest', { equals: 5 })),
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click();" + say("document.querySelector('.older-folder .sessions-more-toggle').innerText.trim()"), text('#said', 'apps/storefront show fewer')),
+        // The menu of a folder that has no group of its own.
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
+          text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')),
+        { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
+        // With a search or a filter on, what matches is in its group.
+        after(`searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
+        after(`searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('.project-sessions > .session-item', 2)),
+        after(inMenu('view-menu-btn', 'Running'), count('#older-fold', 0)),
+        after(FOLD + say('new Set([...document.querySelectorAll("#sidebar-content [id]")].map((el) => el.id)).size === document.querySelectorAll("#sidebar-content [id]").length'),
+          text('#said', 'true')),
+        // An old one is pinned: it goes to its group. Unpinned it is old again.
+        after(`${FOLD} __standin.data.projects[0].sessions.at(-1).starred = 1; loadProjects();`, count(`.project-sessions > #si-${sid(50)}`, 1)),
+        // It ended: main has no signal for it, and its id leaves the running ones a moment later.
+        after(`const d = __standin.data; delete d.signals['${sid(3)}'];
+          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
+          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, text('.fold-label', 'Older · 22 sessions in 3 folders')),
+        // An old one asks something while the pointer holds the list: it is counted, and the count goes to it.
+        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you · 15 idle'), ''],
+          [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('#sidebar-countline [data-part=attention]').click();"]]
+          .map(([check, then]) => ({ ...check, before: [HOVER, { action: 'inject', code: ASKS }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // In the open fold and out of view, its chip draws it and goes there.
+        ...[[count('.edge-chip.attention', 1), ''], [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('.edge-chip.attention').click();"]]
           .map(([check, then]) => ({ ...check, before: [
-            { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 400px';" }, { action: 'wait', ms: 200 }, HOVER,
-            { action: 'inject', code: `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();` },
+            { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 400px';" + FOLD }, { action: 'wait', ms: 200 },
+            { action: 'inject', code: "document.getElementById('sidebar-content').scrollTop = 0;" }, HOVER,
+            { action: 'inject', code: ASKS },
             { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
       ],
     },

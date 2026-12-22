@@ -42,6 +42,35 @@
     return items;
   }
 
+  /** What stands in its project's group: a live session, one that needs you or broke, a pinned one. */
+  const isAboveFold = ({ alive, alarm, starred }) => alive || alarm || starred;
+
+  /**
+   * Everything else, by folder: the folder used last first, and in each the
+   * newest session first. preview: the ones shown until all are asked for - the
+   * recent ones, or in a folder with none of those simply its newest.
+   */
+  function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs }) {
+    const usedMs = (session) => new Date(session.modified).getTime() || 0;
+    const oldest = nowMs - sessionMaxAgeDays * DAY;
+    const listed = folders.filter((folder) => folder.sessions.length).map(({ path, name, sessions }) => {
+      const newestFirst = [...sessions].sort((a, b) => usedMs(b) - usedMs(a));
+      const newest = newestFirst.slice(0, visibleSessionCount);
+      const recent = newest.filter((session) => usedMs(session) >= oldest);
+      return { path, name, lastUsedMs: usedMs(newestFirst[0]), sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
+    });
+    return {
+      sessionCount: listed.reduce((sum, folder) => sum + folder.total, 0),
+      folderCount: listed.length,
+      folders: listed.sort((a, b) => b.lastUsedMs - a.lastUsedMs),
+    };
+  }
+
+  function foldLabel({ sessionCount, folderCount }) {
+    const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    return `Older · ${count(sessionCount, 'session')} in ${count(folderCount, 'folder')}`;
+  }
+
   /** 'tools/release-bot' in two parts, so that a narrow header can drop the first. */
   function splitFolderLabel(label) {
     const cut = label.lastIndexOf('/') + 1;
@@ -71,7 +100,7 @@
 
   const rowlessAlarms = (alarmIds, rowIds) => alarmIds.filter((id) => !rowIds.has(id));
 
-  /** The row height at which all rows fit, within what is still easy to read and hit. foldsPx: the lines of folded sessions. */
+  /** The row height at which all rows fit, within what is still easy to read and hit. foldsPx: the line of the Older fold. */
   function fitRowHeight({ availablePx, rows, headers, foldsPx = 0, countLinePx = 22, headerPx = 25, maxPx = 32, minPx = 26 }) {
     if (!rows) return maxPx;
     const fit = Math.floor((availablePx - countLinePx - headers * headerPx - foldsPx) / rows);
@@ -101,7 +130,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

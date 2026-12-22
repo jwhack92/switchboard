@@ -44,13 +44,18 @@ function stateForSession(session, nowMs = Date.now()) {
   return stateForId(session.sessionId, nowMs);
 }
 
-/** Everything a surface shows from the signals, so a change in it means a redraw. */
+/**
+ * Everything a surface shows from the signals, so a change in it means a redraw.
+ * With the ids that still run here and have no signal any more: one that leaves
+ * them goes below the fold of the Sessions list.
+ */
 function signalsStateKey(nowMs = Date.now()) {
-  return [...sessionSignals.keys()].sort().map((id) => {
+  const ending = typeof activePtyIds === 'undefined' ? [] : [...activePtyIds].filter((id) => !sessionSignals.has(id));
+  return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
     return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
-  }).join('|');
+  })].join('|');
 }
 
 function redrawIfStateChanged() {

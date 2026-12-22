@@ -373,6 +373,7 @@ body { display: flex; flex-direction: column; }
   position: absolute;
   top: 100%;
   right: 14px;
+  z-index: 4;
   white-space: nowrap;
 }
 
@@ -653,39 +654,19 @@ body { display: flex; flex-direction: column; }
   display: none;
 }
 
-.sessions-more-toggle {
-  padding: 4px 10px;
-  margin: 4px 12px 10px 40px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #bdbdc8;
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.15s;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(255,255,255,0.03);
-}
-
-.sessions-more-toggle:hover {
-  color: #8ccbff;
-  background: rgba(120,130,255,0.08);
-}
-
+/* A folder's line in the Older fold: its name, "show all" and "archive". */
 .sessions-older-archive-btn {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
-  margin: -3px -6px -3px 0;
   padding: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #7a7a90;
+  color: #9a9aab;
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -695,7 +676,6 @@ body { display: flex; flex-direction: column; }
   background: rgba(120,130,255,0.16);
 }
 
-/* ---- Slug groups ---- */
 .slug-group { }
 .slug-group-header {
   padding: 0 12px;
@@ -924,14 +904,63 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .worktree-group { margin-top: 0; margin-bottom: 0; }
 #sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
 #sidebar-content .worktree-sessions { padding: 0; }
-/* No margins: fitRows() adds up their heights. */
-#sidebar-content .sessions-more-toggle {
+
+/* ---- The Older fold: one line for every session that has no row above ---- */
+.older-fold-head {
+  position: sticky;    /* it can be closed again from anywhere in it */
+  top: 22px;
+  z-index: 2;
   display: flex;
-  width: fit-content;
-  height: 20px;
-  margin: 0 0 0 20px;
-  padding: 0 10px;
+  align-items: center;
+  gap: 4px;
+  height: 25px;    /* no margin: fitRows() counts the height */
+  padding: 0 8px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: #1f1f26;
+  color: #b6b6c4;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
 }
+.older-fold-head:hover { background: #26262e; color: #d8d8f0; }
+.older-fold-head .arrow { font-size: 9px; color: #8ccbff; transition: transform 0.2s; }
+.older-fold-head.collapsed .arrow { transform: rotate(-90deg); }
+.fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#older-fold { scroll-margin-top: 22px; }
+
+.sessions-more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 8px 0 20px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  color: #c6c6d3;
+  font-size: 12px;
+  user-select: none;
+}
+/* A plan's sessions as one line of a row's height. */
+#older-fold .slug-group-header { padding: 0 4px; }
+#older-fold .slug-group-row { align-items: center; height: var(--row-h, 32px); padding: 0 6px; gap: 0; }
+#older-fold .slug-group-expand { width: 24px; margin: 0; }
+#older-fold .slug-group-info { display: flex; align-items: center; gap: 8px; }
+#older-fold .slug-group-name { flex: 1; min-width: 0; font-size: 14px; }
+#older-fold .slug-group-meta { flex-shrink: 0; margin: 0; }
+#older-fold .slug-group-age { min-width: 24px; font-size: 12.5px; color: #a4a4b4; text-align: right; font-variant-numeric: tabular-nums; }
+/* In place of the age, as in a row. */
+#older-fold .slug-group-archive-btn { display: none; margin: 0 0 0 6px; opacity: 1; }
+#older-fold .slug-group-header:hover .slug-group-archive-btn { display: flex; }
+#older-fold .slug-group-header:hover .slug-group-age { display: none; }
+#older-fold .slug-group-sessions { margin-left: 16px; }
+.older-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sessions-more-label,
+.sessions-fewer-label { flex-shrink: 0; font-size: 11.5px; color: #9a9aab; }
+.sessions-more-toggle:has(.sessions-more-label) { cursor: pointer; }
+.sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label) { color: #8ccbff; }
+.sessions-more-toggle.expanded .sessions-more-label,
+.sessions-more-toggle:not(.expanded) .sessions-fewer-label,
+.sessions-more-toggle:not(.expanded) + .sessions-older > .older-rest { display: none; }
 
 #sidebar-content .session-item {
   height: var(--row-h, 32px);    /* fitRows() in sidebar-layout.js */

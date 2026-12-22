@@ -91,9 +91,8 @@ function shownFor(row) {
   const [header] = closedHeadersOver(row);
   if (header) return header;
   if (row.getClientRects().length) return row;
-  // A session in a fold is an alarm there only while the pointer holds the list.
-  const older = row.closest('.sessions-older');
-  if (older && !older.getClientRects().length) return older.previousElementSibling;
+  // An older session is an alarm there only while the pointer holds the list.
+  if (row.closest('.older-rest')) return row.closest('.older-folder').firstElementChild;
   return row.closest('.slug-group')?.firstElementChild || row;
 }
 
@@ -168,9 +167,9 @@ function jumpToAlarm(kind, edge) {
 }
 
 /**
- * Lowers the rows when that is what it takes to show all of them. Older rows are
- * folded away, so only the line of the fold counts; a closed group below the
- * last row does not count at all.
+ * Lowers the rows when that is what it takes to show all of them. Of the older
+ * ones only the line of their fold counts; a closed group below the last row
+ * does not count at all.
  * With `hold` a change waits until the pointer has left the sidebar.
  */
 function fitRows({ hold = false } = {}) {
@@ -178,11 +177,11 @@ function fitRows({ hold = false } = {}) {
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .sessions-more-toggle, .session-item')) {
+  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
     if (!el.getClientRects().length) continue;    // inside a closed group
-    if (el.classList.contains('sessions-more-toggle')) foldsPx += el.offsetHeight;
+    if (el.classList.contains('older-fold-head')) foldsPx += el.offsetHeight;
     else if (!el.classList.contains('session-item')) headersSoFar++;
-    else if (!el.closest('.sessions-older, .slug-group')) { rows++; headers = headersSoFar; }
+    else if (!el.closest('#older-fold')) { rows++; headers = headersSoFar; }
   }
   const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers, foldsPx }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;

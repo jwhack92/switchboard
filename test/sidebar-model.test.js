@@ -77,9 +77,45 @@ test('fitRowHeight: 12 rows in 7 groups fit at 32; 15 rows shrink to 30; 18 rows
   assert.deepEqual([12, 15, 18, 0].map(fit), [32, 30, 26, 32]);
 });
 
-test('fitRowHeight: the lines of folded sessions take room from the rows', () => {
+test('fitRowHeight: the line of the Older fold takes room from the rows', () => {
   assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7 }), 32);
-  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7, foldsPx: 60 }), 28);   // 401 / 14 = 28.6
+  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7, foldsPx: 25 }), 31);   // 436 / 14 = 31.1
+});
+
+test('isAboveFold: live, flagged and pinned rows are above; an idle old row is not', () => {
+  const none = { alive: false, alarm: false, starred: false };
+  for (const name of Object.keys(none)) assert.equal(M.isAboveFold({ ...none, [name]: true }), true, name);
+  assert.equal(M.isAboveFold(none), false);
+});
+
+test('olderFold: most recent folder first; preview is the newest within the age limit up to the count; a folder with nothing recent previews its newest N; the counts', () => {
+  const NOW = 1800000000000;
+  const old = (id, days) => ({ sessionId: id, modified: new Date(NOW - days * 86400000).toISOString() });
+  const { sessionCount, folderCount, folders } = M.olderFold([
+    { path: '/stale', name: 'stale', sessions: [old('s9', 9), old('s8', 8), old('s20', 20)] },
+    { path: '/busy', name: 'busy', sessions: [old('b5', 5), old('b0', 0.5), old('b2', 2), old('b1', 1)] },
+    { path: '/one', name: 'one', sessions: [old('o0', 0.2), old('o7', 7)] },
+    { path: '/none', name: 'none', sessions: [] },
+  ], { visibleSessionCount: 2, sessionMaxAgeDays: 3, nowMs: NOW });
+  const ids = (sessions) => sessions.map((s) => s.sessionId);
+  assert.deepEqual([sessionCount, folderCount], [9, 3]);
+  assert.deepEqual(folders.map((f) => [f.path, f.name, f.total, f.lastUsedMs]), [
+    ['/one', 'one', 2, NOW - 0.2 * 86400000], ['/busy', 'busy', 4, NOW - 0.5 * 86400000], ['/stale', 'stale', 3, NOW - 8 * 86400000]]);
+  assert.deepEqual(folders.map((f) => ids(f.preview)), [['o0'], ['b0', 'b1'], ['s8', 's9']]);
+  assert.deepEqual(folders.map((f) => ids(f.sessions)), [['o0', 'o7'], ['b0', 'b1', 'b2', 'b5'], ['s8', 's9', 's20']]);
+});
+
+test('foldLabel: "Older · 311 sessions in 40 folders" and "Older · 1 session in 1 folder"', () => {
+  assert.equal(M.foldLabel({ sessionCount: 311, folderCount: 40 }), 'Older · 311 sessions in 40 folders');
+  assert.equal(M.foldLabel({ sessionCount: 1, folderCount: 1 }), 'Older · 1 session in 1 folder');
+});
+
+test('a worktree in the Older fold is named after its parent, which it does not stand under there', () => {
+  const { listedFolderName } = load(cut('public/sidebar.js', 'function listedFolderName(', '/** With its folder: one plan'),
+    { file: 'public/sidebar.js', globals: { folderDisplayName: (p) => p.split(/[\\/]/).slice(-2).join('/') } });
+  assert.equal(listedFolderName('C:\\work\\site\\.claude\\worktrees\\fix-login'), 'work/site · fix-login');
+  assert.equal(listedFolderName('/home/work/site/.claude/worktrees/fix-login/'), 'work/site · fix-login');
+  assert.equal(listedFolderName('C:/work/site'), 'work/site');
 });
 
 test('a plan folded in two folders is two groups on the page', () => {
