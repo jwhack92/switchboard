@@ -95,7 +95,7 @@ const { findGit } = require('./git-program');
 const { runGit } = require('./git-off-main');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
-const { stampChanges } = require('./git-stamps');
+const { stampChanges, stampOf } = require('./git-stamps');
 const { asOlder, branchOf } = require('./git-status');
 const { picturesOf } = require('./git-pictures');
 const { isOnlineOnly } = require('./cloud-file');
@@ -437,9 +437,9 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
   }
   if (!place.inside) return { git: false };
 
-  const { root, checkout } = await openCheckout(dir, place);
+  const { root, place: own, checkout } = await openCheckout(dir, place);
   const [listed, logOutput, statOutput] = await Promise.all([
-    look(dir, place, checkout),
+    look(dir, own, checkout),
     readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
     readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
   ]);
@@ -634,10 +634,12 @@ async function listChanges(root, checkout, ...names) {
 }
 
 /** All changes with their stamps, and { oid, branch, … } of HEAD (git-status.js), in one look. */
-async function look(dir, { root }, checkout) {
+async function look(dir, place, checkout) {
+  const at = Date.now();
   const answer = await readList(dir, checkout);
   const changes = changesOf({ ...answer, stdout: whole('status', answer) });
-  await stampChanges(root, changes);
+  await stampChanges(place.root, changes);
+  if (checkout.steady) keep(looks, dir, { at, root: place.root, place, checkout, changes }); else looks.delete(dir);
   return { changes, head: answer.head };
 }
 
@@ -648,7 +650,7 @@ async function look(dir, { root }, checkout) {
  * ownFilters(files): the names of those filters that these files need.
  */
 async function changedFiles(dir) {
-  const { root, place, checkout } = await openCheckout(dir);
+  const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
   return { root, place, head, changes, named: checkout.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
@@ -668,7 +670,7 @@ function topIn({ inside, root }) {
  * files. A command run there has another config than one run at the top, so what
  * is read for the top does not hold for it: such a folder is not looked at.
  */
-async function openCheckout(dir, own = null) {
+async function openCheckout(dir, own = null, { fresh = false } = {}) {
   const here = own || await placeOf(dir);
   const root = topIn(here);
   let place = here;
@@ -677,14 +679,42 @@ async function openCheckout(dir, own = null) {
     const [own, top] = await Promise.all([here, place].map(({ gitDir }) => fsp.realpath(gitDir)));
     if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
   }
-  return { root, place, checkout: await checkoutArgs(root, place) };
+  const [state, config] = await Promise.all([places.stateStamp(place), places.configStamp(place)]); // before anything is read
+  const plan = !fresh && plans.get(root);
+  if (plan && plan.config === config && Date.now() - plan.at < SEEN_KEPT_MS && !(await submodulesOf(root, place).catch(() => [root])).length) {
+    return { root, place, checkout: { ...plan.checkout, state } };
+  }
+  const checkout = await checkoutArgs(root, place);
+  if (checkout.steady) keep(plans, root, { at: Date.now(), config, checkout }); else plans.delete(root);
+  return { root, place, checkout: { ...checkout, state } };
+}
+
+// What was seen a moment ago is not asked again: which filters are off, and which files
+// are changed. Only while the files it came from are as they were then, and not for long:
+// the config of the system, and rules for files to ignore, are not among those.
+// Whoever writes something asks anew (changedFiles).
+const SEEN_KEPT_MS = 10_000;
+const plans = new Map(); // top folder → { at, config, checkout }, without submodules only
+const looks = new Map(); // folder → { at, root, place, checkout, changes }
+
+/** { root, checkout, change } from the last list of this folder, or null when it may not be so any more. */
+async function seenBefore(dir, filePath) {
+  const seen = looks.get(dir);
+  if (!seen || Date.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
+  const { root, place, checkout, changes } = seen;
+  const relative = safeRelative(root, filePath);
+  const change = changes.find(item => item.path === relative);
+  if (!change?.stamp) return null; // a folder, or one of too many
+  const [state, stamp] = await Promise.all([places.stateStamp(place), stampOf(path.join(root, relative))]);
+  return state === checkout.state && stamp === change.stamp ? { root, checkout, change } : null;
 }
 
 /** Return a read-only unified diff for one currently changed file. */
 async function fileDiff(dir, filePath) {
-  const { root, checkout } = await openCheckout(dir);
+  const seen = await seenBefore(dir, filePath);
+  const { root, checkout } = seen || await openCheckout(dir);
   const relative = safeRelative(root, filePath);
-  const change = (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
+  const change = seen?.change || (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
   if (!change) throw new Error('File is not currently changed');
 
   const bounded = { maxBytes: 1024 * 1024 };

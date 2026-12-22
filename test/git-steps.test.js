@@ -43,15 +43,56 @@ async function gitsOf(act) {
   return { answer, gits: started.map(({ args }) => args.find((arg) => VERBS.includes(arg)) || args.at(-1)).sort().join(', ') };
 }
 
-test('a look at the changes: four gits, and one more after somebody wrote the index', needsGit, async (t) => {
+test('a look at the changes: three gits, and one more after somebody wrote the index', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'a.txt', 'A\n');
   assert.equal((await git.snapshot(repo)).changes.length, 1);
-  assert.equal((await gitsOf(() => git.snapshot(repo))).gits, 'config, diff, log, status');
+  assert.equal((await gitsOf(() => git.snapshot(repo))).gits, 'diff, log, status');
   gitIn(repo, 'add', 'a.txt');
   const { answer, gits } = await gitsOf(() => git.snapshot(repo));
-  assert.deepEqual([gits, answer.changes[0].code], ['config, diff, log, ls-files, status', 'M ']);
-  assert.equal((await gitsOf(() => git.status(repo))).gits, 'config, status');
+  assert.deepEqual([gits, answer.changes[0].code], ['diff, log, ls-files, status', 'M ']);
+  assert.equal((await gitsOf(() => git.status(repo))).gits, 'status');
+});
+
+test('the diff of a file from the list: one git, and the whole way again when anything is another', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  write(repo, 'new.txt', 'new\n');
+  await git.snapshot(repo);
+  const read = async (name = 'a.txt') => { const { answer, gits } = await gitsOf(() => git.fileDiff(repo, name)); return [gits, answer.diff.split('\n').filter((line) => /^[+-]\w/.test(line)).join()]; };
+  assert.deepEqual(await read(), ['diff', '-a,+A']);
+  assert.deepEqual(await read('new.txt'), ['diff', '+new']);
+  write(repo, 'a.txt', 'AA\n');
+  assert.deepEqual(await read(), ['diff, status', '-a,+AA']);
+  gitIn(repo, 'add', 'a.txt');
+  assert.deepEqual(await read(), ['diff, ls-files, status', '-a,+AA']);
+  await git.snapshot(repo);
+  gitIn(repo, 'commit', '-q', '-m', 'A');
+  await assert.rejects(git.fileDiff(repo, 'a.txt'), /not currently changed/);
+  await git.snapshot(repo);
+  fs.rmSync(path.join(repo, 'new.txt'));
+  await assert.rejects(git.fileDiff(repo, 'new.txt'), /not currently changed/);
+  await assert.rejects(git.fileDiff(repo, '../x'), /outside the repository/);
+});
+
+test('a filter that comes into the config a moment after a look does not run', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'a.txt': 'a\n', '.gitattributes': '*.txt filter=z\n' });
+  const ran = path.join(repo, '.git', 'ran');
+  const command = `touch '${ran.split(path.sep).join('/')}'; cat`;
+  write(repo, 'a.txt', 'A\n');
+  await git.snapshot(repo);
+  configure(repo, { 'filter.z.clean': command });
+  assert.match((await git.fileDiff(repo, 'a.txt')).diff, /^\+A$/m);
+  assert.deepEqual((await git.snapshot(repo)).filtersOff, ['z']);
+  // A config that includes another file can change without being written.
+  const more = makeRepo(t, { 'a.txt': 'a\n', '.gitattributes': '*.txt filter=z\n', 'more.inc': '' });
+  configure(more, { 'include.path': '../more.inc' });
+  write(more, 'a.txt', 'A\n');
+  await git.snapshot(more);
+  write(more, 'more.inc', `[filter "z"]\n\tclean = "${command}"\n`);
+  await git.fileDiff(more, 'a.txt');
+  await git.snapshot(more);
+  assert.equal(fs.existsSync(ran), false);
 });
 
 test('branch, last commit and upstream come from the same look', needsGit, async (t) => {
@@ -125,7 +166,7 @@ test('a worktree has its own index, and the repository of the main folder', need
   assert.equal(await git.gitCommonDir(tree), path.join(repo, '.git'));
   gitIn(tree, 'add', 'a.txt');
   const { gits, answer } = await gitsOf(() => git.snapshot(tree));
-  assert.deepEqual([gits, answer.changes[0].code], ['config, diff, log, ls-files, status', 'M ']);
+  assert.deepEqual([gits, answer.changes[0].code], ['diff, log, ls-files, status', 'M ']);
 });
 
 test('a submodule that comes later is looked into, with the filters of its own config off', needsGit, async (t) => {

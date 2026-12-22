@@ -6,7 +6,8 @@
 //       inside: it has files on disk, and `root` is their top folder ('' otherwise).
 //       Rejects with git's reason when there is no repository. read: as in git.js.
 //   forget(dir)          the next question goes to git
-//   indexFile(place), indexStamp(place), stateStamp(place)
+//   indexFile(place), indexStamp(place), configStamp(place), stateStamp(place)
+//       a stamp is another text once somebody has written what it is about
 //
 // Each start of git costs 100 to 400 ms on a busy Windows computer, and these were
 // asked for again before everything the Git tab does. One git answers all of them, and
@@ -23,6 +24,7 @@
 // refs or reftable they are somewhere else, and git knows where.
 
 const fsp = require('fs/promises');
+const os = require('os');
 const path = require('path');
 
 const KEPT = 200;
@@ -135,10 +137,17 @@ async function indexStamp(place) {
 /** One text for the config, HEAD and the index as they are: what "git status" says of a file that nobody writes hangs on them. */
 async function stateStamp(place) {
   const { gitDir } = place;
-  return (await Promise.all([...configFiles(place), path.join(gitDir, 'HEAD'), path.join(gitDir, 'logs', 'HEAD')].map(file => written(file)).concat(indexStamp(place)))).join('|');
+  return (await Promise.all([configStamp(place), ...[path.join(gitDir, 'HEAD'), path.join(gitDir, 'logs', 'HEAD')].map(file => written(file)), indexStamp(place)])).join('|');
 }
 
-/** One text for the config of the repository alone. */
-const configStamp = async (place) => (await Promise.all(configFiles(place).map(file => written(file)))).join('|');
+/** The user's own config, where git looks for it. */
+function userConfigFiles() {
+  const { GIT_CONFIG_GLOBAL: named, HOME: home, XDG_CONFIG_HOME: xdg } = process.env;
+  const homes = [...new Set([home, os.homedir()].filter(Boolean))];
+  return [...(named ? [named] : []), ...homes.map(dir => path.join(dir, '.gitconfig')), path.join(xdg || path.join(homes[0], '.config'), 'git', 'config')];
+}
+
+/** One text for the config of the repository, and for what the user sets up for all of theirs. */
+const configStamp = async (place) => (await Promise.all([...configFiles(place), ...userConfigFiles()].map(file => written(file)))).join('|');
 
 module.exports = { placeOf, forget, indexFile, indexStamp, stateStamp, configStamp };
