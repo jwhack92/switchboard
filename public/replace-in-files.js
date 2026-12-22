@@ -211,12 +211,15 @@
 
     async function several(paths) {
       if (working || !finder.isSettled() || !paths.length) return;
-      const { words } = finder.request();
+      const asked = finder.request();
+      const { words } = asked;
       const chosen = paths.map((path) => ({ path, ...files.get(path) }));
       const sum = (field) => chosen.reduce((total, file) => total + file[field], 0);
       const text = question({ words, by: by.value, files: chosen.length, matches: sum('matches'), listed: sum('listed'), editors: chosen.filter(({ editor }) => editor).length, late });
       if (!await confirmDialog(text, { title: 'Replace in files', confirm: 'Replace' })) return;
-      if (working || !finder.isSettled()) return;
+      // Another session can be on screen by now, with the same files in another folder.
+      const now = finder.request();
+      if (working || !finder.isSettled() || Object.keys(asked).some((name) => asked[name] !== now[name])) return;
       await replace(chosen.map(({ path, sum: one }) => ({ path, sum: one })));
       if (!finder.selected()) finder.select(finder.rows()[0]);
     }

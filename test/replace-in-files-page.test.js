@@ -269,3 +269,32 @@ test('Stop reaches an Undo that runs', async () => {
 test('after an Undo a file that is left alone changed since the replace, not since the search', () => {
   assert.match(outcome({ files: [{ path: 'a', state: 'changed' }] }, { back: true }).text, /a \(changed since the replace\)/);
 });
+
+test('another folder while a replace runs is searched when it has ended', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [answer] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  page.finder.setFolder('/work/other');
+  page.settle();
+  const before = page.asked.length;
+  give({ files: [done('a.txt', 1)], undo: 1 });
+  await tick();
+  assert.deepEqual(page.asked.slice(before).map(({ root }) => root), ['/work/other']);
+});
+
+test('a question that was asked for one folder replaces nothing in another', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [{ files: [] }] });
+  page.list();
+  globalThis.confirmDialog = () => answer;
+  page.key('Enter', { ctrlKey: true });
+  page.finder.setFolder('/work/copy');
+  page.settle();
+  page.say('lines', { files: [entry('a.txt', 1, 2), entry('b.txt', 5)] });
+  page.say('done', { limits: [], large: 0 });
+  give(true);
+  await tick();
+  assert.deepEqual(page.sent, []);
+});
