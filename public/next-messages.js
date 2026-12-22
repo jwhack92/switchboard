@@ -230,6 +230,7 @@
       };
       draw();
       input.focus();
+      row.scrollIntoView({ block: 'nearest' }); // with its buttons, in a low window
     }
 
     /** A button of a message; else the field for a new one. */
