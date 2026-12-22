@@ -410,6 +410,19 @@ test('a file that git ignores is only here, one that is gone or committed is not
   assert.deepEqual([answer.ignored, answer.files, only.state, only.text], [['notes/my plan.md'], [], 'only', 'Only on this computer: 1 file that git ignores']);
 });
 
+test('what is not known to be of the session, and only here, is no "nothing found"', needsGit, async (t) => {
+  const shell = await found(t, (repo) => { put(repo, 'a.txt', 'by sed\n'); });
+  assert.deepEqual([shell.only.state, shell.only.text], ['unknown', 'Nothing found of this session that is only on this computer, but 1 changed file here is not known to be of it']);
+  const quiet = await found(t, (repo) => { commit(repo, 'By a bot', NOW - 35 * MIN, { email: 'bot@example.com' }); commit(repo, 'Long after', NOW + 60 * MIN); });
+  assert.deepEqual([quiet.answer.otherCommits, quiet.only.state], [1, 'unknown']);
+  const other = await found(t, (repo, h) => {
+    const hash = commit(repo, 'Of B', NOW - 35 * MIN, { email: 'bot@example.com' });
+    h.sessions[B] = { cwd: repo };
+    h.write(B, result(NOW - 35 * MIN, 'x', `[main ${hash.slice(0, 7)}] Of B`));
+  });
+  assert.deepEqual([other.answer.otherCommits, other.only.state], [0, 'none']);
+});
+
 // --- The page: when it asks, and the order in which it fills ---
 
 test('the page asks at once, then at most every five seconds, never while it is hidden or closed; a repository waits for the one above it', async (t) => {
@@ -477,7 +490,7 @@ test('the page asks at once, then at most every five seconds, never while it is 
 // --- Words ---
 
 const FACTS = { transcript: true, folder: '/w/app', spans: [], repos: ['/w/app'], outside: { count: 0, paths: [] }, shares: 0, more: 0, pulls: [], tasks: { total: 0, open: [] }, agents: { total: 0, failed: 0 }, said: '' };
-const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, lost: 0, elsewhere: [], ignored: [], base: 'main', problems: [] };
+const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, otherCommits: 0, stashes: 0, lost: 0, elsewhere: [], ignored: [], base: 'main', problems: [] };
 const COMMIT = { hash: 'a'.repeat(40), short: 'aaaaaaa', subject: 'Paint', ms: 0, onHead: true, branch: null, sure: true, pushed: false, maybe: [] };
 
 test('the line at the top: what is only here, and never "nothing" when something could not be looked at', () => {

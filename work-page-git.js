@@ -74,7 +74,7 @@ async function countNew(root, files) {
  *            rest: [path], what else it changed below root and is still there }
  * Answers { root, common, branch, detached, worktree, commits, remote, files, others, ignored, stashes, lost,
  * elsewhere, branches, base, problems }. files: not committed and changed by the session; others: how many
- * more are not committed; ignored: changed by it, and git ignores them; stashes: how many were made while it
+ * more are not committed; otherCommits: [{ hash, ms }], not pushed, and neither in its time nor of its user; ignored: changed by it, and git ignores them; stashes: how many were made while it
  * worked; lost: how many of `named` are on no branch any more; elsewhere: those of `named` that are not here.
  * problems: what could not be read, as sentences for the page.
  */
@@ -102,7 +102,7 @@ async function workIn(folder, { spans, named, changedOf }) {
    * with a wrong date would hide all that come before it. The dates only bound the pushed ones.
    */
   async function commitsOf() {
-    if (!since) return { commits: [], lost: 0, elsewhere: [] };
+    if (!since) return { commits: [], otherCommits: [], lost: 0, elsewhere: [] };
     const log = (...of) => text(['log', '-z', FORMAT, `-${COMMITS_LOOKED_AT}`, ...of, '--']);
     const head = hasHead ? ['HEAD'] : [];
     const trees = (await text(['worktree', 'list', '--porcelain'])).split(/\r?\n\r?\n/)
@@ -124,7 +124,10 @@ async function workIn(folder, { spans, named, changedOf }) {
       const inTime = (!user || author.toLowerCase() === user) && spans.some(([from, to]) => commit.ms >= from - BEFORE_MS && commit.ms <= to + AFTER_MS);
       return names.length || inTime ? [{ ...commit, sure: names.length > 0 }] : [];
     });
-    return { commits, ...await missing(named.filter((name) => !found.has(name)), [...head, ...trees], new Set([...all.values()].map((commit) => commit.ms))) };
+    const mine = new Set(commits.map((commit) => commit.hash));
+    const otherCommits = [...all.values()].filter((commit) => !commit.pushed && !mine.has(commit.hash) && commit.ms >= spans[0][0] - BEFORE_MS && commit.ms <= spans.at(-1)[1] + AFTER_MS)
+      .map(({ hash, ms }) => ({ hash, ms }));
+    return { commits, otherCommits, ...await missing(named.filter((name) => !found.has(name)), [...head, ...trees], new Set([...all.values()].map((commit) => commit.ms))) };
   }
 
   /** Of the commits git told the session about, those on no branch, and those of another repository. */
@@ -174,15 +177,15 @@ async function workIn(folder, { spans, named, changedOf }) {
     return { files: files.sort((a, b) => b.ms - a.ms), others: changes.length - files.length, ignored };
   }
 
-  const [{ commits, lost, elsewhere }, { files, others, ignored }, stashes, open] = await Promise.all([
-    commitsOf().catch(or('Its commits cannot be told', { commits: [], lost: 0, elsewhere: [] })),
+  const [{ commits, otherCommits, lost, elsewhere }, { files, others, ignored }, stashes, open] = await Promise.all([
+    commitsOf().catch(or('Its commits cannot be told', { commits: [], otherCommits: [], lost: 0, elsewhere: [] })),
     filesOf().catch(or('What is not committed cannot be told', { files: [], others: 0, ignored: [] })),
     stashesOf().catch(or('The stashes cannot be told', 0)),
     unmergedBranches(root).catch(or('The branches cannot be told', { base: null, branches: [] })),
   ]);
   const hashes = new Set(commits.map((commit) => commit.hash));
   return {
-    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, ignored, stashes, lost, elsewhere,
+    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, otherCommits, ignored, stashes, lost, elsewhere,
     base: open.base, branches: open.branches.filter((branch) => hashes.has(branch.hash)).map(({ name, hash, ahead }) => ({ name, hash, ahead })), problems,
   };
 }

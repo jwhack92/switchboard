@@ -129,7 +129,9 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
     };
     const work = async () => {
       const found = await look(root, { spans, named: commits, changedOf });
-      return { ok: true, ...found, commits: await whose(found.commits, othersIn(id, [found.root], spans)) };
+      const others = othersIn(id, [found.root], spans);
+      const own = await whose(found.commits, others);
+      return { ok: true, ...found, commits: own, otherCommits: (await whose(found.otherCommits, others)).length };
     };
     const answer = await within(work(), repositoryMs, null);
     if (!answer) throw new Error('Git does not answer for this folder.');

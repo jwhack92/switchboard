@@ -219,7 +219,7 @@ function createSessionWorkView(sessionId) {
     const name = T.baseName(repo);
     if (!answer) return section(name, '', hint('Asking git\u2026'));
     if (answer.error) return section(name, '', hint(answer.error, 'wp-hint wp-bad'), hint(repo, 'wp-hint wp-path'));
-    const { commits, files, branches, others, problems } = answer;
+    const { commits, files, branches, others, otherCommits, problems } = answer;
     const box = section(name, T.placeText(answer) + (answer.worktree ? ', worktree' : ''));
     box.querySelector('.wp-title').title = repo;
     if (repo === facts.ownRoot) {
@@ -256,6 +256,7 @@ function createSessionWorkView(sessionId) {
     }
     if (!commits.length && !files.length && !problems.length) box.append(hint(facts.transcript ? 'No commit of this session, and none of its changes is waiting to be committed.' : 'Which changes are of this session is not known.'));
     if (others) box.append(hint(`${T.count(others, 'other file')} ${others === 1 ? 'is' : 'are'} not committed here and not known to be of this session. A file that a shell command changed is among them.`));
+    if (otherCommits) box.append(hint(`${T.count(otherCommits, 'other commit')} of the time it worked ${otherCommits === 1 ? 'is' : 'are'} not pushed and not known to be of this session.`));
     for (const problem of problems) box.append(hint(problem, 'wp-hint wp-bad'));
     return box;
   }
