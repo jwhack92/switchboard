@@ -15,16 +15,17 @@
 // Depends on: note-list.js, note-graph-model.js, note-graph-geometry.js,
 //   note-graph-draw.js, note-graph-list.js
 // Depends on globals, when called: getTerminalTheme (terminal-themes.js),
-//   noteTrail, openNote (note-view.js)
+//   openedNote, openNote (note-view.js), viewHistory (view-history.js)
 
 const GRAPH_WORKER = 'note-graph-worker.js';
 const GRAPH_DRAG = 4;           // pixels the pointer may move in a click
 const GRAPH_ZOOM_KEY = 1.25;
 
-let noteGraph = null;           // { close, refresh } while it is open
+let noteGraph = null;           // { close, refresh, place } while it is open
 let noteGraphSteps = 1;         // as the user last chose it in this window
 
-function openNoteGraph() {
+/** place: as place() gave it when the graph was left, to open it as it was. */
+function openNoteGraph(place = null) {
   if (noteGraph) return;
   const { buildNoteGraph, neighborsOf, partOf, matching, graphColors } = window.NoteGraphModel;
   const geometry = window.NoteGraphGeometry;
@@ -64,6 +65,7 @@ function openNoteGraph() {
   filterEl.placeholder = 'Filter';
   filterEl.setAttribute('aria-label', 'Filter by title or folder');
   filterEl.spellcheck = false;
+  if (place) filterEl.value = place.filter;
   const listBtn = make('button', 'note-graph-btn', bar, 'List');
   listBtn.title = 'The same notes and links as a list';
   listBtn.setAttribute('aria-pressed', 'false');
@@ -105,13 +107,13 @@ function openNoteGraph() {
   let reading = false;
   let answered = '';      // main's last answer, to tell whether another one is new
   let asked = 0;
-  let openPath = noteTrail.current()?.path || null;
-  let isNear = !!openPath;
+  const openPath = place ? place.path : openedNote?.panelPath || openedNote?.path || null;
+  let isNear = place ? place.isNear : !!openPath;
   let current = null;     // { graph, part, center } of the range that was chosen
   let shown = null;       // the same with x, y: what is on the canvas. It follows when the layout answers.
   let run = 0;
-  let view = { x: 0, y: 0, k: 1 };
-  let isFitted = true;    // until the user moves the picture
+  let view = place?.view || { x: 0, y: 0, k: 1 };
+  let isFitted = !place?.view; // until the user moves the picture
   let box = { width: 0, height: 0, scale: 1 };
   let hovered = -1;       // places in shown.part
   let focused = -1;
@@ -173,8 +175,8 @@ function openNoteGraph() {
       if (closed || data.run !== run) return;
       if (shown?.run !== run) {
         const before = shown;
-        const keep = (at) => (at >= 0 ? current.part.notes.findIndex((note) => note.id === before.part.notes[at].id) : -1);
-        const nextFocus = keep(focused);
+        const id = before ? before.part.notes[focused]?.id : place?.dot; // the dot that had the keyboard
+        const nextFocus = id ? current.part.notes.findIndex((note) => note.id === id) : -1;
         shown = { ...current, run };
         hovered = -1;
         focused = nextFocus >= 0 ? nextFocus : shown.center;
@@ -200,13 +202,13 @@ function openNoteGraph() {
   }
 
   /** Takes the notes of the range and has them laid out. isQuiet: the old picture stays until the new one is finished. */
-  function showRange({ isQuiet = false } = {}) {
+  function showRange({ isQuiet = false, isAsLeft = false } = {}) {
     if (!graph) return;
     const center = openPath ? graph.notes.findIndex((note) => note.path === openPath) : -1;
     const places = !isNear ? graph.notes.map((_note, i) => i) : center < 0 ? [] : neighborsOf(graph, center, noteGraphSteps);
     const part = partOf(graph, places);
     current = { graph, part, center: part.at.get(center) ?? -1 };
-    if (!isQuiet) isFitted = true;
+    if (!isQuiet && !isAsLeft) isFitted = true;
     run++;
     el.dataset.state = 'moving';
     // Without motion the new picture takes a moment, and the old one is of something else.
@@ -317,14 +319,13 @@ function openNoteGraph() {
     answered = text;
     isCut = answer.isCut;
     graph = buildNoteGraph(answer);
-    showRange({ isQuiet: !isFirst });
+    showRange({ isQuiet: !isFirst, isAsLeft: isFirst });
   }
 
   // ── Mouse and keyboard ────────────────────────────────────────────
 
   function openFromGraph(note) {
     if (note.kind === 'missing') return;
-    closeNoteGraph({ focus: false });
     openNote({ kind: note.kind, path: note.path, title: note.title }, { focus: true });
   }
 
@@ -492,6 +493,9 @@ function openNoteGraph() {
 
   noteGraph = {
     refresh: load,
+    place: () => ({
+      path: openPath, isNear, isListed, filter: filterEl.value, view: isFitted ? null : view, dot: shown?.part.notes[focused]?.id || null,
+    }),
     close({ focus = true } = {}) {
       closed = true;
       noteGraph = null;
@@ -506,6 +510,7 @@ function openNoteGraph() {
       const button = document.getElementById('note-graph-btn');
       button.setAttribute('aria-expanded', 'false');
       if (focus) button.focus();
+      viewHistory.changed();
     },
   };
   for (const other of behind) {
@@ -520,8 +525,9 @@ function openNoteGraph() {
   showButtons();
   sayWords();
   startWorker();
-  canvas.focus();
+  if (place?.isListed) { showList(true); listBtn.focus(); } else canvas.focus();
   load();
+  viewHistory.changed();
 }
 
 /** focus: false when something else gets the keyboard; else it goes back to the Graph button. */

@@ -1,5 +1,6 @@
 // note-view.js: reading notes in the Memory tab: links that can be clicked, what
-// links here, back and forward, and the view of a file that is read only.
+// links here, and the view of a file that is read only. Back and forward are the
+// window's own (view-history.js); this file knows where in a note the reader was.
 //
 // Three kinds of page show a note. A memory note is in memoryPanel, an editor
 // (NotePanel below: a ViewerPanel whose preview knows the links). A file of a
@@ -10,17 +11,18 @@
 // openNote() is the way to all three. Which file a link leads to is main's
 // answer each time (note-links); the page only ever names what main gave it.
 //
-// Depends on: note-markup.js, note-trail.js, note-list.js, viewer-panel.js,
+// Depends on: note-markup.js, note-list.js, viewer-panel.js,
 //   viewer-toolbar.js, front-matter.js, markdown-diagrams.js
 // Depends on globals, when called: memoryPanel, planPanel, memoryViewer,
 //   planViewer and the other viewers (app.js), openMemory, openPlan,
-//   markOpenNote (plans-memory-view.js)
+//   markOpenNote (plans-memory-view.js), viewHistory, viewHistoryStep,
+//   goInViewHistory (view-history.js), closeNoteGraph (note-graph-view.js)
 
 const BACK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
 const FORWARD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>';
 
-const noteTrail = window.NoteTrail.createNoteTrail();
-const noteNavs = []; // the two buttons of each toolbar: { el, back, forward, isUsed }
+let openedNote = null; // { kind, path, title }: the last note or plan that was opened. It is what the plan or memory viewer shows, when one of them is on screen.
+const noteNavs = []; // the two buttons of each toolbar: { el, back, forward }
 
 const noteEl = (tag, className, text) => {
   const el = document.createElement(tag);
@@ -29,8 +31,8 @@ const noteEl = (tag, className, text) => {
   return el;
 };
 
-/** isUsed(): whether what the toolbar belongs to is part of the trail now. */
-function addNoteNav(toolbar, isUsed = () => true) {
+/** Back and forward through what the window showed, for the toolbar of a note. */
+function addNoteNav(toolbar) {
   const button = (icon, label, keys, run) => {
     const el = noteEl('button', 'fp-toolbar-btn fp-icon-btn');
     el.type = 'button';
@@ -41,10 +43,9 @@ function addNoteNav(toolbar, isUsed = () => true) {
     return el;
   };
   const nav = {
-    isUsed,
     el: noteEl('span', 'note-nav'),
-    back: button(BACK_ICON, 'Back to the note before', 'Alt+Left', () => stepNote('back')),
-    forward: button(FORWARD_ICON, 'Forward', 'Alt+Right', () => stepNote('forward')),
+    back: button(BACK_ICON, 'Back', 'Alt+Left', () => goInViewHistory(-1)),
+    forward: button(FORWARD_ICON, 'Forward', 'Alt+Right', () => goInViewHistory(1)),
   };
   nav.el.append(nav.back, nav.forward);
   toolbar.el.insertBefore(nav.el, toolbar.el.firstChild);
@@ -52,10 +53,12 @@ function addNoteNav(toolbar, isUsed = () => true) {
 }
 
 function updateNoteNav() {
+  if (!noteNavs.length) return;
+  const [back, forward] = [viewHistory.can(-1), viewHistory.can(1)];
   for (const nav of noteNavs) {
-    nav.back.disabled = !noteTrail.canBack();
-    nav.forward.disabled = !noteTrail.canForward();
-    nav.el.style.display = nav.isUsed() && (noteTrail.canBack() || noteTrail.canForward()) ? '' : 'none';
+    nav.back.disabled = !back;
+    nav.forward.disabled = !forward;
+    nav.el.style.display = back || forward ? '' : 'none';
   }
 }
 
@@ -271,7 +274,6 @@ class NotePanel extends window.ViewerPanel {
     this.links = new NoteLinks(this.previewEl, () => (this.filePath ? { path: this.filePath, text: this.getContent() } : null));
     container.appendChild(this.links.el);
     addNoteNav(this.toolbar);
-    updateNoteNav();
   }
 
   open(title, filePath, ...rest) {
@@ -382,16 +384,16 @@ function createNoteReader(container) {
   };
 }
 
-// ── Opening, back and forward ───────────────────────────────────────
+// ── Opening, and the place in a note ───────────────────────────────────────
 
 const isOnScreen = (el) => el.style.display !== 'none' && el.offsetParent !== null;
 
 /** Whether the words that a memory note or a plan is gone stand in its place. */
 const isShownGone = (note) => !!noteReader?.isShown() && noteReader.isGone() && noteReader.path() === note.path;
 
-/** The note of the trail if it is on screen now: { note, previewEl, panel }, else null. */
+/** The opened note if it is on screen now: { note, previewEl, panel }, else null. */
 function noteOnScreen() {
-  const note = noteTrail.current();
+  const note = openedNote;
   if (!note) return null;
   if (note.kind === 'plan' && !isShownGone(note)) {
     return isOnScreen(planViewer) && planPanel.filePath === note.panelPath ? { note, panel: planPanel, previewEl: planPanel.previewEl } : null;
@@ -447,18 +449,33 @@ let noteOpenings = 0;
 let planHasNav = false;
 let noteOpening = Promise.resolve();
 
+const nameOfPath = (path) => path.split(/[\\/]/).pop();
+
+/** What the history of the window keeps of a note (view-history.js). tab: the one it was opened from. */
+function viewOfNote(note) {
+  const isPlan = note.kind === 'plan';
+  const tabs = isPlan ? ['plans', 'memory', 'sessions'] : ['memory', 'sessions'];
+  return {
+    kind: isPlan ? 'plan' : 'memory', id: isPlan ? nameOfPath(note.path) : note.path,
+    tab: tabs.includes(activeTab) ? activeTab : tabs[0], note,
+  };
+}
+
 /**
  * Shows a note: { kind, path, title }, as main or the list gave it.
  *   heading   go there
- *   place     go there: a step back or forward
  *   focus     the keyboard goes into the note; without it, it stays in the list
+ *   step      { place }: a step back or forward, to where the reader was
  * One at a time, and of several asked for meanwhile only the last.
  */
-function openNote(note, { heading = '', focus = false, step = null } = {}) {
+function openNote(note, options = {}) {
+  return viewHistory.during(() => showNote(note, options), viewOfNote(note));
+}
+
+function showNote(note, { heading = '', focus = false, step = null }) {
   const own = ++noteOpenings;
-  if (typeof closeNoteGraph === 'function') closeNoteGraph({ focus: false }); // it is over the place of the note
-  if (!step) noteTrail.visit(note, placeInNote());
-  updateNoteNav();
+  closeNoteGraph({ focus: false }); // it is over the place of the note
+  openedNote = note = { ...note };
   const toReader = () => {
     noteReader = noteReader || createNoteReader(memoryViewer);
     showMemoryViewer(true);
@@ -468,12 +485,11 @@ function openNote(note, { heading = '', focus = false, step = null } = {}) {
     if (own !== noteOpenings) return;
     let isThere = true;
     if (note.kind === 'memory') {
-      isThere = await openMemory({ filePath: note.path, filename: note.path.split(/[\\/]/).pop() });
+      isThere = await openMemory({ filePath: note.path, filename: nameOfPath(note.path) });
     } else if (note.kind === 'plan') {
-      // A plan opened from its own tab has no way back to a note.
-      if (!planHasNav) addNoteNav(planPanel.toolbar, () => noteOnScreen()?.panel === planPanel);
+      if (!planHasNav) addNoteNav(planPanel.toolbar);
       planHasNav = true;
-      await openPlan({ filename: note.path.split(/[\\/]/).pop(), title: note.title });
+      await openPlan({ filename: nameOfPath(note.path), title: note.title });
       note.panelPath = planPanel.filePath;
       isThere = !!planPanel.filePath;
     } else {
@@ -484,7 +500,6 @@ function openNote(note, { heading = '', focus = false, step = null } = {}) {
       toReader();
       noteReader.showGone(note.path, note.title);
     } else if (note.kind === 'plan') noteReader?.hide();
-    updateNoteNav();
     if (own !== noteOpenings) return;
     markOpenNote();
     if (step) goToPlace(step.place, focus);
@@ -497,25 +512,22 @@ function openNote(note, { heading = '', focus = false, step = null } = {}) {
   return noteOpening;
 }
 
-function stepNote(way) {
-  const step = noteTrail[way](placeInNote());
-  if (step) openNote(step.note, { step, focus: true });
-}
-
+// The window's own handler leaves Alt+Left and Alt+Right to a text field. The editor of a note is one,
+// and going back through notes would end at the first that has it. It must not move the cursor as well.
 document.addEventListener('keydown', (e) => {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-  if (!noteOnScreen() || e.target.closest?.('[class*="overlay"]')) return;
+  const step = viewHistoryStep(e);
   // On a Mac this is how one moves by words in a text.
-  if (window.api.platform === 'darwin' && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) return;
+  if (!step || !e.target.isContentEditable || window.api.platform === 'darwin') return;
+  if (!noteOnScreen()?.panel?.editorEl.contains(e.target)) return;
   e.preventDefault();
-  e.stopPropagation(); // the editor would move its cursor
-  stepNote(e.key === 'ArrowLeft' ? 'back' : 'forward');
+  e.stopPropagation();
+  if (!e.repeat) goInViewHistory(step);
 }, true);
 
 /** Main says that notes have changed: what is open is read again, or its links are. */
 function refreshOpenNote() {
   if (noteReader?.isShown() && noteReader.isGone()) {
-    if (noteOnScreen()) openNote(noteTrail.current(), { step: {} }); // it may be back
+    if (noteOnScreen()) openNote(openedNote, { step: {} }); // it may be back
   } else if (noteReader?.isShown()) noteReader.refresh();
   else if (memoryPanel.filePath) memoryPanel.links.refresh();
 }

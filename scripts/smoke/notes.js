@@ -104,7 +104,8 @@ async function runChecks(run, files, out) {
     await page.waitFor('the page', 'document.readyState === "complete" && window._getMyWindowId() != null');
     await page.click('.sidebar-tab[data-tab="memory"]');
     await page.waitFor('everything to be read', 'shownNotes && shownNotes !== "failed" && !shownNotes.reading', 15000);
-    const said = await page.eval('document.getElementById("memory-content").innerText');
+    // The rows have no text before they were laid out once (content-visibility in notes.css).
+    const said = await page.waitFor('the last row to be laid out', '(() => { const text = document.getElementById("memory-content").innerText; return text.includes("part two") && text; })()');
     for (const text of ['Knowledge', 'harbor-book', 'moved-away', 'This folder was not found.', 'Handoffs', 'Paint the lighthouse, part two', 'work/lighthouse']) {
       if (!said.includes(text)) throw new Error(`"${text}" is not in the list: ${said}`);
     }
@@ -261,6 +262,39 @@ async function runChecks(run, files, out) {
     fs.writeFileSync(files.index, '# The new book\n\n[[Red boats]] and [[a third thing]]\n');
     await title('The new book');
     await page.waitFor('its links', 'document.querySelector(".note-reader .note-foot").textContent.includes("a third thing")');
+  });
+
+  await check('one back and forward: notes, the graph and pages, each where it was left', async () => {
+    const graph = '!!document.querySelector(".note-graph")';
+    const back = () => page.click('.note-reader .note-nav button', 'Back');
+    await page.eval(`document.querySelector(${JSON.stringify(row(files.red))}).click()`);
+    await title('Red boats');
+    await page.eval(`document.querySelector('${reader}').scrollTop = 400`);
+    await page.click('#note-graph-btn', 'Graph');
+    await page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
+    await press('ArrowRight');
+    const dot = await page.waitFor('a dot with the keyboard', 'document.querySelector(".note-graph-tip:not([hidden]) .note-graph-tip-title")?.textContent');
+    await page.enter();
+    await page.waitFor('the note of the dot', `!(${graph}) && document.activeElement.closest('#memory-viewer, #plan-viewer')`);
+    await alt('ArrowLeft');
+    await page.waitFor('the graph again, on the same dot', `document.querySelector('.note-graph')?.dataset.state === 'settled' && document.querySelector('.note-graph-tip:not([hidden]) .note-graph-tip-title')?.textContent === ${JSON.stringify(dot)}`);
+    await alt('ArrowLeft');
+    await title('Red boats');
+    if (await page.eval(graph) || await page.eval(`document.querySelector('${reader}').scrollTop`) !== 400) throw new Error('the place in the note was lost');
+    await page.eval('openSettingsViewer("global")');
+    await page.waitFor('Settings', '!!settingsViewer.offsetParent');
+    await sleep(600);
+    await page.eval('document.activeElement.blur()');
+    await alt('ArrowLeft');
+    await title('Red boats');
+    await page.click('.sidebar-tab[data-tab="stats"]');
+    await page.waitFor('Stats', '!!statsViewer.offsetParent');
+    await sleep(600);
+    await alt('ArrowLeft');
+    await title('Red boats');
+    if (await page.eval('activeTab') !== 'memory') throw new Error('the list beside the note is not the one of the notes');
+    await back();
+    await title('The new book');
   });
 
   await check('at 800 pixels everything is still there', async () => {

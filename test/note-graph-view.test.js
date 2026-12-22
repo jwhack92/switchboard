@@ -27,7 +27,7 @@ const ANSWER = {
 function setup({ open = null, answer = ANSWER, still = false } = {}) {
   const heard = {};
   const frames = [];
-  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0 };
+  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0, moves: 0 };
   const document = {
     hidden: false, activeElement: null,
     createElement: (tag) => new PageEl(tag),
@@ -72,7 +72,8 @@ function setup({ open = null, answer = ANSWER, still = false } = {}) {
       postMessage(message) { this.got.push(message); }
       terminate() { this.ended = true; }
     },
-    noteTrail: { current: () => open }, openNote: (note, options) => page.opened.push([note.path, note.kind, options.focus]),
+    openedNote: open, viewHistory: { changed() { page.moves++; } },
+    openNote: (note, options) => { page.opened.push([note.path, note.kind, options.focus]); globals.closeNoteGraph({ focus: false }); },
   };
   globals.window = globals;
   const context = vm.createContext(globals);

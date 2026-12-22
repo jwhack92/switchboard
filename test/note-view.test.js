@@ -24,12 +24,23 @@ function setup() {
       ? { ok: true, path: file, title: 'Title of ' + file, where: 'kb', content: page.api.notes.get(file) } : { ok: false, error: 'This file is no longer there.' }),
     readMemory: async (file) => (page.disk.has(file) ? { content: page.disk.get(file) } : { content: '', missing: true }),
   });
-  page.run('note-markup.js', 'note-trail.js', 'note-list.js', 'note-view.js');
+  page.run('note-markup.js', 'note-list.js', 'note-view.js', 'view-history.js');
   page.window.placeInNote = () => undefined; // it measures lines
   const container = page.body.appendChild(new El());
-  Object.assign(page.window, { memoryViewer: container, planViewer: page.body.appendChild(new El()), planPanel: page.panel(), markOpenNote() {}, hideAllViewers() {}, placeholder: new El(), terminalArea: new El() });
+  const hidden = () => { const el = new El(); el.style.display = 'none'; return el; };
+  const { window } = page;
+  Object.assign(window, {
+    memoryViewer: container, planViewer: page.body.appendChild(hidden()), planPanel: page.panel(), markOpenNote() {}, placeholder: new El(),
+    settingsViewer: hidden(), jsonlViewer: hidden(), statsViewer: hidden(), projectViewer: hidden(), terminalArea: hidden(),
+    hideAllViewers() { container.style.display = window.planViewer.style.display = 'none'; },
+    noteGraph: null, closeNoteGraph() {}, closeCoveringViews() {}, activeTab: 'memory', quickSwitcher: null, historyPanel: null, processView: null, isDialogOpen: () => false,
+    showQuickSwitchNote: (text) => page.said.push(text),
+  });
+  page.said = [];
+  container.style.display = 'none';
   page.window.memoryPanel = page.eval('(c) => new NotePanel(c, { language: "markdown", storageKey: "p", onSave: (...a) => window.api.saveFileForPanel(...a) })')(container);
   page.eval('var currentMemoryFilePath, currentMemoryContent;');
+  page.eval(cut('public/plans-memory-view.js', 'const holdsFile = ', 'function hideAllViewers() {'));
   page.eval(cut('public/plans-memory-view.js', 'async function openMemory(file) {'));
   return { page, panel: page.window.memoryPanel, container, open: (note, options) => page.eval('openNote')(note, options) };
 }
@@ -56,7 +67,7 @@ test('typed text outlives a visit to a read-only note', async () => {
   await open(kb('/kb/k.md'));
   assert.ok(container.classList.contains('shows-reader'));
   assert.equal(panel.getContent(), '# A\n[[b]] MINE', 'the editor stays as it is behind it');
-  await page.eval('stepNote("back")');
+  await page.eval('goInViewHistory(-1)');
   await page.settle();
   assert.ok(!container.classList.contains('shows-reader'));
   assert.equal(panel.getContent(), '# A\n[[b]] MINE');
@@ -90,20 +101,47 @@ test('back to a memory note that was deleted: it is said, there is no empty edit
   await open(memory(A));
   await open(kb('/kb/k.md'));
   page.disk.delete(A);
-  await page.eval('stepNote("back")');
+  await page.eval('goInViewHistory(-1)');
   await page.settle();
   const words = () => reader(container).querySelector('.note-words').textContent;
   assert.match(words(), /no longer there/);
   assert.ok(container.classList.contains('shows-reader'));
-  await page.eval('stepNote("forward")');
+  await page.eval('goInViewHistory(1)');
   await page.settle();
   assert.equal(words(), '');
   assert.match(reader(container).textContent, /Title of \/kb\/k\.md/);
   page.disk.set(A, 'back');
-  await page.eval('stepNote("back")');
+  await page.eval('goInViewHistory(-1)');
   await page.settle();
   assert.ok(!container.classList.contains('shows-reader'));
   assert.equal(panel.getContent(), 'back');
+});
+
+test('notes are in the one history of the window: each link is a step at once, with the place, and an editor that is still right is not made anew', async () => {
+  const { page, panel, container, open } = setup();
+  page.disk.set('/m/c.md', 'C');
+  let place = { top: 7 };
+  const went = [];
+  Object.assign(page.window, { placeInNote: () => place, goToPlace: (where, focus) => went.push([where, focus]) });
+  await open(memory(A), { focus: true });
+  type(panel, ' MINE');
+  const editor = panel.editorView;
+  await open(kb('/kb/k.md'));
+  place = { top: 9 };
+  await open(kb('/kb/l.md')); // sooner than a view that is only looked at counts
+  const buttons = () => [...container.querySelectorAll('.note-nav')].at(-1).children.map((b) => b.disabled);
+  assert.deepEqual(buttons(), [false, true]);
+  went.length = 0;
+  await page.eval('goInViewHistory(-1)');
+  await page.settle();
+  assert.match(reader(container).textContent, /Title of \/kb\/k\.md/);
+  await page.eval('goInViewHistory(-1)');
+  await page.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(went)), [[{ top: 9 }, true], [{ top: 7 }, true]]);
+  assert.equal(panel.editorView, editor);
+  assert.deepEqual(buttons(), [true, false]);
+  await page.eval('goInViewHistory(-1)');
+  assert.deepEqual(page.said, ['Nothing to go back to']);
 });
 
 test('back to a plan that was deleted: it is said, and the plan is shown once it is back', async () => {
@@ -111,7 +149,7 @@ test('back to a plan that was deleted: it is said, and the plan is shown once it
   const { planPanel, planViewer } = page.window;
   for (const el of [container, planViewer]) el.offsetParent = page.body;
   let isThere = false;
-  page.window.openPlan = async () => { planPanel.open('P', isThere ? '/plans/p.md' : '', isThere ? 'plan' : ''); };
+  page.window.openPlan = async () => { page.window.hideAllViewers(); planViewer.style.display = 'flex'; planPanel.open('P', isThere ? '/plans/p.md' : '', isThere ? 'plan' : ''); };
   await open({ kind: 'plan', path: '/plans/p.md', title: 'P' });
   assert.match(reader(container).querySelector('.note-words').textContent, /no longer there/);
   assert.ok(container.classList.contains('shows-reader'));
@@ -177,7 +215,7 @@ test('of several notes asked for at once the last one is shown', async () => {
 test('the page loads what the notes need, in order, and the memory panel is the one with links', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
   const html = read('index.html');
-  const at = ['viewer-panel.js', 'note-markup.js', 'note-trail.js', 'note-list.js', 'note-view.js', 'plans-memory-view.js', 'app.js'].map((f) => html.indexOf(`<script src="${f}"></script>`));
+  const at = ['viewer-panel.js', 'note-markup.js', 'note-list.js', 'note-view.js', 'view-history.js', 'plans-memory-view.js', 'app.js'].map((f) => html.indexOf(`<script src="${f}"></script>`));
   assert.ok(at.every((n) => n > 0));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   assert.match(html, /href="notes\.css"/);

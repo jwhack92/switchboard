@@ -60,10 +60,11 @@ function buildPlanItem(plan) {
   row.appendChild(info);
   item.appendChild(row);
 
-  item.addEventListener('click', () => openPlan(plan));
+  item.addEventListener('click', () => openNote({ kind: 'plan', path: plan.filename, title: plan.title }));
   return item;
 }
 
+// Through openNote() (note-view.js), which keeps the way back.
 async function openPlan(plan) {
   // Mark active in sidebar
   plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
@@ -85,12 +86,15 @@ async function openPlan(plan) {
   terminalArea.style.display = 'none';
   planViewer.style.display = 'flex';
 
+  if (holdsFile(planPanel, currentPlanFilePath, currentPlanContent)) return;
   planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
-  updateNoteNav();
 }
 
+/** Still in the panel as it is on disk: opened anew it would lose its undo history and its place. */
+const holdsFile = (panel, filePath, content) => !!filePath && panel.filePath === filePath && panel.fileText() === window.TextBase.plainText(content);
+
 function hideAllViewers() {
-  if (typeof closeNoteGraph === 'function') closeNoteGraph({ focus: false });
+  closeNoteGraph({ focus: false });
   planViewer.style.display = 'none';
   statsViewer.style.display = 'none';
   memoryViewer.style.display = 'none';
@@ -324,7 +328,7 @@ document.getElementById('memory-content')?.addEventListener('focusin', (e) => {
 
 /** The row of the note that is open is marked. */
 function markOpenNote() {
-  const path = noteTrail.current()?.path;
+  const path = openedNote?.path;
   for (const row of memoryContent.querySelectorAll('.memory-item')) row.classList.toggle('active', row.dataset.filepath === path);
 }
 
@@ -443,7 +447,8 @@ async function openMemory(file) {
   currentMemoryContent = content;
 
   showMemoryViewer();
-  memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
+  if (holdsFile(memoryPanel, file.filePath, content)) memoryPanel.links.refresh();
+  else memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
   return true;
 }
 
