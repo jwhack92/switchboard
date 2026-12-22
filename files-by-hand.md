@@ -1,0 +1,8 @@
+# claude/files-by-hand: rename, new folder, move and delete in the Files tab
+Start from origin/integ/features. The Files tab of a project shows the tree and opens files (public/file-browser.js, public/file-menu.js, public/file-actions.js, and what main has for them). See first what is there already (creating a file, adding files); add what is missing:
+- **Rename** in place in the tree (F2, menu), **New folder**, **New file** at the folder that is chosen, **Move to the recycle bin** (Delete key, menu, after a question that says how many files are in a folder), drag a file or folder onto a folder of the same tree to move it, and drop files from Explorer into a folder to copy them there. Ctrl+Z in the tree takes back the last rename or move.
+- Never over a file that is there: say so, and leave the choice to the user. Never out of the folder of the project, also not through a link. A name that Windows does not take is said while typing. A rename that changes only upper and lower case works on Windows.
+- An open file follows its new name and keeps unsaved text (public/file-renames.js knows that already for renames from outside). A file that is open with unsaved text and goes to the bin: ask about that.
+- A session may write in the same folder at that moment: look again right before each step, and say what happened when something was gone.
+- Keyboard for all of it, screen reader names, a smoke check with real files, tests of the main side with names with spaces, umlauts, emoji and 260 characters and more. README, Help news.
+Keep to new files and few lines in the old ones: other branches touch them.
