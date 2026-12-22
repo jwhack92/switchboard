@@ -17,7 +17,7 @@
 // buildRollup (sidebar-layout.js), stateForId, stateForSession (signals-client.js),
 // SessionState, SidebarMotion, PICONS, showContextMenu (projects-view.js),
 // confirmDialog, alertDialog (dialogs.js), showStatusNote (status-note.js),
-// WorktreeDialogs (git-worktrees-dialogs.js), GitWorktrees (git-worktrees-view.js),
+// handoffNameStore (ctx-handoff.js), WorktreeDialogs (git-worktrees-dialogs.js), GitWorktrees (git-worktrees-view.js),
 // AttemptsCompare (attempts-compare.js), makeEl (utils.js).
 const Attempts = (() => {
   const inPage = typeof window !== 'undefined';
@@ -43,6 +43,14 @@ const Attempts = (() => {
   /** What a session is called at its start: apart from the others also where they do not stand together. */
   const sessionName = (taskName, n) => `${taskName} (attempt ${n})`;
 
+  /** Whether a session is called what the app called it: at its start, or after a /clear or a handoff, with a number and cut short (continue-name.js). */
+  function hasOwnName(name, taskName, n, isOurs = () => false) {
+    const given = sessionName(taskName, n);
+    if (name === given) return true;
+    const stem = /^(.*\S) [1-9]\d*$/.exec(name || '')?.[1];
+    return !!stem && given.startsWith(stem) && isOurs(name);
+  }
+
   /** "opus, high effort", or '' when it was started as the settings say. */
   const howText = ({ model, effort }) => [model, effort && `${effort === 'xhigh' ? 'extra high' : effort} effort`].filter(Boolean).join(', ');
   const labelOf = (attempt) => [`Attempt ${attempt.n}`, howText(attempt)].filter(Boolean).join(' · ');
@@ -55,7 +63,7 @@ const Attempts = (() => {
       .sort((a, b) => rank(b) - rank(a) || used(b) - used(a))[0] || null;
   }
 
-  const api = { take, all: () => tasks, byId, ofFolder, sessionName, howText, labelOf, newestOf };
+  const api = { take, all: () => tasks, byId, ofFolder, sessionName, hasOwnName, howText, labelOf, newestOf };
   if (!inPage) return api;
 
   // --- Its sessions ---
@@ -78,7 +86,7 @@ const Attempts = (() => {
   function rowFor(session, { task, attempt }) {
     const item = buildSessionItem(session);
     const summary = item.querySelector('.session-summary');
-    if (session.name === sessionName(task.name, attempt.n)) {
+    if (hasOwnName(session.name, task.name, attempt.n, (name) => !!handoffNameStore()?.isOurs(session.sessionId, name))) {
       summary.textContent = labelOf(attempt);
       summary.title = session.name;
     }
@@ -158,7 +166,7 @@ const Attempts = (() => {
     if (!await confirmDialog(text, { title, confirm: 'Take apart' })) return;
     SidebarMotion.letGo(); // asked for just now: it does not wait for the pointer to leave the list
     const done = await ask('forget', id);
-    if (!done.ok) await alertDialog(done.error, { title: 'Take the group apart' });
+    if (!done.ok) await alertDialog(done.error, { title: 'The group is still together' });
   }
 
   // --- Keep one ---
@@ -218,7 +226,7 @@ const Attempts = (() => {
     }
     SidebarMotion.letGo();
     const done = await ask('forget', id);
-    if (!done.ok) await alertDialog(done.error, { title: 'Keep this one' });
+    if (!done.ok) await alertDialog(done.error, { title: 'The other attempts are still there' });
     return true;
   }
 

@@ -31,6 +31,8 @@ function boot(t) {
     listSessionLinks: () => [...links].map(([sessionId, link]) => ({ sessionId, ...link })),
     putSessionLink: (sessionId, continues, kind) => links.set(sessionId, { continues, kind }),
     copyStar: (from, to) => { if (!of(from).starred || of(to).starred) return false; of(to).starred = 1; return true; },
+    copyLabels: (from, to) => { if (of(from).labels && !of(to).labels) of(to).labels = of(from).labels; },
+    copyKeepCopy: (from, to) => { if (of(from).keepCopy) of(to).keepCopy = 1; return !!of(from).keepCopy; },
     getAllMeta: () => meta,
   };
   const note = (name, value) => fs.writeFileSync(path.join(notes, name), typeof value === 'string' ? value : JSON.stringify(value));
@@ -68,6 +70,16 @@ test('a part that takes the pin over is said to be pinned, so that a copy of it 
   h.links.moved(C, D, 'plan');
   assert.deepEqual([h.of(C).starred, h.of(D).starred], [1, 1]);
   assert.deepEqual(h.pinned, [C, D]);
+});
+
+test('"Continue in new session" takes the labels and "Keep a copy" along; a fork gets none from here', (t) => {
+  const h = boot(t);
+  Object.assign(h.of(A), { labels: '["lamp"]', keepCopy: 1 });
+  h.links.started(B, { goesOnFrom: A });
+  assert.deepEqual([h.of(B).labels, h.of(B).keepCopy], ['["lamp"]', 1]);
+  assert.deepEqual(h.pinned, [B], 'and its copy is made');
+  h.links.started(C, { forkFrom: B, goesOnFrom: B });
+  assert.deepEqual([h.of(C).labels, h.of(C).keepCopy], [undefined, undefined]);
 });
 
 test('past sessions: /clear by the note of the hook, a handoff by the note of who wrote it', async (t) => {
@@ -241,6 +253,16 @@ test('archive and pin: of the newest part they are for all before it, and a part
   h.of(A).starred = 1;
   assert.deepEqual(h.links.pinnedBehind(C), [A]);
   assert.deepEqual(h.links.pinnedBehind(D), []);
+});
+
+test('of a deleted session nothing is kept: what was archived with it is worked out anew when it comes back', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.of(A).archived = 1; // put away before
+  assert.deepEqual(h.links.archiveWith(B, true), []);
+  h.links.changed(new Set([B]), () => null); // its transcript went
+  assert.deepEqual(h.links.archiveWith(B, false), [A]);
 });
 
 test('archive leaves alone what has a row of its own in the list, and Undo brings back only what went', (t) => {

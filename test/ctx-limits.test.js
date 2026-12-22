@@ -18,8 +18,8 @@ const { readHandoffTrigger } = require('../token-usage-queries');
 const { encodeProjectPath } = require('../encode-project-path');
 
 const SID = 'aaaaaaaa-1111-2222-3333-444444444444';
-const PO = 'C--Users-jhack-Bitbucket-tools-po-project';
-const OTHER = 'C--Users-jhack-Bitbucket-other';
+const PO = 'C--Users-alice-Bitbucket-tools-po-project';
+const OTHER = 'C--Users-alice-Bitbucket-other';
 
 function tempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-limits-'));
@@ -216,7 +216,7 @@ test('ctx-limits: a file whose version is not the integer 1 reads as 400K / 150K
       assert.equal(r.code, 'EVERSION', text);
       const w = ctxLimits.writeProjectLimits(t.dir, PO, 600000, null);
       assert.equal(w.ok, false, 'refused: ' + text);
-      assert.match(w.error, /not version 1/);
+      assert.match(w.error, /from another version/);
       assert.equal(fs.readFileSync(t.file, 'utf8'), text, 'left as it was');
       assert.equal(readHandoffTrigger(SID, PO, t.dir).limit, 400000, 'the token chart too: ' + text);
     }
@@ -313,9 +313,9 @@ test('ctx-limits: a file over 64 KB is the built-in 400K / 150K and not saved ov
 });
 
 test('ctx-limits: the slug main writes under is Claude Code\'s folder name for the project path', () => {
-  assert.equal(encodeProjectPath('C:\\Users\\jhack\\Bitbucket\\tools\\po-project'), PO);
+  assert.equal(encodeProjectPath('C:\\Users\\alice\\Bitbucket\\tools\\po-project'), PO);
   assert.equal(ctxLimits.SLUG_RE.test(PO), true);
-  assert.equal(ctxLimits.slugForProject('C:\\Users\\jhack\\Bitbucket\\tools\\po-project'), PO);
+  assert.equal(ctxLimits.slugForProject('C:\\Users\\alice\\Bitbucket\\tools\\po-project'), PO);
   for (const bad of ['', null, 7]) assert.equal(ctxLimits.slugForProject(bad), null);
 });
 

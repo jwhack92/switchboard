@@ -134,7 +134,7 @@ const historyFind = (() => {
   if (typeof document === 'undefined') return null;
   let bar = null, input, count;
   let index = null, matches = { starts: [], ends: [] }, now = -1;
-  let typing = null, scrolling = null;
+  let typing = null, scrolling = null, linked = null;
   let waitsFor = null; // the page a search waits for
   let askedFor = null; // the uuid of the message a search from elsewhere was about
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
@@ -161,13 +161,14 @@ const historyFind = (() => {
     for (const [name, sign, title, run] of [
       ['prev', '\u25B2', 'Previous (Shift+Enter)', () => step(-1)],
       ['next', '\u25BC', 'Next (Enter)', () => step(1)],
-      ['close', '\u00D7', 'Close (Escape)', () => close()],
+      ['close', '\u00D7', 'Close (Esc)', () => close()],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `terminal-search-${name}`;
       button.textContent = sign;
       button.title = title;
+      button.setAttribute('aria-label', title.split(' ')[0]);    // the text is only a sign
       button.addEventListener('click', run);
       bar.appendChild(button);
     }
@@ -181,6 +182,14 @@ const historyFind = (() => {
       while (end < index.nodes.length && !index.nodes[end].isConnected) end++;
       historyReplaceNodes(index, old, end - old, [...e.target.children].map((span) => span.firstChild).filter(Boolean));
       if (matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView());
+    });
+    // A name that became a link split its text (text-refs.js).
+    jsonlViewerBody.addEventListener('text-linked', (e) => {
+      const at = index ? index.nodes.indexOf(e.detail.node) : -1;
+      if (at < 0) return;
+      historyReplaceNodes(index, at, 1, e.detail.nodes);
+      clearTimeout(linked);
+      linked = setTimeout(() => { if (isOpen() && matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView()); });
     });
     jsonlViewerBody.addEventListener('scroll', () => {
       if (!isOpen() || scrolling || !matches.starts.length) return;
@@ -372,7 +381,6 @@ const historyFind = (() => {
   }
   document.addEventListener('keydown', onKey);
   const button = document.getElementById('history-find-btn');
-  if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
   return { open, openAt, close, reset, needs, again };

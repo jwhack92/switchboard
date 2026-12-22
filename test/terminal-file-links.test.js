@@ -90,7 +90,10 @@ test('parseRelativeReference gives each shape its form, kind and location', () =
     assert.deepEqual(parseRelativeReference('b/a.js', platform).at(-1), { relative: 'a.js', kind: 'name' });
   }
   assert.deepEqual(parseRelativeReference('..\\lib\\a.js', win32), [{ relative: '..\\lib\\a.js', kind: 'explicit' }]);
-  assert.deepEqual(parseRelativeReference('..\\lib\\a.js', posix), [{ relative: '..\\lib\\a.js', kind: 'name' }]);
+  // As a name first: elsewhere a file can have a backslash in it.
+  assert.deepEqual(parseRelativeReference('..\\lib\\a.js', posix), [
+    { relative: '..\\lib\\a.js', kind: 'name' }, { relative: '../lib/a.js', kind: 'explicit' },
+  ]);
 });
 
 test('the whole text is tried as a name before its location is split off', () => {
@@ -334,4 +337,30 @@ test('only a relative reference, or a link, needs the session folders', () => {
 test('a file on a drive that does not answer may be there: the answer does not say that there is none', async () => {
   const stat = async () => { throw Object.assign(new Error('Drive N: cannot be reached.'), { code: 'NOT_REACHABLE' }); };
   assert.deepEqual(await resolveFileReferences(['N:\\work\\a.js'], { platform: 'win32', stat }), [{ choices: [], partial: true }]);
+});
+
+test('a path that begins with the name of the project is read in it, one beside the project is asked about', async () => {
+  const harbor = tree('beside/harbor', ['src/a.js', 'src/harbor/x.js']);
+  const pier = tree('beside/pier', ['src/b.js']);
+  const bases = [{ path: harbor, label: 'Current folder' }];
+  assert.deepEqual(await one('harbor/src/a.js:3', { bases }), { filePath: path.join(harbor, 'src', 'a.js'), line: 3, column: 1 });
+  const asked = await one('pier/src/b.js', { bases });
+  assert.equal(asked.beside, true);
+  assert.deepEqual(asked.choices.map(choice => choice.filePath), [path.join(pier, 'src', 'b.js')]);
+  assert.equal(await one('pier/src', { bases }), null, 'two words with a slash are no file');
+  assert.equal(await one('pier/src/gone.js', { bases }), null);
+});
+
+test('nothing is looked for beside a project at the top of a disk', async () => {
+  const disk = fakeDisk(['C:\\Windows\\win.ini']);
+  assert.equal(await one('Windows/win.ini', { bases: ['C:\\work'], ...win32, ...disk }), null);
+});
+
+test('a path as Git Bash prints it is a link on Windows, and only there', () => {
+  const at = (reference, platform) => parseTerminalFileReference(reference, { platform }).map(({ filePath, line }) => [filePath, line]);
+  assert.deepEqual(at('/c/Users/me/a.js', 'win32'), [['c:\\Users\\me\\a.js', undefined]]);
+  assert.deepEqual(at('/D/work/a.js:12', 'win32').at(-1), ['D:\\work\\a.js', 12]);
+  assert.deepEqual(at('/usr/bin/a.js', 'win32'), []);
+  assert.deepEqual(at('//c/share/a.js', 'win32'), []);
+  assert.deepEqual(at('/c/Users/me/a.js', 'linux'), [['/c/Users/me/a.js', undefined]]);
 });

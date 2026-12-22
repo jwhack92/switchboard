@@ -18,7 +18,9 @@ More to read:
 
 ## Sessions
 
-- **The list** — Running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list, by folder. **View** above the list filters it and opens the session grid, a new window, the quick switcher and other lists. **+** starts a session in the Scratch folder, which belongs to no project, and the arrow beside it has the other ways to start one and **Add folder…**. A right-click on a session or a folder, or **⋯**, has everything else. With the keyboard: `Tab` into the list, then `Up` and `Down`.
+- **The list** — Running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list, by folder. **View** above the list filters it and opens the session grid, a new window, the quick switcher and other lists. **+** starts a session in the Scratch folder, which belongs to no project, and the arrow beside it has the other ways to start one and **Add folder…**. A right-click on a session or a folder, or **⋯**, has everything else. With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` through it.
+- **Filters** — **Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list, and **Archived** adds the archived ones. `Shift`+click, or `Shift+Enter`, turns a filter round: **Not running** leaves all but the running ones. When there are sessions from a schedule, **More** has **From a schedule**, which can be turned round too.
+- **All sessions of a folder** — The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, with **Undo** afterwards. A worktree has a menu of its own. To bring back only some, choose them in **Tidy up sessions…**.
 - **Grouping and order** — **Group and order** in the View menu groups the sessions by folder, by state (**Needs you**, **Working**, **Finished, not read yet**, **Idle**, **Set aside**) or not at all, and orders them by last use, by name or by hand. Without folders each row names its own. Under **By hand**, drag a session by the handle at its left, or press `Alt+Up` and `Alt+Down`; it stays in its group. Each window has its own choice. The session on screen, and the list while the mouse is on it, stay where they are when a state changes.
 - **Closed sidebar** — A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there; it has the color of an alarm if one of them needs you or broke. **Open sessions in the closed sidebar** in **Global settings** takes the strip away.
 - **Groups of folders** — **Group…** in the menu of a folder puts it into a group with a name of your own, and so does dragging its header onto another folder. The header of a group says how many sessions run or need you in it; a click folds it, and its menu renames or dissolves it. Drag folders and groups into the order you want, or press `Alt+Up` and `Alt+Down`. In the order by name a group stands at its own name, and a star on one of its folders keeps it at the top. Grouped by state or not at all, the list shows no groups. They are the same in every window, folded or not, show in the Projects tab too, and the quick switcher finds folders by the name of their group. A worktree goes with its repository.
@@ -28,7 +30,8 @@ More to read:
 - **Fork** — **Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
 - **Shells** — **Shell** in **Global settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **Staying awake** — **Keep the computer awake while a session works** in **Global settings** is off at first. With it the computer does not go to sleep by itself until a minute after the last session has stopped or waits for you, and the status bar says **Kept awake**. The screen still turns off. It uses more battery.
-- **Light or dark** — **Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is.
+- **Light or dark** — **Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is. **Terminal font**, its size and **Terminal line height** (1 to 1.6) stand beside it.
+- **Full screen** — `F11` works everywhere, also in a terminal. If a program there needs the key, take it from the app: a click on **None** beside **Full screen**, where the [keys](#keyboard) are set. The same goes for `F6`.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group. The global settings are in it too, by their names.
 - **New session field** — `Ctrl+Shift+B`, **New session with a first message…** beside the **+**, or the field on the page without a session, starts a session with its first message: type what it is to do and press `Enter`. The folder beside it is the one you started in last; type a few letters there to find another. It starts with the settings that **+** uses. `Ctrl+Enter` starts it and leaves the view as it is. `Shift+Enter` makes a new line. A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands. The text stays in the window until a session has started with it.
 - **Back and forward** — The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the View menu go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
@@ -47,14 +50,15 @@ More to read:
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session, lists the files the session and its agents changed or read. When a turn changed files, the header says how many. [More about it](docs/reviewing-changes.md)
 - **Work of this session** — **Work of this session**, behind **…** in the terminal header and in the menu of a session, opens one page about what the session left behind: whether anything is only on this computer, its commits, files and branches in each repository, its pull requests, open tasks and agents, and what it said last. **Copy as text** gives the same as short Markdown. [More about it](docs/reviewing-changes.md#one-session-what-it-left-behind)
 - **State of pull requests** — Off at first: turn on **State of pull requests** in **Global settings**. The row of a session, its menu and the terminal header then say whether its pull requests on GitHub are open or merged, what their checks say, and how many comments are new. When checks failed, **Ask the session to repair it** puts a message at its prompt; you send it. It is asked through [gh](https://cli.github.com), the program of GitHub, with your own sign-in.
-- **Context handoff** — A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it. This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**.
+- **Context handoff** — A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one. This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. The details of a session that does not run say how full its context was at the end, also without that hook.
 - **Runs elsewhere** — A session that runs in another terminal or editor has the mark **elsewhere**, and one in the background service of Claude Code the mark **background**. Switchboard asks before it opens such a session a second time.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it a few short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
+- **Colors** — **Color** under **More** in the menu of a pinned session, and in the menu of a folder, gives it one of eight colors. A thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
 - **Kept copies** — Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Settings → Sessions** says what is set and how much space the copies may use.
 - **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, **More** in the View menu has a line that shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
-- **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global settings** makes this automatic or turns it off. Plain terminals do not come back.
+- **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global settings** makes this automatic or turns it off. A plain terminal comes back when you gave it a name, a pin or a color: as a new shell in its folder. What ran in it does not.
 - **Start sets** — Save the sessions that are open as a set with a name, and start all of them with one click: **Start sets**, beside the **+**, or the quick switcher. What runs already is only shown. **Start a set with the app** in **Global settings** does it at every start.
-- **Log** — **Global settings**, **Help and updates**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault. The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.
+- **Log** — **Global settings**, **Updates and log**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault. The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global settings** turns it off.
 
 ## Projects
@@ -89,7 +93,7 @@ Choose rows with a click, `Shift` and a click, or `Space` and the arrow keys; `C
 
 ## Several windows
 
-`Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
+`Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time. In a window that has not had the keyboard for a minute, or that is covered, the moving signs stand still, which saves processor time; what they say goes on.
 
 To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
 
@@ -103,6 +107,8 @@ Closing one of several windows does not end its sessions. The status bar of the 
 
 Every card holds the full terminal of its session, a status dot and the time of the last activity. Click a card header to focus it. Double-click it to go back to the single terminal of that session.
 
+**Mark all as read**, over the cards, takes the mark of a finished turn from all of them; **Undo** in the status bar brings it back. **Stop all that are shown…** stops the sessions in the grid after one question, which names them.
+
 The grid stays on when a window reloads, but not after a restart of the app.
 
 ## Status and notifications
@@ -110,8 +116,9 @@ The grid stays on when a window reloads, but not after a restart of the app.
 ![Status Notifications](build/screenshot-notifications.png)
 
 - **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
+- **Up next** — `Ctrl+Shift+J` goes to the session that has waited longest for you, the next one the time after. When none needs you, it goes to those that finished and that you have not read, in the same order.
 - **Set aside** — **Set aside…** in the menu of a session, or in the quick switcher for the session on screen, is for a question that can wait: for an hour, until tomorrow, until a time you pick, or until the session does something new. Until then the session is in no count, not in **Needs you**, and has no notifications and no voice. Its row stays in the list and says until when. A new question brings it back sooner, unless you turn that off in the box. **Bring back** in the same menu, or on the row, ends it at once. It outlasts a restart of the app.
-- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details.
+- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details: among them the folder it works in, when that is another one than it stands under, and the memory its programs use.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 - **Outside the app** — **Notify when a session needs you** and **Notify when a session finishes** in **Global settings** turn on system notifications; both are off at first. Click one to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a project that is set aside. The app's taskbar icon counts the sessions that need you, unless **Count on the taskbar button** is off.
 - **From other programs** — **Key that works everywhere** and **Icon in the notification area** in **Global settings** are off at first. Click the field and press the key you want. In another program it brings up the session that has waited longest for you, the next one the time after, or the quick switcher when none waits. Pressed in Switchboard, it takes you back to that program. The icon says how many sessions need you, a click on it goes to the next one, and its menu lists the sessions that need you or work, with **New session…** and **Quit**. Closing the last window still quits the app, except on macOS.
@@ -154,7 +161,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
-- **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
+- **Plan usage** — Click the usage in the status bar: every limit of your plan, how much is left, when it begins anew and whether it lasts at your pace; and which sessions, projects and models used the most today, in five hours and in the week. The status bar says when a limit will be full before it begins anew. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
 - **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. To let a session go on by itself, use **Go on after** in its menu, or turn on **Go on by itself after a usage limit** in Settings for all of them. A click on the mark in its row takes that back.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
 
@@ -168,7 +175,7 @@ The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes 
 
 ### Another computer
 
-**Export to a file** in **Global settings** writes what you choose into one JSON file that you can read: settings, looks, keys, saved prompts, groups of folders, stars and order, folder settings and scheduled tasks. The dialog names what stays out. Whatever looks like a password or a token is never in it, nor are the values of environment variables, sessions, transcripts or start sets. It also says when the paths of your folders are in it.
+**Export to a file** in **Global settings** writes what you choose into one JSON file that you can read: settings, looks, keys, saved prompts, groups of folders, stars, colors and order, folder settings and scheduled tasks. The dialog names what stays out. Whatever looks like a password or a token is never in it, nor are the values of environment variables, sessions, transcripts or start sets. It also says when the paths of your folders are in it.
 
 **Import from a file** in **Global settings** shows what is new or different before anything is changed, with a tick for each. It adds and changes, and deletes nothing. Folders often have another path on the other computer: a table shows where each one is here, with a guess that you can correct, and what has no folder here is left out and named. A setting that takes away a protection, such as skipped permissions or a command before each session, says so and is not ticked at first. Scheduled tasks are switched off until you turn them on. **Undo the last import** in **Global settings** puts back what was there, also after a restart; what you changed since stays.
 
@@ -176,7 +183,7 @@ The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes 
 
 **Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen.
 
-`Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **Keyboard shortcuts** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
+`Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **All keys** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
 
 ## Keyboard
 
@@ -189,7 +196,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | Key | Mac | What it does | Where |
 |-----|-----|--------------|-------|
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
-| `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
+| `Ctrl+Shift+J` | | **Up next**: go to the session that has waited longest for you; when none needs you, to the one that finished first and is not read | Everywhere, but not over a dialog |
 | `Ctrl+Shift+A` | | Open or close **Needs you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
 | `Ctrl+Shift+S` | | Open or close **Since you were away**: what each session did since you last looked at it | Everywhere, but not over a dialog |
 | `Ctrl+Shift+Y` | | Open or close **Message all sessions** | Everywhere, but not over a dialog |
@@ -204,13 +211,14 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
 | `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
 | `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
+| `F6`, `Shift+F6` | same | From the terminal to the list of sessions and back. With the file panel open: to the next, previous of the three | Everywhere, but not over a dialog |
 | `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window. In the file panel: through its files | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
 | `Ctrl+Shift+X` | | Open or close **Agents**: what the agents of the current session do | Everywhere, but not over a dialog |
 | `F1` | same | Open or close Help | Everywhere, but not over a dialog. In a terminal the key goes to the program |
 | `Ctrl+Shift+H` | | Open Help at the keys; close it again | Everywhere, but not over a dialog |
 | `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere else |
 | `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel` | `Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel` | Text size of files, previews and the message history | While the keyboard or the pointer is there |
-| `F11` | `Ctrl+Cmd+F` | Full screen | Outside a terminal; Mac: everywhere |
+| `F11` | `Ctrl+Cmd+F` | Full screen | Everywhere |
 | `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
 | `Ctrl+Q` (Linux only) | `Cmd+Q` | Quit | Outside a terminal; Mac: everywhere |
 | – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
@@ -270,6 +278,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
+| `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
 | `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
@@ -287,6 +296,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
+| `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |

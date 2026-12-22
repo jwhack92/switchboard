@@ -9,11 +9,12 @@
 // same transaction, so that Undo is there after a restart too. Undo leaves alone what was
 // changed again since.
 
+const { isRecord: isObject } = require('./values');
+
 const UNDO_KEY = 'settingsCarryUndo';
 const TABLES = { prompt: 'saved_prompts', schedule: 'schedules' };
 // A run in between is no change of the task.
 const RUNS = ['lastRunAt', 'lastSessionId'];
-const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function settingsCarryStore(db, { writing }) {
@@ -28,7 +29,7 @@ function settingsCarryStore(db, { writing }) {
   /** Everything that can go into a file, as it is stored. */
   function carryRows() {
     const settings = {};
-    for (const { key } of db.prepare(`SELECT key FROM settings WHERE key IN ('global', 'appKeys', 'folderGroups', 'starredProjects', 'sidebarProjectOrder') OR key LIKE 'project:%'`).all()) {
+    for (const { key } of db.prepare(`SELECT key FROM settings WHERE key IN ('global', 'appKeys', 'folderGroups', 'starredProjects', 'folderColors', 'sidebarProjectOrder') OR key LIKE 'project:%'`).all()) {
       settings[key] = read(key)?.value ?? null;
     }
     const all = (sql) => db.prepare(sql).all();

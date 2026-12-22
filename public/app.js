@@ -111,7 +111,8 @@ function saveExpandedSlugs() {
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
-let showTodayOnly = false;
+let showTodayOnly = false;    // these are true, false, or 'not': turned round (view-menu.js)
+let showScheduledOnly = false;
 let cachedProjects = [];
 let cachedAllProjects = [];
 // Projects tab (projects-view.js): project → tracks → sessions, from
@@ -1081,7 +1082,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 
 // --- The filters this window had before a reload (list-place.js) ---
 if (typeof ListPlace !== 'undefined') {
-  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showArchived = false } = ListPlace.filters());
+  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showScheduledOnly = false, showArchived = false } = ListPlace.filters());
 }
 
 // --- Runs of claude -p are listed only on request (View menu) ---
@@ -1113,12 +1114,14 @@ let searchTitlesOnly = false;
   if (saved) {
     searchTitlesOnly = true;
     searchTitlesToggle.classList.add('active');
+    searchTitlesToggle.ariaPressed = 'true';
   }
 })();
 
 searchTitlesToggle.addEventListener('click', async () => {
   searchTitlesOnly = !searchTitlesOnly;
   searchTitlesToggle.classList.toggle('active', searchTitlesOnly);
+  searchTitlesToggle.ariaPressed = String(searchTitlesOnly);
   await window.api.setSetting('searchTitlesOnly', searchTitlesOnly);
   if (searchInput.value.trim()) runSearch();
 });
@@ -1129,7 +1132,7 @@ function showSearchStatus(text) {
 }
 
 function sidebarFiltered() {
-  return showStarredOnly || showRunningOnly || showTodayOnly;
+  return showStarredOnly || showRunningOnly || showTodayOnly || showScheduledOnly;
 }
 
 let filterLine = ''; // what the line says because the filter buttons left nothing
@@ -1142,8 +1145,8 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
-  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');
+  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly, scheduled: showScheduledOnly }) : '';
   showSearchStatus(filterLine);
 }
 
@@ -1199,7 +1202,8 @@ searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
   leaveSearch();
-  searchDebounceTimer = setTimeout(runSearch, 200);
+  // Long enough that quick typing asks once. An answer that the next key overtakes is not drawn.
+  searchDebounceTimer = setTimeout(runSearch, 100);
 });
 
 const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
@@ -1616,6 +1620,7 @@ const projectReload = ProjectReload.create({
   load: loadProjectsNow,
   // Nothing is redrawn that nobody sees: the change waits for the tab or the window.
   onScreen: () => !document.hidden && (activeTab === 'sessions' || activeTab === 'projects'),
+  isEmpty: () => cachedAllProjects.length === 0,
 });
 function loadProjects(options) {
   return projectReload.load(options);
@@ -1628,12 +1633,13 @@ async function loadProjectsNow({ resort, reason }) {
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [{ projects: defaultProjects, allProjects, tree, treeAll, oneRow }] = await Promise.all([
+  const [answer] = await Promise.all([
     window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
     typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
   ]);
+  const { projects: defaultProjects, allProjects, tree, treeAll, oneRow } = typeof answer === 'string' ? JSON.parse(answer) : answer;
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
   SessionChains.setOn(oneRow);
@@ -1655,16 +1661,14 @@ async function loadProjectsNow({ resort, reason }) {
   scriptedRuns.leaveOut([cachedProjects, cachedAllProjects], [cachedProjectTree, cachedProjectTreeAll]);
 
   // Reconcile pending sessions: remove ones that now have real data
-  let hasReinjected = false;
   for (const [sid, pending] of [...pendingSessions]) {
     const realExists = allProjects.some(p => p.sessions.some(s => s.sessionId === sid));
     if (realExists) {
       pendingSessions.delete(sid);
     } else {
-      hasReinjected = true;
       // Still pending — re-inject into cached data
       for (const projList of [cachedProjects, cachedAllProjects]) {
-        let proj = projList.find(p => p.projectPath === pending.projectPath);
+        let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(pending.projectPath));
         if (!proj) {
           // Project not in list (no other sessions) — create a synthetic entry
           proj = { folder: pending.folder, projectPath: pending.projectPath, sessions: [] };
@@ -1705,8 +1709,8 @@ async function loadProjectsNow({ resort, reason }) {
     }
   } catch {}
 
-  await pollActiveSessions();
-  forgetGoneSessions();
+  // None of these three needs another one's answer.
+  const polled = pollActiveSessions().then(forgetGoneSessions);
   // task-runner.js builds each project's task button out of project.tasks /
   // .taskError / .hasTaskFile, and only hydrateProjectTasks ever sets them. It
   // has to run BEFORE the render, not after: renderProjects reads those fields
@@ -1720,11 +1724,12 @@ async function loadProjectsNow({ resort, reason }) {
   // The second argument adds every project root and attached folder, so a
   // project's task menu is complete even for a folder with no sessions of its
   // own — those folders are in the tree and in no `projects` list at all.
-  if (typeof hydrateProjectTasks === 'function') {
-    const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
-    await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
-  }
-  if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
+  const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
+  await Promise.all([
+    polled,
+    typeof hydrateProjectTasks === 'function' ? hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths) : null,
+    typeof syncProjects === 'function' ? syncProjects(cachedAllProjects) : null,
+  ]);
   refreshSidebar({ resort, reason });
   window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
@@ -1787,10 +1792,11 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.projectId = project.projectId;
     session.trackId = project.trackId || null;
   }
-  // It goes on from another session, whose pin it takes over (main does the same).
+  // It goes on from another session, whose pin and labels it takes over (main does the same).
   if (options.goesOnFrom) {
     session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
-    session.starred = sessionMap.get(options.goesOnFrom)?.starred || 0;
+    const { starred = 0, color = null, labels = [] } = sessionMap.get(options.goesOnFrom) || {};
+    Object.assign(session, { starred, color, labels });
   }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.
@@ -1808,7 +1814,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);
@@ -1925,7 +1931,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'renderProjectList', 'showProjectHome', 'refreshProjectViews', 'leaveProjectViews',
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
-    'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
+    'selectedProject', 'enterWorking', 'onSessionShown',
     'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',
@@ -2093,14 +2099,15 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
-  const options = running ? { adopt: true }
+  const isTerminal = type === 'terminal' && !running;
+  const options = running ? { adopt: true } : isTerminal ? { type }
     : { ...(await resolveDefaultSessionOptions({ projectPath }, sessionId)), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: running && type !== 'terminal' ? 'New session' : '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: isTerminal ? 'Terminal' : running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
@@ -2108,10 +2115,12 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true } });
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
+  // It is in no list on disk: main lists it, with its name, from now on.
+  if (isTerminal) loadProjects();
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
@@ -2158,7 +2167,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
     const leftTab = activeTab;
     activeTab = tabName;
-    document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+    document.querySelectorAll('.sidebar-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.tab === tabName);
+      t.ariaCurrent = t.dataset.tab === tabName ? 'page' : null;
+    });
 
     // The search belongs to its tab, and is back with it.
     if (searchMatchIds !== null) listWasSearched = true;
@@ -2242,6 +2254,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       runSearch();
     }
     window.FirstStart?.show();
+    // Not opened with its button, which would have the keyboard, but from the quick switcher.
+    if (tabName !== 'sessions') window.keyboardSomewhere?.();
   });
 });
 
@@ -2505,7 +2519,7 @@ const updaterHandler = (type, data) => {
       const toast = document.getElementById('update-toast');
       const msg = document.getElementById('update-toast-msg');
       const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
-      msg.innerHTML = `New Version Ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
+      msg.innerHTML = `A new version is ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
       toast.classList.remove('hidden');
       logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
@@ -2516,7 +2530,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Update check failed', 5000);
+      setUpdaterStatus('Could not look for updates', 10000);
       break;
   }
 };
@@ -2536,7 +2550,7 @@ const quotaGaugeEl = document.getElementById('status-bar-quota');
 function shortQuotaLabel(row) {
   if (row.kind === 'session') return '5h';
   if (row.kind === 'weekly_all') return 'Week';
-  return row.model || 'Week';
+  return row.model || row.label;
 }
 
 function buildQuotaBar(row) {
@@ -2603,6 +2617,9 @@ function billingChips(usage) {
     }));
   }
 
+  // Only a reading with numbers says what comes next.
+  if (usage && usage.ahead && window.PlanUse) chips.unshift(buildStateChip({ ...window.PlanUse.aheadChip(usage.ahead, Date.now()), tone: usage.ahead.kind === 'reached' ? 'bad' : 'warn' }));
+
   if (usage && usage.tokenExpiresAtMs) {
     const leftMs = usage.tokenExpiresAtMs - Date.now();
     if (leftMs < 45 * 60 * 1000) {
@@ -2650,7 +2667,7 @@ async function refreshQuotaGauge() {
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
       : (usage?.session !== undefined
-        ? [{ kind: 'session', label: 'Current session', percent: usage.session, reset: usage.sessionReset }]
+        ? [{ kind: 'session', label: 'Five hours', percent: usage.session, reset: usage.sessionReset }]
         : []);
     const chips = billingChips(usage);
 

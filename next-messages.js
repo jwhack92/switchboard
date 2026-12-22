@@ -390,9 +390,11 @@ function createNextMessages({
       commit(id, list, { items, ...(!isLive(session) && !list.paused && { paused: true, why: WHY.resting }) });
       return { itemId: item.id };
     },
-    edit(anyId, itemId, text) {
+    /** was: the text the edit began with. Another window can have changed it since. */
+    edit(anyId, itemId, text, was) {
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
+      if (was !== undefined && list.items[at].text !== was) throw new Refusal('This message was changed in another window in the meantime. Copy your text, cancel, and edit it again.');
       commit(id, list, { items: list.items.with(at, { id: itemId, text: validText(text) }) });
     },
     /** One place up (-1) or down (1). */
@@ -451,7 +453,7 @@ function createNextMessages({
       return { error: err.message };
     }
   });
-  ipcMain.on('next-message-done', (event, no, result) => done(no, registry.windowIdOf(event), result || {}));
+  ipcMain.on('next-message-done', (event, no, result) => { if (Number.isInteger(no)) done(no, registry.windowIdOf(event), result || {}); });
   // The window that could not type saw its terminal change.
   ipcMain.on('next-message-look', (event, id) => {
     if (registry.isOwner(id, registry.windowIdOf(event))) look(id);

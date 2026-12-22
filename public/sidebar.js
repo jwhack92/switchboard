@@ -1,7 +1,7 @@
 // --- Sidebar rendering ---
 // Depends on globals: sidebarContent, openSessions, activeSessionId, activePtyIds,
 // pendingSessions, sessionMap, sortedOrder, searchMatchIds,
-// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly,
+// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly,
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js), stampHtml (stamp-html.js),
@@ -170,6 +170,7 @@ function buildSlugGroup(fId, slug, sessions) {
  * and the menu, there under the pointer.
  */
 function addHeaderButtons(header, project, { worktree = false } = {}) {
+  window.PinColors?.dressFolder(header, project.projectPath);
   // Built by task-runner.js, which also repaints it between renders: a task that
   // starts or fails shows at once. So it is always in the header, and the
   // stylesheet hides one with nothing to say.
@@ -311,7 +312,8 @@ function renderProjects(projects, resort) {
     : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
   projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
 
-  const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
+  // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
+  const anyFilterActive = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly].includes(true) || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
@@ -320,15 +322,15 @@ function renderProjects(projects, resort) {
   // Returns { project, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
-    if (showStarredOnly) filtered = filtered.filter(s => s.starred);
-    if (showRunningOnly) filtered = filtered.filter(s => activePtyIds.has(s.sessionId));
+    if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
+    if (showRunningOnly) filtered = filtered.filter(s => SidebarModel.passes(showRunningOnly, activePtyIds.has(s.sessionId)));
+    if (showScheduledOnly) filtered = filtered.filter(s => SidebarModel.passes(showScheduledOnly, s.scheduleId));
     if (showTodayOnly) {
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       filtered = filtered.filter(s => {
-        if (!s.modified) return false;
-        const d = new Date(s.modified);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr;
+        const d = new Date(s.modified || NaN);
+        return SidebarModel.passes(showTodayOnly, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr);
       });
     }
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
@@ -496,12 +498,13 @@ function renderProjects(projects, resort) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
-  const sameView = view === shownView && !!sidebarContent.firstElementChild;
-  shownView = view;
+  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   // A row that moves takes the keyboard from the name being typed in it, and what
-  // is there so far would be saved. startRename() draws what waited for it.
+  // is there so far would be saved, and the rest typed into the session on screen.
+  // startRename() draws what waited for it, also the answer of a search.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
+  const sameView = (isRenaming || view === shownView) && !!sidebarContent.firstElementChild;
+  if (!isRenaming) shownView = view;
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
@@ -562,6 +565,7 @@ function renderProjects(projects, resort) {
   SidebarDetails.refresh();
   window.PullChecks?.shown();
   if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
+  window.PinColors?.refresh();
   SidebarKeys.sync();
   window.SidebarStrip?.draw();
 
@@ -826,7 +830,11 @@ function rebindSidebarEvents(projects) {
 // --- What the row's buttons and its menu do ---
 
 async function toggleSessionStar(session) {
-  const { starred } = await window.api.toggleStar(session.sessionId);
+  let starred;
+  try { ({ starred } = await window.api.toggleStar(session.sessionId)); } catch (err) {
+    globalThis.sayFailure?.(`“${archivedName(session)}” is ${session.starred ? 'still pinned' : 'not pinned'}`, err, '');
+    return;
+  }
   session.starred = starred;
   refreshSidebar({ resort: true });
 }
@@ -878,6 +886,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
     nextMessages: window.NextMessages?.menuItems(session),
+    color: window.PinColors?.sessionItem(sessionMap.get(id) || session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.
@@ -934,8 +943,12 @@ function openHeaderMenu(project, { anchor, x, y }) {
     search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
     group: () => FolderGroupsView.choose(project.projectPath),
+    stopAll: window.FolderStop?.item(project.projectPath),
+    // Where they are in the list: with the filter Archived.
+    unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null,
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
+    color: window.PinColors?.folderItem(project.projectPath),
     // The branch that is checked out there: git-land.js.
     merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
   });
@@ -946,6 +959,8 @@ async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
   const kept = []; // did not stop
+  const failed = []; // main could not archive them
+  let why = null;
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
@@ -960,6 +975,8 @@ async function archiveSessionList(sessions) {
       await window.api.archiveSession(session.sessionId, 1, window.SessionChains?.ownRows(session.sessionId));
     } catch (err) {
       console.error('[archive] not archived:', session.sessionId, err);
+      failed.push(session);
+      why = err;
       continue;
     }
     // Else its error would come back at once under "Not listed here".
@@ -971,6 +988,7 @@ async function archiveSessionList(sessions) {
   pollActiveSessions();
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+  if (failed.length) globalThis.sayFailure?.(`${failed.length === 1 ? `“${archivedName(failed[0])}” was` : `${failed.length} sessions were`} not archived`, why, failed.some((s) => stopped.includes(s)) ? 'What ran in there was stopped. Nothing of the conversation is lost. Archive it again.' : 'Archive it again.');
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
@@ -978,6 +996,7 @@ function buildMark(className, title, html) {
   const mark = document.createElement('span');
   mark.className = className;
   mark.title = title;
+  if (title) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', title); }
   mark.innerHTML = html;
   return mark;
 }
@@ -1069,7 +1088,8 @@ function buildSessionItem(session) {
 
   // What applies to the session, as small marks in front of its name. Asked of
   // speech here and not kept, because every render builds the row again.
-  if (session.starred) marksEl.append(buildMark('session-pin', 'Pinned: click to unpin', ICONS.pin(12)));
+  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
+  window.PinColors?.dressRow(item, session);
   if (window.speech && window.speech.isMuted(session.sessionId)) {
     marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
   }
@@ -1128,6 +1148,8 @@ function buildSessionItem(session) {
     if (bolt) {
       boltEl.innerHTML = bolt.html;
       boltEl.title = bolt.title;
+      boltEl.setAttribute('role', 'img');
+      boltEl.setAttribute('aria-label', bolt.title);
     }
     marksEl.append(boltEl);
   } catch {}
@@ -1165,7 +1187,10 @@ async function saveSessionName(session, typed) {
   const newName = typed.trim();
   const fallback = session.aiTitle || session.summary;
   const nameToSave = (newName && newName !== fallback) ? newName : null;
-  await window.api.renameSession(session.sessionId, nameToSave);
+  try { await window.api.renameSession(session.sessionId, nameToSave); } catch (err) {
+    globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
+    return session.name || fallback;
+  }
   session.name = nameToSave;
   if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
   return nameToSave || fallback;
@@ -1207,7 +1232,13 @@ function startRename(summaryEl, session) {
       drawList();
       return;
     }
-    const title = await saveSessionName(session, input.value);
+    let title;
+    try { title = await saveSessionName(session, input.value); } catch (err) {
+      // The list waits as long as the box is there.
+      input.replaceWith(summaryEl);
+      drawList();
+      throw err; // said by unheard-failure.js
+    }
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';

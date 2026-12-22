@@ -34,6 +34,8 @@
 // Started with --cloud and a text it prints the address of a cloud session, as the
 // documentation has it, and ends. With the ID of one it stays attached to it, but to one
 // with "Refused" in it not. With --teleport it is a session under an id of its own.
+// While there is a file "hold" beside its run folder, one started with --teleport does not say its id
+// yet, and one with -p goes on.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -107,6 +109,13 @@ setInterval(() => {
   try { fs.utimesSync(record, new Date(), new Date()); } catch { if (!fs.existsSync(record)) process.exit(0); }
 }, 500).unref();
 
+/** Calls go once the run has taken its file "hold" away: at once when there is none. */
+function whenLetGo(go) {
+  if (!fs.existsSync(path.join(runDir, '..', 'hold')) || !fs.existsSync(record)) { go(); return; }
+  setTimeout(whenLetGo, 200, go);
+}
+if (args.includes('-p')) whenLetGo(() => {});
+
 if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.
   const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
@@ -120,7 +129,7 @@ if (isStats) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
-  if (args[0] === '--teleport') { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); }
+  if (args[0] === '--teleport') whenLetGo(() => { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); });
   // A prompt it was started with is a turn, and the transcript begins with it.
   const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
   if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }

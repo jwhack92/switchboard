@@ -33,9 +33,9 @@
     const problem = F.problemOf(command);
     if (problem) { showCopyNote(refusal(problem)); return false; }
     try {
-      const { typed, why } = await window.PromptTyping.typeCommand(target, command);
+      const { typed, why, turn } = await window.PromptTyping.typeCommand(target, command, { keep: send });
       if (!typed) { showCopyNote(`Nothing was typed. ${why}`); return false; }
-      if (send && !await window.PromptTyping.sendCommand(target, command)) {
+      if (send && !await window.PromptTyping.sendCommand(target, command, turn)) {
         showCopyNote('Typed but not sent: the input box does not show just this command. Look at it, then press Enter.');
       }
       return true;

@@ -100,8 +100,8 @@ function firstStartWords(place, now) {
     }),
     find: () => openQuickSwitcher(),
     keys: () => window.Help.open('keys'),
-    install: () => window.api.openExternal(INSTALL_CLAUDE_URL),
-    git: () => window.api.openExternal(INSTALL_GIT_URL),
+    install: () => openWebPage(INSTALL_CLAUDE_URL),
+    git: () => openWebPage(INSTALL_GIT_URL),
     look: () => askForClaude(),
   };
 

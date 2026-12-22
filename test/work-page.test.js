@@ -16,7 +16,7 @@ const { createWorkPage } = require('../work-page');
 const { createSessionFiles } = require('../session-files');
 const { createFilesOfSessions } = require('../workers/session-files');
 const T = require('../public/work-text');
-const { gitIn, gitWith, repoWith } = require('../test-support/git-repo');
+const { gitIn, gitWith, configure, commitAll, commitSame, hashOf, setRef, repoWith } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 const MIN = 60000;
@@ -126,13 +126,11 @@ function boot(t, options = {}) {
   return h;
 }
 const put = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
-function commit(repo, subject, ms, { email = 'test@example.com', env = {} } = {}) {
-  gitIn(repo, 'add', '-A');
-  const made = spawnSync('git', ['-c', 'user.name=T', '-c', `user.email=${email}`, '-c', 'commit.gpgSign=false', 'commit', '-q', '--allow-empty', '-m', subject],
-    { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: iso(ms), GIT_COMMITTER_DATE: iso(ms), ...env } });
-  if (made.status) throw new Error(made.stderr);
-  return gitIn(repo, 'rev-parse', 'HEAD');
+/** files: also what was changed in the folder. */
+function commit(repo, subject, ms, { email = 'test@example.com', files = false } = {}) {
+  return files ? commitAll(repo, subject, iso(ms)) : commitSame(repo, subject, { ms, email });
 }
+const addOrigin = (repo, url) => configure(repo, { 'remote.origin.url': url, 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*' });
 function makeRepo(root, name, files = { 'a.txt': 'one\ntwo\n', 'b.txt': 'b\n' }) {
   fs.mkdirSync(path.join(root, name));
   return repoWith(files, path.join(root, name), 0);
@@ -143,8 +141,8 @@ test('one repository: its commits by time and by hash, what is pushed, its files
   const repo = makeRepo(h.root, 'repo');
   const old = commit(repo, 'Before it', NOW - 300 * MIN);
   const pushed = commit(repo, 'Pushed <b>', NOW - 50 * MIN);
-  gitIn(repo, 'remote', 'add', 'origin', path.join(h.root, 'nowhere'));
-  gitIn(repo, 'update-ref', 'refs/remotes/origin/main', pushed);
+  addOrigin(repo, path.join(h.root, 'nowhere'));
+  setRef(repo, 'refs/remotes/origin/main', pushed);
   commit(repo, 'Of a colleague', NOW - 45 * MIN, { email: 'other@example.com' });
   const late = commit(repo, 'By hash', NOW - 20 * MIN);           // while it waited, but git told it
   commit(repo, 'By the user', NOW - 21 * MIN);
@@ -177,7 +175,7 @@ test('a file it committed and that somebody changed after that is not one of its
   h.sessions = { [A]: { cwd: repo } };
   h.write(A, edit(NOW - 10 * MIN, '1', path.join(repo, 'a.txt')));
   put(repo, 'a.txt', 'one\n');
-  commit(repo, 'Its work', NOW - 9 * MIN);
+  commit(repo, 'Its work', NOW - 9 * MIN, { files: true });
   put(repo, 'a.txt', 'by hand\n');
   await h.work.facts(A);
   const { files, others } = await h.work.repository(A, repo);
@@ -321,8 +319,8 @@ async function found(t, during, { remote = true, says: said = () => '' } = {}) {
   const repo = makeRepo(h.root, 'repo');
   commit(repo, 'Base', NOW - 300 * MIN);
   if (remote) {
-    gitIn(repo, 'remote', 'add', 'origin', path.join(h.root, 'nowhere'));
-    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    addOrigin(repo, path.join(h.root, 'nowhere'));
+    setRef(repo, 'refs/remotes/origin/main', hashOf(repo));
   }
   h.sessions = { [A]: { cwd: repo } };
   const made = await during(repo, h);
@@ -349,7 +347,7 @@ test('a commit with an old date hides none before it, and makes none look pushed
 test('more commits than are looked at: that is said', needsGit, async (t) => {
   const { only, answer } = await found(t, (repo) => {
     commit(repo, 'Mine', NOW - 50 * MIN);
-    const from = gitIn(repo, 'rev-parse', 'HEAD');
+    const from = hashOf(repo);
     const who = (i) => `O <o@example.com> ${NOW / 1000 - 40 * 60 + (i >> 1)} +0000`;
     gitWith(Array.from({ length: 2100 }, (_, i) => `commit refs/heads/main\nauthor ${who(i)}\ncommitter ${who(i)}\ndata 1\nx\n${i ? '' : `from ${from}\n`}\n`).join(''), repo, 'fast-import', '--quiet');
   });
@@ -395,7 +393,7 @@ test('commits on no branch: in another worktree, and left behind; not one that w
   const amended = await found(t, (repo) => {
     const hash = commit(repo, 'Before', NOW - 35 * MIN);
     gitIn(repo, 'commit', '-q', '--allow-empty', '--amend', '-m', 'After');
-    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    setRef(repo, 'refs/remotes/origin/main', hashOf(repo));
     return hash;
   }, { says: (hash) => told(hash, 'Before') });
   assert.deepEqual([amended.subjects, amended.answer.lost, amended.only.state], [[['After', true]], 0, 'none']);
@@ -417,8 +415,8 @@ test('a commit in a repository that is not on the page is not passed over', need
 test('a file that git ignores is only here, one that is gone or committed is not', needsGit, async (t) => {
   const { answer, only } = await found(t, (repo) => {
     put(repo, '.gitignore', 'notes/\n*.log\n');
-    commit(repo, 'Rules', OLD);
-    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    commit(repo, 'Rules', OLD, { files: true });
+    setRef(repo, 'refs/remotes/origin/main', hashOf(repo));
     put(repo, 'notes/my plan.md', 'x\n');
   }, { says: (_, repo) => ['notes/my plan.md', 'notes/gone.md', 'a.txt', 'b.log'].map((name, i) => edit(NOW - 36 * MIN, `i${i}`, path.join(repo, name))).join('') });
   assert.deepEqual([answer.ignored, answer.files, only.state, only.text], [['notes/my plan.md'], [], 'only', 'Only on this computer: 1 file that git ignores']);

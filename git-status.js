@@ -4,6 +4,7 @@
 // this turns one into the other and keeps the rest beside it.
 //
 //   asOlder(text) → { text, inIndex }
+//   branchOf(text) → what it says of HEAD, with --branch
 //
 // text: the same list as --porcelain=v1 -z gives it. inIndex: path → "mode mode id
 // id", of the last commit and of the index, for each tracked file. With it
@@ -32,4 +33,22 @@ function asOlder(output) {
   return { text: older.map(record => record + '\0').join(''), inIndex };
 }
 
-module.exports = { asOlder };
+/**
+ * What --branch puts before the list: { oid, branch, detached, ahead, behind }. oid: '' before the first
+ * commit. ahead and behind: null without an upstream, and when its branch is gone.
+ */
+function branchOf(output) {
+  const said = new Map();
+  for (const record of String(output || '').split('\0')) {
+    if (!record.startsWith('# ')) break;
+    const [, key, value] = /^# (\S+) ([^]*)$/.exec(record) || [];
+    if (key) said.set(key, value);
+  }
+  const oid = said.get('branch.oid') || '';
+  const branch = said.get('branch.head') || '';
+  const detached = branch === '(detached)';
+  const [, ahead = null, behind = null] = /^\+(\d+) -(\d+)$/.exec(said.get('branch.ab') || '') || [];
+  return { oid: oid === '(initial)' ? '' : oid, branch: detached ? '' : branch, detached, ahead: ahead && Number(ahead), behind: behind && Number(behind) };
+}
+
+module.exports = { asOlder, branchOf };

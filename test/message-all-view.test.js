@@ -13,6 +13,7 @@ const vm = require('vm');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { createAppKeys } = require('../public/app-keys');
 const { messageCopyText, MESSAGE_PRESETS } = require('../public/message-all-view');
 
@@ -36,7 +37,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
       console,
       sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
-      AppKeys: createAppKeys({ mac }),
+      AppKeys: createAppKeys({ mac }), KeyTitles: require('../test-support/key-titles').keyTitles({ mac }),
       messageAllList: [],
       sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
       sessionMap: new Map(Object.entries(sessions).map(([id, name]) => [id, { sessionId: id, name, projectPath: 'C:\\work\\' + id }])),
@@ -57,7 +58,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
   vm.runInContext(cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS', '// Not isSessionRunning')
     + cut('public/dialogs.js', 'function isDialogOpen(', '/** launch(project, options)')
     + cut('public/grid-view.js', 'const WINDOW_SHORTCUTS = {', '// Returns true if the key combo is a session nav shortcut'), ctx);
-  vm.runInContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
+  vm.runInContext(ELEMENTS + fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
   terminal.focus();
 
   const all = (name) => page.document.body.querySelectorAll('.' + name);
@@ -383,10 +384,10 @@ test('the chip counts the copies that wait, and a click opens the box', () => {
   h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'sent')])]);
   assert.equal(h.chip.hidden, false);
   assert.equal(h.chip.textContent, '✉ 1 waiting');
-  assert.equal(h.chip.title, '1 message waits to be typed. Click for the list.');
+  assert.equal(h.chip.title, '1 message waits to be typed: show the list (Ctrl+Shift+Y)');
   h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'waiting')])]);
   assert.equal(h.chip.textContent, '✉ 2 waiting');
-  assert.equal(h.chip.title, '2 messages wait to be typed. Click for the list.');
+  assert.equal(h.chip.title, '2 messages wait to be typed: show the list (Ctrl+Shift+Y)');
   h.chip.click();
   assert.equal(h.isOpen(), true);
   assert.equal(h.all('message-all-copy').length, 2);

@@ -20,6 +20,7 @@ const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { gaps } = require('./gaps');
 const { smallGets: smallGets3 } = require('./small-gets-3');
+const { smallGets: smallGets4 } = require('./small-gets-4');
 const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
 const { checkCloudSessions } = require('./cloud-sessions');
@@ -39,11 +40,13 @@ const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
+const { checkPinColors } = require('./pin-colors');
 const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
 const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkTextLinks } = require('./text-links');
 const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
@@ -445,6 +448,10 @@ async function runChecks(run, out, results) {
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
   }));
 
+  await check('a file named in a text opens at its line, from a preview, a code block and a message', () => checkTextLinks({
+    page, run, harbor: run.harbor, session: SESSIONS.main, open, picture,
+  }));
+
   await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({
     page, tab, picture,
   }));
@@ -573,6 +580,7 @@ async function runChecks(run, out, results) {
 
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
+  for (const [name, body] of smallGets4({ run, SESSIONS, headerOf, tab, open, page: () => page })) await check(name, () => body(picture));
 
   await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
     page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }),
@@ -1100,6 +1108,10 @@ async function runChecks(run, out, results) {
     page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
+  await check('a pinned session and a folder have a color in every window, and the card says where a session works and its memory', () => checkPinColors({
+    run, out, page, second, open, picture, headerOf, session: SESSIONS.spaced, folder: run.spaced,
+  }));
+
   await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
     page, second, open, picture, session: SESSIONS.dashed,
   }));
@@ -1393,10 +1405,13 @@ async function runChecks(run, out, results) {
     // Out of the data of the list: what does not run may be behind "show all".
     const title = (session) => `((s) => s?.name || s?.summary)(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${JSON.stringify(session.id)}))`;
     await open(SESSIONS.read);
+    await page.eval(`window.api.toggleStar(${JSON.stringify(id)}).then(() => window.api.setSessionColor(${JSON.stringify(id)}, 'purple'))`);
+    await page.waitFor('its color', `sessionMap.get(${JSON.stringify(id)})?.color === 'purple'`);
     await page.typeLine('/clear');
     await page.waitFor('the terminal to have the new id', `activeSessionId !== ${JSON.stringify(id)} && !openSessions.has(${JSON.stringify(id)})`);
     const next = { id: await page.eval('activeSessionId') };
     await page.waitFor('its row', `(${inView(next)}) && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await page.waitFor('its pin with the color', `PinColors.ofSession(sessionMap.get(${JSON.stringify(next.id)})) === 'purple' && !!document.querySelector('#terminal-header > .pin-color')`);
     await page.waitFor('the cleared one in the list', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)}`);
     await picture();
     await talk(page, next.id, 'high tide');

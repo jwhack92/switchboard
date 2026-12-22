@@ -10,7 +10,6 @@ let currentPlanFilePath = "";
 let currentPlanFilename = "";
 let cachedMemoryData = { global: { files: [] }, projects: [] };
 let currentMemoryFilePath = null;
-let currentMemoryContent = "";
 const memoryCollapsedState = new Map();
 
 // --- Plans ---
@@ -71,17 +70,18 @@ function buildPlanItem(plan) {
 async function openPlan(plan) {
   const stillWanted = takeViewTurn(); // the first one waits for the editor
   // Mark active in sidebar
-  plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
+  plansContent.querySelectorAll('.plan-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const items = plansContent.querySelectorAll('.plan-item');
   items.forEach(el => {
     if (el.querySelector('.session-id')?.textContent === plan.filename) {
       el.classList.add('active');
+      el.ariaCurrent = 'true';
     }
   });
 
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return;
-  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
+  if (noEditor || result.error) { await alertDialog(noEditor || result.error, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
@@ -251,7 +251,7 @@ function buildMemoryItem(file) {
         playBtn.innerHTML = playIcon;
         playBtn.title = 'Run now';
         console.error('Schedule run failed:', result.error);
-        await alertDialog(result.error);
+        await alertDialog(result.error, { title: `“${file.name || file.filename}” was not run` });
         return;
       }
       playBtn.classList.add('done');
@@ -275,16 +275,18 @@ function buildMemoryItem(file) {
 async function openMemory(file) {
   const stillWanted = takeViewTurn();
   // Mark active in sidebar
-  memoryContent.querySelectorAll('.memory-item.active').forEach(el => el.classList.remove('active'));
+  memoryContent.querySelectorAll('.memory-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
-  if (target) target.classList.add('active');
+  if (target) {
+    target.classList.add('active');
+    target.ariaCurrent = 'true';
+  }
 
   const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (!stillWanted()) return;
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
-  if (error) { await alertDialog(error, { title: file.filename }); return; }
+  if (error) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return; }
   currentMemoryFilePath = file.filePath;
-  currentMemoryContent = content;
 
   // Show memory viewer in main area
   hideAllViewers();

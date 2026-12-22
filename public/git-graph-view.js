@@ -105,6 +105,8 @@
 
     const rootEl = el('div', 'gg-view');
     rootEl.tabIndex = -1; // has the keyboard while there is no list
+    rootEl.setAttribute('role', 'region');
+    rootEl.setAttribute('aria-label', 'Commits');
     const bar = el('div', 'gg-bar');
     const refSelect = el('select', 'gg-ref');
     refSelect.id = `gg-ref-${id}`;
@@ -282,7 +284,7 @@
         where.replaceChildren();
         note.textContent = '';
         showMessage(result.problem || STATES[result.state] || 'There is no history to show', { detail: result.state === 'no-git' ? 'Install it, then restart Switchboard.' : result.folder, retry: true });
-        if (result.state === 'no-git') message.append(button('gg-btn', 'Get Git', '', () => window.api.openExternal(INSTALL_GIT_URL)));
+        if (result.state === 'no-git') message.append(button('gg-btn', 'Get Git', '', () => openWebPage(INSTALL_GIT_URL)));
         return;
       }
       if (result.refMissing) show.ref = '';

@@ -135,7 +135,7 @@ test('fileDiff refuses what git does not list and what is outside', needsGit, as
   const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': 'secret.txt\n' });
   write(repo, 'secret.txt', 'secret\n');
   for (const name of ['secret.txt', 'old.txt', '.git/config', 'nope.txt']) {
-    await assert.rejects(git.fileDiff(repo, name), /not currently changed/, name);
+    await assert.rejects(git.fileDiff(repo, name), /no changes any more/, name);
   }
   for (const name of ['..', '../x', path.join(os.tmpdir(), 'x'), '', null, 5, ['old.txt'], 'a\0b']) {
     await assert.rejects(git.fileDiff(repo, name), /path/, String(name));
@@ -353,6 +353,15 @@ test('a folder "app." does not show the repository of "app" beside it', { skip: 
   assert.match(history.problem, /ends with a dot or a space/);
 });
 
+test('an attached folder that is gone is told apart from one that is no repository', async (t) => {
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-plain-'));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  t.mock.method(git, 'isGitRepo', async () => false);
+  const lost = path.join(plain, 'lost');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: plain }, { path: lost }] }, log: {} });
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [plain]: { git: false }, [lost]: { git: false, gone: true } });
+});
+
 test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
   const good = makeRepo(t);
   const bad = makeRepo(t);
@@ -387,7 +396,7 @@ test('a repository that git refuses to open says why; a folder that is none does
 
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
+  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', folderTold\.after\(guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)\)/);
   assert.match(read('preload.js'), /projectGitIgnore: \(id, folderPath, filePath\) => ipcRenderer\.invoke\('project-git-ignore', id, folderPath, filePath\)/);
 });
 
@@ -399,9 +408,10 @@ function page(changes, ignore) {
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
     setAttribute() {}
+    addEventListener() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
-    append(...els) { this.children.push(...els); }
+    append(...els) { this.children.push(...els.filter((el) => typeof el !== 'string')); }
     replaceChildren(...els) { this.children = els; }
     querySelector(selector) { return (this.found ||= {})[selector] ||= new El('div'); }
     querySelectorAll() { return []; }
@@ -424,7 +434,7 @@ function page(changes, ignore) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'project-git-view.js'), 'utf8'), ctx);
+  for (const file of ['plain-words.js', 'project-git-view.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx);
   const repo = { path: '/work/repo', git: true, changes };
   Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path });
   ctx.paintGitFileList(body.querySelector('#git-file-list'), changes, { onPick() {}, onIgnore: (change, button) => ctx.addGitIgnore({ id: 'p1' }, repo, change, button) });
@@ -446,7 +456,7 @@ test('the page shows the message of the one that cannot be read, and opens with 
     return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
   };
   assert.match(paint(null), /Working tree clean/);
-  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*Git says: index file corrupt[^]*Details/);
   assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
   repositories[1].missing = 'no-git';
   assert.match(paint('/work/plain'), /Git was not found on this computer[^]*Get Git/);
@@ -496,6 +506,34 @@ test('the page may be built again, or gone, before main answers', async () => {
   const left = page([change('x.log', 'untracked')], () => { left.ctx.selectedProject = () => ({ id: 'p2' }); return { ok: true }; });
   await left.buttons[0].onclick();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
+});
+
+test('what came with an answer is drawn, and nothing is read again but while an older question is open', async () => {
+  const { ctx, calls } = page([change('m.txt', 'modified')], () => ({}));
+  const state = ctx.gitTabState('p1');
+  const other = { path: '/work/other', git: false };
+  const repo = () => ({ path: '/work/repo', mode: 'in-place', git: true, head: '1', branch: 'main', ahead: 0, behind: 0, stats: {}, commits: [], changes: [change('m.txt', 'modified')] });
+  const now = { git: true, head: '2', branch: 'main', ahead: 1, behind: 0, stats: {}, commits: [], reviewed: [] };
+  const drawn = [];
+  ctx.gitCommit.place = (host, project, { head, changes }) => drawn.push([head, changes.length]);
+  Object.assign(state, { repositories: [other, repo()], request: 4 });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([calls, drawn], [[], [['2', 0]]]);
+  assert.deepEqual([state.repositories[0], state.repositories[1].mode, state.repositories[1].ahead], [other, 'in-place', 1]);
+  // Without the rest of it, as when nothing was done.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', []);
+  assert.deepEqual([calls, state.reading], [[['info', 'p1']], true]);
+  // Its answer is of before this, so there is one more question, and only that one counts.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.equal(calls.length, 2);
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.reading, false);
+  // Another project is on screen by now: known, and not drawn.
+  Object.assign(state, { repositories: [repo()] });
+  drawn.length = 0;
+  ctx.selectedProject = () => ({ id: 'p2' });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([drawn, state.repositories[0].head, calls.length], [[], '2', 2]);
 });
 
 test('a refresh hands the new list to the diffs on screen, and leaves them and the place where they are', async () => {

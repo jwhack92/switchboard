@@ -1,5 +1,6 @@
 'use strict';
 const { parentPort, workerData, isMainThread } = require('worker_threads');
+const { errorText } = require('../values');
 
 /**
  * Token query worker. Answers the Tokens tab's queries and that of the plan page off the main
@@ -53,11 +54,6 @@ const SIG_CLOSING = 0;
 const SIG_CLOSED = 1;
 const QUERY_NAMES = ['summary', 'models', 'daily', 'sessions', 'context', 'recent', 'ofSessions'];
 const DEFAULT_BUSY_MS = 5000;
-
-function errText(err) {
-  if (err && typeof err.message === 'string' && err.message) return err.message;
-  try { return String(err); } catch { return 'unknown error'; }
-}
 
 function signalOf(buf) {
   try {
@@ -144,7 +140,7 @@ function createResponder(opts) {
       return null;
     } catch (err) {
       closeNow();
-      return errText(err);
+      return errorText(err);
     }
   }
 
@@ -186,7 +182,7 @@ function createResponder(opts) {
     try {
       result = answer(msg);
     } catch (err) {
-      result = { error: 'query failed: ' + errText(err) };
+      result = { error: 'query failed: ' + errorText(err) };
       // With its code, as the queries module's own guard does: the store reads
       // it to tell a corrupt file (which it renames away) from any other failure.
       if (err && typeof err.code === 'string' && err.code) result.code = err.code;

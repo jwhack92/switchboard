@@ -24,6 +24,7 @@
 // behind mcp-bridge's `entry.mainWindow`.
 
 const { BrowserWindow } = require('electron');
+const { bringToFront } = require('./window-front');
 
 // sessionId → BrowserWindow id. Absent means "running but not displayed
 // anywhere", which is a legal, useful state: the PTY keeps going and any
@@ -230,9 +231,7 @@ function releaseWindow(windowId) {
 function focusSession(sessionId) {
   const w = ownerWindow(sessionId);
   if (!w) return false;
-  if (w.isMinimized()) w.restore();
-  w.show();
-  w.focus();
+  bringToFront(w);
   return sendTo(w.id, 'show-session', sessionId);
 }
 

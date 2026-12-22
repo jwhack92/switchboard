@@ -11,13 +11,7 @@
 
   let open = null; // { token, dialog, cancel, finish, openedAt } while it is on screen
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (tag === 'button') node.type = 'button';
-    if (text) node.textContent = text; // names come from transcripts and files: text, never markup
-    return node;
-  }
+  const el = (...args) => makeEl(...args); // utils.js
 
   const fileName = (filePath) => String(filePath).split(/[\\/]/).pop();
 

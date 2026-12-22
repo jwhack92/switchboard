@@ -53,6 +53,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
 
   const registryModule = { exports: {} };
   run('registry', { module: registryModule }, {
+    './window-front': null,
     electron: {
       BrowserWindow: {
         // Newest first: the saved order must not lean on Electron's.
@@ -72,7 +73,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
       existsSync: (p) => files.has(p),
       readdirSync: () => [...new Set([...files].map((p) => path.basename(path.dirname(p))))],
     },
-    PROJECTS_DIR: path.join('home', 'projects'),
+    PROJECTS_DIR: path.join('home', 'projects'), getMeta: (id) => ({ name: id === 'named' ? 'Logs' : null }),
     getSetting: (key) => (key === 'sessionRestore' ? record : key === 'global' && mode ? { restoreOnStartup: mode } : null),
     setSetting: (key, value) => {
       steps.push('write');
@@ -86,10 +87,12 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
+    messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
+    scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null,
   };
-  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
+  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './session-restore-plan': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');
   shared.sessionRestore = peek(controller, 'sessionRestore');
   if (startup) {
@@ -337,6 +340,7 @@ test('the Windows session ending (shutdown, log off) saves and freezes: no quit 
   h.session('a', first);
   h.session('b', second);
   first.fire('session-end');
+  assert.deepEqual(h.steps, ['write', 'runs', 'limits'], 'the runs and the sessions that wait for a limit are kept as they are too');
   h.activeSessions.get('a').exited = true;
   second.fire('session-end');
   h.advance(60000);

@@ -3,11 +3,12 @@
 // reset` do to the index, for the files somebody has seen in the list. No file
 // on disk is ever written. A commit is git-commit.js's.
 //
-//   setStaged(dir, files, on) → { changes, left }
+//   setStaged(dir, files, on) → { changes, left, state }
 //
 // files: { path, code, oldPath, stamp, listedAt }, as they were in the list
 // somebody looked at; a path alone says nothing about that. changes: the list as
-// it is afterwards. left: [{ path, why }], what was asked for and not done. A
+// it is afterwards, and state all that git.js snapshot() says then, unless nothing was
+// done. left: [{ path, why }], what was asked for and not done. A
 // file that is another one since then is among them: nobody has seen what would
 // go in.
 //
@@ -33,6 +34,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
+const { indexFile } = require('./git-place');
 const { changedSince } = require('./git-stamps');
 
 const LOCK_WAIT_MS = 2_000;
@@ -48,8 +50,7 @@ const canStage = (change) => !isConflict(change) && change.worktreeStatus !== ' 
 const canUnstage = (change) => !isConflict(change) && change.staged;
 
 async function lockFile(root) {
-  const { stdout } = await git.runBounded(['rev-parse', '--git-path', 'index.lock'], root, { env: git.GIT_ENV });
-  return path.resolve(root, stdout.replace(/\r?\n$/, ''));
+  return `${indexFile(await git.placeOf(root))}.lock`;
 }
 
 const NOTHING = 'nothing was staged or unstaged';
@@ -67,12 +68,12 @@ async function indexFree(file, { waitMs = LOCK_WAIT_MS, lookMs = LOCK_LOOK_MS } 
 
 const list = (names) => names.map(name => name + '\0').join('');
 
-/** Gives these names what the last commit has for them. */
-async function unstage(root, names, index) {
+/** Gives these names what the last commit has for them. hasCommit: there was one a moment ago. */
+async function unstage(root, names, index, hasCommit) {
   const read = (args, more) => git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, ...more });
-  const { stdout: head } = await read(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] });
-  if (!head.trim()) { await index(['--force-remove', '-z', '--stdin'], list(names)); return; } // no commit yet
-  const { stdout, truncated } = await read(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', head.trim()], { maxBytes: MAX_LIST_BYTES });
+  // Somebody may have made the first one just now: without this look all its files would be staged as deleted.
+  if (!hasCommit && !(await read(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).stdout.trim()) { await index(['--force-remove', '-z', '--stdin'], list(names)); return; }
+  const { stdout, truncated } = await read(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', 'HEAD', '--'], { maxBytes: MAX_LIST_BYTES });
   if (truncated) throw new Error('Too many files are staged to take them out here. “git reset” in a terminal does.');
   const wanted = new Set(names);
   const parts = stdout.split('\0'); // ":mode mode id id letter", name, and so on
@@ -135,7 +136,7 @@ const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path ===
 
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
-  const { root, changes, off, ownFilters } = await git.changedFiles(dir);
+  const { root, head, changes, off, ownFilters, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
@@ -148,10 +149,11 @@ async function apply(dir, files, on, options) {
   }
   const lock = await lockFile(root);
   await indexFree(lock, options);
+  await mustNameNoOther(); // the wait may have been long
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
     { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
   let undone = NOTHING;
-  try {
+  const write = async () => {
     // By stdin: a command line has no room for thousands of names.
     // What is gone from the disk has a call of its own, after the rest: git looks for the others there, and finds
     // no file "a/b" when "a" is a link now.
@@ -164,14 +166,15 @@ async function apply(dir, files, on, options) {
         await indexFree(lock, options).catch(() => { throw lockedError(lock, undone); });
       }
       if (gone.size) await index(['--force-remove', '-z', '--stdin'], list([...gone]));
-    } else await unstage(root, names, index);
-  } catch (err) {
+    } else await unstage(root, names, index, !!head.oid);
+  };
+  try { await write(); } catch (err) {
     // One started between the look and this.
     if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock, undone);
     throw err;
   }
-  const after = (await git.changedFiles(dir)).changes;
-  return { changes: after, left: on ? [...left, ...await stillOpen(root, wanted, after)] : left };
+  const state = await git.stateAfter(dir);
+  return { changes: state.changes, left: on ? [...left, ...await stillOpen(root, wanted, state.changes)] : left, state };
 }
 
 // One after the other: two clicks would lock each other out.
@@ -182,6 +185,18 @@ function inTurn(act) {
   return result;
 }
 
-const setStaged = (dir, files, on, options) => inTurn(() => apply(dir, files, on, options));
+/**
+ * inTurn, but while a commit runs in this repository it is refused at once: not after what is before it in
+ * the row, and not after a look at the files, for which git needs its time beside the hooks.
+ */
+async function unlessCommitting(dir, act) {
+  const free = committing.size ? git.placeOf(dir).then(({ root }) => notWhileCommitting(root), () => {}) : Promise.resolve();
+  const turn = inTurn(() => free.then(act)); // its place in the row is the one of the click
+  turn.catch(() => {}); // it is awaited below
+  await free;
+  return turn;
+}
 
-module.exports = { setStaged, inTurn, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };
+const setStaged = (dir, files, on, options) => unlessCommitting(dir, () => apply(dir, files, on, options));
+
+module.exports = { setStaged, inTurn, unlessCommitting, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };

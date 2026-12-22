@@ -137,7 +137,7 @@
             note.textContent = 'Removing…';
             const result = await ask('remove', one.path, { branch: one.branch, head: one.head, question: one.question });
             row.classList.add(result.ok ? 'done' : 'failed');
-            note.textContent = result.ok ? 'Removed.' : result.error;
+            tellIn(note, result.ok ? 'Removed.' : result.error);
             if (result.ok) removed += 1; else failed += 1;
           }
           // Closed meanwhile: the list was read before the last one was gone.
@@ -151,7 +151,7 @@
         looking = false;
         if (box.closed) return;
         if (found.ok) paint(found);
-        else text.textContent = `The worktrees could not be read: ${found.error}`;
+        else tellIn(text, `The worktrees could not be read. ${found.error}`);
       });
     });
   }
@@ -236,7 +236,7 @@
           box.close();
           return;
         }
-        problem.textContent = result.error;
+        tellIn(problem, result.error);
         go.disabled = false;
         go.textContent = 'Create';
       }
@@ -249,7 +249,7 @@
 
       ask('plan').then((plan) => {
         if (box.closed) return;
-        if (!plan.ok) { problem.textContent = plan.error; return; }
+        if (!plan.ok) { tellIn(problem, plan.error); return; }
         if (!plan.refs.length) { problem.textContent = 'The repository has no commit yet, so there is nothing to start from.'; return; }
         for (const [heading, begin] of [['Branches', 'refs/heads/'], ['Remote branches', 'refs/remotes/']]) {
           const group = el('optgroup');

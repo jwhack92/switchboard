@@ -32,11 +32,13 @@ function readSaved(saved) {
 /**
  * load(), save(object)   what is kept over a restart
  * findSession(id)        { id, session } under the id it has now; session is null when it does not run
+ * isArchived(id)         asked at the start: an older version of the app archives, and does not know this list
  * errorOf(id)            the error it shows now, or ''
  * changed(id)            its signals are to be sent to the windows again
  */
-function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, now = Date.now }) {
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, isArchived = () => false, errorOf, changed, now = Date.now }) {
   const list = readSaved(load());
+  const putAway = new Map(); // archived while it was set aside: for the Undo of that
   let returned = []; // came back while the app was closed: for the first window that asks
 
   function write() {
@@ -52,12 +54,14 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   const isOver = (one) => one.untilMs !== null && one.untilMs <= now();
 
+  const before = list.size;
   for (const [id, one] of list) {
+    if (isArchived(id)) { list.delete(id); continue; }
     if (isOver(one)) returned.push(id);
     else if (one.untilMs !== null || now() - one.atMs < KEEP_MS) continue;
     list.delete(id);
   }
-  if (returned.length) keep();
+  if (list.size < before) keep();
 
   /**
    * { id, session } of the one a page means by an id. One in the list is meant itself: a terminal can have
@@ -104,7 +108,20 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   /** This one and no other: the session that went on from it can be set aside still. */
   function archived(id) {
-    if (remove(id, 'archived')) changed(id);
+    const one = list.get(id);
+    if (!remove(id, 'archived')) return;
+    putAway.set(id, one);
+    changed(id);
+  }
+
+  /** It is out of the archive again, by Undo for one: set aside as it was, if its time is not over. */
+  function unarchived(id) {
+    const one = putAway.get(id);
+    putAway.delete(id);
+    if (!one || isOver(one) || list.has(id)) return;
+    list.set(id, one);
+    keep();
+    changed(id);
   }
 
   /** The question it still has is asked once more; one with none is marked as not read. */
@@ -128,7 +145,7 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
 
   return {
-    takeBack, archived,
+    takeBack, archived, unarchived,
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {
       const one = list.get(id);

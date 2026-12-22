@@ -107,7 +107,7 @@ function searchPage(globals = {}) {
       console: { error() {} },
       searchStatusText, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
-      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
+      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
       shortProjectPath: (p) => p,
       renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories: (ids) => { page.memories = ids; },
@@ -118,7 +118,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(100); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -182,6 +182,9 @@ test('a filter button that leaves nothing says so, and only its own line goes ag
   page.showTodayOnly = true;
   page.refreshSidebar();
   assert.equal(line(), 'No pinned sessions today.');
+  page.showTodayOnly = page.showStarredOnly = 'not'; page.showScheduledOnly = true;
+  page.refreshSidebar();
+  assert.equal(line(), 'No sessions from a schedule that are not pinned and not from today.');
   rows = 1;
   page.refreshSidebar();
   assert.equal(line(), null);

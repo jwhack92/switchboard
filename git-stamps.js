@@ -67,4 +67,4 @@ async function changedSince(root, seen) {
   return changed;
 }
 
-module.exports = { stampChanges, changedSince, sameFile, writtenAfter };
+module.exports = { stampOf, stampChanges, changedSince, sameFile, writtenAfter };

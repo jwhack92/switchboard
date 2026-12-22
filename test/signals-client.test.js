@@ -153,28 +153,6 @@ test('countedStates counts every session in main\'s snapshot, whether or not thi
   assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state]), [['a', 'attention'], ['b', 'running'], ['gone', 'error']]);
 });
 
-test('inFront: only the active session of a focused, visible window', () => {
-  const { ctx } = boot();
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: true }), true);
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: false, visible: true }), false);
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: false }), false);
-  assert.equal(ctx.inFront('b', { activeSessionId: 'a', focused: true, visible: true }), false);
-});
-
-test('isSessionInFront reads this window\'s active session, focus and visibility', () => {
-  const { ctx } = boot();
-  let focused = true;
-  ctx.activeSessionId = 'a';
-  ctx.document = { hasFocus: () => focused, visibilityState: 'visible' };
-  assert.equal(ctx.isSessionInFront('a'), true);
-  assert.equal(ctx.isSessionInFront('b'), false);
-  focused = false;
-  assert.equal(ctx.isSessionInFront('a'), false);
-  focused = true;
-  ctx.document.visibilityState = 'hidden';
-  assert.equal(ctx.isSessionInFront('a'), false);
-});
-
 test('needs you from main shows on the session in front too', () => {
   const { ctx } = boot({ running: ['a'] });
   ctx.activeSessionId = 'a';

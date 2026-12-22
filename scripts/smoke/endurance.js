@@ -235,6 +235,7 @@ function steps({ run, app, windows }) {
     ['new session', async () => {
       const { page } = first;
       const before = await page.eval('activeSessionId');
+      await page.eval('sidebarContent.scrollTop = 0'); // scrolled just into view, the line with the counts lies over it
       await page.click('.project-new-btn', 'the button for a new session');
       await page.click('.new-session-popover .popover-option', 'the choice "Claude"');
       const known = JSON.stringify([...SESSIONS.map((s) => s.id), before]);

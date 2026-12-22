@@ -177,6 +177,7 @@ async function openMoveMenu(sessionId, x, y) {
 
   menuEl = document.createElement('div');
   menuEl.className = 'session-move-menu';
+  menuEl.setAttribute('aria-label', 'Move session to');
 
   const title = document.createElement('div');
   title.className = 'session-move-menu-title';

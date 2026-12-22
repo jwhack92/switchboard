@@ -34,16 +34,7 @@
     return reply;
   };
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children.filter((child) => child != null));
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
   const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
 
   let noteTimer = 0;
@@ -158,11 +149,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.sp-row')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.sp-row'), index);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
       const row = rows[index];
@@ -297,7 +284,7 @@
       try {
         prompts = await call('list');
       } catch (err) {
-        if (open) status.textContent = `The list could not be read: ${err.message}`;
+        if (open) tellIn(status, `The list could not be read. ${err.message}`);
         return;
       }
       if (!open || form) return;
@@ -344,10 +331,11 @@
         return typed || !why ? null : () => say(`Nothing was typed. ${why}`);
       },
       async use({ text, left, second, wanted }) {
-        const typed = await typing.typeText(target, text, { wanted });
+        const typed = await typing.typeText(target, text, { wanted, keep: second && !left.length });
         if (!typed.typed) return () => { if (typed.why) say(`Nothing was typed. ${typed.why}`); };
         if (left.length) return () => say(`${second ? 'Typed but not sent' : 'Typed'}: ${STAYS(left)}`);
         if (!second) return null;
+        if (!wanted()) { typed.turn.give(true); return null; } // the list was closed: nobody presses Enter
         return async () => {
           if (!await typing.send(target, text, typed)) {
             say('Typed but not sent: the input box does not show just this text. Look at it, then press Enter.');
@@ -624,6 +612,7 @@
       });
       const start = [name.value, scope.value, text.value];
       const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
+      KeyTitles.put(saveBtn, 'Save the prompt', 'dialog-save');
       let saving = false;
 
       const back = (id) => {
@@ -672,8 +661,7 @@
 
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
   const openButton = document.getElementById('saved-prompts-btn');
-  const nameButton = () => { openButton.title = `Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts${AppKeys.inBrackets('prompts')}`; };
-  if (openButton) { openButton.addEventListener('click', openForSession); AppKeys.onChange(nameButton); nameButton(); }
+  openButton?.addEventListener('click', openForSession);
 
   window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

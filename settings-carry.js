@@ -26,10 +26,12 @@ const { createHash, randomUUID } = require('crypto');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY } = require('./project-stars');
+const { FOLDER_COLORS_KEY, cleanFolderColors } = require('./pin-colors');
 const { PARTS, NEVER } = require('./settings-carry-rules');
 const { buildFile, readFile, Refusal, MAX_BYTES } = require('./settings-carry-file');
 const { foldersOf, compareFile, changesFor } = require('./settings-carry-compare');
 const { guessFolders, isFolder } = require('./settings-carry-folders');
+const { HELD, RETRY_AFTER_MS } = require('./write-whole');
 
 const FILTERS = [{ name: 'Settings of Switchboard', extensions: ['json'] }];
 const megabytes = (bytes) => Math.max(1, Math.round(bytes / 1024 / 1024));
@@ -47,10 +49,6 @@ async function readText(file, fsp = fs.promises) {
     return buffer.toString('utf8', 0, at);
   } finally { await handle.close(); }
 }
-
-// On Windows a scanner or a sync program can hold the old file for a moment (write-whole.js).
-const RETRY_AFTER_MS = [10, 25, 60, 150];
-const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 /** Whole or not at all: a file that was there stays until the new one is. */
 async function writeText(file, text, fsp = fs.promises) {
@@ -211,6 +209,7 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
     if (wrote('appKeys')) attempt(() => registry.broadcast('app-keys-changed', settings.appKeys || {}));
     if (wrote('sidebarProjectOrder')) attempt(() => registry.broadcast('project-order', settings.sidebarProjectOrder?.order || []));
     if (wrote(STARS_KEY)) attempt(() => registry.broadcast('project-stars', settings[STARS_KEY] || []));
+    if (wrote(FOLDER_COLORS_KEY)) attempt(() => registry.broadcast('folder-colors', cleanFolderColors(settings[FOLDER_COLORS_KEY])));
     if (wrote(GROUPS_KEY)) attempt(() => registry.broadcast('folder-groups', cleanGroups(settings[GROUPS_KEY])));
     if (changes.some((change) => change.kind === 'prompt')) attempt(() => registry.broadcast('saved-prompts-changed'));
     if (changes.some((change) => change.kind === 'schedule')) attempt(listsChanged);

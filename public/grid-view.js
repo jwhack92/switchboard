@@ -15,7 +15,7 @@
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
-/** together: more cards follow at once, and the caller updates the marks of all of them after the last. */
+/** together: one of all the cards of a grid that opens. What each would do for all of them, showGridView() does once. */
 function wrapInGridCard(sessionId, { together = false } = {}) {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId) || (entry && entry.session);
@@ -67,6 +67,8 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   header.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); };
   header.appendChild(menuBtn);
   header.appendChild(stopBtn);
+
+  window.PinColors?.dressCard(header, session);
 
   // Footer
   const footer = document.createElement('div');
@@ -162,7 +164,7 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   }
 
   gridCards.set(sessionId, card);
-  window.GridAnswers?.refresh();
+  if (!together) window.GridAnswers?.refresh();
   // On screen from here on, so what waited for the slow timer is written. Not
   // caught up at once: that would parse the output of every card in one go.
   if (typeof terminalWriteBuffers !== 'undefined' && !(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
@@ -261,6 +263,8 @@ function showGridView() {
 
   // Hide all terminals first, then wrap cards in sidebar order (grouped by project)
   document.querySelectorAll('.terminal-container').forEach(el => el.classList.remove('visible'));
+  // Asked while nothing is in the grid: later it would lay out every terminal, in one column.
+  const width = gridWidth();
   const sessionIds = [];
   // Walk sidebar items to get sessions in display order, grouped by project
   const sidebarItems = sidebarContent.querySelectorAll('.session-item[data-session-id]');
@@ -290,8 +294,11 @@ function showGridView() {
     wrapInGridCard(sid, { together: true });
     sessionIds.push(sid);
   }
+
+  window.GridAnswers?.refresh();
   // Once: it goes through every row of the list.
-  if (sessionIds.length) updateRunningIndicators();
+  updateRunningIndicators();
+  setGridColumns(width);
 
   // Show grid header bar with session count
   gridViewer.style.display = 'block';
@@ -301,7 +308,6 @@ function showGridView() {
   // there, as focusGridCard does, gave every card on the way a WebGL context for a
   // moment and took it from another.
   const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
-  updateGridColumns();
   gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
@@ -317,9 +323,16 @@ function showGridView() {
 }
 
 function updateGridColumns() {
-  if (!gridViewActive) return;
+  if (gridViewActive) setGridColumns(gridWidth());
+}
+
+/** The room for the cards beside each other. Lays out the page. */
+function gridWidth() {
   const { paddingLeft, paddingRight } = getComputedStyle(terminalsEl);
-  const width = terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  return terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+}
+
+function setGridColumns(width) {
   const minCardWidth = 480; // about 60 characters
   const gap = 14;
   const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
@@ -486,6 +499,8 @@ const WINDOW_SHORTCUTS = {
   grid: () => toggleGridView(),
   'recent-files': () => window.RecentFiles.toggle(),
   'new-window': () => window.api.newWindow(),
+  'next-part': () => window.WindowParts.go(1),
+  'part-before': () => window.WindowParts.go(-1),
   // Tear the active session off into its own window.
   'tear-off': () => {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;

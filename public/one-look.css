@@ -69,7 +69,7 @@
   #history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 button:is(#sidebar-expand-btn, .settings-group-btn, .ts-sort, .process-view-toggle, .crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 #search-input:focus-visible, #search-bar #search-input:focus-visible, select.gg-ref:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; box-shadow: none; }
-:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .sp-search, .cm-editor *) {
+:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .cm-editor *) {
   outline: 2px solid var(--c-accent-82);
   outline-offset: 0;
   box-shadow: none;

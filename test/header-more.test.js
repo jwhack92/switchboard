@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { headerMoreItems } = require('../public/header-more');
 const M = require('../public/sidebar-menu');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
 
@@ -45,7 +46,7 @@ test('"Next" stands in the header only while a message waits', () => {
   const node = () => ({ dataset: {}, classList: { toggle() {} }, setAttribute() {}, append(...of) { this.of = of; }, querySelector() { return this.of[1]; } });
   let tell = null;
   const window = { api: { onNextMessagesChanged: (run) => { tell = run; }, nextMessages: async () => ({}) } };
-  require('node:vm').runInNewContext(read('next-messages.js'), {
+  require('node:vm').runInNewContext(ELEMENTS + read('next-messages.js'), {
     window, console, activeSessionId: 's', sessionMap: new Map([['s', {}]]), openSessions: new Map(),
     document: { getElementById: () => ({ append: (button) => buttons.push(button) }), createElement: node },
   });

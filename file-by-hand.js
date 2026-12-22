@@ -16,6 +16,8 @@ const path = require('path');
 const { resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry, resolveManagedEntry, isOtherSpelling } = require('./file-management');
 const { whyNotBinned } = require('./not-binned');
+const { tryWhileHeld } = require('./write-whole');
+const { kindOf } = require('./entry-kind');
 const { nameProblem } = require('./public/file-names');
 
 // A folder is counted for the question before it goes. A huge one is not counted
@@ -131,15 +133,21 @@ async function relocate(projectPath, relativePath, { folder, name, id, keepBoth 
     throw new Refusal('A folder cannot go into itself.', 'name');
   }
   let to;
-  await withoutWatches(filePath, () => {
+  const was = id || idOf(filePath);
+  // A scanner or a program that reads it can hold it for a moment on Windows. Each try looks at the paths anew.
+  await withoutWatches(filePath, () => tryWhileHeld(() => {
+    checkSame(filePath, was);
+    if (entryAt(projectPath, relativePath).filePath !== filePath || folderAt(projectPath, folder).dir !== dir) {
+      throw new Refusal('The folders were changed meanwhile. Nothing was changed here.', 'changed');
+    }
     for (const free of namesLike(name, stat.isDirectory())) {
       to = path.join(dir, free);
       // Looked at in the same step as the rename, which would replace it.
       if (!isThere(to) || isOtherSpelling(filePath, to)) break;
       if (!keepBoth) throw taken(free);
     }
-    try { fs.renameSync(filePath, to); } catch (err) { throw inWords(err, nameOf(relativePath)); }
-  });
+    fs.renameSync(filePath, to);
+  })).catch((err) => { throw err instanceof Refusal ? err : inWords(err, nameOf(relativePath)); });
   return { ...result, newFilePath: to, newRelativePath: path.relative(root, to), id: idOf(to) };
 }
 
@@ -165,7 +173,8 @@ function create(isFolder) {
     const { root, dir } = folderAt(projectPath, relativePath);
     const filePath = path.join(dir, name);
     try {
-      // Both fail when something is there.
+      // Both fail when something is there, but Windows does not see a link that leads nowhere.
+      if (isThere(filePath)) throw taken(name);
       if (isFolder) fs.mkdirSync(filePath);
       else fs.closeSync(fs.openSync(filePath, 'wx'));
     } catch (err) {
@@ -185,7 +194,7 @@ async function look(projectPath, relativePath) {
     const dir = open.pop();
     try {
       for await (const entry of await fs.promises.opendir(dir)) {
-        if (entry.isDirectory()) { found.folders++; open.push(path.join(dir, entry.name)); } else found.files++;
+        if (kindOf(entry, path.join(dir, entry.name)) === 'folder') { found.folders++; open.push(path.join(dir, entry.name)); } else found.files++;
         if (found.files + found.folders >= COUNT_MAX || Date.now() > end) { found.more = true; break; }
       }
     } catch { /* gone meanwhile, or not to be read: it goes with its folder */ }
@@ -217,8 +226,9 @@ async function copyFolder(from, to, count) {
   await fs.promises.mkdir(to);
   for (const entry of await fs.promises.readdir(from, { withFileTypes: true })) {
     const [source, target] = [path.join(from, entry.name), path.join(to, entry.name)];
-    if (entry.isDirectory()) await copyFolder(source, target, count);
-    else if (entry.isFile()) await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+    const kind = kindOf(entry, source);
+    if (kind === 'folder') await copyFolder(source, target, count);
+    else if (kind === 'file') await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
     else count.leftOut++;
   }
 }
@@ -248,6 +258,7 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
       for (const free of namesLike(name, isFolder)) {
         to = path.join(dir, free);
         try {
+          if (isThere(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST', path: to }); // as in create()
           if (isFolder) await copyFolder(from, to, answer);
           else await fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL);
           answer.copied.push(path.relative(root, to));
@@ -286,9 +297,10 @@ async function doByHand(projectPath, relativePath, action, value, deps = {}) {
 /**
  * The page's one call for it. `moved(from, to)`: main's own notes about files
  * follow; the other windows are told, and unsaved text goes with the file in
- * every window (public/file-renames.js).
+ * every window (public/file-renames.js). told(event, path): what else they show of the
+ * folder is read again (folder-told.js).
  */
-function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved, mustAnswer = async () => {} }) {
+function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved, mustAnswer = async () => {}, told = () => {} }) {
   ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, action, value) => {
     try {
       await mustAnswer(projectPath); // on a share that is silent the first look would stop the app
@@ -297,6 +309,7 @@ function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, mo
         moved(result.filePath, result.newFilePath);
         for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
       }
+      if (action !== 'look' && !result.cancelled) told(event, result.newFilePath || result.filePath || projectPath);
       return { ok: true, ...result };
     } catch (err) {
       if (!(err instanceof Refusal)) log.error('[file-by-hand]', err);

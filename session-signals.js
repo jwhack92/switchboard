@@ -173,7 +173,7 @@ function createSessionSignals({
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
-      ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath) }),
+      ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath), needsYouSinceMs: sig.needsYouSinceMs }),
     };
   }
 

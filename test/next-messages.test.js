@@ -409,6 +409,11 @@ test('add, edit, move, delete, bring back; an old picture of the list does no ha
   await h.call('add', 'a', 'three', 1);
   assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
   assert.match((await h.call('edit', 'a', ids[2], 'x')).error, /sent or deleted/);
+  // One that another window has changed since the edit began.
+  assert.match((await h.call('edit', 'a', ids[0], 'mine', 'an older text')).error, /another window/);
+  assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
+  await h.call('edit', 'a', ids[0], 'mine', 'one');
+  assert.equal((await texts())[0], 'mine');
 });
 
 test('the limits: 50 messages, 20,000 characters, no empty one, no plain terminal', async () => {
@@ -631,4 +636,12 @@ test('the disk is full: Pause pauses all the same', async () => {
   assert.equal((await h.call('pause', 'a')).error, undefined);
   await h.pass(60000);
   assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
+});
+
+test('an answer about no message breaks nothing, while a list waits', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  assert.doesNotThrow(() => h.listeners['next-message-done']({ win: 1 }, undefined, undefined));
+  assert.equal((await h.view()).items.length, 1);
 });

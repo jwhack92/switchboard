@@ -168,7 +168,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   const registryModule = { exports: {} };
   contexts.registry = load(block('registry'), {
     file: BLOCKS.registry.file,
-    modules: { electron: { BrowserWindow } },
+    modules: { electron: { BrowserWindow }, './window-front': null },
     globals: { module: registryModule },
   });
   const registry = registryModule.exports;

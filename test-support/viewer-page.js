@@ -155,12 +155,13 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
       activeElement: null,
     },
     navigator: { platform: 'Win32' },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
     renderMarkdownDocument: (text) => 'rendered:' + text,
     requestAnimationFrame: () => {},
     // A button's "Saved" goes after a second or more: the file's process does not stay for it.
     setTimeout: (fn, ms, ...args) => { const timer = setTimeout(fn, ms, ...args); return ms >= 1000 ? timer.unref() : timer; },
-    clearTimeout, console,
+    clearTimeout, console, KeyTitles: require('./key-titles').keyTitles(),
     ...globals,
   };
   window.window = window;

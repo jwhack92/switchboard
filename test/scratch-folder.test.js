@@ -99,7 +99,7 @@ test('a folder that cannot be made: a box says why and nothing starts', async ()
   await ctx.startScratchTerminal();
   assert.deepEqual([...calls.launches, ...calls.terminals], []);
   assert.equal(calls.alerts.length, 2);
-  assert.deepEqual(calls.alerts[0], ['Scratch', 'The Scratch folder could not be created.\n\nEEXIST: a file is there']);
+  assert.deepEqual(calls.alerts[0], ['Scratch', 'No session was started, because the Scratch folder could not be made. EEXIST: a file is there']);
 });
 
 test('the folder is called Scratch wherever a folder has a short name; the others keep theirs', async () => {

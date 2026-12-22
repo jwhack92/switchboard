@@ -26,7 +26,19 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026, 20:00', entries: [
+    { id: 'folder-stop', group: 'sessions', text: 'Stop all sessions of a folder at once, after one question that names them.', where: 'Stop all sessions, in the menu of a folder' },
+    { id: 'context-end', group: 'sessions', text: 'See how full the context of a stopped session was, before you go on with it.', where: 'The details, when the pointer rests on a session that does not run' },
+    { id: 'folder-unarchive', group: 'sessions', text: 'Bring all archived sessions of a folder back into the list.', where: 'Unarchive all sessions, in the menu of a folder, with the filter Archived in the View menu' },
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
+    { id: 'row-card', group: 'sessions', text: 'See where a session works when it went into another folder, and how much memory its programs use.', where: 'The card beside its row: rest the pointer on the row' },
+    { id: 'grid-all', group: 'sessions', text: 'Mark all sessions in the grid as read, with Undo, or stop them all after one question.', where: 'Over the cards of the session grid', key: 'grid' },
+    { id: 'kept-terminals', group: 'terminal', text: 'Find a plain terminal with a name, a pin or a color again after a restart, as a new shell in its folder.', where: 'The bar at the top after the start. Rename and Pin are in the menu of its row' },
+    { id: 'filter-turn', group: 'sessions', text: 'Turn a filter of the list round, to see all sessions but the running, the pinned or those from a schedule.', where: 'View menu: Shift+click on Running, Pinned or Today, and on From a schedule behind More', key: 'filter-turn' },
+    { id: 'at-rest', group: 'safety', text: 'Keep several windows open for less processor time: one unused for a minute, or covered, stands still.', where: 'By itself, for the signs that move, such as the ring of a working session' },
+    { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
+    { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height' },
+    { id: 'parts', group: 'keyboard', text: 'Go from the terminal to the list of sessions and back with one key.', where: 'It goes through the file panel too, when that is open', key: 'parts' },
+    { id: 'full-screen', group: 'keyboard', text: 'Switch to full screen while the keyboard is in a terminal too.', where: 'Under Keys in Global settings, None leaves F11 to the program', key: 'full-screen' },
   ] },
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },
@@ -52,7 +64,7 @@ const HELP_NEWS = [
     { id: 'agents-behind', group: 'sessions', text: 'See when agents or shells go on after the turn of a session is over, and which.', where: 'The row of the session, and the card beside it' },
     { id: 'processes', group: 'safety', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
-    { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
+    { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview. In an editor with Ctrl+click', key: 'open-named' },
     { id: 'complete-paths', group: 'files', text: 'Type @ to pick a file or folder by a few letters, and / at the start to pick a command or skill.', where: 'New session field, first message, saved prompts, Next messages; @ also in Message all sessions' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
@@ -90,7 +102,7 @@ const HELP_NEWS = [
     { id: 'pull-checks', group: 'alerts', text: 'See at a session if checks of its pull request failed, or if it was merged, and ask the session to repair it.', where: 'Settings: State of pull requests. It is off at first, and needs gh, the program of GitHub', show: 'setting:sv-pullChecks' },
 
     { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey' },
-    { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'The count above the list of sessions', key: 'next-waiting' },
+    { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you, then to those that finished and are not read.', where: 'The key, in any view. The longest wait comes first', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'The side buttons of the mouse, or More in the View menu', key: 'back' },
     { id: 'word-jump', group: 'keyboard', text: 'Go word by word in a terminal; the keys for the previous and next session there are now the ones with Up and Down.', where: 'In the terminal, on Windows and Linux', key: 'left-right' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },

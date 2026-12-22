@@ -2,6 +2,10 @@
 
 For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to `integ/next`, to `integ/features`, and back, with one data folder that all of them used in turn.
 
+## A look at it first
+
+`npm run try` in a worktree of the new version starts it beside the Switchboard you use, on a copy of your data in `.switchboard-try` in your home folder. `npm ci` has to be run there once. Its scheduled tasks are off, it reopens nothing, and pinned sessions are not copied. The transcripts are the real ones: a session you go on with there goes on for good. `npm run try -- --new` starts again with a fresh copy. When you are done, delete the folder.
+
 ## To another version
 
 1. Quit Switchboard.
@@ -66,6 +70,6 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
-`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions` and `session_links` (which session goes on from which), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy` and `startOptions` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
+`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions` and `session_links` (which session goes on from which), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
 `scripts/upgrade/run.js` tries all of this with the real apps. How to start it stands at its top.

@@ -48,8 +48,11 @@
 
   const failedCount = (pull) => pull.failed.length + pull.more;
 
-  /** "draft, 2 checks failed, changes asked for, 3 new comments" */
-  function wordsOf(pull) {
+  /** With the day: these words stand there until the list is drawn again. */
+  const whenText = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  /** "draft, 2 checks failed, changes asked for, 3 new comments", and of when that is, if it is old */
+  function wordsOf(pull, { when = true } = {}) {
     const words = [STATES[pull.state]];
     if (pull.state === 'open' || pull.state === 'draft') {
       if (pull.checks === 'failed') words.push(`${failedCount(pull)} ${failedCount(pull) === 1 ? 'check' : 'checks'} failed`);
@@ -57,6 +60,7 @@
       if (pull.changes) words.push('changes asked for');
     }
     if (pull.comments) words.push(`${pull.comments} new ${pull.comments === 1 ? 'comment' : 'comments'}`);
+    if (when && pull.oldMs) words.push(`as of ${whenText(pull.oldMs)}`);
     return words.join(', ');
   }
 
@@ -161,6 +165,7 @@
     const mark = document.createElement('span');
     mark.className = 'session-pull';
     mark.dataset.kind = kindOf(first.pull);
+    if (first.pull.oldMs) mark.dataset.old = 'true';
     mark.title = `Pull request #${first.link.number}: ${wordsOf(first.pull)}`;
     mark.setAttribute('role', 'img');
     mark.setAttribute('aria-label', mark.title);
@@ -183,13 +188,16 @@
     }
   }
 
-  /** What the menu has under a pull request: the checks that failed, and the way to the session. */
+  /** What the menu has under a pull request: of when this is, if it is old, the checks that failed, and the way to the session. */
   function menuItems(id, link) {
     const pull = of(link.url);
-    if (!pull || kindOf(pull) !== 'failed') return [];
+    if (!pull) return [];
+    const old = pull.oldMs ? [{ label: `As of ${whenText(pull.oldMs)}`, disabled: true, muted: true }] : [];
+    if (kindOf(pull) !== 'failed') return old;
     const entry = openSessions.get(id);
     const why = entry ? window.PromptTyping.whyNot({ id, entry }, { onScreen: false }) : 'Open the session first.';
     return [
+      ...old,
       { label: `Failed: ${namesOf(pull)}`, title: `Failed: ${namesOf(pull)}`, disabled: true, muted: true },
       { label: 'Ask the session to repair it', disabled: !!why, title: why || 'Puts a message at its prompt. You send it.', hint: !why ? '' : entry ? 'not at its prompt' : 'not open here', onClick: () => ask(entry, link) },
     ];

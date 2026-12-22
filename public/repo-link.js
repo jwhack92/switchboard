@@ -6,7 +6,7 @@
 // next time. A row that came later would move the others under the pointer.
 //
 // Depends on globals: showContextMenu, PICONS, pathBasename (projects-view.js),
-// copyText (copy-text.js)
+// copyText, openWebPage (copy-text.js), FileMenu (file-menu.js)
 
 const REPO_LINK_WAIT_MS = 250;
 const REPO_LINK_FOLDERS = 20; // of one project
@@ -31,7 +31,7 @@ function repoLinkItems(folders) {
     label: 'Open repository in the browser',
     icon: PICONS.open(14),
     hint: byUrl.size > 1 ? pathBasename(folder) : '',
-    onClick: () => window.api.openExternal(url),
+    onClick: () => openWebPage(url),
   }));
 }
 
@@ -51,7 +51,7 @@ async function showMenuWithRepo(folders, itemsOf, position) {
 /** What leads to a folder outside the app. The menus of a folder and of a project have the same rows. */
 const folderPlaceItems = (folder, repo) => [
   ...repo,
-  { label: 'Open folder', icon: PICONS.folder(14), onClick: () => window.api.openPath(folder) },
+  { label: 'Open folder', icon: PICONS.folder(14), onClick: () => window.FileMenu.openFolder(folder) },
   { label: 'Copy path', onClick: () => copyText(folder) },
 ];
 

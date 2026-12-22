@@ -13,7 +13,7 @@ const git = require('../git');
 const { setStaged } = require('../git-stage');
 const { commit, lastCommit, stop, asText } = require('../git-commit');
 const projects = require('../projects');
-const { gitRaw, gitIn, repoWith, configure } = require('../test-support/git-repo');
+const { gitRaw, gitIn, hashOf, repoWith, configure } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 const slash = (file) => file.replace(/\\/g, '/');
@@ -26,7 +26,7 @@ function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
 const hook = (repo, name, script) => { fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true }); fs.writeFileSync(path.join(repo, '.git', 'hooks', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
 const seenIn = async (repo) => (await git.changedFiles(repo)).changes.filter((change) => change.staged);
-const headOf = (repo) => gitIn(repo, 'rev-parse', 'HEAD');
+const headOf = (repo) => hashOf(repo);
 const filesOf = (repo) => gitIn(repo, 'show', '--format=', '--name-only', 'HEAD').split('\n').filter(Boolean);
 const noLocks = (repo) => assert.deepEqual(fs.readdirSync(path.join(repo, '.git')).filter((name) => name.endsWith('.lock')), []);
 const until = async (check) => { for (let i = 0; i < 600 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25)); assert.ok(check(), 'in time'); };
@@ -100,10 +100,11 @@ test('a git that writes the index between the look and the commit is noticed', n
   const seen = await seenIn(repo);
   const before = headOf(repo);
   write(repo, 'b.txt', 'B\n');
-  const { runBounded } = git;
-  t.mock.method(git, 'runBounded', async (args, root, ...rest) => {
-    if (root === repo && args.includes('--absolute-git-dir')) gitIn(repo, 'add', 'b.txt');
-    return runBounded(args, root, ...rest);
+  const { changedFiles } = git;
+  t.mock.method(git, 'changedFiles', async (...args) => {
+    const looked = await changedFiles(...args);
+    if (args[0] === repo) gitIn(repo, 'add', 'b.txt');
+    return looked;
   });
   assert.equal((await commit(repo, { message: 'm', seen })).stale, true);
   assert.equal(headOf(repo), before);
@@ -260,7 +261,7 @@ test('what fails after the commit does not hide that it is made', needsGit, asyn
   const before = headOf(repo);
   const { changedFiles, runBounded } = git;
   // A hook has written more new files than can be listed, and the commit is too large to compare in time.
-  t.mock.method(git, 'changedFiles', async (dir) => { if (dir === repo && headOf(repo) !== before) throw new Error('Git lists too many changed files'); return changedFiles(dir); });
+  t.mock.method(git, 'changedFiles', async (dir) => { if (dir === repo && headOf(repo) !== before) throw new Error('Too many files are changed to list them here.'); return changedFiles(dir); });
   t.mock.method(git, 'runBounded', async (args, root, ...rest) => { if (root === repo && args.includes('diff-tree')) throw new Error('git diff-tree timed out'); return runBounded(args, root, ...rest); });
   const { made, changes, failed } = await commit(repo, { message: 'one', seen });
   assert.deepEqual([made.id, made.subject, changes], [headOf(repo), 'one', null]);
@@ -384,7 +385,7 @@ test('only a folder attached to the project, and both ends offer the calls', nee
   assert.equal((await projects.projectGitLastCommit('p1', repo)).commit.subject, 'm');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   for (const [channel, name] of [['commit', 'Commit'], ['commit-stop', 'CommitStop'], ['last-commit', 'LastCommit'], ['discard', 'Discard']]) {
-    assert.match(read('main.js'), new RegExp(`ipcMain\\.handle\\('project-git-${channel}', guarded\\(\\(id, folderPath[^)]*\\) => projects\\.projectGit${name}\\(id, folderPath`));
+    assert.match(read('main.js'), new RegExp(`ipcMain\\.handle\\('project-git-${channel}', (?:folderTold\\.after\\()?guarded\\(\\(id, folderPath[^)]*\\) => projects\\.projectGit${name}\\(id, folderPath`));
     assert.match(read('preload.js'), new RegExp(`projectGit${name}: \\(id, folderPath[^)]*\\) => ipcRenderer\\.invoke\\('project-git-${channel}', id, folderPath`));
   }
 });

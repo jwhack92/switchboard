@@ -14,7 +14,7 @@ const { ROOT } = require('../test-support/source-cut');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const DEFAULTS = {
   permissionMode: null, dangerouslySkipPermissions: false, worktree: false, worktreeName: '', chrome: false, preLaunchCmd: '', addDirs: '',
-  visibleSessionCount: 10, terminalTheme: 'neutral', terminalFontFamily: '', terminalFontSize: 12, uiScale: 1, projectBaseDir: '',
+  visibleSessionCount: 10, terminalTheme: 'neutral', terminalFontFamily: '', terminalFontSize: 12, terminalLineHeight: 1, uiScale: 1, projectBaseDir: '',
   mcpEmulation: false, shellProfile: 'auto', restoreOnStartup: 'ask', speakReplies: 'focused', speakAlerts: true, speechVoice: '', speechRate: 1, speechWindowSec: 30,
 };
 
@@ -45,8 +45,9 @@ function parse(html) {
 }
 
 /** `store`: key -> settings, shared by every page opened on it. */
-async function openPanel(store, { project = null, voices = [], api = {} } = {}) {
+async function openPanel(store, { project = null, voices = [], api = {}, turn = null } = {}) {
   const patches = [];
+  const notes = [];
   const body = {
     set innerHTML(html) { this.html = html; Object.assign(this, parse(html)); }, get innerHTML() { return this.html; },
     querySelector(selector) {
@@ -72,10 +73,11 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     },
   };
   const context = vm.createContext({
-    window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
+    ...require('../public/plain-words'), ...(turn && { takeViewTurn: turn }), window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
     isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
+    showStatusNote: (note) => notes.push(note.text),
     parseLimitK: require('../public/ctx-handoff').parseLimitK,
   });
   for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/from-anywhere.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
@@ -83,13 +85,15 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
   let marks = [];
   let leave = null;
   const asked = [];
+  const wrong = [];
+  window.SettingsSay = { show() {}, wrong: (at, text) => wrong.push([[...body.byId].find(([, one]) => one === at)?.[0], text]) };
   window.SettingsMarks = { attach: (_form, list) => { marks = list; return { update() {} }; } };
   window.SettingsFind = { attach: (told) => { leave = told.leave; }, clear() {} };
   context.confirmDialog = async (text) => { asked.push(text); return false; };
   await window.openSettingsViewer(project ? 'project' : 'global', project);
-  const el = (id) => body.byId.get(id);
+  const el = (id) => body.byId?.get(id);
   return {
-    el, patches, box: (field) => body.boxes.find((b) => b.dataset.field === field),
+    el, patches, notes, wrong, box: (field) => body.boxes.find((b) => b.dataset.field === field),
     set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
     mark: (id) => marks.find((one) => one.id === id), marks: () => marks, leave: () => leave(), asked,
     isShown: () => elements['settings-viewer'].style.display !== 'none',
@@ -142,22 +146,24 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     ['sv-visible-count', '-5', 'Sessions shown for each folder must be a whole number from 1 to 100.'],
     ['sv-max-age', '1.5', 'Days a session is shown must be a whole number from 1 to 365.'],
     ['sv-terminal-font-size', '99', 'Terminal font size must be a whole number from 8 to 32.'],
+    ['sv-terminal-line-height', '2', 'Terminal line height must be a number from 1 to 1.6.'],
     ['sv-reading-size', '20', 'Text size in files and messages must be a whole number from 60 to 250.'],
     ['sv-speech-rate', '9', 'Speech speed must be a number from 0.5 to 3.'],
     ['sv-speech-window', '1', 'Longest spoken reply must be a whole number from 5 to 300.'],
   ]) {
-    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, speechRate: 2, speechWindowSec: 60 } };
+    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, terminalLineHeight: 1.2, speechRate: 2, speechWindowSec: 60 } };
     const p = await openPanel(store);
     p.set(id, value);
     p.set('sv-project-base', '/work');
     await p.save();
     assert.equal(p.error(), says);
+    assert.deepEqual(p.wrong, [[id, says]], 'at the setting too, wherever the page stands');
     assert.equal(p.saved(), false);
     assert.deepEqual(p.patches, []);
     p.set(id, '');
     await p.save();
     assert.equal(p.error(), '');
-    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12], 'sv-reading-size': ['readingSize', 100],
+    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12], 'sv-terminal-line-height': ['terminalLineHeight', 1], 'sv-reading-size': ['readingSize', 100],
       'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
     assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
   }
@@ -168,12 +174,30 @@ test('a number out of range is refused in words and nothing is saved; an empty o
   assert.match(typo.error(), /Speech speed/);
 });
 
+test('the page closes after Save, so the status bar says that it was done, and what counts only from now on', async () => {
+  const said = async (options, ...sets) => {
+    const p = await openPanel({}, options);
+    for (const [id, value] of sets) p.set(id, value);
+    await p.save();
+    return p.notes;
+  };
+  const later = 'Settings saved. What is new for Claude or the shell counts for sessions started from now on.';
+  assert.deepEqual(await said({}), [], 'nothing was changed');
+  assert.deepEqual(await said({}, ['sv-project-base', '/work']), ['Settings saved.']);
+  assert.deepEqual(await said({}, ['sv-mcp-emulation', true]), [later]);
+  assert.deepEqual(await said({}, ['sv-perm-mode', 'plan']), [later]);
+  const p = await openPanel({ 'project:/p': { chrome: true } }, { project: '/p' });
+  p.box('chrome').checked = true;
+  await p.save();
+  assert.deepEqual(p.notes, [later], 'the value of the folder was taken away');
+});
+
 test('a save that fails says so and leaves the page open', async () => {
   for (const mergeSetting of [async () => { throw new Error('disk full'); }, async () => ({ ok: false, error: 'disk full' })]) {
     const p = await openPanel({}, { api: { mergeSetting } });
     p.set('sv-chrome', true);
     await p.save();
-    assert.equal(p.error(), 'Not saved: disk full');
+    assert.equal(p.error(), 'Not saved. What you changed is still here. disk full');
     assert.equal(p.saved(), false);
   }
 });
@@ -190,11 +214,17 @@ test('Save takes the handoff limits along when they were edited, and stays open 
   assert.deepEqual(written, [], 'not edited, not written');
   p.set('sv-ctx-limit', '2000');
   await p.save();
-  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved: Too much.');
+  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved. Too much.');
   assert.equal(p.error(), 'The handoff limits were not saved, see above.');
+  p.set('sv-ctx-limit', '1e');
+  p.el('sv-ctx-limit').validity.badInput = true;
+  await p.save();
+  assert.deepEqual(p.wrong, [['sv-ctx-limit', 'The handoff limit is not a number of K tokens.']]);
+  p.el('sv-ctx-limit').validity.badInput = false;
   p.set('sv-ctx-limit', '600');
   await p.save();
   assert.deepEqual(written.at(-1), ['/p', 600000, null]);
+  assert.deepEqual(p.notes, ['Settings saved.']);
   assert.equal(p.saved(), true);
 });
 
@@ -256,4 +286,13 @@ test('Escape closes an untouched form, and asks before it throws away what was t
   await p.leave();
   assert.equal(p.asked.length, 1);
   assert.equal(p.isShown(), false);
+});
+
+test('settings that come after the user has gone on stay behind', async () => {
+  let wanted = true;
+  const p = await openPanel({}, { turn: () => () => wanted });
+  assert.ok(p.el('sv-save-btn'), 'drawn while they are wanted');
+  wanted = false;
+  const late = await openPanel({}, { turn: () => () => wanted });
+  assert.equal(late.el('sv-save-btn'), undefined, 'nothing is drawn');
 });

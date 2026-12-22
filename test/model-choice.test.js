@@ -198,3 +198,19 @@ test('a change made by hand is read again, for the session on screen only', asyn
   await settle();
   assert.equal(h.button().textContent, 'Haiku 5.5 \u00b7 High');
 });
+
+test('a copy whose end was seen is forgotten when the list has let go of it: the window stays open for days', async () => {
+  const h = boot();
+  await h.show('a');
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  const { length } = h.reads;
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  assert.equal(h.reads.length, length, 'its end is seen once');
+  h.ctx.messageAllList = [];
+  h.choice.listChanged();
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  assert.equal(h.reads.length, length + 1, 'nothing was kept of it');
+});

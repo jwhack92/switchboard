@@ -14,7 +14,7 @@ const git = require('../git');
 const { createGitWorktrees } = require('../git-worktrees');
 const { createGitLand, parseNumstat, configEnv } = require('../git-land');
 const { registerGitLandIpc } = require('../git-land-ipc');
-const { gitIn, gitRaw, configure, repoWith } = require('../test-support/git-repo');
+const { gitIn, gitRaw, configure, commitAll, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout) || [0, 0, 0];
@@ -32,34 +32,30 @@ function setUp(t, options = {}) {
   const write = (dir, name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
   const commit = (dir, files, message = 'work') => {
     for (const [name, text] of Object.entries(files)) if (text === null) fs.rmSync(path.join(dir, name)); else write(dir, name, text);
-    gitIn(dir, 'add', '-A');
-    gitIn(dir, 'commit', '-q', '-m', message);
-    return gitIn(dir, 'rev-parse', 'HEAD');
+    return commitAll(dir, message);
   };
   /** A worktree on a new branch, with a commit for each { name: text }. */
-  const branch = (name, ...commits) => {
-    gitIn(repo, 'worktree', 'add', '-q', '-b', name, at(name), 'main');
-    commits.forEach((files, i) => commit(at(name), files, `${name} ${i + 1}`));
-    return at(name);
-  };
+  const branch = (name, ...commits) => worktreeWith(repo, at(name), name, commits);
   const hook = (name, script) => write(repo, `.git/hooks/${name}`, `#!/bin/sh\n${script}\n`) ?? fs.chmodSync(path.join(repo, '.git/hooks', name), 0o755);
-  const head = (name) => gitIn(repo, 'rev-parse', `refs/heads/${name}`);
-  /** Looks, and merges what it saw. */
-  const landAll = async (into, branches, { forward = false, message, ...more } = {}) => {
-    const seen = await land.look(repo, { into, branches });
-    return land.merge(repo, requestOf(seen, { forward, message }), more);
-  };
+  const head = (name) => hashOf(repo, `refs/heads/${name}`);
+  const landAll = async (into, branches, options) => land.merge(repo, askFor(repo, into, branches, options));
   return { base, repo, at, land, worktrees, write, commit, branch, hook, head, landAll };
 }
 const requestOf = (seen, { forward = false, message } = {}) => ({
   into: seen.target.branch, head: seen.target.head,
   sources: seen.sources.map((one) => ({ branch: one.branch, head: one.head, forward, message: message ?? one.message })),
 });
+/** The same request, for a test that is not about the look: that one starts two dozen git programs. */
+const askFor = (repo, into, branches, { forward = false, message } = {}) => ({
+  into, head: hashOf(repo, `refs/heads/${into}`),
+  sources: branches.map((branch) => ({ branch, head: hashOf(repo, `refs/heads/${branch}`), forward, message: message ?? `Merge branch '${branch}' into ${into}` })),
+});
 const read = (dir, name) => fs.readFileSync(path.join(dir, name), 'utf8');
 const parentsOf = (repo, ref) => gitIn(repo, 'log', '-1', '--format=%P', ref).split(' ');
 /** Everything that would show half a merge, or a look that wrote something. */
-const stateOf = (repo) => JSON.stringify([
-  gitRaw(repo, 'status', '--porcelain', '-z', '--ignored'), gitRaw(repo, 'for-each-ref'), gitRaw(repo, 'rev-parse', 'HEAD'), gitRaw(repo, 'count-objects', '-v'),
+const stateOf = (repo, { objects = true } = {}) => JSON.stringify([
+  gitRaw(repo, 'status', '--porcelain', '-z', '--ignored'), gitRaw(repo, 'for-each-ref'), hashOf(repo),
+  objects && fs.readdirSync(path.join(repo, '.git', 'objects'), { recursive: true }).sort(),
   fs.readdirSync(path.join(repo, '.git')).filter((name) => /MERGE|\.lock$|AUTO/.test(name)),
 ]);
 
@@ -73,6 +69,7 @@ test('the look says what comes: commits, files with + and -, and changes nothing
   assert.equal(stateOf(repo), before);
   assert.deepEqual([seen.target.branch, seen.main, seen.target.place, seen.target.why], ['main', 'main', repo, []]);
   assert.deepEqual(seen.targets, ['main']);
+  assert.deepEqual(askFor(repo, 'main', ['größe/fix']), requestOf(seen), 'what the other tests ask for');
   const [one] = seen.sources;
   assert.deepEqual([one.fits, one.canForward, one.conflicts, one.place, one.notes, one.why], [true, true, [], at('größe/fix'), [], '']);
   assert.deepEqual(one.commits.map(({ subject }) => subject), ['größe/fix 2', 'größe/fix 1']);
@@ -96,7 +93,19 @@ test('merges in the folder of the target, with the message as it was typed; Undo
   assert.ok(!fs.existsSync(path.join(repo, 'new.txt')));
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   assert.deepEqual(await land.merges(repo), []);
-  await assert.rejects(land.undo(repo, done.undo), /not known any more/);
+  await assert.rejects(land.undo(repo, done.undo), /cannot be undone here any more/);
+});
+
+test('Undo knows the merge also when the folder was attached by another way to it', needsGit, async (t) => {
+  const { base, repo, landAll, branch, land, head } = setUp(t);
+  const other = path.join(base, 'other way');
+  fs.symlinkSync(repo, other, 'junction');
+  branch('fix', { 'new.txt': 'n\n' });
+  const before = head('main');
+  const done = await landAll('main', ['fix']);
+  assert.deepEqual((await land.merges(other)).map(({ id }) => id), [done.undo]);
+  await land.undo(other, done.undo);
+  assert.equal(head('main'), before);
 });
 
 test('fast-forward only when it is possible', needsGit, async (t) => {
@@ -169,8 +178,8 @@ test('hooks run in the folder; one that refuses leaves nothing behind, also when
   const { repo, branch, hook, landAll } = setUp(t);
   branch('fix', { 'new.txt': 'new\n', 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
   hook('pre-merge-commit', 'echo "lint: no"; exit 1');
-  const before = stateOf(repo).replace(/count: \d+\\nsize: \d+/, '');
-  const same = () => assert.equal(stateOf(repo).replace(/count: \d+\\nsize: \d+/, ''), before);
+  const before = stateOf(repo, { objects: false });
+  const same = () => assert.equal(stateOf(repo, { objects: false }), before);
   const refused = await landAll('main', ['fix']);
   assert.deepEqual([refused.done, refused.undo, refused.failed.branch], [[], null, 'fix']);
   assert.match(refused.failed.output, /lint: no/);
@@ -220,7 +229,7 @@ test('what somebody writes in the last moment before git begins stays where it i
   const { repo, land, write, branch } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => { if (args.includes('--no-autostash')) before(); return git.runBounded(args, ...rest); } } });
   branch('fix', { 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
   before = () => write(repo, 'a.txt', 'mine\n');
-  const { done, failed } = await land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] })));
+  const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
   assert.deepEqual([done, failed.why], [[], 'Nothing was merged. This is what Git and the hooks said:']);
   assert.match(failed.output, /a\.txt/);
   assert.deepEqual([read(repo, 'a.txt'), gitIn(repo, 'stash', 'list')], ['mine\n', '']);
@@ -230,8 +239,7 @@ test('hooks that run on are stopped, and nothing is left', needsGit, async (t) =
   const { repo, land, branch, hook } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
   hook('pre-merge-commit', 'touch .git/waits; sleep 60');
-  const seen = await land.look(repo, { branches: ['fix'] });
-  const running = land.merge(repo, requestOf(seen), { by: 7 });
+  const running = land.merge(repo, askFor(repo, 'main', ['fix']), { by: 7 });
   for (let i = 0; i < 600 && !fs.existsSync(path.join(repo, '.git/waits')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
   land.stop(8); // another window
   land.stop(7);
@@ -244,7 +252,7 @@ test('hooks that run on are stopped, and nothing is left', needsGit, async (t) =
 test('a merge that runs is told to the question before a quit', needsGit, async (t) => {
   const { repo, land, branch } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
-  const merging = land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] })));
+  const merging = land.merge(repo, askFor(repo, 'main', ['fix']));
   assert.deepEqual(land.running(), [{ label: 'Merge into main', projectPath: repo }]);
   await merging;
   assert.deepEqual(land.running(), []);
@@ -277,7 +285,7 @@ test('a commit that somebody makes while the hooks run stays, also when the merg
 
 /** Runs the merge until its hook says that it waits, and stops it there. */
 async function stopInHook({ repo, land }, into, branches) {
-  const running = land.merge(repo, requestOf(await land.look(repo, { into, branches })), { by: 7 });
+  const running = land.merge(repo, askFor(repo, into, branches), { by: 7 });
   for (let i = 0; i < 600 && !fs.existsSync(path.join(repo, '.git/waits')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
   land.stop(7);
   return running;
@@ -401,7 +409,7 @@ test('a file that Git ignores is not written over, and neither is a change it wa
   write(repo, 'keys.log', 'mine\n');
   const why = async () => (await land.look(repo, { branches: ['fix'] })).target.why;
   assert.match((await why()).join(), /^1 file in its folder that Git does not keep would be written over: keys\.log\.$/);
-  await assert.rejects(land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] }))), /keys\.log/);
+  await assert.rejects(land.merge(repo, askFor(repo, 'main', ['fix'])), /keys\.log/);
   assert.equal(read(repo, 'keys.log'), 'mine\n');
   fs.rmSync(path.join(repo, 'keys.log'));
   gitIn(repo, 'update-index', '--assume-unchanged', 'a.txt');
@@ -427,11 +435,11 @@ test('a locked index and a locked branch are left alone', needsGit, async (t) =>
   gitIn(repo, 'branch', 'other');
   const before = gitRaw(repo, 'for-each-ref');
   write(repo, '.git/index.lock', '');
-  await assert.rejects(land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] })), { waitMs: 50 }), /Another Git command is changing this repository, so nothing was merged/);
+  await assert.rejects(land.merge(repo, askFor(repo, 'main', ['fix']), { waitMs: 50 }), /Another Git command is changing this repository, so nothing was merged/);
   assert.ok(fs.existsSync(path.join(repo, '.git/index.lock')));
   fs.rmSync(path.join(repo, '.git/index.lock'));
   write(repo, '.git/refs/heads/other.lock', '');
-  await assert.rejects(land.merge(repo, requestOf(await land.look(repo, { into: 'other', branches: ['fix'] }))), (err) => err.stale && /Nothing was merged/.test(err.message));
+  await assert.rejects(land.merge(repo, askFor(repo, 'other', ['fix'])), (err) => err.stale && /Nothing was merged/.test(err.message));
   fs.rmSync(path.join(repo, '.git/refs/heads/other.lock'));
   assert.equal(gitRaw(repo, 'for-each-ref'), before);
 });
@@ -440,9 +448,9 @@ test('a detached HEAD, and a rebase that is going on', needsGit, async (t) => {
   const { repo, land, branch, commit, head, landAll } = setUp(t);
   const place = branch('fix', { 'a.txt': 'FIX\n2\n3\n4\n5\n6\n7\n8\n' });
   gitIn(repo, 'checkout', '-q', '--detach');
-  const detached = gitIn(repo, 'rev-parse', 'HEAD');
+  const detached = hashOf(repo);
   await landAll('main', ['fix']);
-  assert.equal(gitIn(repo, 'rev-parse', 'HEAD'), detached, 'its folder is not touched');
+  assert.equal(hashOf(repo), detached, 'its folder is not touched');
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   gitIn(repo, 'reset', '-q', '--hard', 'main~1');
   commit(repo, { 'a.txt': 'OTHER\n2\n3\n4\n5\n6\n7\n8\n' });
@@ -517,7 +525,7 @@ test('a shallow clone, and two histories that have nothing in common', needsGit,
 test('a submodule that comes with the merge, and Undo of it', needsGit, async (t) => {
   const { base, repo, land, branch, commit, landAll, head } = setUp(t);
   const inner = repoWith({ 'in.txt': '1\n' }, path.join(base, 'inner'));
-  const first = gitIn(inner, 'rev-parse', 'HEAD');
+  const first = hashOf(inner);
   const second = commit(inner, { 'in.txt': '2\n' });
   gitIn(repo, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner, 'mod');
   gitIn(path.join(repo, 'mod'), 'checkout', '-q', first);
@@ -558,7 +566,7 @@ test('what the repository sets up for a merge does not decide it', needsGit, asy
   gitIn(repo, 'branch', '-f', 'fix2', 'main~1');
   gitIn(repo, 'worktree', 'add', '-q', path.join(base, 'fix2'), 'fix2');
   commit(path.join(base, 'fix2'), { 'other.txt': 'o\n' });
-  const done = await land.merge(repo, requestOf(await land.look(repo, { into: 'main', branches: ['fix2'] })));
+  const done = await land.merge(repo, askFor(repo, 'main', ['fix2']));
   assert.deepEqual(done.done, ['fix2']);
   assert.equal(parentsOf(repo, 'main')[1], head('fix2'));
   assert.equal(read(repo, 'other.txt'), 'o\n');
@@ -566,12 +574,14 @@ test('what the repository sets up for a merge does not decide it', needsGit, asy
 
 test('what is still open in the folder of the branch is told', needsGit, async (t) => {
   const uses = [];
-  const { repo, land, branch, write } = setUp(t, { uses: () => uses });
+  const tasks = [];
+  const { repo, land, branch, write } = setUp(t, { uses: () => uses, tasks: () => tasks });
   const place = branch('fix', { 'new.txt': 'new\n' });
+  tasks.push({ label: 'Manual run Nightly look', projectPath: place });
   write(place, 'more.txt', 'm\n');
   uses.push({ folder: place, running: true, working: true, at: 1 });
   const seen = await land.look(repo, { branches: ['fix'] });
-  assert.deepEqual(seen.sources[0].notes, ['A session is still working in it.', '1 file is not committed there and does not go along: more.txt.']);
+  assert.deepEqual(seen.sources[0].notes, ['A session is still working in it.', 'A task is still running in it: Manual run Nightly look.', '1 file is not committed there and does not go along: more.txt.']);
   assert.deepEqual([seen.sources[0].fits, seen.target.why], [true, []]);
 });
 

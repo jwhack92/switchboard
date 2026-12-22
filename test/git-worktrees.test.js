@@ -15,7 +15,7 @@ const { registerGitWorktreesIpc } = require('../git-worktrees-ipc');
 const networkLink = require('../network-link');
 const { walk } = require('../workers/walk-folder');
 const { branchNameProblem, folderNameOf } = require('../public/branch-name');
-const { gitIn, configure, initRepo, commitAll, repoWith } = require('../test-support/git-repo');
+const { gitIn, configure, initRepo, commitAll, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 
@@ -24,7 +24,7 @@ function setUp(t, options = {}) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith({ 'a.txt': 'one\n', 'sub/b.txt': 'two\n', '.gitignore': 'node_modules/\n*.log\n' }, path.join(base, 'repo'));
   const at = (name) => path.join(base, name);
-  const make = (name, ...more) => { gitIn(repo, 'worktree', 'add', '-q', ...(more.length ? more : ['-b', name]), at(name)); return at(name); };
+  const make = (name, ...more) => { if (more.length) gitIn(repo, 'worktree', 'add', '-q', ...more, at(name)); else worktreeWith(repo, at(name), name); return at(name); };
   const write = (file, text = 'new\n') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   return { base, repo, at, make, write, trees: createGitWorktrees({ log, ...options }) };
 }
@@ -62,8 +62,30 @@ test('a clean one goes, its branch stays, and what Git ignores is named before',
   write(path.join(place, 'debug.log'));
   const seen = await removes(trees, repo, place);
   assert.deepEqual([seen.branch, seen.head, seen.only, seen.ignored, seen.ignoredNames.sort()], ['fix', head, 1, 2, ['debug.log', 'node_modules/']]);
-  assert.equal(gitIn(repo, 'rev-parse', 'refs/heads/fix'), head);
+  assert.equal(hashOf(repo, 'refs/heads/fix'), head);
   assert.deepEqual(removed, [place]);
+});
+
+test('before a checkout of a project goes on Windows: what runs in it and what a link leads to stop it, and links inside are taken out', async (t) => {
+  const uses = [];
+  const { base, make, write, trees } = setUp(t, { uses: () => uses });
+  const place = make('fix');
+  const ready = (platform = 'win32') => trees.readyToGo(place, { platform });
+  write(path.join(place, 'node_modules', 'x', 'index.js'));
+  const inner = path.join(place, 'node_modules', 'y');
+  linkTo(path.join(place, 'node_modules', 'x'), inner);
+  const putBack = await ready();
+  assert.equal(fs.existsSync(inner), false);
+  await putBack();
+  assert.equal(fs.existsSync(path.join(inner, 'index.js')), true);
+
+  uses.push({ folder: path.join(place, 'sub'), running: true });
+  await assert.rejects(ready(), /A session runs in it/);
+  uses[0].running = false;
+  write(path.join(base, 'mine', 'a.txt'));
+  linkTo(path.join(base, 'mine'), path.join(place, 'node_modules', 'out'));
+  await assert.rejects(ready(), /leads out of it: node_modules.out/);
+  await ready('linux'); // git there takes a link for a link
 });
 
 test('the main folder stays', async (t) => {
@@ -72,6 +94,16 @@ test('the main folder stays', async (t) => {
   await stays(trees, repo, repo, /^This is the main folder of the repository\.$/);
   // Asked from a worktree it is the main one all the same.
   await stays(trees, path.join(path.dirname(repo), 'fix'), repo, /main folder/);
+});
+
+test('one that a scheduled task starts in stays, by the name of the task; one in another folder does not count', async (t) => {
+  let schedules = [];
+  const { repo, make, at, trees } = setUp(t, { schedules: () => schedules });
+  const place = make('fix');
+  schedules = [{ label: 'Nightly look', projectPath: path.join(place, 'sub') }];
+  await stays(trees, repo, place, /^A scheduled task starts in it: Nightly look\. Turn it off first\.$/);
+  schedules = [{ label: 'Nightly look', projectPath: at('fix-2') }, { label: 'Main', projectPath: repo }];
+  await removes(trees, repo, place);
 });
 
 test('one with a running session or task stays, also when the session is in a subfolder', async (t) => {
@@ -203,14 +235,14 @@ test('one that is on no branch stays while its commits are nowhere else', async 
   gitIn(place, 'add', '-A');
   gitIn(place, 'commit', '-q', '-m', 'on no branch');
   await stays(trees, repo, place, /^1 commit is on no branch and would be lost\.$/);
-  gitIn(repo, 'branch', 'saved', gitIn(place, 'rev-parse', 'HEAD'));
+  gitIn(repo, 'branch', 'saved', hashOf(place));
   await removes(trees, repo, place);
 });
 
 test('one in the middle of a merge or with submodules stays', async (t) => {
   const { repo, make, write, trees } = setUp(t);
   const place = make('fix');
-  write(path.join(gitIn(place, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'), gitIn(repo, 'rev-parse', 'HEAD') + '\n');
+  write(path.join(gitIn(place, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'), hashOf(repo) + '\n');
   await stays(trees, repo, place, /^A merge is not finished in it\.$/);
   const other = make('subs');
   write(path.join(other, '.gitmodules'), '');
@@ -263,7 +295,7 @@ test('the list: last commit, sessions, files not committed, commits that are onl
 
 test('clean up offers those that can go and are merged, and names the merged ones that stay', async (t) => {
   const { repo, make, write, trees } = setUp(t);
-  const commit = (place) => { write(path.join(place, `${path.basename(place)}.txt`)); gitIn(place, 'add', '-A'); gitIn(place, 'commit', '-q', '-m', 'work'); };
+  const commit = (place) => { write(path.join(place, `${path.basename(place)}.txt`)); commitAll(place, 'work'); };
   const [merged, open, dirty] = [make('merged'), make('open'), make('dirty')];
   make('loose', '--detach');
   for (const place of [merged, open, dirty]) commit(place);
@@ -292,7 +324,7 @@ test('a new one begins where it was told to, and follows no branch it could push
   const { repo, base, at, write, trees } = setUp(t);
   gitIn(repo, 'update-ref', 'refs/remotes/origin/side', 'HEAD');
   configure(repo, { 'remote.origin.url': 'x', 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*' });
-  const start = gitIn(repo, 'rev-parse', 'HEAD');
+  const start = hashOf(repo);
   write(path.join(repo, 'c.txt'));
   commitAll(repo, 'later');
   const plan = await trees.plan(repo);
@@ -311,7 +343,7 @@ test('a new one begins where it was told to, and follows no branch it could push
   await no({ target: path.join(repo, '.git', 'x') }, /where Git keeps the repository/);
   assert.equal(gitIn(repo, 'worktree', 'list').split('\n').length, 1);
   assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new' });
-  assert.equal(gitIn(at('new'), 'rev-parse', 'HEAD'), start);
+  assert.equal(hashOf(at('new')), start);
   assert.equal(gitIn(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/feat/new'), '');
   await no({ name: 'inner', target: path.join(at('new'), 'inner') }, /inside another worktree/);
 });
@@ -412,7 +444,5 @@ test('what a branch can be called', () => {
 });
 
 function commitHere(place) {
-  gitIn(place, 'add', '-A');
-  gitIn(place, 'commit', '-q', '-m', 'work');
-  return gitIn(place, 'rev-parse', 'HEAD');
+  return commitAll(place, 'work');
 }

@@ -123,14 +123,10 @@
 
     function select(index) {
       selected = index;
-      [...listEl.children].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-      });
+      markChosen(listEl.children, index);
       const row = listEl.children[index];
       if (!row) { input.removeAttribute('aria-activedescendant'); return; }
       input.setAttribute('aria-activedescendant', row.id);
-      row.scrollIntoView({ block: 'nearest' });
     }
 
     function render() {

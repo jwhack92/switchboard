@@ -309,8 +309,8 @@ test('the harness folder key is the one main.js already computes', () => {
   for (const p of [
     '/Users/me/proj',
     '/Users/me/proj/.claude/worktrees/wt',
-    'C:\\Users\\jhack\\Bitbucket\\switchboard',
-    'C:\\Users\\jhack\\' + 'x'.repeat(400),
+    'C:\\Users\\alice\\Bitbucket\\switchboard',
+    'C:\\Users\\alice\\' + 'x'.repeat(400),
   ]) {
     assert.equal(claude.folderForProject(p), encodeProjectPath(p), p);
     assert.match(claude.folderForProject(p), /^[a-zA-Z0-9-]+$/, p);

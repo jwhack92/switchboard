@@ -149,12 +149,12 @@ function createGitChangesView(firstProject, firstRepo) {
     ask: (files, on) => window.api.projectGitStage(project.id, repo.path, files, on),
     listed: () => listed.map(file => file.change),
     seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
-    done: (changes, text) => { spoken.textContent = text; showGitChanges(project, repo.path, changes); },
+    done: (changes, text, now) => { spoken.textContent = text; showGitChanges(project, repo.path, changes, now); },
   });
   const discard = createGitDiscard({
     ask: (files) => window.api.projectGitDiscard(project.id, repo.path, files),
     seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
-    done: (changes, text) => { gitCommit.say(repo.root, text); showGitChanges(project, repo.path, changes); },
+    done: (changes, text, now) => { gitCommit.say(repo.root, text); showGitChanges(project, repo.path, changes, now); },
   });
   const picked = createGitPicked({ list, listed: () => listed.map(file => file.change), onDiscard: discard.discard, items: (changes) => menuItems(changes) });
   const commitSlot = gitEl('div', 'gd-commit-slot');
@@ -513,7 +513,7 @@ function createGitChangesView(firstProject, firstRepo) {
     file.body.style.minHeight = '';
     if (file.folded) { file.body.replaceChildren(); return; }
     const say = (text) => file.body.replaceChildren(gitEl('div', 'git-diff-empty', text));
-    if (file.error) { say(file.error); return; }
+    if (file.error) { say(''); tellIn(file.body.firstChild, file.error); return; }
     if (!file.model) {
       if (file.height) file.body.style.minHeight = `${file.height}px`;
       say('Loading diff…');
@@ -809,7 +809,9 @@ function createGitChangesView(firstProject, firstRepo) {
     file.mark = mark;
     gitMarksSet += 1;
     repo.reviewed = files.filter(each => each.mark).map(each => [each.path, each.mark]);
-    window.api.setProjectGitReviewed(project.id, repo.path, file.path, mark).catch(() => {}); // it stays in this window
+    window.api.setProjectGitReviewed(project.id, repo.path, file.path, mark)
+      .then((reply) => { if (reply?.error) throw new Error(reply.error); })
+      .catch((err) => showStatusNote({ key: 'git-reviewed', error: true, text: `The mark on ${file.path} was not saved. It is gone when this list is closed. ${err.message}` }));
   }
 
   function setReviewed(file, on) {

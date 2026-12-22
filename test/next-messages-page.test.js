@@ -11,6 +11,7 @@ const vm = require('vm');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 function boot() {
   const page = keyPage();
@@ -30,11 +31,11 @@ function boot() {
   const ctx = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
     file: 'public/dialog-keys.js',
     globals: {
-      ...page.globals, console, sessionMap: new Map([['s', session]]), openSessions: new Map(), activeSessionId: 's',
+      ...page.globals, console, KeyTitles: require('../test-support/key-titles').keyTitles(), sessionMap: new Map([['s', session]]), openSessions: new Map(), activeSessionId: 's',
       cleanDisplayName: (name) => name, projectForSession: () => null, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/next-messages.js'), 'utf8'), ctx);
+  vm.runInContext(ELEMENTS + fs.readFileSync(path.join(__dirname, '../public/next-messages.js'), 'utf8'), ctx);
   ctx.window.NextMessages.open('s');
   const field = page.document.activeElement;
   return {

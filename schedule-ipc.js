@@ -170,7 +170,7 @@ function init(log, runCommand) {
       return { sessionId, systemPrompt };
     } catch (err) {
       log.error('[schedule] Failed to create schedule session:', err);
-      return null;
+      return { error: err.message };
     }
   });
   ipcMain.handle('run-schedule-now', async (_event, filePath) => {
@@ -183,7 +183,7 @@ function init(log, runCommand) {
           + 'They must start on the first line with ---, end with a line ---, and have each option under cli: on a line of its own, indented, as name: value (allowed-tools: Read,Glob). '
           + 'The options are permission-mode, allowed-tools, max-budget-usd, model, append-system-prompt and add-dirs. The file must be UTF-8.' };
       }
-      if (!body) return { ok: false, error: 'No prompt in schedule file' };
+      if (!body) return { ok: false, error: `${path.basename(filePath)} has no text below its settings, so there is nothing for Claude to do. Write the task there, then run it again.` };
 
       const commandsDir = path.dirname(filePath);
       const dotClaudeDir = path.dirname(commandsDir);

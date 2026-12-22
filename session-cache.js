@@ -505,6 +505,7 @@ function buildProjectLists() {
       forkedFrom: row.forkedFrom || null,
       name: meta?.name || null,
       starred: meta?.starred || 0,
+      color: meta?.color || null, // of the pin
       archived: meta?.archived || 0,
       labels: readLabels(meta?.labels),
       keepCopy: meta?.keepCopy || 0,
@@ -568,7 +569,7 @@ function buildProjectLists() {
     const openedAt = new Date(session._openedAt).toISOString();
     const s = {
       sessionId, summary: session.cloud ? CloudLink.titleOf(session.cloud) : 'Terminal', firstPrompt: '', projectPath: session.projectPath,
-      name: meta?.name || null, starred: meta?.starred || 0, archived: 0, messageCount: 0,
+      name: meta?.name || null, starred: meta?.starred || 0, color: meta?.color || null, archived: 0, messageCount: 0,
       modified: openedAt, created: openedAt,
       type: 'terminal',
       ...(session.cloud && { cloud: session.cloud }),

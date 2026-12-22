@@ -134,7 +134,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
     HistoryMarks: { load: async () => () => {}, dress() {}, needs: () => false },
     HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {} },
     historyJump: { needs: () => false, written() {} },
-    hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
+    ...require('../public/plain-words'), hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
   for (const script of FILES) script.runInContext(context);
@@ -250,7 +250,7 @@ test('a page that cannot be read says why and leaves the messages', async () => 
   const v = viewer([new Error('file is gone'), many('b', 9)]);
   await v.show();
   await v.scroll(0);
-  assert.equal(v.shown()[0], 'Earlier messages could not be loaded: file is gone');
+  assert.equal(v.shown()[0], 'Earlier messages could not be loaded. file is gone');
   assert.match(v.body.querySelector('.jsonl-earlier').className, / failed$/, 'it does not stay over the messages');
   assert.equal(v.shown().length, 10);
   const none = viewer([new Error('file is gone')]);
@@ -388,6 +388,13 @@ test('a new day has a line in front of its first message, over the edge of a pag
   assert.equal(v.step(entry('done')), 'Took 11 s', 'from the result to the answer');
   assert.equal(v.step(entry('second')), '', 'the time the user took says nothing');
   assert.equal(v.items().length, 5 + 1 + 3, 'a result under its call leaves no row with only a time');
+});
+
+test('each message says whose it is, for who does not see its side: the user, Claude, or a text nobody typed', async () => {
+  const v = viewer([[user('hello'), { ...user('a skill'), isMeta: true }, { type: 'assistant', message: { content: [{ type: 'text', text: 'good day' }] } },
+    result('t9'), { ...user('the task of an agent'), isSidechain: true }]]);
+  await v.show();
+  assert.deepEqual(v.items().filter((el) => el.role === 'article').map((el) => el.ariaLabel), ['You', 'To Claude', 'Claude', 'Claude', 'To Claude']);
 });
 
 test('links and code are looked for in every slice, once, before it is shown; another session starts anew', async () => {

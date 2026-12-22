@@ -274,12 +274,15 @@ function createFeatures({ run, typing, promised, tools }) {
 
     async ownKey(page, { id, key, use }) {
       if (use) return act(page, id);
-      if (!await click(page, '#global-settings-btn') || !await comes(page, `#ks-row-${id}`)) return false;
+      if (!await click(page, '#global-settings-btn') || !await comes(page, '.ks-more')) return false;
+      if (!await isThere(page, `#ks-row-${id}`)) await click(page, '.ks-more');
       if (!key) return click(page, `#ks-row-${id} .ks-none`);
       if (key === 'default') return click(page, `#ks-row-${id} [aria-label^="Default"]`);
       if (!await click(page, `#ks-row-${id} .ks-main`)) return false;
       const { key: name, ...more } = parseKey(key);
       await page.key(name, more);
+      // Redo in a text: it asks. One that another action has is refused, and it goes on waiting for a key.
+      if (key === 'Ctrl+Shift+Z') { await sleep(100); await button(page, `#ks-row-${id}`, 'Use'); }
       return true;
     },
 

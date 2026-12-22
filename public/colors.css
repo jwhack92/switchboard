@@ -58,13 +58,13 @@
   --c-quiet-77c: #b4b4b4; --c-quiet-77d: #b4b4c0; --c-quiet-78: #b4b4c8; --c-quiet-78b: #b8b8b8;
   --c-quiet-78c: #b6b6c4; --c-quiet-78d: #b4b9c3; --c-quiet-78e: #b4b4c6; --c-quiet-79: #b9b9c5;
   --c-quiet-79b: #babac6; --c-quiet-79c: #b9b9b9; --c-quiet-79d: #b8b8cc; --c-quiet-79e: #b7b7ca;
-  --c-text-faint-45: rgba(255,255,255,0.45); --c-text-faint-50: rgba(255,255,255,0.5);
+  --c-text-faint-50: rgba(255,255,255,0.5);
   --c-on-bright-17: #0e0e14; --c-on-bright-19: #14141a; --c-on-bright-19b: #1d1206;
   --c-on-solid: #ffffff;
   --c-find-text-18: #111118; --c-find-text-100: #ffffff;
   --c-hue-light: 76%;
   /* Accent: links, what is chosen, the ring of the keyboard. */
-  --c-accent-62: #6f78e8; --c-accent-62b: #3987e5; --c-accent-63: #4a8fc2; --c-accent-64: #7f86c8;
+  --c-accent-62: #6f78e8; --c-accent-62b: #3987e5;
   --c-accent-67: #9085e9; --c-accent-68: #8b97c4; --c-accent-68b: #8088ff; --c-accent-71: #8c95ff;
   --c-accent-71b: #9aa3af; --c-accent-72: #959de0; --c-accent-73: #9fa8c7; --c-accent-74: #9aa4ec;
   --c-accent-74b: #8fa7e8; --c-accent-74c: #8fa3ff; --c-accent-75: #a0a8ea; --c-accent-76: #6bb7ff;
@@ -77,7 +77,7 @@
   --c-accent-tint4: 137 146 220; --c-accent-tint5: 140 203 255; --c-accent-tint6: 128 136 255;
   --c-accent-tint7: 140 190 230; --c-accent-tint9: 182 220 255; --c-accent-tint10: 160 166 255;
   --c-accent-tint11: 140 150 255; --c-accent-tint12: 181 204 224;
-  --c-accent-fill-52: #2f6f9f; --c-accent-fill-58: #3a80b4; --c-accent-fill-60: #6a72e0; --c-accent-fill-65: #7c84ec;
+  --c-accent-fill-60: #6a72e0; --c-accent-fill-65: #7c84ec;
   --c-accent-fill-68: #8088ff; --c-accent-fill-76: #6bb7ff; --c-accent-fill-82: #8ccbff;
   --c-primary: #3b5bdb;
   --c-primary-hover: #4c6ef5;
@@ -144,6 +144,10 @@
   --c-lane-1: #74cf86; --c-lane-2: #8992dc; --c-lane-3: #e0aa63; --c-lane-4: #df7180; --c-lane-5: #5fb3d9;
   --c-lane-6: #c77dd4; --c-lane-7: #d9c15f; --c-lane-8: #5fd9c0; --c-lane-9: #d98f5f; --c-lane-10: #8fd95f;
   --c-lane-11: #b58fe8; --c-lane-12: #e85f8f;
+  /* The marks of pinned sessions and of folders (pin-colors.css). They differ in lightness too, for
+     who does not see red or green: test/pin-colors.test.js. */
+  --c-pin-red: #cf687b; --c-pin-orange: #e38f31; --c-pin-yellow: #d1be5a; --c-pin-green: #7db26d;
+  --c-pin-blue: #6598ee; --c-pin-purple: #a482c2; --c-pin-brown: #9a7449; --c-pin-gray: #989faa;
   /* The editor and code blocks. */
   --c-code-active: #53576c22; --c-code-added: #88ff88; --c-code-bar: #000000; --c-code-comment: #9aa7d0;
   --c-code-constant: #bd93f9; --c-code-edge: #191a21; --c-code-find: #515c6a; --c-code-find-now: #eaa549;
@@ -206,13 +210,13 @@
     --c-quiet-77d: #4d4c57; --c-quiet-78: #4c4c58; --c-quiet-78b: #4d4d4d; --c-quiet-78c: #4c4c58;
     --c-quiet-78d: #494d56; --c-quiet-78e: #4c4c58; --c-quiet-79: #4c4b56; --c-quiet-79b: #4c4b56;
     --c-quiet-79c: #4c4c4d; --c-quiet-79d: #4c4b58; --c-quiet-79e: #4c4b58;
-    --c-text-faint-45: #62626f; --c-text-faint-50: #5c5c69;
+    --c-text-faint-50: #5c5c69;
     --c-on-bright-17: #0e0e14; --c-on-bright-19: #14141a; --c-on-bright-19b: #1d1206;
     --c-on-solid: #ffffff;
     --c-find-text-18: #111118; --c-find-text-100: #1b1c26;
     --c-hue-light: 22%;
     /* Accent: links, what is chosen, the ring of the keyboard. */
-    --c-accent-62: #4d3aec; --c-accent-62b: #257de0; --c-accent-63: #046095; --c-accent-64: #4f50b0;
+    --c-accent-62: #4d3aec; --c-accent-62b: #257de0;
     --c-accent-67: #6a4ce2; --c-accent-68: #4553a2; --c-accent-68b: #5035f2; --c-accent-71: #4e40e0;
     --c-accent-71b: #565d68; --c-accent-72: #4f51af; --c-accent-73: #4b5478; --c-accent-74: #4d50b5;
     --c-accent-74b: #3b55b0; --c-accent-74c: #424ad0; --c-accent-75: #4f51ad; --c-accent-76: #005ea0;
@@ -225,7 +229,7 @@
     --c-accent-tint4: 96 100 213; --c-accent-tint5: 3 122 191; --c-accent-tint6: 96 100 215;
     --c-accent-tint7: 6 123 188; --c-accent-tint9: 11 121 194; --c-accent-tint10: 100 99 212;
     --c-accent-tint11: 96 100 213; --c-accent-tint12: 5 122 191;
-    --c-accent-fill-52: #2296e3; --c-accent-fill-58: #1f96e3; --c-accent-fill-60: #7c85f5;
+    --c-accent-fill-60: #7c85f5;
     --c-accent-fill-65: #7e86ef; --c-accent-fill-68: #7c84fb; --c-accent-fill-76: #3694e6;
     --c-accent-fill-82: #2396e3;
     --c-primary: #3b5bdb;
@@ -293,6 +297,8 @@
     --c-lane-1: #39a355; --c-lane-2: #7e86ec; --c-lane-3: #c4820d; --c-lane-4: #e2697b; --c-lane-5: #0b9bca;
     --c-lane-6: #bf73cc; --c-lane-7: #a98e01; --c-lane-8: #15a18b; --c-lane-9: #d9752a; --c-lane-10: #5aa120;
     --c-lane-11: #a77be0; --c-lane-12: #e96090;
+    --c-pin-red: #bf4f54; --c-pin-orange: #a1540a; --c-pin-yellow: #947c02; --c-pin-green: #247e4c;
+    --c-pin-blue: #4272b0; --c-pin-purple: #724cbf; --c-pin-brown: #745034; --c-pin-gray: #6c6e7b;
     /* The editor and code blocks. */
     --c-code-active: #53576c14; --c-code-added: #2e9e4f; --c-code-bar: #c9c9d6; --c-code-comment: #4c5573;
     --c-code-constant: #6438b5; --c-code-edge: #c9c9d6; --c-code-find: #c3cfe6; --c-code-find-now: #eaa549;
