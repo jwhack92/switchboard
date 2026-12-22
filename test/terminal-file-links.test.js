@@ -290,7 +290,7 @@ test('folders that could not all be looked up make a match uncertain, except an 
 });
 
 test('only a relative reference, or a link, needs the session folders', () => {
-  assert.equal(needsFolders(['C:\\w\\a.js:3', '~/x.md'], undefined, win32), false);
+  assert.equal(needsFolders(['C:\\w\\a.js:3', '~/x.md'], undefined, { ...win32, home: 'C:\\Users\\x' }), false);
   assert.equal(needsFolders(['C:\\w\\a.js', 'a.js'], {}, win32), true);
   assert.equal(needsFolders(['/docs/x.md'], { mode: 'link' }, posix), true, 'a link means the repository root');
   assert.equal(needsFolders('x.js', {}, posix), false, 'not a list');
