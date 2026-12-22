@@ -46,3 +46,11 @@
 .ws-todos { padding-inline: 0; }
 .ws-phase.next { border-color: transparent; background: rgb(var(--c-accent-tint2) / 0.07); }
 .ws-phase.next .ws-phase-meta { color: var(--c-accent-82); }
+
+/* ---- Git: from the same edge as the other tabs ---- */
+.git-tab-shell { margin-inline: 0; }
+.git-tab-top { flex-direction: column; gap: 0; }
+.git-workspace-subnav { padding-bottom: 0; border-bottom: 0; }
+/* 40 worktrees with six buttons each: the buttons are words until the pointer is on them. */
+.wt-actions { margin-left: -9px; }
+.wt-actions .wt-btn:not(:hover) { border-color: transparent; background: none; }
