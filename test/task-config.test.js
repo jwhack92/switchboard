@@ -662,3 +662,9 @@ test('one task that is not complete does not take the others of the file away', 
   assert.match(tasks[2].error, /"label"/, 'it says what to add');
   assert.deepEqual(tasks[4].args, ['run', 'build']);
 });
+
+test('a description with a variable that has no value here does not stop the task', () => {
+  const [task] = load({ tasks: [{ label: 'x', type: 'shell', command: 'lint', detail: 'Lints ${file} and more' }] });
+  assert.equal(task.supported, true);
+  assert.equal(task.detail, 'Lints ${file} and more');
+});

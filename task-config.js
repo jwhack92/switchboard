@@ -391,6 +391,12 @@ function taskLabel(task) {
   return typeof label === 'string' ? label : null;
 }
 
+/** Only a caption: a variable without a value here is no reason not to run the task. */
+function expandDetail(detail, context) {
+  if (typeof detail !== 'string') return '';
+  try { return expandString(detail, context); } catch { return detail; }
+}
+
 function normalizeTask(rawTask, root, context, key) {
   const platform = key || platformKey();
   const existsSync = context.existsSync || fs.existsSync;
@@ -438,7 +444,7 @@ function normalizeTask(rawTask, root, context, key) {
   const normalized = {
     label,
     type: compound ? 'compound' : type,
-    detail: typeof task.detail === 'string' ? expandString(task.detail, variableContext) : '',
+    detail: expandDetail(task.detail, variableContext),
     dependsOn,
     dependsOrder: task.dependsOrder === 'sequence' ? 'sequence' : 'parallel',
     isBackground: task.isBackground === true,
