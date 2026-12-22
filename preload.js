@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('api', {
   stopSession: (id, options) => ipcRenderer.invoke('stop-session', id, options),
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
+  reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),

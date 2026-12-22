@@ -6,6 +6,7 @@
 
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
+const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 
 async function refreshSessionSignals() {
   if (!window.api || typeof window.api.getSessionSignals !== 'function') return;
@@ -14,6 +15,7 @@ async function refreshSessionSignals() {
   if (!snapshot || typeof snapshot !== 'object') return;
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
+  checkOwnedScreens();
   redrawIfStateChanged();
 }
 
@@ -72,6 +74,32 @@ function isSessionInFront(sessionId) {
     focused: document.hasFocus(),
     visible: document.visibilityState === 'visible',
   });
+}
+
+/**
+ * Some prompts send no notification, and Esc makes no busy edge, so the window
+ * that owns a terminal reads it while the title is idle. A state is sent when it
+ * changes, and again while main's needs-you disagrees with it.
+ */
+function checkOwnedScreens() {
+  const open = window._openSessions;
+  const reader = window.PromptScreen;
+  if (!open || !reader || typeof handoffScreenRead !== 'function') return;
+  if (!window.api || typeof window.api.reportPromptScreen !== 'function') return;
+  for (const id of [...reportedScreens.keys()]) if (!open.has(id)) reportedScreens.delete(id);
+  for (const [id, view] of open) {
+    const signals = sessionSignals.get(id);
+    if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
+    let state;
+    try { state = reader.promptScreen(handoffScreenRead(id)).state; } catch { continue; }
+    if (state === 'unknown') continue;
+    const disagrees = signals.needsYou ? state !== 'question' : state === 'question';
+    if (!disagrees && reportedScreens.get(id) === state) continue;
+    reportedScreens.set(id, state);
+    try {
+      Promise.resolve(window.api.reportPromptScreen(id, state)).catch(() => reportedScreens.delete(id));
+    } catch { reportedScreens.delete(id); }
+  }
 }
 
 if (window.api) {

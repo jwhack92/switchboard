@@ -373,3 +373,53 @@ test('main.js gives the signals a turn-marker reader built from claudeCtxDir and
   assert.equal(src.split('readTurnMarkerFile(').length - 1, 1);                       // one call, the one above
   assert.ok(src.indexOf("ipcMain.handle('read-ctx-state'") > 0);                      // the handler is still there
 });
+
+// --- The screen-read fallback ---
+
+test('noteScreen: a question sets needs you, an empty or a draft box clears it, unknown changes nothing', () => {
+  const h = rig();
+  h.s.noteScreen('a', 'question');
+  assert.equal(h.s.entry('a').needsYou, true);
+  assert.equal(h.changes.length, 1);
+  h.s.noteScreen('a', 'question');
+  h.s.noteScreen('a', 'unknown');
+  h.s.noteScreen('a', undefined);
+  assert.equal(h.s.entry('a').needsYou, true);
+  assert.equal(h.changes.length, 1, 'only a change is reported');
+  h.s.noteScreen('a', 'empty');
+  assert.equal(h.s.entry('a').needsYou, false);
+  h.s.noteNeedsYou(h.rec, 'a');
+  h.s.noteScreen('a', 'draft');
+  assert.equal(h.s.entry('a').needsYou, false);
+});
+
+test('noteScreen: a busy, ended, plain or unknown session is ignored', () => {
+  const h = rig();
+  h.s.noteBusy(h.rec, 'a', true);
+  h.s.noteScreen('a', 'question');
+  assert.equal(h.s.entry('a').needsYou, false);
+  h.map.set('t', { isPlainTerminal: true });
+  h.map.set('x', { exited: true });
+  h.s.noteScreen('t', 'question');
+  h.s.noteScreen('x', 'question');
+  h.s.noteScreen('nobody', 'question');
+  assert.equal(h.s.entry('t').needsYou, false);
+  assert.equal(h.s.entry('x').needsYou, false);
+  assert.equal(h.s.entry('nobody'), null);
+});
+
+test('answered No: the screen goes back to empty with no busy edge, and needs you clears', () => {
+  const h = rig();
+  h.s.noteBusy(h.rec, 'a', true);
+  h.s.noteNeedsYou(h.rec, 'a');
+  h.s.noteBusy(h.rec, 'a', false);
+  h.s.noteScreen('a', 'empty');
+  assert.equal(h.s.entry('a').needsYou, false);
+});
+
+test('main.js answers report-prompt-screen only for the window that owns the session', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const handler = main.slice(main.indexOf("ipcMain.handle('report-prompt-screen'"), main.indexOf('// --- IPC: get-active-sessions ---'));
+  assert.match(handler, /registry\.ownerId\(sessionId\) != null && !registry\.isOwner\(sessionId, registry\.windowIdOf\(event\)\)/);
+  assert.match(handler, /sessionSignals\.noteScreen\(sessionId, state\)/);
+});

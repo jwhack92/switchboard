@@ -206,8 +206,20 @@ function createSessionSignals({
     changed(sessionId);
   }
 
-  // The screen-read fallback fills this in.
-  function noteScreen(_sessionId, _state) {}
+  /**
+   * What the owner window read off an idle session's screen. Only a positive
+   * answer counts: 'unknown' leaves needs-you as it was.
+   */
+  function noteScreen(sessionId, state) {
+    const session = activeSessions.get(sessionId);
+    if (!session || !readable(session)) return;
+    const sig = sigOf(session);
+    if (sig.busy || !['question', 'empty', 'draft'].includes(state)) return;
+    const needsYou = state === 'question';
+    if (sig.needsYou === needsYou) return;
+    sig.needsYou = needsYou;
+    changed(sessionId);
+  }
 
   /** An Enter is only a reason to read the marker soon, never a state of its own. */
   function noteInput(session, _sessionId, data) {

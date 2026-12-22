@@ -2066,6 +2066,12 @@ ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManage
 // --- IPC: session signals ---
 ipcMain.handle('get-session-signals', () => sessionSignals.snapshot());
 ipcMain.handle('dismiss-session-exit', (_event, sessionId) => ({ ok: sessionSignals.dismissExit(sessionId) }));
+// Only the owner's terminal is live: a window that let a session go may still hold an old screen.
+ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
+  if (registry.ownerId(sessionId) != null && !registry.isOwner(sessionId, registry.windowIdOf(event))) return { ok: false };
+  sessionSignals.noteScreen(sessionId, state);
+  return { ok: true };
+});
 
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for

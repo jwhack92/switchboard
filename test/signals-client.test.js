@@ -215,3 +215,76 @@ test('the 3 s check fetches the signals before it schedules the next one (source
   assert.match(read('public', 'app.js'),
     /try \{ if \(typeof refreshSessionSignals === 'function'\) await refreshSessionSignals\(\); \} catch \{\}\r?\n\s*scheduleActiveSessionsPoll\(\);/);
 });
+
+// --- The screen-read fallback ---
+
+/** A page whose terminals show `screens[id]`, a promptScreen state (or an Error to throw). */
+function bootScreens(screens, open = Object.keys(screens)) {
+  const h = boot();
+  const reports = [];
+  const reads = [];
+  h.ctx.window._openSessions = new Map(open.map((id) => [id, { closed: false }]));
+  h.ctx.window.PromptScreen = { promptScreen: (read) => ({ state: read }) };
+  h.ctx.handoffScreenRead = (id) => {
+    reads.push(id);
+    if (screens[id] instanceof Error) throw screens[id];
+    return screens[id];
+  };
+  h.api.reportPromptScreen = async (id, state) => { reports.push([id, state]); return { ok: true }; };
+  return { ...h, reports, reads };
+}
+
+test('the owner reads only its own idle live Claude sessions, and reports a change once', async () => {
+  const screens = { a: 'question', b: 'question', term: 'question', ended: 'question' };
+  const h = bootScreens(screens);
+  h.api.snapshot = {
+    a: sig({ live: true, busy: true }),
+    b: sig({ live: true }),
+    term: sig({ live: true, isTerminal: true }),
+    ended: sig({ live: false, faultId: 'f1' }),
+    elsewhere: sig({ live: true }),
+  };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reads, ['b']);
+  assert.deepEqual(h.reports, [['b', 'question']]);
+  h.api.snapshot = { ...h.api.snapshot, b: sig({ live: true, needsYou: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports, [['b', 'question']], 'main agrees and the screen is the same');
+  screens.b = 'empty';
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports.at(-1), ['b', 'empty']);
+});
+
+test('a needs-you raised while the box has long been empty is still answered from the screen', async () => {
+  const h = bootScreens({ b: 'empty' });
+  h.api.snapshot = { b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports, [['b', 'empty']]);
+  h.api.snapshot = { b: sig({ live: true, needsYou: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports, [['b', 'empty'], ['b', 'empty']]);
+});
+
+test('a reader that throws, a screen that cannot be read and a closed terminal report nothing', async () => {
+  const h = bootScreens({ a: new Error('no buffer'), b: 'question' });
+  h.ctx.window._openSessions.get('b').closed = true;
+  h.api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports, []);
+});
+
+test('with the real prompt-screen reader, an AskUserQuestion screen is reported as a question and the input box as empty', async () => {
+  const rule = '─'.repeat(40);
+  const question = { rows: ['Which one?', '', '❯ 1. First', '  2. Second', '', 'Enter to select · Esc to cancel'], cursorY: 5 };
+  const emptyBox = { rows: ['done', '', rule, '❯ ', rule, ''], cursorY: 3 };
+  const screens = { a: question };
+  const h = bootScreens(screens);
+  h.ctx.window.PromptScreen = require('../public/prompt-screen.js');
+  h.api.snapshot = { a: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  screens.a = emptyBox;
+  h.api.snapshot = { a: sig({ live: true, needsYou: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports, [['a', 'question'], ['a', 'empty']]);
+});
