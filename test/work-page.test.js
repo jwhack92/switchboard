@@ -504,6 +504,23 @@ test('the page asks at once, then at most every five seconds, never while it is 
   assert.deepEqual([asked.length, Object.keys(heard)], [2, []]);
 });
 
+test('hidden while it reads: the repositories that are left are asked when it is seen again', async (t) => {
+  const { asked, heard, waiting, document, settle, view, body } = pageOf(t, ['/w/one', '/w/two', '/w/three', '/w/four']);
+  view.mount(body);
+  await settle();
+  document.hidden = true;
+  heard.visibilitychange();
+  for (const [, resolve] of waiting) resolve(ANSWER);
+  await settle();
+  assert.deepEqual([asked.length, waiting.length], [1, 2]);
+  document.hidden = false;
+  heard.visibilitychange();
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual([asked.length, waiting.length], [2, 4]);
+  view.destroy();
+});
+
 // --- Words ---
 
 const FACTS = { transcript: true, folder: '/w/app', spans: [], repos: ['/w/app'], outside: { count: 0, paths: [] }, shares: 0, more: 0, pulls: [], tasks: { total: 0, open: [] }, agents: { total: 0, failed: 0 }, said: '' };

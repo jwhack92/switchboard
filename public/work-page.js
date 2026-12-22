@@ -69,7 +69,7 @@ function createSessionWorkView(sessionId) {
     draw();
     const waiting = facts.repos.map((repo, i) => [repo, i]);
     await Promise.all(Array.from({ length: WORK_AT_ONCE }, async () => {
-      for (let next = waiting.shift(); next && !isOld(); next = waiting.shift()) {
+      for (let next = waiting.shift(); next && !isOld() && !document.hidden; next = waiting.shift()) {
         const [repo, i] = next;
         const answer = await window.api.sessionWorkRepository(id, repo).catch((err) => ({ error: err.message }));
         if (isOld()) return;
