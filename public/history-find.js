@@ -189,6 +189,7 @@ const historyFind = (() => {
     matches = { starts: [], ends: [] };
     now = -1;
     picked = null;
+    count.textContent = '';
     CSS.highlights.delete('history-find');
     CSS.highlights.delete('history-find-now');
   }
@@ -197,6 +198,7 @@ const historyFind = (() => {
     clearTimeout(typing);
     typing = null;
     if (historyPage && historyPage.loading) {
+      if (!input.value.trim()) { count.textContent = ''; return; }
       // A number that is not the whole number would mislead. It takes a second or so.
       const page = historyPage;
       count.textContent = 'Loading\u2026';

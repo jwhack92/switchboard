@@ -2470,6 +2470,8 @@ body { display: flex; flex-direction: column; }
 }
 .jsonl-text h1:first-child, .jsonl-text h2:first-child, .jsonl-text h3:first-child { margin-top: 0; }
 .jsonl-text table { border-collapse: collapse; width: 100%; margin: 0.5em 0; font-size: 12px; }
+.jsonl-table { overflow-x: auto; }
+.jsonl-text img { max-width: 100%; }
 .jsonl-text th, .jsonl-text td { border: 1px solid rgba(255,255,255,0.08); padding: 4px 8px; text-align: left; }
 .jsonl-text th { background: rgba(255,255,255,0.04); color: #cdcde1; font-weight: 600; }
 .jsonl-text td { color: #c8c8d6; }

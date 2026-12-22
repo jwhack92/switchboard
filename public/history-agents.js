@@ -63,7 +63,9 @@ const historyAgents = (() => {
   function giveUp() {
     opening++;
     for (const page of [historyPage, ...left.map((to) => to.page)]) if (page) page.stop();
+    historyPage = null; // it holds the whole transcript
     left = [];
+    scrolled.clear();
     showBack();
   }
 
@@ -73,6 +75,13 @@ const historyAgents = (() => {
     giveUp();
     historyFind.reset();
   }).observe(document.getElementById('jsonl-viewer'), { attributes: true, attributeFilter: ['style'] });
+
+  // The boxes with a scrollbar of their own that were scrolled. Kept here:
+  // asking every box where it stands lays the whole history out, for seconds.
+  const scrolled = new Set();
+  document.getElementById('jsonl-viewer-body').addEventListener('scroll', (e) => {
+    if (e.target !== e.currentTarget) scrolled.add(e.target);
+  }, { capture: true, passive: true });
 
   function showBack() {
     const to = left[left.length - 1];
@@ -107,8 +116,9 @@ const historyAgents = (() => {
     historyFind.reset();
     // The page is kept as it is, for Back: writing a long one again takes seconds.
     const page = historyPage, place = historyPlace();
-    // Boxes with a scrollbar of their own lose their place when they are taken out.
-    const boxes = [...jsonlViewerBody.querySelectorAll('pre')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollTop, el.scrollLeft]);
+    // They lose their place when they are taken out. Back adds them again.
+    const boxes = [...scrolled].filter((el) => el.isConnected).map((el) => [el, el.scrollTop, el.scrollLeft]);
+    scrolled.clear();
     left.push({ page, boxes, place, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
