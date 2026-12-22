@@ -313,7 +313,8 @@ function renderProjects(projects, resort) {
   projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
 
   // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
-  const anyFilterActive = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly].includes(true) || searchMatchIds !== null;
+  const filters = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly];
+  const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
@@ -462,7 +463,7 @@ function renderProjects(projects, resort) {
     const group = processProjectSessions(project, resort);
     if (group) drawn.set(project, group);
   }
-  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive }) || []);
+  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive || filters.includes('not') }) || []);
   const worktreesOf = nestWorktrees([...drawn.keys()]);
   const nested = new Set([...worktreesOf.values()].flat());
   const groups = [];
