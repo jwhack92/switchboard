@@ -7,6 +7,7 @@
 //
 // --all: afterwards the second set (more.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
+// --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -41,6 +42,7 @@ const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
 const day = require('./day');
+const keepRunning = require('./keep-running');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook } = require('./looks');
@@ -729,7 +731,7 @@ async function main() {
   const flag = process.argv.indexOf('--out');
   const out = path.resolve(flag > 0 && process.argv[flag + 1] ? process.argv[flag + 1] : path.join(os.tmpdir(), 'smoke-output'));
   fs.mkdirSync(out, { recursive: true });
-  for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
+  for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|(app|keep)\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
   const from = Date.now();
   const results = [];
@@ -739,10 +741,12 @@ async function main() {
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.firstStart, out, results);
+    await runSet(keepRunning, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;

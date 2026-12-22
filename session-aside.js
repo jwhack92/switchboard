@@ -23,7 +23,7 @@ function readSaved(saved) {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return list;
   for (const [id, one] of Object.entries(saved)) {
     if (!one || typeof one !== 'object' || !(one.untilMs === null || isTime(one.untilMs)) || !isTime(one.atMs)) continue;
-    list.set(id, { untilMs: one.untilMs, sooner: one.sooner !== false, atMs: one.atMs, error: '' });
+    list.set(id, { untilMs: one.untilMs, sooner: one.sooner !== false, atMs: one.atMs, error: '', isTerminal: one.isTerminal === true });
   }
   return list;
 }
@@ -33,15 +33,16 @@ function readSaved(saved) {
  * findSession(id)        { id, session } under the id it has now; session is null when it does not run
  * errorOf(id)            the error it shows now, or ''
  * changed(id)            its signals are to be sent to the windows again
+ * outlives(id)           a plain terminal that goes on without the app (kept-sessions.js)
  */
-function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, now = Date.now }) {
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, outlives = () => false, now = Date.now }) {
   const list = readSaved(load());
-  let returned = []; // came back while the app was closed: for the first window that asks
+  let returned = []; // came back while the app was closed: for the window that shows it, else the first that asks
 
   function write() {
-    // A plain terminal ends with the app, and with it what was said of it.
-    save(Object.fromEntries([...list].filter(([, one]) => !one.isTerminal)
-      .map(([id, { untilMs, sooner, atMs }]) => [id, { untilMs, sooner, atMs }])));
+    // Most plain terminals end with the app, and with them what was said of them.
+    save(Object.fromEntries([...list].filter(([id, one]) => !one.isTerminal || outlives(id))
+      .map(([id, { untilMs, sooner, atMs, isTerminal }]) => [id, { untilMs, sooner, atMs, ...(isTerminal && { isTerminal }) }])));
   }
 
   /** For callers that a failed write must not stop: a terminal's output, the tick. */
@@ -109,10 +110,17 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   ipcMain.handle('set-session-aside', (_event, id, wish) => set(id, wish || undefined));
   ipcMain.handle('take-session-back', (_event, id) => takeBack(id));
-  ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
+  ipcMain.handle('returned-sessions', (event) => {
+    const windowId = registry.windowIdOf(event);
+    const mine = returned.filter((id) => (registry.ownerId(id) ?? windowId) === windowId);
+    returned = returned.filter((id) => !mine.includes(id));
+    return mine;
+  });
 
   return {
     takeBack,
+    /** These ended a turn while the app was closed, and nobody has seen it. */
+    noteReturned(ids) { ids.forEach(tellReturned); },
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {
       const one = list.get(id);

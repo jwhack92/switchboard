@@ -399,6 +399,7 @@ let sessionWork = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let sessionAside = null; // too
+let keptReturn = null;   // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -430,6 +431,7 @@ sessionAside = require('./session-aside').createSessionAside({
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
   changed: (id) => sessionSignals.changed(id),
+  outlives: (id) => keptSessions.goesOn(activeSessions.get(id)),
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
@@ -506,7 +508,7 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); keptSessions.touchAll(); taskbar.update(sessionSignals.snapshot()); },
+  onTick: () => { sessionSignals.refreshTurns(); if (!keptReturn?.isBusy()) sessionAside.look(); keptSessions.touchAll(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
@@ -593,6 +595,7 @@ const sessionRestore = createRestoreController({
       isPlainTerminal: session.isPlainTerminal,
       exited: session.exited,
       stopRequested: session.stopRequested,
+      isKept: keptSessions.isKept(session),
     })),
   }),
   setTimeout, clearTimeout,
@@ -2424,6 +2427,8 @@ ipcMain.handle('get-active-terminals', () => {
       terminals.push({
         sessionId,
         projectPath: session.projectPath,
+        projectId: session.projectId,
+        trackId: session.trackId,
         ownerWindowId: registry.ownerId(sessionId),
       });
     }
@@ -2743,6 +2748,10 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
   const windowId = win.id;
+
+  // It may have gone on without the app and be on its way back (kept-return.js). Started now it would run twice.
+  const isReturning = keptReturn.waitFor(sessionId);
+  if (isReturning) await isReturning;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -3193,6 +3202,20 @@ function reopenLastRun(firstWindowId) {
   }
 }
 
+/**
+ * The windows of the sessions that went on without the app (kept-return.js). They are
+ * made without a question and whatever the setting says, for nothing is started.
+ */
+function showKept({ windows }, firstWindowId) {
+  if (!windows.some((w) => w.kept.length)) return;
+  windows.forEach(({ kept, bounds }, index) => {
+    if (index && !kept.length) return;
+    const { id } = index ? createWindow(savedPlace(bounds)) : { id: firstWindowId };
+    sessionRestore.assign(index, id);
+    keptReturn.show(id, kept);
+  });
+}
+
 // The window that was closed last, with its sessions that still run and that no window shows.
 ipcMain.handle('reopen-closed-window', () => {
   const ok = windowReturn.reopen((bounds) => createWindow(savedPlace(bounds)));
@@ -3207,7 +3230,10 @@ ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windo
 // Only the window that is asked can answer: status() is null for every other sender.
 ipcMain.handle('restore-accept', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (sessionRestore.status(windowId)) reopenLastRun(windowId);
+  if (!sessionRestore.status(windowId)) return;
+  reopenLastRun(windowId);
+  // One that is open already, for sessions that never stopped, has some to reopen too.
+  registry.broadcast('windows-changed', registry.describeWindows());
 });
 
 ipcMain.handle('restore-dismiss', (event) => {
@@ -3223,17 +3249,20 @@ ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdO
 
 // What a page that replaces a crashed one attaches to: the sessions this window
 // still shows. The page after a reload gets them too, and that of a closed window
-// that was opened again (window-return.js). Null for every other page.
+// that was opened again (window-return.js), and at a start those that went on without
+// the app, with what has ended meanwhile (kept-return.js). Null for every other page.
 ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
   const reopened = windowReturn.take(windowId);
-  if (!crashedWindows.delete(windowId) && !reopened) return null;
+  const kept = keptReturn.take(windowId);
+  if (!crashedWindows.delete(windowId) && !reopened && !kept) return null;
   const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
-    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
+    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true,
+      ...(kept && { cols: session.pty.cols, rows: session.pty.rows }) }]; // its text has lines of that width
   });
-  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId), ...(kept?.ended.length && { ended: kept.ended }) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
@@ -3434,6 +3463,21 @@ sessionTransitions.init({
 });
 log.info(`[clear-detect] notes dir=${claudeCtxDir()}`);
 const { detectSessionTransitions } = sessionTransitions;
+
+// The sessions that went on while the app was closed.
+keptReturn = require('./kept-return').createKeptReturn({
+  kept: keptSessions, sessions: activeSessions, makeRecord: terminalRecord, listenTo,
+  handover: sessionHandover, signals: sessionSignals, cliStatus, runs: scheduleRuns, registry, log,
+  projectsDir: PROJECTS_DIR, home: os.homedir(), maxBuffer: MAX_BUFFER_SIZE,
+  onRead({ finished }) {
+    sessionAside.noteReturned(finished);
+    for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
+    for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
+    sessionWork.recheck();
+    keptSessions.touchAll();
+    if (registry.windowCount()) notifyRendererProjectsChanged();
+  },
+});
 
 // --- fs.watch on projects directory ---
 const { watchProjects } = require('./projects-watcher');
@@ -3717,6 +3761,7 @@ if (!gotSingleInstanceLock) {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
     if (quitWait.startAgain()) return;
+    if (keptReturn.isBusy() && !registry.windowCount()) return; // the first window is on its way
     const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -3726,7 +3771,7 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
@@ -3748,10 +3793,17 @@ if (!gotSingleInstanceLock) {
     if (!app.isPackaged) require('./page-bundles').buildStaleBundles({ root: __dirname, log });
     buildMenu();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
+    // Everything that asks for the running sessions has to find those that went on without the app.
+    const returns = keptReturn.start();
+    if (returns) {
+      await returns;
+      if (sessionRestore.isFrozen()) return; // the app ends again
+    }
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
-    const { plan: lastRun } = sessionRestore.startup(restoreMode);
+    const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids() });
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });

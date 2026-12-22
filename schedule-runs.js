@@ -78,6 +78,7 @@ function createScheduleRuns({
   let watchedUntil = null; // the times up to here were looked at
   let hasLooked = false;   // since the app started
   let over = false;        // the app ends
+  const resumed = new Set(); // runs whose session went on without the app
   const lastStart = new Map(); // schedule id -> the run that was begun last
   const claimed = new Set();   // runs whose program is being made
   const waitsForWindow = new Map(); // run id -> the timer that gives it up
@@ -336,11 +337,22 @@ function createScheduleRuns({
     noteWatched();
   }
 
+  /** The session of this run went on while the app was closed. run: what was on its record. */
+  function resume(session, { id, scheduleId, state, seen, isNew }) {
+    if (!db.getScheduleRun(id)) return;
+    resumed.add(id);
+    session._scheduleRun = { id, scheduleId, state, seen, isNew: !!isNew, look: 0, timer: null };
+    // It was closed if the session came back late, after startup().
+    if (db.getScheduleRun(id).state !== state) change(id, { state, reason: null, endedAt: null });
+    if (seen === 'waiting') waits(session, session._scheduleRun);
+  }
+
   /** What the last run of the app left open. Before the first window can start a session. */
   function startup() {
     db.removeOrphanScheduleRuns();
     watchedUntil = db.schedulesWatchedUntil();
     for (const run of db.unendedScheduleRuns()) {
+      if (resumed.has(run.id)) continue;
       if (run.state === 'starting') { notStarted(run.id, REASONS.closed); continue; }
       db.putScheduleRun({ ...run, state: 'stopped', reason: REASONS.closed });
       // It may have finished, and the app ended before it saw that.
@@ -379,7 +391,7 @@ function createScheduleRuns({
     return lists;
   }
 
-  return { begin, claim, isStarting, notStarted, started, skipped, heldBack, changed, typed, ended, looked, startup, quitting, list };
+  return { begin, claim, isStarting, notStarted, started, skipped, heldBack, changed, typed, ended, looked, resume, startup, quitting, list };
 }
 
 module.exports = { createScheduleRuns, missedBetween, REASONS, REMIND_MS };

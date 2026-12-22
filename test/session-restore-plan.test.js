@@ -74,7 +74,7 @@ test('planRestore drops sessions whose transcript does not exist', () => {
     saved([{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('gone')] }], [entry('u')]),
     { transcriptExists: (folder, id) => { asked.push([folder, id]); return id !== 'gone'; } },
   );
-  assert.deepEqual(plan, { windows: [{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('u')] }], total: 2 });
+  assert.deepEqual(plan, { windows: [{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('u')], kept: [] }], total: 2 });
   assert.deepEqual(asked, [['-work-a', 'a'], ['-work-gone', 'gone'], ['-work-u', 'u']]);
 });
 
@@ -89,7 +89,7 @@ test('planRestore puts unowned sessions into the first window and drops windows 
   assert.equal(plan.total, 2);
   // Every window was closed first (possible on a Mac): the sessions still come back.
   assert.deepEqual(planRestore(saved([], [entry('u')]), ALL),
-    { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('u')] }], total: 1 });
+    { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('u')], kept: [] }], total: 1 });
 });
 
 test('planRestore keeps an id only once across windows', () => {
@@ -118,7 +118,7 @@ test('planRestore passes over damaged parts of a snapshot and keeps the rest', (
       { bounds: BOUNDS, sessions: 'none' },
     ],
   }, ALL);
-  assert.deepEqual(plan, { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('a')] }], total: 1 });
+  assert.deepEqual(plan, { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('a')], kept: [] }], total: 1 });
 });
 
 test('planRestore clears activeSessionId when that session was dropped', () => {
@@ -127,4 +127,38 @@ test('planRestore clears activeSessionId when that session was dropped', () => {
     { transcriptExists: (_folder, id) => id !== 'gone' },
   );
   assert.equal(plan.windows[0].activeSessionId, null);
+});
+
+test('buildSnapshot: a session that goes on without the app is recorded in its window, plain terminals too', () => {
+  const kept = { isKept: true };
+  const snapshot = build({
+    windows: [win(1), win(2)],
+    sessions: [live('a', 1, kept), live('term', 2, { ...kept, isPlainTerminal: true }), live('b', 2), live('ended', 1, { ...kept, exited: true }), live('u', null, kept)],
+  });
+  assert.deepEqual(snapshot.windows.map((w) => [w.kept, ids(w.sessions)]), [[['a'], ['a']], [['term'], ['b']]]);
+  assert.deepEqual([snapshot.keptUnowned, ids(snapshot.unowned)], [['u'], ['u']]);
+});
+
+test('planRestore: what went on is shown in its window and not offered again, whether or not the others are reopened', () => {
+  const snapshot = {
+    ...saved([
+      { bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('b')], kept: ['a'] },
+      { bounds: OTHER, activeSessionId: 'term', sessions: [], kept: ['term', 'gone'] },
+    ], [entry('u')]),
+    keptUnowned: ['u'],
+  };
+  const running = ['a', 'term', 'u', 'new'];
+  const plan = planRestore(snapshot, { ...ALL, running });
+  assert.deepEqual(plan.windows.map((w) => [w.activeSessionId, w.kept, ids(w.sessions)]), [['a', ['a', 'new'], ['b']], ['term', ['term'], []]]);
+  assert.equal(plan.total, 1);
+  const only = planRestore(snapshot, { ...ALL, running, reopens: false });
+  assert.deepEqual(only.windows.map((w) => [w.kept, ids(w.sessions)]), [[['a', 'new'], []], [['term'], []]]);
+  assert.equal(only.total, 0);
+  // After a restart of the computer nothing went on: then they are offered as ever.
+  assert.deepEqual(planRestore(snapshot, ALL).windows.map((w) => [w.kept, ids(w.sessions)]), [[[], ['a', 'b', 'u']]]);
+});
+
+test('planRestore: with a record that says nothing of them they all go into the first window', () => {
+  assert.deepEqual(planRestore(null, { ...ALL, running: ['a', 'b'] }),
+    { windows: [{ bounds: null, activeSessionId: null, sessions: [], kept: ['a', 'b'] }], total: 0 });
 });

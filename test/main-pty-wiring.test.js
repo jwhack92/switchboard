@@ -231,6 +231,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
       isOn: () => false, makeClient() { throw new Error('nothing is started or looked for with the setting off'); },
       onStarted: (...args) => shared.ptyLaunches.onStarted(...args), sessions: () => activeSessions, idOf: () => null, log,
     }),
+    keptReturn: { waitFor: () => null }, // test/kept-return.test.js
     quitQuestion: { endsAll: () => false },
     sessionPaste: require('../session-paste'),
     consoleLimitReason: require('../console-limit').consoleLimitReason,
@@ -3425,7 +3426,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   const NOTE = { v: 1, session_id: ID };
   // Two cuts joined: the id pattern main.js already has, then the detector's wiring.
   const text = cut('main.js', 'const CTX_ID_RE = ', '// → { value, code }: code')
-    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// --- fs.watch on projects directory ---');
+    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// The sessions that went on while the app was closed.');
   const run = (env) => {
     let given = null;
     const reads = [];

@@ -33,7 +33,7 @@ function noteOf(id, session, { at = 0, now = Date.now() } = {}) {
     ...(session._asked?.size && { asked: [...session._asked] }),
     ...(session._scheduleRun && { run: pick(session._scheduleRun, RUN) }),
     ...(session.mcpServer && { mcp: pick(session.mcpServer, ['port', 'authToken']) }),
-    ...(session._cli?.pid && { cliPid: session._cli.pid }),
+    ...((session._cli?.pid || session.cliPid) && { cliPid: session._cli?.pid || session.cliPid }),
     ...(session.knownJsonlFiles && { known: session.knownJsonlFiles.size }),
   };
 }
@@ -48,7 +48,7 @@ function recordOf(note) {
   if (!note || note.v !== VERSION || !isText(note.id) || !isText(note.projectPath)) return null;
   const { sig, asked, away, priorIds } = note;
   return {
-    ...pick(note, PLAIN),
+    ...pick(note, [...PLAIN, 'cliPid']),
     isPlainTerminal: !!note.isPlainTerminal,
     priorIds: Array.isArray(priorIds) ? priorIds.filter(isText) : undefined,
     ...(sig && { sig: { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, enterTimer: null, ...pick(sig, SIGNALS) } }),

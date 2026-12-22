@@ -393,3 +393,22 @@ test('the end of a transcript', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a run whose session went on without the app goes on; the others were closed with it', async () => {
+  const h = boot();
+  h.start('daily', 's1');
+  await h.signal('s1', 'busy');
+  await h.signal('s1', 'asks');
+  const kept = h.last();
+  const session = { id: 's1', projectPath: '/p' };
+  const g = boot({ db: h.db, at: h.now + MIN });
+  g.sessions.set('s1', session);
+  g.runs.resume(session, { id: kept.id, scheduleId: 'daily', state: 'waiting', seen: 'waiting' });
+  g.runs.startup();
+  assert.equal(g.last().state, 'waiting');
+  await g.signal('s1', 'busy');
+  await g.signal('s1', 'rest');
+  assert.equal(g.last().state, 'finished');
+  g.runs.resume(session, { id: 'gone', scheduleId: 'daily', state: 'working' }); // its row was deleted
+  assert.equal(g.db.getScheduleRun('gone'), null);
+});

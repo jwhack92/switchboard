@@ -250,7 +250,7 @@ function page({ cols = 150, rows = 30 } = {}) {
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
-      + cut('public/terminal-manager.js', 'function fitForHistory(entry) {', '// --- Stale-row repaint ---')
+      + cut('public/terminal-manager.js', 'function fitForHistory(', '// --- Stale-row repaint ---')
       + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
@@ -789,4 +789,15 @@ test('the screen of a terminal that another process keeps: its text with the num
   const own = { pty: {}, outputBuffer: [] };
   const last = handover.note(own, 'text');
   assert.equal(handover.screenOf(own, { text: 'text', mark: last }), null, 'a terminal of the app has no numbers');
+});
+
+test('one that went on without the app: text cut at the front gets the switches it can no longer hold, once, and no old question', () => {
+  const handover = createSessionHandover();
+  const session = { altScreen: true, outputMark: 3 };
+  handover.resume(session, { older: 'line \x1b[6n\x1b]52;c;c2VjcmV0\x07end', isWhole: false });
+  const text = handover.textOf(session);
+  assert.ok(text.startsWith('\x1b[?1049h'), JSON.stringify(text));
+  assert.ok(text.includes('line end') && !text.includes('c2VjcmV0') && !text.includes('\x1b[6n'));
+  handover.resume(session, { older: 'whole', isWhole: true });
+  assert.equal(handover.textOf(session), 'whole');
 });

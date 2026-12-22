@@ -17,6 +17,8 @@
 //                       is written until a session of this launch is open;
 //                       from then on both are in the record, what is open and
 //                       what the question is about.
+//                       running: sessions that went on without the app. Their
+//                       windows are made without a question
 //   accept(windowId)    "reopen them": main makes the extra windows it returns
 //                       and names each with assign()
 //   dismiss()           "no": the record follows this launch alone
@@ -167,11 +169,12 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * Call once, before the first window is made. mode: 'ask', 'auto' or 'off'.
    * With 'auto' the caller goes on to accept() as soon as there is a window.
    * plan.windows[0].bounds is the place of the first window; it may be null.
+   * running: the ids of the sessions that went on without the app (kept-return.js).
    */
-  function startup(mode) {
+  function startup(mode, { running = [] } = {}) {
     let plan = { windows: [], total: 0 };
-    if (mode !== 'off') {
-      try { plan = planRestore(readSnapshot(), { transcriptExists }); } catch (err) { onError(err); }
+    if (mode !== 'off' || running.length) {
+      try { plan = planRestore(readSnapshot(), { transcriptExists, running, reopens: mode !== 'off' }); } catch (err) { onError(err); }
     }
     planned = plan.windows;
     pending = planned.flatMap((w, windowIndex) => w.sessions.map((entry) => ({ ...entry, windowIndex })));
@@ -192,10 +195,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   /** Returns the extra windows to make: [{ windowIndex, bounds }]. Give each to assign(). */
   function accept(firstWindowId) {
     if (phase !== 'waiting') return [];
-    assign(0, firstWindowId);
+    const open = collect().windows;
+    // One that is open for sessions that never stopped takes the others too.
+    const isThere = (index) => open.some((w) => w.id === windowIds.get(index));
+    if (!isThere(0)) assign(0, firstWindowId);
     startSaving();
     return planned.map(({ bounds }, windowIndex) => ({ windowIndex, bounds }))
-      .filter(({ windowIndex }) => windowIndex > 0 && pending.some((e) => e.windowIndex === windowIndex));
+      .filter(({ windowIndex }) => windowIndex > 0 && !isThere(windowIndex) && pending.some((e) => e.windowIndex === windowIndex));
   }
 
   function assign(windowIndex, windowId) {
@@ -208,6 +214,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * started right then is among them: main attaches to it (launch-gate.js).
    */
   function take(windowId) {
+    if (phase === 'waiting') return null; // a window for sessions that never stopped asks before there is an answer
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
     const sessions = pending.filter((e) => e.windowIndex === index)

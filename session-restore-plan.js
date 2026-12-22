@@ -16,7 +16,8 @@ const toEntry = ({ sessionId, projectPath, projectFolder }) => ({ sessionId, pro
 
 /**
  * windows   [{ id, bounds, activeSessionId }], in creation order
- * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, exited, stopRequested }]
+ * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, exited, stopRequested, isKept }]
+ *           isKept: it goes on without the app (kept-sessions.js). Then its window is recorded, whatever it is
  * pending   [{ windowIndex, sessionId, projectPath, projectFolder }]: sessions of the last run that
  *           are still waiting to be reopened. They stay in the record, or a quit partway through a
  *           restore would lose them. One that is live already is listed where it lives.
@@ -24,11 +25,16 @@ const toEntry = ({ sessionId, projectPath, projectFolder }) => ({ sessionId, pro
 function buildSnapshot({ windows, sessions, pending, nowIso }) {
   const saved = windows.map(({ bounds, activeSessionId }) => ({ bounds, activeSessionId, sessions: [] }));
   const unowned = [];
+  const keptUnowned = [];
   const seen = new Set();
 
   for (const session of sessions) {
-    if (!isRecorded(session)) continue;
     const index = windows.findIndex((w) => w.id === session.ownerWindowId);
+    if (session.isKept && !session.exited) {
+      if (index === -1) keptUnowned.push(session.id);
+      else (saved[index].kept ||= []).push(session.id);
+    }
+    if (!isRecorded(session)) continue;
     const list = index === -1 ? unowned : saved[index].sessions;
     list.push(toEntry({ ...session, sessionId: session.id }));
     seen.add(session.id);
@@ -41,7 +47,7 @@ function buildSnapshot({ windows, sessions, pending, nowIso }) {
     saved[entry.windowIndex].sessions.push(toEntry(entry));
   }
 
-  return { version: VERSION, savedAt: nowIso, windows: saved, unowned };
+  return { version: VERSION, savedAt: nowIso, windows: saved, unowned, ...(keptUnowned.length && { keptUnowned }) };
 }
 
 const isText = (value) => typeof value === 'string' && value !== '';
@@ -57,26 +63,34 @@ function usableBounds(bounds) {
  * What a snapshot brings back. A session without a transcript is left out:
  * resuming it would open an empty session under its id, not the old one.
  * The snapshot comes from disk, so a damaged part is passed over.
+ *
+ * running: the ids of the sessions that went on without the app. Those are not
+ * reopened, their windows only show them again: windows[].kept. One that was in no
+ * window stays without; one the record does not know goes into the first.
  */
-function planRestore(snapshot, { transcriptExists }) {
-  if (!snapshot || typeof snapshot !== 'object' || snapshot.version !== VERSION) return { windows: [], total: 0 };
+function planRestore(snapshot, { transcriptExists, running = [], reopens = true }) {
+  if (!snapshot || typeof snapshot !== 'object' || snapshot.version !== VERSION) snapshot = {};
 
-  const seen = new Set();
+  const seen = new Set(running);
+  const isRunning = new Set(running);
+  const placed = new Set(listOf(snapshot.keptUnowned));
+  const keptIn = (list) => listOf(list).filter((id) => isRunning.has(id) && !placed.has(id) && placed.add(id));
   const keep = (list) => listOf(list).filter((entry) => {
     if (!isEntry(entry) || seen.has(entry.sessionId)) return false;
     seen.add(entry.sessionId);
-    return transcriptExists(entry.projectFolder, entry.sessionId);
+    return reopens && transcriptExists(entry.projectFolder, entry.sessionId);
   }).map(toEntry);
 
   const windows = listOf(snapshot.windows).filter((w) => w && typeof w === 'object')
-    .map((w) => ({ bounds: usableBounds(w.bounds), activeSessionId: w.activeSessionId, sessions: keep(w.sessions) }));
-  if (!windows.length) windows.push({ bounds: null, activeSessionId: null, sessions: [] });
+    .map((w) => ({ bounds: usableBounds(w.bounds), activeSessionId: w.activeSessionId, sessions: keep(w.sessions), kept: keptIn(w.kept) }));
+  if (!windows.length) windows.push({ bounds: null, activeSessionId: null, sessions: [], kept: [] });
   windows[0].sessions.push(...keep(snapshot.unowned));
+  windows[0].kept.push(...keptIn(running));
 
   for (const w of windows) {
-    if (!w.sessions.some((entry) => entry.sessionId === w.activeSessionId)) w.activeSessionId = null;
+    if (!w.sessions.some((entry) => entry.sessionId === w.activeSessionId) && !w.kept.includes(w.activeSessionId)) w.activeSessionId = null;
   }
-  const filled = windows.filter((w) => w.sessions.length);
+  const filled = windows.filter((w) => w.sessions.length || w.kept.length);
   return { windows: filled, total: filled.reduce((sum, w) => sum + w.sessions.length, 0) };
 }
 

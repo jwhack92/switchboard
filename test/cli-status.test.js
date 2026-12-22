@@ -346,3 +346,19 @@ test('main.js: what the file says reaches the signals every window draws from', 
   put('waiting', { waitingFor: 'permission prompt' }); await shows(false, true);
   put('idle'); await shows(false, false); // dismissed: no new turn begins
 });
+
+test('the first read: when it is over every file that was there has been told, also of a session known only by its process', async (t) => {
+  const s = setup(t);
+  s.open('A');
+  s.open('new', { cliPid: 701 });
+  s.put(700, 'A', 'busy');
+  s.put(701, 'after-a-clear', 'waiting', { waitingFor: 'permission prompt' });
+  await s.status.whenRead();
+  assert.deepEqual([...s.said].sort(), ['A busy', 'new waiting permission prompt']);
+});
+
+test('the first read: without the folder it is over at once', async (t) => {
+  const s = setup(t, { folder: false });
+  await s.status.whenRead();
+  assert.deepEqual(s.said, []);
+});

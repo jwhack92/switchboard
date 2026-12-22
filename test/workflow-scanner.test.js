@@ -352,7 +352,7 @@ const callIn = (src, name) => {
 test('main.js: the scanner tick refreshes the turn markers and brings back what was set aside, then updates the taskbar', () => {
   const src = mainSource();
   assert.match(callIn(src, 'createWorkflowScanner'),
-    /onTick: \(\) => \{ sessionSignals\.refreshTurns\(\); sessionAside\.look\(\); keptSessions\.touchAll\(\); taskbar\.update\(sessionSignals\.snapshot\(\)\); \}/);
+    /onTick: \(\) => \{ sessionSignals\.refreshTurns\(\); if \(!keptReturn\?\.isBusy\(\)\) sessionAside\.look\(\); keptSessions\.touchAll\(\); taskbar\.update\(sessionSignals\.snapshot\(\)\); \}/);
 });
 
 test('main.js: the signals ask the scanner for counts, the scanner tells them of a change, and it is started', () => {

@@ -130,6 +130,8 @@
       if (!status) {
         if (bar) bar.remove();
         bar = null;
+        // Answered in another window: this one was there before, for sessions that never stopped, and has its share.
+        if (!began) orWarn(reopen());
       } else if (bar) {
         bar.update(status);
       } else {

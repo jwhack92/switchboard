@@ -1,0 +1,206 @@
+'use strict';
+// kept-return.js: sessions that went on without the app are there again, as if the app had never been away.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('events');
+const { createKeptReturn, LIMIT_MS } = require('../kept-return');
+const { createSessionHandover } = require('../session-handover');
+const { noteOf } = require('../kept-note');
+const { handTimers, quiet } = require('../test-support/holder-parts');
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+
+/** A terminal as terminal-holder-client.js attaches one: what it printed comes once somebody listens. */
+class Held extends EventEmitter {
+  constructor(from) { super(); Object.assign(this, { position: from, cols: 100, rows: 30, sizes: [] }); }
+  onData(listener) { this.on('data', listener); }
+  onExit(listener) { this.on('exit', listener); }
+  say(text) { this.position += Buffer.byteLength(text); this.emit('data', text); }
+}
+
+function parts({ state = 'ready', left = true } = {}) {
+  const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [] };
+  const handover = createSessionHandover();
+  p.handover = handover;
+  p.listenTo = (id, session, terminal) => {
+    terminal.onData((data) => { p.told.push([id, data]); (session.outputBuffer ||= []).push(data); handover.note(session, data); });
+    terminal.onExit((exit) => { session.exited = true; p.ends.push([id, exit]); p.sessions.delete(id); });
+  };
+  p.kept = {
+    mayHaveLeft: () => left,
+    find: () => p.finding || Promise.resolve({ state, terminals: p.terminals, count: state === 'other-version' ? 2 : undefined }),
+    takeOver: async (key) => p.held.get(key) || null,
+  };
+  p.back = createKeptReturn({
+    kept: p.kept, sessions: p.sessions, handover, listenTo: p.listenTo, home: '/home', projectsDir: '/projects', maxBuffer: 256 * 1024, log: quiet,
+    makeRecord: (pty, fields) => ({ pty, exited: false, outputBuffer: [], outputBufferSize: 0, ...fields }),
+    signals: { noteSpawn() {} }, cliStatus: { whenRead: async () => p.cli() }, runs: { resume: (_session, run) => p.resumed.push(run.id) },
+    registry: { setOwner: (id, windowId) => p.owners.set(id, windowId) },
+    onRead: ({ finished }) => p.read.push(finished),
+    now: () => p.clock, setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
+    readFolder: async () => (at) => new Set(at > 100 ? ['old.jsonl', 'newer.jsonl'] : ['old.jsonl']),
+  });
+  /** A session whose terminal printed `before` with the app there and `after` without it. */
+  p.leave = (id, { before = '', after = '', session = {}, screen = null, note, exit = null, savedAt = 50 } = {}) => {
+    const at = Buffer.byteLength(before);
+    const from = screen ? screen.at : 0;
+    const next = at + Buffer.byteLength(after);
+    const terminal = new Held(from);
+    const saved = note === undefined ? noteOf(id, { projectPath: '/harbor', projectFolder: '-harbor', ...session }, { at, now: savedAt }) : note;
+    p.terminals.push({ key: `key-${id}`, pid: 1, cols: 100, rows: 30, note: saved, from: 0, next, startedAt: 7, exit });
+    p.held.set(`key-${id}`, { terminal, screen, from, gap: 0 });
+    terminal.play = () => {
+      if (!screen && before) terminal.say(before);
+      if (after) terminal.say(after);
+      if (exit) terminal.emit('exit', exit);
+    };
+    return terminal;
+  };
+  return p;
+}
+
+const come = async (p) => {
+  const started = p.back.start();
+  await settle();
+  for (const { terminal } of p.held.values()) terminal.play();
+  await started;
+};
+
+test('coming back: with nothing left by an earlier run nothing is asked, and nobody waits', () => {
+  const p = parts({ left: false });
+  p.kept.find = () => { throw new Error('nobody is to be asked'); };
+  assert.equal(p.back.start(), null);
+  assert.equal(p.back.waitFor('s'), null);
+  assert.deepEqual(p.back.ids(), []);
+});
+
+test('coming back: what was printed before the note is not told again, what came after it is, and the text is there once', async () => {
+  const p = parts();
+  const terminal = p.leave('s', { before: 'one ', after: 'two ', session: { sessionSlug: 'slug', _cliBusy: true } });
+  await come(p);
+  const session = p.sessions.get('s');
+  assert.equal(session.pty, terminal);
+  assert.equal(session.sessionSlug, 'slug');
+  assert.equal(session._cliBusy, true);
+  assert.equal(session.rendererAttached, false);
+  assert.deepEqual(p.told, [['s', 'two ']]);
+  assert.equal(p.handover.textOf(session), 'one two ');
+  terminal.say('three');
+  assert.deepEqual(p.told[1], ['s', 'three']);
+  assert.equal(p.handover.textOf(session), 'one two three');
+});
+
+test('coming back: a stored screen stands for all before it', async () => {
+  const p = parts();
+  p.leave('s', { before: 'one two ', after: 'three', screen: { at: 8, data: 'SCREEN ' } });
+  await come(p);
+  assert.equal(p.handover.textOf(p.sessions.get('s')), 'SCREEN three');
+  assert.deepEqual(p.told, [['s', 'three']]);
+});
+
+test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {
+  const p = parts();
+  p.leave('s', { before: 'done', screen: { at: 4, data: 'done' } });
+  await come(p);
+  assert.equal(p.back.waitFor('s'), null);
+  assert.equal(p.handover.textOf(p.sessions.get('s')), 'done');
+});
+
+test('coming back: only the transcripts older than the note are known, so a /clear from the time between is found', async () => {
+  const p = parts();
+  p.leave('early', { savedAt: 50 });
+  p.leave('late', { savedAt: 500 });
+  await come(p);
+  assert.deepEqual([...p.sessions.get('early').knownJsonlFiles], ['old.jsonl']);
+  assert.deepEqual([...p.sessions.get('late').knownJsonlFiles], ['old.jsonl', 'newer.jsonl']);
+});
+
+test('coming back: one that ended meanwhile takes the way of every end, and its window can show it, once', async () => {
+  const p = parts();
+  p.leave('gone', { before: 'a ', after: 'b', exit: { exitCode: 3, endedAt: 4000 } });
+  p.leave('here', { before: 'c' });
+  await come(p);
+  assert.deepEqual(p.ends.map(([id, { exitCode }]) => [id, exitCode]), [['gone', 3]]);
+  assert.deepEqual(p.back.ids(), ['gone', 'here']);
+  p.back.show(7, ['gone', 'here']);
+  assert.deepEqual([...p.owners], [['here', 7]]);
+  const { ended } = p.back.take(7);
+  assert.deepEqual(ended.map((e) => [e.sessionId, e.history, e.exitCode, e.at, e.cols]), [['gone', 'a b', 3, 4000, 100]]);
+  assert.equal(p.back.take(7), null);
+  assert.equal(p.back.take(8), null);
+});
+
+test('coming back: one the user had stopped is not shown as ended', async () => {
+  const p = parts();
+  p.leave('s', { session: { stopRequested: true }, exit: { exitCode: 0, endedAt: 4000 } });
+  await come(p);
+  p.back.show(1, ['s']);
+  assert.deepEqual(p.back.take(1), { ended: [] });
+});
+
+test('coming back: without a note it is a plain terminal in the home folder, under a name of its own', async () => {
+  const p = parts();
+  p.leave('x', { note: null, after: 'text' });
+  await come(p);
+  const session = p.sessions.get('key-x');
+  assert.equal(session.isPlainTerminal, true);
+  assert.equal(session.projectPath, '/home');
+});
+
+test('coming back: the run of a schedule goes on', async () => {
+  const p = parts();
+  p.leave('s', { session: { _scheduleRun: { id: 4, scheduleId: 2, state: 'running' } } });
+  await come(p);
+  assert.deepEqual(p.resumed, [4]);
+});
+
+test('coming back: a turn that ended meanwhile ended then and not now; one that waits for an answer is no finished one', async () => {
+  const p = parts();
+  p.leave('done');
+  p.leave('waits');
+  p.leave('older');
+  p.cli = () => {
+    Object.assign(p.sessions.get('done'), { away: { doneAt: 5000, stoppedAt: 5000, workedMs: 1500 }, _cli: { at: 4000 } });
+    Object.assign(p.sessions.get('waits'), { away: { doneAt: 5000, workedMs: 0 }, sig: { needsYou: true } });
+    Object.assign(p.sessions.get('older'), { away: { doneAt: 3000, workedMs: 0 } });
+  };
+  await come(p);
+  await settle();
+  assert.deepEqual(p.read, [['done']]);
+  assert.deepEqual(p.sessions.get('done').away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500 });
+});
+
+test('coming back: the first window does not wait for ever, and a session is not started while it may still come', async () => {
+  const p = parts();
+  let answer;
+  p.finding = new Promise((resolve) => { answer = resolve; });
+  const started = p.back.start();
+  p.timers.run(LIMIT_MS);
+  await started;
+  assert.equal(p.back.isBusy(), true);
+  let waited = false;
+  p.back.waitFor('s').then(() => { waited = true; });
+  await settle();
+  assert.equal(waited, false);
+  const terminal = p.leave('s', { before: 'one', after: ' two' });
+  answer({ state: 'ready', terminals: p.terminals });
+  await settle();
+  assert.equal(waited, false);
+  terminal.play();
+  await settle();
+  assert.equal(waited, true);
+  assert.equal(p.back.isBusy(), false);
+  assert.equal(p.back.waitFor('s'), null);
+  assert.equal(p.handover.textOf(p.sessions.get('s')), 'one two');
+});
+
+test('coming back: what could not be taken over is named, and the start goes on', async () => {
+  const p = parts({ state: 'other-version' });
+  await come(p);
+  assert.deepEqual(p.back.trouble(), { state: 'other-version', count: 2, reason: undefined });
+  const q = parts();
+  q.finding = Promise.reject(new Error('broken'));
+  await q.back.start();
+  assert.equal(q.back.isBusy(), false);
+});

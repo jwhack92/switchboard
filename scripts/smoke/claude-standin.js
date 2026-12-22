@@ -13,6 +13,8 @@
 //           a second thing after it, "permit long" shows more than a list has room for.
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
+//   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
+//   leave   ends by itself, with code 4, once the file "leave" is there
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   fail    prints a reason and ends by itself with code 3
@@ -115,6 +117,8 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
+      if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
+      if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       if (typed === 'box') box = drawBox();
       if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
@@ -122,6 +126,17 @@ if (isStats) {
       typed = '';
     }
   });
+}
+
+/** For what is to happen while no app is there to type it. */
+function whenThere(name, act) {
+  const file = path.join(runDir, '..', name);
+  const look = setInterval(() => {
+    if (!fs.existsSync(file)) return;
+    clearInterval(look);
+    fs.rmSync(file);
+    act();
+  }, 100);
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */

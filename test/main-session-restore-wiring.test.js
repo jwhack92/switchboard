@@ -41,7 +41,8 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
  * record: the settings row the last run left. mode: the restoreOnStartup
  * setting. startup: false leaves the start to the test (h.launch()).
  */
-function boot({ platform = 'win32', record = null, mode, startup = true } = {}) {
+function boot({ platform = 'win32', record = null, mode, startup = true, running = [] } = {}) {
+  const shown = []; // what each window is told to show of the sessions that never stopped
   let now = 0;
   let timers = [];
   const windows = [];
@@ -88,6 +89,8 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     sessionHandover: createSessionHandover(),
     taskbar: { noteWindow() {} },
     consoleLimitReason: () => null,
+    keptSessions: { isKept: (session) => !!session.isKept },
+    keptReturn: { waitFor: () => null, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');
@@ -101,7 +104,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
   const handlers = {};
   const made = []; // the options of every createWindow call
   const h = {
-    shared, registry, activeSessions, writes, steps, files, errors,
+    shown, shared, registry, activeSessions, writes, steps, files, errors,
     controller: shared.sessionRestore,
     advance(ms) {
       now += ms;

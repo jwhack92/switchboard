@@ -167,16 +167,20 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
   const made = [];
   const handlers = {};
   let held = true;
+  let returning = true;
   load(cut('main.js', "  app.on('second-instance', () => {", '  app.whenReady().then('), {
     file: 'main.js',
     globals: {
-      app: { on: (name, fn) => { handlers[name] = fn; } }, quitWait: { startAgain: () => held },
-      registry: { allWindows: () => [] }, createWindow: () => made.push('window'),
+      app: { on: (name, fn) => { handlers[name] = fn; } }, quitWait: { startAgain: () => held }, keptReturn: { isBusy: () => returning },
+      registry: { allWindows: () => [], windowCount: () => 0 }, createWindow: () => made.push('window'),
     },
   });
   handlers['second-instance']();
   assert.deepEqual(made, []);
   held = false;
+  handlers['second-instance']();
+  assert.deepEqual(made, [], 'the first window is on its way');
+  returning = false;
   handlers['second-instance']();
   assert.deepEqual(made, ['window']);
 });

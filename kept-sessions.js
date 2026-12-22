@@ -9,6 +9,7 @@
 //
 // Not kept: tasks and the hidden Stats run. They are started elsewhere.
 
+const fs = require('fs');
 const path = require('path');
 const { noteOf, isSame } = require('./kept-note');
 
@@ -87,6 +88,21 @@ function createKeptSessions({
     if (kept.has(terminal)) client.onStarted(terminal, tell); else onStartedHere(terminal, tell);
   }
 
+  // --- What an earlier run of the app has left ---
+
+  /** Whether there may be something. Only two files are looked for, also with the setting off: the sessions of before could not be reached otherwise. */
+  const mayHaveLeft = () => ['holder.json', 'ended.json'].some((name) => fs.existsSync(path.join(dir, name)));
+
+  /** terminal-holder-client.js find(). Starts nothing. */
+  const find = () => theClient().find();
+
+  /** One of the terminals find() named: { terminal, screen, from, gap }, or null when it is gone. */
+  async function takeOver(key) {
+    const got = await theClient().attach(key);
+    if (got) take(got.terminal);
+    return got;
+  }
+
   // --- The notes ---
 
   function saveNote(session) {
@@ -137,7 +153,7 @@ function createKeptSessions({
     return (session) => goOn && isKept(session);
   }
 
-  return { isOn, isKept, goesOn, starter, onStarted, saveNote, touch, touchAll, quit, leaving: () => gone };
+  return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, saveNote, touch, touchAll, quit, leaving: () => gone };
 }
 
 function defaultClient({ dir, log }) {

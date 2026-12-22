@@ -411,7 +411,7 @@ test('handoff switch (main): main.js hands the detector copyHandoffOff; it makes
   // the test's own, with an fs global. The cuts come first: when one throws,
   // nothing has been made on disk.
   const text = cut('main.js', 'const CTX_ID_RE = ', '// → { value, code }: code')
-    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// --- fs.watch on projects directory ---');
+    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// The sessions that went on while the app was closed.');
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-switch-'));
   try {

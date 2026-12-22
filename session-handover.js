@@ -180,13 +180,34 @@ function createSessionHandover() {
     return chunks.map((data, i) => (i === end && session.outputMark ? [data, session.outputMark] : [data]));
   }
 
+  /**
+   * A session that went on without the app (kept-return.js) is there again. Whoever
+   * opens it first gets its screen of then and what it printed since.
+   *   older     what was printed without anybody to see it, or after the screen
+   *   isWhole   nothing is missing before `older`
+   */
+  function resume(session, { screen = '', older = '', isWhole }) {
+    // Done or answered at the time, or too late now: see replayed().
+    let text = screen + older.replace(COPY, '').replace(QUESTION, '');
+    if (!isWhole) {
+      const begun = unfinishedEscape(text);
+      if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
+      text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
+    }
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '' }, unseen: 0 };
+    session.rendererAttached = false;
+  }
+
+  /** What a window would show of a session now. */
+  const textOf = (session) => movedText(session) ?? replayed(session).join('');
+
   /** All a session printed that ended on its way to this window; '' when there is none. Given once. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
       const { session } = move;
       if (move.windowId !== windowId || !session.exited) continue;
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
-      const text = movedText(session) ?? replayed(session).join('');
+      const text = textOf(session);
       moves.delete(move);
       session.move = null;
       return text;
@@ -212,7 +233,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, screenOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { note, hold, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };
