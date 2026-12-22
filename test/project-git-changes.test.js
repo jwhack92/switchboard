@@ -199,13 +199,55 @@ test('the line endings and the end of .gitignore stay as they are', needsGit, as
   }
 });
 
-test('bytes of .gitignore that are not UTF-8 are kept', needsGit, async (t) => {
+test('a .gitignore that is not UTF-8 text is refused and stays as it is', needsGit, async (t) => {
+  const utf16 = (text) => Buffer.from(text, 'utf16le');
+  for (const [kind, before] of Object.entries({
+    'UTF-16 with its mark': Buffer.concat([Buffer.from([0xff, 0xfe]), utf16('*.tmp\r\n')]),
+    'UTF-16 without': utf16('*.tmp\r\n'),
+    'an older 8-bit one': Buffer.from([0x67, 0xf6, 0xdf, 0x0a]),
+  })) {
+    const repo = makeRepo(t);
+    write(repo, '.gitignore', before);
+    write(repo, 'x.log', 'x\n');
+    await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore is not UTF-8 text/, kind);
+    assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), before, kind);
+  }
+  // A byte order mark is no reason: git reads such a file.
   const repo = makeRepo(t);
-  const before = Buffer.from([0x67, 0xf6, 0xdf, 0x0a]);
-  write(repo, '.gitignore', before);
+  write(repo, '.gitignore', '\ufeffgröße\r\n');
   write(repo, 'x.log', 'x\n');
-  await git.addToGitignore(repo, 'x.log');
-  assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), Buffer.concat([before, Buffer.from('/x.log\n')]));
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true });
+  assert.equal(ignoreFile(repo), '\ufeffgröße\r\n/x.log\r\n');
+});
+
+test('a .gitignore of the repository that is not on disk is not replaced by one line', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': '*.tmp\n' });
+  write(repo, 'x.log', 'x\n');
+  fs.rmSync(path.join(repo, '.gitignore'));
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  gitIn(repo, 'update-index', '--skip-worktree', '.gitignore'); // as a sparse checkout leaves it
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false);
+  gitIn(repo, 'update-index', '--no-skip-worktree', '.gitignore');
+  gitIn(repo, 'rm', '-q', '--cached', '.gitignore');
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true }, 'the user has taken it out of the repository');
+});
+
+test('a file that stays in the list is not called ignored: the rule that keeps it is named', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'sub/.gitignore': 'a\n!*.log\n' });
+  write(repo, 'sub/x.log', 'x\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), {
+    message: 'The line /sub/x.log is in .gitignore now, but the file is still listed because of the rule "!*.log" in sub/.gitignore, line 2',
+  });
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), /^Error: \.gitignore already has the line \/sub\/x\.log, but the file is still listed because of the rule "!\*\.log" in sub\/\.gitignore, line 2/);
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  // A later rule in the same file, and a name that git would take for a pattern with a meaning.
+  write(repo, '.gitignore', '/a\n![[]y].log\n');
+  write(repo, '[y].log', 'x\n');
+  assert.deepEqual(await git.addToGitignore(repo, '[y].log'), { added: true }, 'the new line is the last one');
+  fs.appendFileSync(path.join(repo, '.gitignore'), '![[]y].log\n');
+  await assert.rejects(git.addToGitignore(repo, '[y].log'), /already has the line .*because of the rule "!\[\[\]y\]\.log" in \.gitignore, line 4/);
 });
 
 test('a line is never added twice, not even by two clicks at once', needsGit, async (t) => {
@@ -283,6 +325,36 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });
 });
 
+test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
+  const good = makeRepo(t);
+  const bad = makeRepo(t);
+  fs.writeFileSync(path.join(bad, '.git', 'index'), 'not an index\n');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: bad, mode: 'worktree', sourcePath: good }, { path: good }] }, log: {} });
+  const { ok, repositories } = await projects.projectGitInfo('p1');
+  assert.equal(ok, true);
+  const { error, ...rest } = repositories[0];
+  assert.deepEqual(rest, { path: bad, mode: 'worktree', sourcePath: good, git: false });
+  assert.match(error, /index/);
+  assert.deepEqual([repositories[1].path, repositories[1].git, repositories[1].branch, repositories[1].error], [good, true, 'main', undefined]);
+});
+
+test('a repository that git refuses to open says why; a folder that is none does not', needsGit, async (t) => {
+  const damaged = makeRepo(t);
+  fs.appendFileSync(path.join(damaged, '.git', 'config'), '[broken\n');
+  const unknown = makeRepo(t);
+  gitIn(unknown, 'config', 'core.repositoryformatversion', '99');
+  const plain = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-no-repo-')));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  const folders = [damaged, unknown, plain, path.join(plain, 'gone')];
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => folders.map(folder => ({ path: folder })) }, log: {} });
+  const { repositories } = await projects.projectGitInfo('p1');
+  assert.deepEqual(repositories.map(repo => repo.git), [false, false, false, false]);
+  assert.match(String(repositories[0].error), /bad config/);
+  assert.match(String(repositories[1].error), /version/);
+  assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
+  assert.equal(await git.isGitRepo(damaged), false);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
@@ -325,6 +397,33 @@ function page(changes, ignore) {
   const buttons = body.querySelector('#git-file-list').all().filter(el => el.textContent === 'Add to .gitignore');
   return { ctx, calls, buttons, body, El };
 }
+
+test('the page shows the message of the one that cannot be read, and opens with one that can', () => {
+  const { ctx, body } = page([], () => ({}));
+  const repositories = [
+    { path: '/work/bad', git: false, error: 'fatal: index file corrupt' },
+    { path: '/work/plain', git: false },
+    { path: '/work/good', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main' },
+  ];
+  const paint = (selectedRepo) => { ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body); return body.innerHTML; };
+  assert.match(paint(null), /Working tree clean/);
+  assert.match(paint('/work/bad'), /Git information unavailable[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/plain'), /Not a Git repository/);
+});
+
+test('the page says in one line which filter was left off', () => {
+  const { ctx, body } = page([], () => ({}));
+  ctx.escapeHtml = (text) => String(text).replace(/</g, '&lt;');
+  const paint = (filtersOff) => {
+    ctx.paintGitRepository({ id: 'p1' }, { repositories: [{ path: '/r', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main', filtersOff }] }, body);
+    return (/<div class="git-alert">(.*)<\/div>/.exec(body.innerHTML) || [])[1];
+  };
+  assert.equal(paint(['lfs']), "This repository has its own filter (lfs), which is not run here: a file may show changes that are only the filter's.");
+  assert.match(paint(['a', '<b>']), /own filters \(a, &lt;b>\), which are not run here/);
+  assert.match(paint(['a', 'b', 'c', 'd']), /\(a, b, c, …\)/);
+  assert.match(paint(['x'.repeat(500)]), /\(x{40}…\)/);
+  assert.deepEqual([paint([]), paint(undefined)], [undefined, undefined]);
+});
 
 const change = (name, status) => ({ path: name, oldPath: null, status, indexStatus: ' ', worktreeStatus: 'M' });
 

@@ -137,14 +137,26 @@ function gitWarningHtml(repo) {
   return `<div class="git-alert">${escapeHtml(warnings.join(' · '))}</div>`;
 }
 
+/** Why a file can look changed when it is not: git-filters.js in main left a filter off that it uses. */
+function gitFilterNoteHtml(names) {
+  if (!names?.length) return '';
+  // The names come from the repository, and can be of any length and number.
+  const shown = names.slice(0, 3).map(name => (name.length > 40 ? name.slice(0, 40) + '…' : name));
+  if (names.length > shown.length) shown.push('…');
+  const [filter, is] = names.length === 1 ? ['filter', 'is'] : ['filters', 'are'];
+  return `<div class="git-alert">${escapeHtml(`This repository has its own ${filter} (${shown.join(', ')}), which ${is} not run here: a file may show changes that are only the filter's.`)}</div>`;
+}
+
 function gitOverviewHtml(repo) {
   const latest = repo.commits[0];
   const changed = repo.changes.length;
   const statParts = [];
   if (repo.stats.insertions) statParts.push(`<span class="git-plus">+${repo.stats.insertions}</span>`);
   if (repo.stats.deletions) statParts.push(`<span class="git-minus">−${repo.stats.deletions}</span>`);
+  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
   return `
     ${gitWarningHtml(repo)}
+    ${gitFilterNoteHtml(repo.filtersOff)}
     <section class="git-summary">
       <div class="git-summary-top">
         <span class="git-branch">${PICONS.branch(14)}<span>${escapeHtml(repo.detached ? (repo.head || 'Detached HEAD') : (repo.branch || 'Unknown branch'))}</span></span>
@@ -300,7 +312,7 @@ function paintGitRepository(project, state, body) {
       <div class="git-tab-shell">
         <div class="git-tab-top"><div><div class="git-tab-title">Git</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
         ${picker}
-        <div class="git-empty-state"><div class="git-empty-title">Not a Git repository</div><div>${escapeHtml(repo.path)}</div></div>
+        <div class="git-empty-state"><div class="git-empty-title">${repo.error ? 'Git information unavailable' : 'Not a Git repository'}</div><div>${escapeHtml(repo.error || repo.path)}</div></div>
       </div>`;
   } else {
     const changed = repo.changes.length;
