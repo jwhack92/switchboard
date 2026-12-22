@@ -34,9 +34,9 @@ function nextToShow(asking, shownFor) {
 }
 
 /** mark: what taskbar.js says is to be counted. */
-function trayWords(mark) {
-  if (mark === 'error') return 'Switchboard: a session has an error';
-  return `Switchboard: ${mark ? wordsOf(mark) : 'no session needs you'}`;
+function trayWords(mark, name = 'Switchboard') {
+  if (mark === 'error') return `${name}: a session has an error`;
+  return `${name}: ${mark ? wordsOf(mark) : 'no session needs you'}`;
 }
 
 /** What the menu lists: those that ask before those that work, `max` in all. */
@@ -73,10 +73,11 @@ function trayTemplate({ asking, working, listed, more }, labelOf, act) {
  * findSession(id)  { id, session } under the id it has now; session is null when it has ended
  * makeImage(mark)  the picture of a count or of 'error', as on the taskbar button
  * ending()         a quit is under way, or the computer shuts down
+ * name             what the icon calls the app: two copies have two icons that look the same
  */
 function createFromAnywhere({
   electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, settings, snapshot, findSession, titleOf, makeImage, ending, newWindow,
-  platform = process.platform, now = Date.now,
+  platform = process.platform, now = Date.now, name = 'Switchboard',
 }) {
   let order = [];            // ids of the windows, the one used last at the end
   let key = '';              // the one the user chose
@@ -227,7 +228,7 @@ function createFromAnywhere({
     if (wanted === !!tray) return;
     if (!wanted) { tray.destroy(); tray = null; menuKey = ''; return; }
     tray = new Tray(picture());
-    tray.setToolTip(trayWords(mark));
+    tray.setToolTip(trayWords(mark, name));
     tray.on('click', come);
     if (platform !== 'linux') tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(template())));
     giveMenu();
@@ -270,7 +271,7 @@ function createFromAnywhere({
       mark = next;
       if (!tray) return;
       attempt('the icon', () => {
-        if (isNew) { tray.setImage(picture()); tray.setToolTip(trayWords(mark)); }
+        if (isNew) { tray.setImage(picture()); tray.setToolTip(trayWords(mark, name)); }
         giveMenu();
       });
     },

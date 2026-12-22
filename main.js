@@ -270,12 +270,14 @@ const memoryPaths = createPanelPathGuard({ log, limit: 50000 });
 
 
 // --- Auto-updater (only in packaged builds) ---
+const { isSecondCopy, nameOf } = require('./app-build');
 let autoUpdater = null;
 if (app.isPackaged || process.env.FORCE_UPDATER) {
   autoUpdater = require('electron-updater').autoUpdater;
   autoUpdater.logger = log;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // The installer ends every Switchboard of the same program: the quit of a second copy would take the sessions of the first.
+  autoUpdater.autoInstallOnAppQuit = !isSecondCopy();
   if (!app.isPackaged) autoUpdater.forceDevUpdateConfig = true;
 
   function sendUpdaterEvent(type, data) {
@@ -531,6 +533,7 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
+  name: nameOf(isSecondCopy()),
 });
 const taskbar = createTaskbar({
   allWindows: () => registry.allWindows(),
@@ -1502,8 +1505,10 @@ ipcMain.handle('edit-plan-item', thereFirst(rootOf, (id, kind, line, text, key) 
 // --- IPC: scheduled tasks ---
 // The rows only; the tick that fires them is startScheduleTicker, further down.
 ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
-ipcMain.handle('create-schedule', thereFirst((spec) => spec?.cwd, (spec) => projects.createSchedule(spec || {})));
-ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
+/** One was made or turned on: this app may need the lock now. */
+const schedulesChanged = (answer) => { scheduleLock?.look(); return answer; };
+ipcMain.handle('create-schedule', thereFirst((spec) => spec?.cwd, (spec) => schedulesChanged(projects.createSchedule(spec || {}))));
+ipcMain.handle('update-schedule', guarded((id, patch) => schedulesChanged(projects.updateSchedule(id, patch || {}))));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
 ipcMain.on('schedule-not-started', (_event, name, error, runId, isTold) => {
@@ -4037,6 +4042,13 @@ async function fireSchedule(id, reason) {
   registry.sendTo(win.id, 'schedule-due', launch);
 }
 
+/** Unknown counts as yes: then the lock is asked for, as without the question. */
+function schedulesAreOn() {
+  try { return dbModule.listSchedules().some((schedule) => schedule.enabled); } catch { return true; }
+}
+let scheduleLock = null; // driver-lock.js
+let waitForScheduleLock = () => {};
+
 function startScheduleTicker() {
   if (scheduleTickerStop) return;
   let timer = null;
@@ -4069,6 +4081,12 @@ function startScheduleTicker() {
   function tick() {
     tickedAt = Date.now();
     try {
+      if (!schedulesAreOn()) { // The last one was turned off: another Switchboard may have the lock now.
+        scheduleTickerStop();
+        driverStore.releaseLock();
+        waitForScheduleLock();
+        return;
+      }
       // No window means nothing can launch. Returning BEFORE dueSchedules is
       // the whole point of the check: that call burns each due slot whether
       // or not the fire lands, so asking it now would silently consume runs
@@ -4366,7 +4384,10 @@ if (!gotSingleInstanceLock) {
     // is on, SWITCHBOARD_HOT_RELOAD=1) is dealt with before new work starts.
     driverStore.init({ log });
     custody.init({ log, store: driverStore });
-    usageSource.init({ log });
+    usageSource.init({ log, shared: {
+      load: () => driverStore.readJson(driverStore.paths().usageWait),
+      save: (wait) => driverStore.writeJsonAtomic(driverStore.paths().usageWait, wait),
+    } });
 
     const reaped = custody.reap();
     if (reaped.results.length) {
@@ -4413,16 +4434,18 @@ if (!gotSingleInstanceLock) {
 
     // The driver lock, honoured rather than merely logged. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
-    const waiting = waitForDriverLock({
-      store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,
-      onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
-      onRefused: (lock) => {
-        log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
-        if (!projects.listSchedules().some(s => s.enabled)) return;
-        mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
-      },
-    });
-    scheduleTickerStop ||= waiting.stop; // until the ticker has its own
+    waitForScheduleLock = () => {
+      scheduleLock = waitForDriverLock({
+        store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log, wanted: schedulesAreOn,
+        onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
+        onRefused: (lock) => {
+          log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
+          mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
+        },
+      });
+      scheduleTickerStop ||= scheduleLock.stop; // until the ticker has its own
+    };
+    waitForScheduleLock();
 
     sessionKeep.start(); // not in a second start of the app, which quits: it would clear away what this one is copying
 

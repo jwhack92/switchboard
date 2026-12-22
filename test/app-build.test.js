@@ -127,6 +127,7 @@ test('app-build: a second copy with a data folder of its own is Switchboard (2)'
   const win = fromSource.window(1);
   await fromSource.start();
   assert.equal(win.title, 'Switchboard (2) \u2013 source in board, 0123456');
+  assert.match(fromSource.build.state(1).where, /It has data of its own\. While both run, only one of them starts scheduled tasks/);
 });
 
 test('app-build: the drag ghost keeps its title', (t) => {
