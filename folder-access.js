@@ -2,6 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { createDriveLook } = require('./drive-look');
 
 /**
  * Which folders the main thread may look at.
@@ -9,7 +10,7 @@ const path = require('path');
  * A look at a share whose server does not answer takes Windows about 27 s, and again after half a
  * minute. fs.existsSync, or starting a program there, stops every window and terminal for that long.
  * So a share, and a drive that may stand for one, is asked in the background first, one look at a
- * time per drive or share: it holds one of the four threads that all files of the app are read with.
+ * time per drive or share (drive-look.js).
  *
  * On other systems and for a local drive all of this says yes at once.
  */
@@ -33,8 +34,7 @@ class NotReachable extends Error {
 function createFolderAccess({
   platform = process.platform, home = os.homedir(), now = () => performance.now(),
   realpathSync = fs.realpathSync, statSync = fs.statSync,
-  // The name behind a drive letter: \\server\share for a mapped one.
-  behind = (root) => new Promise((resolve, reject) => fs.realpath.native(root, (err, real) => (err ? reject(err) : resolve(real)))),
+  driveLook = createDriveLook(), behind = driveLook.behind,
 } = {}) {
   const roots = new Map();   // root -> { state, at, looking }
   const reals = new Map();   // folder on a share -> its real path, as last seen
@@ -145,6 +145,8 @@ function createFolderAccess({
 
   return {
     mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, realPath,
+    /** For the end of the app. */
+    end: driveLook.end,
     /** fn(root) when a drive or share answers that did not before. */
     onAnswer(fn) { listeners.add(fn); },
   };

@@ -3472,7 +3472,9 @@ if (!gotSingleInstanceLock) {
     // no longer imported -- two tickers would each fire every one of them.
     // Not in a start where a share does not answer: the scan looks into every project folder.
     (async () => {
-      const folders = [...getAllFolderMeta().values()].map((meta) => meta.projectPath).filter(Boolean);
+      const known = getAllFolderMeta();   // empty at the very first start
+      const folders = (await fs.promises.readdir(PROJECTS_DIR).catch(() => []))
+        .map((folder) => (known.get(folder) || {}).projectPath || deriveProjectPath(path.join(PROJECTS_DIR, folder))).filter(Boolean);
       if ((await folderAccess.reachable(folders)).length < folders.length) {
         log.warn('[schedule] schedule files are not looked for in this start: the folder of a project does not answer');
         return;
@@ -3584,6 +3586,7 @@ app.on('quit', () => pty.endLeft());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
+  folderAccess.end();
   closeDb();
   try { tokenUsage.close(); } catch {}
 });
