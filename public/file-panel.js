@@ -252,7 +252,9 @@ function createPanelToolbar(extra) {
 /** The menu of the "..." button, for the file or the folder on screen. */
 function showPanelMenu(anchor, before = []) {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-  if (tab) return showTabMenu(tab, { anchor }, before);
+  const recent = { label: 'Recent files...', hint: `${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+L`,
+    onClick: () => window.RecentFiles.toggle() };
+  if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
 }
 
 function showTabMenu(tab, position, before = [], after = []) {
@@ -390,9 +392,17 @@ function markStripEnds() {
 
 // ── Find ────────────────────────────────────────────────────────────
 
-// For the focus on the panel itself: the views take Ctrl+F on their own.
+// For the focus on the panel itself: the views take Ctrl+F on their own. Escape
+// is the way back to the terminal, when nothing in the panel had a use for it.
 function setupFindInput() {
   filePanelEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) {
+      e.preventDefault();
+      // Held, it would interrupt the session.
+      ignoreHeldKey();
+      focusTerminal();
+      return;
+    }
     const mod = window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
     if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f') return;
     const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
@@ -586,6 +596,7 @@ function rekeyFilePanelState(oldId, newId) {
   if (!state) return;
   filePanelState.delete(oldId);
   filePanelState.set(newId, state);
+  window.RecentFiles.rekey(oldId, newId);
   // app.js makes the new id the active one before it calls this.
   if (currentPanelSessionId === oldId || currentPanelSessionId === newId) switchPanel(newId);
 }
@@ -653,6 +664,7 @@ function moveTabs(newPath) {
     }
     state.tabs.rename(newPath);
   }
+  window.RecentFiles.rename(newPath);
 }
 
 function handleDirtyChange(dirty) {
@@ -748,6 +760,7 @@ function showLoaded(state, tab, result) {
   if (!isOnScreen(state, tab)) return;
   const { ok, content, filePath: _filePath, error, code: _code, ...preview } = result;
   shownTab = tab;
+  window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   showView('file-panel-viewer');
   fpViewerPanel.open(basename(tab.filePath), tab.filePath, content || '', {
     ...preview,
@@ -830,6 +843,19 @@ function openCurrentFolder() {
 function lastShownFile() {
   const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file') || [];
   return files.sort((a, b) => b.shownAt - a.shownAt)[0]?.filePath || null;
+}
+
+/** The file the session's panel shows, or null. */
+function fileOnScreen(sessionId) {
+  const tabs = filePanelState.get(sessionId)?.tabs;
+  return (tabs?.visible && tabs.active?.type === 'file' && tabs.active.filePath) || null;
+}
+
+/** The keyboard goes to what the panel shows, so that the arrows move in it. */
+function focusPanel() {
+  if (shownTab && fpViewerPanel.editorView && !fpViewerPanel.previewMode) fpViewerPanel.editorView.focus();
+  else if (shownTab && fpViewerPanel.previewMode) fpViewerPanel.previewEl.focus();
+  else filePanelEl.focus();
 }
 
 function focusTerminal() {
@@ -952,6 +978,7 @@ function showView(id) {
 
 function renderFileTab(state, tab) {
   tab.released = false;
+  if (shownTab === tab || tab.snapshot) window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   if (shownTab === tab) {
     showView('file-panel-viewer');
     const target = takeTarget(tab);

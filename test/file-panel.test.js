@@ -107,6 +107,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
     // At once, but for the time limit of an answer of main (file-menu.js).
     setTimeout: (fn, ms) => { if (ms !== 400) fn(); },
     clearTimeout() {},
+    ignoreHeldKey() {},
     sessionMap: new Map([['A', { projectPath: 'C:\\work\\app' }], ['B', { projectPath: 'C:\\work\\other' }]]),
     confirmDialog: async (message, options) => { page.questions.push({ message, ...options }); return page.answer; },
     URL, Blob, atob,
@@ -145,6 +146,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('find-matches.js');
   run('file-browser.js');
   run('file-menu.js');
+  run('recent-files.js');
   run('file-panel.js');
   context.initFilePanel();
 
@@ -348,7 +350,7 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path']
+  assert.deepEqual(labelsOf(page), ['Find', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
     .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');
@@ -382,6 +384,23 @@ test('the menu of a tab closes it, or the others that lose nothing', async () =>
   await menuOf(1);
   await choose(page, 'Close');
   assert.deepEqual(Array.from(page.tabs('A'), tab => tab.filePath), [A]);
+});
+
+test('files are remembered for the list once they are shown, and follow a rename and a new id', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  const recent = id => Array.from(JSON.parse(page.storage.get('recentFiles') || '[]').find(one => one.id === id)?.files || []);
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  await page.open('A', 'C:\\work\\app\\missing.js');
+  assert.deepEqual(recent('A'), [B, A], 'one that could not be read is not in it');
+  page.stripTabs()[0].click();
+  await tick();
+  assert.deepEqual(recent('A'), [A, B]);
+  page.context.moveTabs(filePath => (filePath === B ? 'C:\\work\\app\\c.js' : filePath));
+  assert.deepEqual(recent('A'), [A, 'C:\\work\\app\\c.js']);
+  page.context.rekeyFilePanelState('A', 'A2');
+  assert.deepEqual([recent('A'), recent('A2').length], [[], 2]);
 });
 
 test('the menu of a folder opens and copies that folder', async () => {

@@ -661,6 +661,7 @@ function openInJsonlDrawer(target) {
     jsonlDrawer = { el, panel };
   }
   jsonlDrawer.el.style.display = 'flex';
+  window.RecentFiles.note(jsonlSessionId, target.filePath);
   window.addEventListener('keydown', onJsonlDrawerKey, true);
   return jsonlDrawer.panel.openLinked(target);
 }

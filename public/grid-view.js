@@ -429,10 +429,11 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+G, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+G, L, N and O (Cmd on the Mac) ---
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
   KeyG: () => toggleGridView(),
+  KeyL: () => window.RecentFiles.toggle(),
   KeyN: () => window.api.newWindow(),
   // Tear the active session off into its own window.
   KeyO: () => {

@@ -519,7 +519,7 @@ function messageViewer() {
       openLinked(target) { this.opened.push(target); }
       destroy() { this.destroyed++; }
     },
-    window: {
+    window: { RecentFiles: { note() {} },
       addEventListener: (type, fn) => { if (!listeners.some(item => item.fn === fn)) listeners.push({ type, fn }); },
       removeEventListener: (type, fn) => {
         const at = listeners.findIndex(item => item.fn === fn);
