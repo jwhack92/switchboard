@@ -81,6 +81,14 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
         file.run(sessionId, owner.id);
         count.sessions++;
       }
+      // Those of which only the copy is left are in no index (session-keep.js).
+      for (const { sessionId, row } of all(`SELECT k.sessionId, k.row FROM kept_sessions k LEFT JOIN session_cache c ON c.sessionId = k.sessionId
+        LEFT JOIN session_meta m ON m.sessionId = k.sessionId WHERE c.sessionId IS NULL AND m.projectId IS NULL`)) {
+        const owner = projects.find((p) => p.has(json(row)?.projectPath) !== null);
+        if (!owner?.moves) continue;
+        file.run(sessionId, owner.id);
+        count.sessions++;
+      }
     }
     count.projects = move('projects', ['root', 'defaultCwd']);
     move('tracks', ['cwd']);
