@@ -62,7 +62,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ## File Side Panel & IDE Emulation
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File links and full file paths in the terminal output open there too.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. File links and full file paths in the terminal output open there too.
 
 ![IDE Emulation](build/screenshot-ide.png)
 
@@ -135,7 +135,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Shift+PageUp`, `Shift+PageDown` | same | Scroll one page up, down | Terminal |
 | `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
-| `Ctrl+F` | | Find | Terminal, editors, diffs, files, message history |
+| `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
 | `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
@@ -145,6 +145,9 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Left`, `Backspace` | same | Go to the folder above | The Files panel next to a terminal |
 | `F5` | same | Read the folder again | The Files panel next to a terminal |
 | `Esc` | same | Back to the terminal | The Files panel next to a terminal |
+| `Up`, `Down`, `PageUp`, `PageDown` | same | Choose a file or line that was found | Find field of a list of files |
+| `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
+| `F5` | same | Search again | Find field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Ctrl+G` | | Go to line | Editors, inline diff |

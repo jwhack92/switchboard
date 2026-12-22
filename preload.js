@@ -436,8 +436,13 @@ contextBridge.exposeInMainWorld('api', {
   // partial list read as the whole folder.
   listProjectDirectory: (projectPath, relativePath) =>
     ipcRenderer.invoke('list-project-directory', projectPath, relativePath),
-  readProjectFile: (projectPath, relativePath) =>
-    ipcRenderer.invoke('read-project-file', projectPath, relativePath),
+  // options: { asText } as for readFileForPanel.
+  readProjectFile: (projectPath, relativePath, options) =>
+    ipcRenderer.invoke('read-project-file', projectPath, relativePath, options),
+  // Find in the files of a folder (find-in-files.js): { id, root, words, regex, fresh }.
+  findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
+  stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
+  onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
   // open-folder / reveal / rename / trash. public/file-actions.js gates its
   // context-menu rows on this being present, so adding it here is what turns
   // those rows back on.

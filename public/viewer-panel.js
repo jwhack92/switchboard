@@ -274,7 +274,7 @@ class ViewerPanel {
    * @param {string} [options.previewUrl]  switchboard-preview:// URL, html/pptx
    * @param {string} [options.unavailable] message for a real file that cannot
    *                                       be previewed (PREVIEW_UNAVAILABLE)
-   * @param {Object} [options.target]      { line, column, endLine } to go to,
+   * @param {Object} [options.target]      { line, column, length, endLine, focus } to go to,
    *                                       { anchor } for a heading of the preview,
    *                                       or { text, endText } to select; with
    *                                       focus: false the keyboard stays where it is
@@ -462,7 +462,7 @@ class ViewerPanel {
       this.notice.say(`Line ${target.line} is not looked for in a file this long.`);
     } else if (target?.line) {
       if (this.previewMode) this._setPreview(false);
-      this.goTo(target.line, target.column, target.endLine);
+      this.goTo(target.line, target.column, target.endLine, target);
     } else if (target?.anchor && this._isMarkdown(this.filePath)) {
       this._setPreview(true);
       window.FileRefs?.scrollToAnchor(this.previewEl, target.anchor);
@@ -577,7 +577,7 @@ class ViewerPanel {
 
   /** Put the cursor on a 1-based line/column, or select the lines through
    *  `endLine`, in the middle of the view. */
-  goTo(line, column, endLine) {
+  goTo(line, column, endLine, { length = 0, focus } = {}) {
     if (!this.editorView || !line) return;
     const doc = this.editorView.state.doc;
     const clamp = number => Math.max(1, Math.min(Number(number) || 1, doc.lines));
@@ -591,8 +591,9 @@ class ViewerPanel {
       selection = { anchor: column
         ? Math.min(lineInfo.from + Math.max(0, Number(column) - 1), lineInfo.to)
         : lineInfo.from };
+      if (column && length) selection.head = Math.min(selection.anchor + length, lineInfo.to);
     }
-    this._select(selection);
+    this._select(selection, focus);
   }
 
   _select(selection, focus = true) {

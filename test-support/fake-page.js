@@ -37,6 +37,7 @@ class Element {
     return child;
   }
   removeChild(child) { this.children = this.children.filter(one => one !== child); child.parentElement = null; return child; }
+  remove() { this.parentElement?.removeChild(this); }
   replaceChildren(...nodes) { this.children = []; for (const node of nodes) this.appendChild(node); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }

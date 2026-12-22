@@ -129,9 +129,9 @@ function listProjectDirectory(projectPath, relativePath = '') {
   });
 }
 
-function readProjectFile(projectPath, relativePath) {
+function readProjectFile(projectPath, relativePath, options) {
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
-  return readPreviewFile(resolved, root);
+  return readPreviewFile(resolved, root, options);
 }
 
 /** Text over the limit, a log most of all. Not HTML: half a page is none. */

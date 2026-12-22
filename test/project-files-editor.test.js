@@ -34,6 +34,10 @@ function filesTab() {
   page.opened = [];
   page.window.selectedProject = () => page.selected;
   page.window.projectViewer = page.body.appendChild(new page.El());
+  page.finds = [];
+  page.api.findInFiles = (request) => page.finds.push(request);
+  page.api.stopFindInFiles = (id) => page.finds.push(id);
+  page.api.onFindInFiles = (fn) => { page.found = fn; };
   page.api.listProjectDirectory = async () => ({ ok: true, entries: [] });
   // Main answers with the real path of the file: backslashes on Windows.
   page.api.readProjectFile = async (root, rel) => {
@@ -41,7 +45,7 @@ function filesTab() {
     const filePath = `${root}\\${rel}`;
     return page.disk.has(filePath) ? { ok: true, filePath, previewType: 'text', content: page.disk.get(filePath) } : { ok: false, error: 'ENOENT' };
   };
-  page.run('file-actions.js', 'file-renames.js');
+  page.run('file-actions.js', 'file-renames.js', 'find-in-files.js');
   page.window.moveTabs = page.window.renderPanel = () => {};   // the panel beside the terminal is not on this page
   const run = (block) => vm.runInContext(block, page.window, { filename: 'projects-view.js' });
   run(cut('public/projects-view.js', '// --- Files tab: the project folder', '/** True when plan.md holds more'));
@@ -313,4 +317,27 @@ test('the rows stay while the files are the same, and are drawn again when one c
   assert.equal(await again(), true);
   state.selected = 'plan.md';
   assert.equal(await again(), false);
+});
+
+test('the field finds in the project folder, opens a line beside the list, and lives through a render', async () => {
+  const page = filesTab();
+  page.disk.set(real('src\\a.js'), 'one\nthe needle\n');
+  await page.render();
+  const field = () => page.window.projectViewer.querySelectorAll('.ff-input')[0];
+  field().value = 'needle';
+  field().fire('input');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual([page.finds[0].root, page.finds[0].words], [ROOT, 'needle']);
+  page.found({ type: 'lines', id: page.finds[0].id, files: [{ path: 'src/a.js', lines: [{ line: 2, column: 5, length: 6, text: 'the needle', marks: [] }] }] });
+  field().fire('keydown', { key: 'Enter' });
+  await page.settle();
+  assert.deepEqual(page.opened, ['src\\a.js'], 'as Windows writes it');
+  const { selection } = page.editor().panel.editorView.state;
+  assert.deepEqual([selection.main.from, selection.main.to], [8, 14]);
+  await page.render();
+  assert.equal(field().value, 'needle');
+  assert.equal(page.window.projectViewer.querySelectorAll('.ff-line').length, 1);
+  page.selected = page.other;
+  await page.render();
+  assert.equal(field().value, '', 'another project has a field of its own');
 });

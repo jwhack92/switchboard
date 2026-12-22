@@ -19,7 +19,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   const page = {
     files, reads: [], saves: [], responses: [], questions: [], answer: true, held: new Map(),
     watched: watchList(), saveAnswer: { ok: true }, listings: { '': [] }, mcp: {}, keys: [],
-    roots: [], menus: [], copied: [], alerts: [], outside: [], opens: false, searched: [], drafts: [],
+    roots: [], menus: [], copied: [], alerts: [], outside: [], opens: false, finds: [], searched: [], drafts: [],
   };
   const byId = new Map();
   const make = (tag, id) => { const el = new Element(tag); if (id) { el.id = id; byId.set(id, el); } return el; };
@@ -67,6 +67,9 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
         page.reads.push(`${projectPath}|${relativePath}`);
         return answerRead(`${projectPath}\\${relativePath.replace(/\//g, '\\')}`);
       },
+      findInFiles: request => page.finds.push(request),
+      stopFindInFiles: id => page.finds.push(id),
+      onFindInFiles: fn => { page.found = fn; },
       listProjectDirectory: async (_projectPath, relativePath) => ({ ok: true, entries: page.listings[relativePath] || [] }),
       saveFileForPanel: async (filePath, content) => {
         page.saves.push({ filePath, content });
@@ -99,6 +102,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       },
       getElementById: id => byId.get(id) || root.querySelector('#' + id),
       addEventListener: (type, fn) => { if (type === 'keydown') page.keys.push(fn); },
+      createTextNode: text => Object.assign(new Element(), { textContent: text }),
       hidden: false,
       removeEventListener() {},
     },
@@ -147,6 +151,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('panel-tabs.js');
   run('find-matches.js');
   run('file-browser.js');
+  run('find-in-files.js');
   run('file-menu.js');
   run('recent-files.js');
   run('file-panel.js');
@@ -1048,4 +1053,85 @@ test('the unsaved text beside a session that is gone comes back with the file; t
   await page.open('B', B);
   assert.equal(page.text(), 'beta');
   page.context.forgetFilePanel('unknown');
+});
+
+// ── Find in the files of the folder ─────────────────────────────────
+
+const found = { path: 'src/deep.js', lines: [{ line: 2, column: 5, length: 6, text: 'the needle', marks: [[4, 10]] }] };
+
+/** The folder list of session A, with `needle` typed in its field and found. */
+async function searched(options) {
+  const page = panelPage({ files: { 'C:\\work\\app\\src\\deep.js': 'one\nthe needle\n', [A]: 'alpha' }, ...options });
+  page.show('A');
+  page.filesButton();
+  await tick();
+  page.field = page.panel.all('.ff-input')[0];
+  page.finder = page.state('A').finder;
+  page.field.value = 'needle';
+  page.field.emit('input');
+  page.found({ type: 'lines', id: page.finds.at(-1).id, files: [found] });
+  page.found({ type: 'done', id: page.finds.at(-1).id });
+  return page;
+}
+
+test('Ctrl+F in the folder list goes to its field, which searches the folder of the list', async () => {
+  const page = panelPage({ files: {} });
+  page.show('A');
+  page.filesButton();
+  await tick();
+  const event = page.panel.all('.file-browser-list')[0].emit('keydown', { key: 'f', ctrlKey: true });
+  assert.equal(event.defaultPrevented, true);
+  const [field] = page.panel.all('.ff-input');
+  assert.equal(page.focused, field);
+  field.value = 'x';
+  field.emit('input');
+  assert.equal(page.finds[0].root, 'C:\\work\\app');
+});
+
+test('a line that was found opens with the match marked, and the list and the keyboard stay above it', async () => {
+  const page = await searched();
+  page.field.focus();
+  page.field.emit('keydown', { key: 'Enter' });
+  await tick();
+  assert.equal(page.shown('file-panel-viewer'), true);
+  const { selection } = page.viewer.editorView.state;
+  assert.equal(page.text().slice(selection.anchor, selection.head), 'needle');
+  assert.equal(page.finder.el.parentElement.id, 'file-panel-content');
+  assert.equal(page.focused, page.field);
+  // Another file has no list above it; back at the found one it is there again.
+  await page.open('A', A);
+  assert.equal(page.finder.el.parentElement, null);
+  page.context.navigate('back');
+  assert.equal(page.finder.el.parentElement.id, 'file-panel-content');
+  page.field.emit('keydown', { key: 'Escape' });
+  assert.equal(page.finder.el.parentElement, null, 'put away, the file gets the height');
+  assert.equal(page.shown('file-panel-viewer'), true);
+});
+
+test('a line in a page or a picture opens as source, a name as the page', async () => {
+  const page = await searched();
+  const asked = [];
+  page.context.window.api.readProjectFile = async (root, rel, options) => { asked.push([rel, options.asText]); return { ok: true, filePath: `${root}\\${rel}`, previewType: 'text', content: 'one\nthe needle\n' }; };
+  page.context.openFound(page.state('A'), 'page.html', null);
+  await tick();
+  page.context.openFound(page.state('A'), 'page.html', { line: 2, column: 5, length: 6 });
+  await tick();
+  assert.deepEqual(asked.at(0), ['page.html', false]);
+  assert.equal(page.tabs('A').at(-1).asText, true);
+});
+
+test('another session, a closed panel and a session that is gone end the search', async () => {
+  const page = await searched();
+  const search = () => { page.field.value += 'x'; page.field.emit('input'); return page.finds.at(-1).id; };
+  let id = search();
+  page.show('B');
+  assert.equal(page.finds.at(-1), id, 'stopped');
+  page.show('A');
+  assert.equal(page.finds.at(-1).words, 'needlex', 'and made again on return');
+  id = page.finds.at(-1).id;
+  page.filesButton();
+  assert.equal(page.finds.at(-1), id);
+  page.show('B');
+  page.context.releaseFilePanel('A');
+  assert.equal(page.state('A').finder, null);
 });

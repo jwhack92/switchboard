@@ -30,7 +30,8 @@ async function panelPage() {
   page.api.onProjectEntryRenamed = (cb) => { page.renamed = cb; };
   page.told = 0;   // how often the Files tab, which is not on this page, was told of a rename
   page.window.applyProjectFileAction = async () => { page.told++; };
-  page.run('file-actions.js', 'diff-draft.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'recent-files.js', 'file-panel.js');
+  page.api.onFindInFiles = () => {};
+  page.run('file-actions.js', 'diff-draft.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'find-in-files.js', 'recent-files.js', 'file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };

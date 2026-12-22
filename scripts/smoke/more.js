@@ -17,6 +17,7 @@ const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
 const { checkAnswers } = require('./answers');
 const { checkScheduleRuns } = require('./schedules');
+const { checkFind } = require('./find');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -392,6 +393,10 @@ async function runChecks(run, out, results) {
     await page.waitFor('the ignored file to go from the list', `!document.querySelector('.git-file-row[title="crew.log"]') && !!document.querySelector('.git-file-row[title=".gitignore"]')`);
     await tab('sessions');
   });
+
+  await check('a word is found in the files of a folder, and the list stays for the next one', () => checkFind({
+    page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
+  }));
 
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
     const press = (key) => page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: key });
