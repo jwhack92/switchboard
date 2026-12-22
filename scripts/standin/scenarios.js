@@ -133,6 +133,7 @@
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
   const actionsOf = (n) => `#si-${sid(n)} .session-actions button`;
   const header = (n) => '#ph-project-' + DIRS[n].replace(/[^a-zA-Z0-9_-]/g, '_');
+  const folderKey = (n) => header(n).slice('#ph-'.length);
   const SCRATCH_HEADER = '#ph-project-C__work_claude-tmp';
   // The two ways to the menu of the third project's header.
   const MENU_WAYS = [
@@ -144,10 +145,16 @@
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
   const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
+  /** In closed-recent: a closed project gets a running session, and the only open one ends. */
+  const runs = (n) => `{ const d = __standin.data; d.active.push('${sid(n)}'); d.signals['${sid(n)}'] = { live: true }; } ${REREAD}`;
+  const START = runs(22);
+  const STOP = `__standin.data.active.length = 0; __standin.data.signals = {}; ${REREAD}`;
   /** Opens the Older fold, or closes it. */
   const FOLD = "document.querySelector('.older-fold-head').click();";
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
+  const CLOSED = GROUPS + '.closed';
+  const ROWS = '.project-sessions .session-item';
 
   const scenarios = {
     today: {
@@ -489,9 +496,35 @@
           const dir = DIRS[i + 1];
           project(data, dir).sessions.push(session(20 + i, dir, nowMs - days * DAY));
         });
+        project(data, 'C:/work/never-used');
+        data.projects.push(data.projects.shift());    // the open one is lifted over the closed ones
+        data.order = data.projects.map((p) => p.projectPath);
         return data;
       },
-      expect: [count(GROUPS, 6)],
+      expect: [
+        count(GROUPS, 4), count(CLOSED, 3),
+        count(`${CLOSED} ~ ${GROUPS}:not(.closed)`, 0),
+        px(CLOSED + ' .project-header', 'height', 25), px(CLOSED, 'height', 25),
+        count(CLOSED + ' .session-item', 0),
+        text('.fold-label', 'Older · 5 sessions in 5 folders'),
+        // Its click goes to its folder in the fold, though the pointer is over the list.
+        ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
+          .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
+        after(FOLD + say("[...document.querySelectorAll('.older-folder')].at(-1).innerText.replace(/\\s+/g, ' ')"), text('#said', 'work/never-used no sessions')),
+        { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
+        // Its new session shows, though the group was closed by hand before.
+        { ...visible(`${header(0)} + .project-sessions .session-item`, { equals: 1 }), before: [
+          { action: 'inject', code: `document.querySelector('${header(0)}').click();` + STOP }, { action: 'wait', ms: 300 },
+          { action: 'inject', code: runs(1) }] },
+        // What opens or closes a group waits for the pointer to leave.
+        ...[[START, 2, 3], [STOP, 4, 0]].flatMap(([change, closed, rows]) => {
+          const steps = [HOVER, { action: 'inject', code: change }, { action: 'wait', ms: 200 }];
+          return [[count(CLOSED, 3), steps], [visible(ROWS, { equals: 2 }), steps],
+            [count(CLOSED, closed), [...steps, { action: 'leave' }]], [visible(ROWS, { equals: rows }), [...steps, { action: 'leave' }]]];
+        }).map(([check, before]) => ({ ...check, before })),
+        // With a filter on, a group with a hit is open however old it is.
+        after(`searchMatchIds = new Set(['${sid(24)}']); refreshSidebar();`, count(GROUPS + ':not(.closed)', 1)),
+      ],
     },
     // A Scratch session is started while one project is closed.
     scratch: {

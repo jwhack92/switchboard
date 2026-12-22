@@ -93,8 +93,20 @@
       for (const id of order) if (liveById.has(id)) holdInside(liveById.get(id), nextById.get(id));
     };
 
+    // A group that opened gets its rows later, and one that closed keeps its own.
+    const holdClosed = (liveEl, nextEl) => {
+      const isClosed = liveEl.classList.contains('closed');
+      if (isClosed === nextEl.classList.contains('closed')) return;
+      owe();
+      nextEl.classList.toggle('closed', isClosed);
+      const boxes = [...(isClosed ? nextEl : liveEl).children].filter((el) => el.matches(BOXES));
+      if (isClosed) boxes.forEach((box) => box.remove());
+      else nextEl.append(...boxes.map((box) => box.cloneNode(false)));
+    };
+
     const holdInside = (liveEl, nextEl) => {
       if (liveEl.matches(BOXES)) { holdBox(liveEl, nextEl); return; }
+      holdClosed(liveEl, nextEl);
       for (const box of liveEl.children) {
         if (!box.matches(BOXES)) continue;
         const same = [...nextEl.children].find((el) => el.classList.contains(box.classList[0]));

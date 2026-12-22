@@ -182,7 +182,7 @@ const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 /** The one line for all sessions that have no row above, and under it, once opened, their folders. */
 function buildOlderFold(folders) {
   const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now() });
-  if (!older.sessionCount) return null;
+  if (!older.folders.length) return null;
   const open = isOlderFoldOpen();
   const fold = document.createElement('div');
   fold.id = 'older-fold';
@@ -227,15 +227,18 @@ function buildOlderFolder({ path, name, sessions, preview, total }) {
     list.append(el);
   }
 
+  const addLabel = (className, text) => {
+    const el = document.createElement('span');
+    el.className = className;
+    el.textContent = text;
+    line.append(el);
+  };
   // The stylesheet shows the one that applies.
   if (hasRest) {
-    for (const [className, text] of [['sessions-more-label', `show all ${total}`], ['sessions-fewer-label', 'show fewer']]) {
-      const el = document.createElement('span');
-      el.className = className;
-      el.textContent = text;
-      line.append(el);
-    }
+    addLabel('sessions-more-label', `show all ${total}`);
+    addLabel('sessions-fewer-label', 'show fewer');
   }
+  if (!total) addLabel('older-folder-empty', 'no sessions');
   if (sessions.some((s) => !s.archived)) {
     const archiveBtn = document.createElement('button');
     archiveBtn.className = 'sessions-older-archive-btn';
@@ -289,12 +292,13 @@ function renderProjects(projects, resort) {
     }
   }
 
+  const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
   // Process a project's sessions: filter, sort, order, and take out the ones that
   // go below the fold. A session above it is always a row of its own.
-  // Returns { filtered, visible, sortOrderEntry } or null if project should be skipped.
+  // Returns { project, filtered, visible, lastUsedMs }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
     if (showStarredOnly) filtered = filtered.filter(s => s.starred);
@@ -308,7 +312,6 @@ function renderProjects(projects, resort) {
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr;
       });
     }
-    const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
     // Sort
@@ -344,12 +347,12 @@ function renderProjects(projects, resort) {
     const visible = [];
     const older = [];
     for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
-    if (older.length) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), sessions: older });
+    // One with no session at all goes there too: it stands nowhere else.
+    if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), sessions: older });
 
-    return {
-      filtered, visible,
-      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.id) },
-    };
+    newSortedOrder.push({ projectPath: project.projectPath, itemIds: allItems.map(item => item.id) });
+    const lastUsedMs = Math.max(0, ...allItems.map((item) => item.sortTime || 0));
+    return { project, filtered, visible, lastUsedMs };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
@@ -361,19 +364,21 @@ function renderProjects(projects, resort) {
     return sessionsList;
   }
 
-  for (const project of projects) {
-    // Skip worktree projects — they'll be rendered nested under their parent
-    if (worktreeSet.has(project.projectPath)) continue;
+  /** The groups to draw, each with whether it is closed: a closed one is its header alone. */
+  function placeGroups(groups) {
+    const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
+    const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
+      path: group.project.projectPath, lastUsedMs: group.lastUsedMs,
+      // All that a filter or a search finds is shown in its group.
+      hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
+    })), Date.now());
+    return [...open.map((path) => ({ ...byPath.get(path), closed: false })), ...recent.map((path) => ({ ...byPath.get(path), closed: true }))];
+  }
 
-    const result = processProjectSessions(project, resort);
-    if (!result) continue;
-    const { filtered, visible, sortOrderEntry } = result;
-    newSortedOrder.push(sortOrderEntry);
+  function buildProjectGroup({ project, filtered, visible, worktrees, closed }) {
     const fId = folderId(project.projectPath);
-
-    // Build DOM
     const group = document.createElement('div');
-    group.className = 'project-group';
+    group.className = closed ? 'project-group closed' : 'project-group';
     group.id = fId;
 
     const header = document.createElement('div');
@@ -399,25 +404,20 @@ function renderProjects(projects, resort) {
 
     addHeaderButtons(header, project);
 
-    const sessionsList = buildSessionsList(fId, visible);
-
     group.appendChild(header);
-    group.appendChild(sessionsList);
+    if (closed) return group;
 
+    const sessionsList = buildSessionsList(fId, visible);
+    group.appendChild(sessionsList);
     const groupStates = filtered.map((s) => stateForSession(s).state);
 
     // Render nested worktree sub-groups
-    const childWorktrees = worktreeMap.get(project.projectPath) || [];
-    for (const wt of childWorktrees) {
-      const wtResult = processProjectSessions(wt, resort);
-      if (!wtResult) continue;
-      newSortedOrder.push(wtResult.sortOrderEntry);
-
+    for (const { project: wt, filtered: wtFiltered, visible: wtVisible, closed: wtClosed } of placeGroups(worktrees)) {
       const wtName = wt.projectPath.match(worktreePattern)?.[2] || wt.projectPath.split('/').pop();
       const wtFId = folderId(wt.projectPath);
 
       const wtGroup = document.createElement('div');
-      wtGroup.className = 'worktree-group';
+      wtGroup.className = wtClosed ? 'worktree-group closed' : 'worktree-group';
       wtGroup.id = wtFId;
 
       const wtHeader = document.createElement('div');
@@ -434,21 +434,34 @@ function renderProjects(projects, resort) {
       wtHideBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
       wtHeader.querySelector('.project-new-btn').before(wtHideBtn);
 
-      const wtStates = wtResult.filtered.map((s) => stateForSession(s).state);
+      const wtStates = wtFiltered.map((s) => stateForSession(s).state);
       groupStates.push(...wtStates);
       wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
 
-      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible);
-      wtSessionsList.className = 'worktree-sessions';
-
       wtGroup.appendChild(wtHeader);
-      wtGroup.appendChild(wtSessionsList);
+      if (!wtClosed) {
+        const wtSessionsList = buildSessionsList(wtFId, wtVisible);
+        wtSessionsList.className = 'worktree-sessions';
+        wtGroup.appendChild(wtSessionsList);
+      }
       sessionsList.appendChild(wtGroup);
     }
 
     header.querySelector('.project-name').after(buildRollup(groupStates));
-    newSidebar.appendChild(group);
+    return group;
   }
+
+  const groups = [];
+  for (const project of projects) {
+    // A worktree goes under its parent.
+    if (worktreeSet.has(project.projectPath)) continue;
+    const group = processProjectSessions(project, resort);
+    if (!group) continue;
+    group.worktrees = (worktreeMap.get(project.projectPath) || []).map((wt) => processProjectSessions(wt, resort)).filter(Boolean);
+    group.lastUsedMs = Math.max(group.lastUsedMs, ...group.worktrees.map((wt) => wt.lastUsedMs));
+    groups.push(group);
+  }
+  newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
 
   const fold = buildOlderFold(olderFolders);
   if (fold) newSidebar.append(fold);
@@ -482,19 +495,9 @@ function renderProjects(projects, resort) {
       }
       // Filled from where the rows are on the page, once they are there.
       if (fromEl.classList.contains('edge-chips')) return false;
-      if (fromEl.classList.contains('project-header')) {
-        if (fromEl.classList.contains('collapsed')) {
-          toEl.classList.add('collapsed');
-        } else {
-          toEl.classList.remove('collapsed');
-        }
-      }
-      if (fromEl.classList.contains('slug-group') || fromEl.classList.contains('worktree-header')) {
-        if (fromEl.classList.contains('collapsed')) {
-          toEl.classList.add('collapsed');
-        } else {
-          toEl.classList.remove('collapsed');
-        }
+      if (fromEl.matches('.project-header, .worktree-header, .slug-group')) {
+        // A closed group has no rows to hide, and shows them when it opens again.
+        toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.closest('.closed'));
       }
       if (fromEl.classList.contains('sessions-more-toggle') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
@@ -505,11 +508,11 @@ function renderProjects(projects, resort) {
       if (fromEl.classList.contains('slug-group-more') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
       }
-      // Transient state (a drag, a jump) lives on live rows and is not rebuilt by
+      // Transient state (a drag, a jump) lives on live elements and is not rebuilt by
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.classList.contains('session-item')) {
+      if (fromEl.matches('.session-item, .sessions-more-toggle')) {
         for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
           if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
         }
@@ -576,8 +579,26 @@ function bindHeader(header, project) {
     openHeaderMenu(project, { x: e.clientX, y: e.clientY });
   };
   header.onclick = (e) => {
-    if (!e.target.closest('button')) header.classList.toggle('collapsed');
+    if (e.target.closest('button')) return;
+    if (header.closest('.closed')) showInOlderFold(project);
+    else header.classList.toggle('collapsed');
   };
+}
+
+/** A closed header has no rows under it: its sessions are in the Older fold. */
+function showInOlderFold(project) {
+  sessionStorage.setItem(OLDER_FOLD_KEY, '1');
+  // Drawn at once and in its place, to be scrolled to.
+  SidebarMotion.owe();
+  SidebarMotion.flush();
+  // Sometimes only a worktree of it has sessions.
+  const isOfIt = (path) => path === project.projectPath || path.startsWith(project.projectPath + '/.claude/worktrees/');
+  const lines = [project, ...cachedAllProjects].filter((p) => p.sessions.length && isOfIt(p.projectPath))
+    .map((p) => document.getElementById('older-' + folderId(p.projectPath)));
+  const line = lines.find(Boolean);
+  if (!line) return;
+  line.parentElement.scrollIntoView({ block: 'start' });
+  markJumped(line);
 }
 
 function rebindSidebarEvents(projects) {

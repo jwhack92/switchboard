@@ -16,7 +16,7 @@
 // match); css (selector, prop, every match, and at least one); metric (name:
 // topBlockPx | rowPx). The number ones take equals, min, max.
 // Optional: at [widths]; owner 'b'; before
-// [{ action: 'scrollTo'|'hover'|'leave'|'inject'|'wait', selector|code|ms }],
+// [{ action: 'scrollTo'|'hover'|'click'|'leave'|'inject'|'wait', selector|code|ms }],
 // which gets a page of its own so it cannot change what other checks see.
 
 const fs = require('fs');
@@ -107,6 +107,7 @@ function loadPlaywright() {
 async function runAction(page, step) {
   if (step.action === 'scrollTo') await page.locator(step.selector).first().evaluate(el => el.scrollIntoView({ block: 'center' }));
   else if (step.action === 'hover') await page.locator(step.selector).first().hover({ timeout: 3000 });
+  else if (step.action === 'click') await page.locator(step.selector).first().click({ timeout: 3000 });
   else if (step.action === 'leave') await page.mouse.move(VIEWPORT.width - 5, 5);
   else if (step.action === 'inject') await page.evaluate(step.code);
   else if (step.action === 'wait') await page.waitForTimeout(step.ms);

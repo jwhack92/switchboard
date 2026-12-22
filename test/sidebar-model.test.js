@@ -98,16 +98,28 @@ test('olderFold: most recent folder first; preview is the newest within the age 
     { path: '/none', name: 'none', sessions: [] },
   ], { visibleSessionCount: 2, sessionMaxAgeDays: 3, nowMs: NOW });
   const ids = (sessions) => sessions.map((s) => s.sessionId);
-  assert.deepEqual([sessionCount, folderCount], [9, 3]);
+  assert.deepEqual([sessionCount, folderCount], [9, 3], 'a folder with no session is not counted');
   assert.deepEqual(folders.map((f) => [f.path, f.name, f.total, f.lastUsedMs]), [
-    ['/one', 'one', 2, NOW - 0.2 * 86400000], ['/busy', 'busy', 4, NOW - 0.5 * 86400000], ['/stale', 'stale', 3, NOW - 8 * 86400000]]);
-  assert.deepEqual(folders.map((f) => ids(f.preview)), [['o0'], ['b0', 'b1'], ['s8', 's9']]);
-  assert.deepEqual(folders.map((f) => ids(f.sessions)), [['o0', 'o7'], ['b0', 'b1', 'b2', 'b5'], ['s8', 's9', 's20']]);
+    ['/one', 'one', 2, NOW - 0.2 * 86400000], ['/busy', 'busy', 4, NOW - 0.5 * 86400000], ['/stale', 'stale', 3, NOW - 8 * 86400000],
+    ['/none', 'none', 0, 0]]);
+  assert.deepEqual(folders.map((f) => ids(f.preview)), [['o0'], ['b0', 'b1'], ['s8', 's9'], []]);
+  assert.deepEqual(folders.map((f) => ids(f.sessions)), [['o0', 'o7'], ['b0', 'b1', 'b2', 'b5'], ['s8', 's9', 's20'], []]);
 });
 
 test('foldLabel: "Older · 311 sessions in 40 folders" and "Older · 1 session in 1 folder"', () => {
   assert.equal(M.foldLabel({ sessionCount: 311, folderCount: 40 }), 'Older · 311 sessions in 40 folders');
   assert.equal(M.foldLabel({ sessionCount: 1, folderCount: 1 }), 'Older · 1 session in 1 folder');
+  assert.equal(M.foldLabel({ sessionCount: 0, folderCount: 0, folders: [{}, {}] }), '2 folders with no sessions');
+});
+
+test('classifyGroups: a group with a row above the fold is open; closed and used 6 days ago is recent; 8 days ago is only in Older; a kept error keeps its group open', () => {
+  const NOW = 1800000000000;
+  const group = (path, days, hasAboveFold = false) => ({ path, hasAboveFold, lastUsedMs: NOW - days * 86400000 });
+  const kept = M.isAboveFold({ alive: false, alarm: true, starred: false });
+  assert.deepEqual(M.classifyGroups([
+    group('/eight', 8), group('/six', 6), group('/error', 30, kept), group('/live', 0, true), group('/one', 1),
+    { path: '/unused', hasAboveFold: false, lastUsedMs: 0 },
+  ], NOW), { open: ['/error', '/live'], recent: ['/six', '/one'], rest: ['/eight', '/unused'] });
 });
 
 test('a worktree in the Older fold is named after its parent, which it does not stand under there', () => {

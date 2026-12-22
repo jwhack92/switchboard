@@ -904,6 +904,11 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .worktree-group { margin-top: 0; margin-bottom: 0; }
 #sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
 #sidebar-content .worktree-sessions { padding: 0; }
+/* A project with nothing open: a header alone, whose click goes to its older sessions. */
+#sidebar-content .closed > .project-header { background: none; font-weight: 500; color: #a4a4b4; }
+#sidebar-content .closed > .project-header:hover { background: rgba(255,255,255,0.06); color: #d8d8f0; }
+.closed > .project-header .arrow { transform: rotate(-90deg); }
+#sidebar-content .closed > .worktree-header { font-weight: 500; color: #a4a4b4; }
 
 /* ---- The Older fold: one line for every session that has no row above ---- */
 .older-fold-head {
@@ -928,6 +933,7 @@ body { display: flex; flex-direction: column; }
 .older-fold-head.collapsed .arrow { transform: rotate(-90deg); }
 .fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #older-fold { scroll-margin-top: 22px; }
+.older-folder { scroll-margin-top: 47px; }    /* the count line and the head of the fold */
 
 .sessions-more-toggle {
   display: flex;
@@ -955,7 +961,8 @@ body { display: flex; flex-direction: column; }
 #older-fold .slug-group-sessions { margin-left: 16px; }
 .older-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .sessions-more-label,
-.sessions-fewer-label { flex-shrink: 0; font-size: 11.5px; color: #9a9aab; }
+.sessions-fewer-label,
+.older-folder-empty { flex-shrink: 0; font-size: 11.5px; color: #9a9aab; }
 .sessions-more-toggle:has(.sessions-more-label) { cursor: pointer; }
 .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label) { color: #8ccbff; }
 .sessions-more-toggle.expanded .sessions-more-label,
@@ -1075,7 +1082,8 @@ body { display: flex; flex-direction: column; }
 .edge-chip:hover { filter: brightness(1.12); }
 
 /* The row a jump went to, for a moment. */
-#sidebar-content .session-item.jumped .session-row { box-shadow: inset 0 0 0 1px #8ccbff; }
+#sidebar-content .session-item.jumped .session-row,
+.sessions-more-toggle.jumped { box-shadow: inset 0 0 0 1px #8ccbff; }
 
 /* The state: a shape, a color, and a word in its tooltip. */
 #sidebar-content .session-state {

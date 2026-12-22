@@ -46,28 +46,44 @@
   const isAboveFold = ({ alive, alarm, starred }) => alive || alarm || starred;
 
   /**
+   * Where each project or worktree goes, the order kept: open ones first, below
+   * them a header for each closed one still near at hand. The rest are only in
+   * the Older fold. lastUsedMs: of its newest session, 0 for none.
+   */
+  function classifyGroups(groups, nowMs) {
+    const places = { open: [], recent: [], rest: [] };
+    for (const { path, hasAboveFold, lastUsedMs } of groups) {
+      const place = hasAboveFold ? 'open' : nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
+      places[place].push(path);
+    }
+    return places;
+  }
+
+  /**
    * Everything else, by folder: the folder used last first, and in each the
    * newest session first. preview: the ones shown until all are asked for - the
    * recent ones, or in a folder with none of those simply its newest.
+   * Folders with no session come last: they stand nowhere else, and are not counted.
    */
   function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs }) {
     const usedMs = (session) => new Date(session.modified).getTime() || 0;
     const oldest = nowMs - sessionMaxAgeDays * DAY;
-    const listed = folders.filter((folder) => folder.sessions.length).map(({ path, name, sessions }) => {
+    const listed = folders.map(({ path, name, sessions }) => {
       const newestFirst = [...sessions].sort((a, b) => usedMs(b) - usedMs(a));
       const newest = newestFirst.slice(0, visibleSessionCount);
       const recent = newest.filter((session) => usedMs(session) >= oldest);
-      return { path, name, lastUsedMs: usedMs(newestFirst[0]), sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
+      return { path, name, lastUsedMs: newest.length ? usedMs(newest[0]) : 0, sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
     });
     return {
       sessionCount: listed.reduce((sum, folder) => sum + folder.total, 0),
-      folderCount: listed.length,
+      folderCount: listed.filter((folder) => folder.total).length,
       folders: listed.sort((a, b) => b.lastUsedMs - a.lastUsedMs),
     };
   }
 
-  function foldLabel({ sessionCount, folderCount }) {
+  function foldLabel({ sessionCount, folderCount, folders }) {
     const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    if (!sessionCount) return `${count(folders.length, 'folder')} with no sessions`;
     return `Older · ${count(sessionCount, 'session')} in ${count(folderCount, 'folder')}`;
   }
 
@@ -130,7 +146,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

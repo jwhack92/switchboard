@@ -162,8 +162,13 @@ function jumpToAlarm(kind, edge) {
   fitRows();    // the rows just shown may lower all of them, so before the scroll
   row.scrollIntoView({ block: 'center' });
   updateEdgeChips();
-  row.classList.add('jumped');
-  setTimeout(() => row.classList.remove('jumped'), JUMPED_MS);
+  markJumped(row);
+}
+
+/** For a moment, so that the eye finds it. */
+function markJumped(el) {
+  el.classList.add('jumped');
+  setTimeout(() => el.classList.remove('jumped'), JUMPED_MS);
 }
 
 /**
