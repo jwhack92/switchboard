@@ -64,6 +64,20 @@
     return [...MODIFIERS.filter((one) => held[one]), name].join('+');
   }
 
+  /**
+   * The same key for whoever goes by what it types: programs in a terminal, the menu of the app,
+   * the browser. On a French keyboard Ctrl with the key at the place of W is Ctrl+Z to them.
+   */
+  function typedChord(e) {
+    const chord = chordOf(e);
+    const { key = '' } = e;
+    if (!chord || e.altKey || key.length !== 1) return chord;
+    if (/[a-z]/i.test(key)) return chord.replace(/[^+]+$/, `Key${key.toUpperCase()}`);
+    // A letter that is not Latin: they go by the place too.
+    if (key > '\x7f' || !/(?:^|\+)Key[A-Z]$/.test(chord)) return chord;
+    return chord.replace(/[^+]+$/, Object.keys(SIGNS).find((name) => SIGNS[name] === key) || 'Sign');
+  }
+
   const defaultKey = (action, mac) => action.key.replace(MOD, mac ? 'Meta' : 'Ctrl');
   /** Can it be the key of an action? Not one that types, nor Enter and Esc: a damaged row of the settings would take them from every field. */
   const isKey = (text) => typeof text === 'string' && FORM.test(text) && /^(?:Ctrl|Alt|Meta)\+|^(?:Shift\+)?F\d+$/.test(text) && !/\+(?:Enter|Escape)$/.test(text);
@@ -179,7 +193,7 @@
     };
   }
 
-  const api = { ACTIONS, TEXT_KEY, createAppKeys, chordOf, resolveKeys, defaultKey, isKey, keyLabel, keyFromLabel };
+  const api = { ACTIONS, TEXT_KEY, createAppKeys, chordOf, typedChord, resolveKeys, defaultKey, isKey, keyLabel, keyFromLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.api) return;
   window.AppKeyRules = api;
@@ -187,7 +201,7 @@
   window.AppKeys = Object.assign(createAppKeys({
     mac: window.api.platform === 'darwin',
     inGrid: () => typeof gridViewActive !== 'undefined' && gridViewActive,
-  }), { chordOf, keyLabel });
+  }), { chordOf, typedChord, keyLabel });
   let told = false; // a change on the way is newer than the answer
   window.api.onAppKeysChanged?.((changes) => { told = true; window.AppKeys.use(changes); });
   if (window.api.getAppKeys) {

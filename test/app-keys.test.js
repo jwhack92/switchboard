@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { ACTIONS, createAppKeys, chordOf, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
+const { ACTIONS, createAppKeys, chordOf, typedChord, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
 const { takenKey, fixedKeys } = require('../public/taken-keys');
 const { registerAppKeys } = require('../app-keys-ipc');
 const { keyRowMatches } = require('../public/keys-settings');
@@ -115,6 +115,28 @@ test('a key somebody else needs is refused, with who has it', () => {
   }
 });
 
+test('others go by what a key types: on another layout it is looked up by that', () => {
+  const typed = (e, how = {}) => {
+    const keys = createAppKeys();
+    return takenKey(chordOf(e), { id: 'grid', keyOf: keys.keyOf, platform: 'win32', typed: typedChord(e), ...how });
+  };
+  for (const [e, who] of [
+    [press('z', 'KeyW', 'C'), /terminal has it: it suspends/],    // French
+    [press('m', 'Semicolon', 'C'), /same as Enter/],
+    [press('z', 'KeyY', 'C'), /terminal has it: it suspends/],    // German
+    [press('a', 'KeyQ', 'C'), /“Select all/],
+    [press('c', 'KeyI', 'C'), /interrupts/],                      // Dvorak
+    [press('с', 'KeyC', 'C'), /interrupts/],                      // Russian: by the place
+  ]) {
+    assert.equal(typed(e)?.refuse, true, e.key);
+    assert.match(typed(e).text, who);
+  }
+  assert.equal(typed(press(',', 'KeyM', 'C')).refuse, false, 'no Enter there');
+  assert.match(typed(press('P', 'KeyP', 'CS')).text, /Quick switcher/, 'an action goes by the place');
+  assert.equal(typedChord(press('Dead', 'BracketLeft', 'CS')), 'Ctrl+Shift+BracketLeft');
+  assert.equal(typedChord(press('F2', 'F2')), 'F2');
+});
+
 test('a key others can do without is only warned about, and a free one is not', () => {
   for (const [key, who, how] of [
     ['Ctrl+KeyT', /Claude Code has it: it shows its to-do list/], ['Alt+KeyP', /chooses the model/], ['Ctrl+Shift+KeyC', /copies the selected/], ['Ctrl+KeyQ', /Programs in a terminal/],
@@ -187,7 +209,7 @@ test('what a newer version wrote stays, until every key is set to its default', 
 function table(platform = 'win32') {
   const page = keyPage();
   const m = main();
-  const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, keyLabel });
+  const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, typedChord, keyLabel });
   const input = page.make('input');
   const window = Object.assign(page.window, {
     TakenKeys: { takenKey }, api: { platform, setAppKey: async (...args) => { const reply = m.set(...args); if (reply.ok) AppKeys.use(m.stored()); return reply; } },

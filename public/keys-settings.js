@@ -113,7 +113,7 @@ function keyRowMatches(text, query) {
           if (e.type === 'keydown') {
             down = e.code || e.key;
             if (key === 'Escape') { say.replaceChildren(); stop(); return; }
-            take(key);
+            take(key, AppKeys.typedChord(e));
           } else if (down !== (e.code || e.key) && /Ctrl|Alt|Meta/.test(key)) {
             // Only its release came: main or the system kept the press.
             down = null;
@@ -121,9 +121,9 @@ function keyRowMatches(text, query) {
           }
         }
 
-        async function take(key) {
+        async function take(key, typed) {
           const label = AppKeys.keyLabel(key, AppKeys.mac);
-          const taken = window.TakenKeys.takenKey(key, { id, keyOf: AppKeys.keyOf, platform: window.api.platform });
+          const taken = window.TakenKeys.takenKey(key, { id, keyOf: AppKeys.keyOf, platform: window.api.platform, typed });
           if (taken?.refuse) { say.textContent = `${label} cannot be set. ${taken.text} Press another key, or Esc.`; return; }
           stop();
           if (!taken) { await set(key); return; }
