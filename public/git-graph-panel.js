@@ -8,8 +8,10 @@
 //
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
-// restoreFocusAfterAppDialog, alertDialog (dialogs.js). All of them are asked
-// for at a click, so only the order after dialogs.js matters.
+// sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
+// (quick-switcher.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js).
+// All of them are asked for at a click or a key, so only the order after
+// dialogs.js matters.
 
 let historyPanel = null; // the one open panel: { sessionId, close }
 
@@ -21,6 +23,7 @@ function openSessionHistory(sessionId) {
 
   const overlay = gitGraphEl('div', 'gg-overlay');
   const panel = gitGraphEl('div', 'gg-panel');
+  panel.tabIndex = -1; // a click on its text keeps the keyboard in the panel
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Git history');
   const top = gitGraphEl('div', 'gg-panel-top');
@@ -34,6 +37,7 @@ function openSessionHistory(sessionId) {
 
   const view = createGitGraphView({ sessionId });
   let closed = false;
+  /** focus: false when the user goes on to another session, not back to this one. */
   function close({ focus = true } = {}) {
     if (closed) return;
     closed = true;
@@ -42,13 +46,17 @@ function openSessionHistory(sessionId) {
     document.removeEventListener('focusin', onFocusIn);
     view.destroy();
     overlay.remove();
-    if (focus) restoreFocusAfterAppDialog(previous);
+    if (!focus) return;
+    restoreFocusAfterAppDialog(previous);
+    if (document.hasFocus()) sessionOnScreenSeen();
   }
   function onKey(e) {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     // A dialog opened over the panel has the focus, and this key is its own.
     if (document.activeElement !== document.body && !overlay.contains(document.activeElement)) return;
     e.preventDefault();
+    // Held, it would go on into the session and interrupt it.
+    ignoreHeldKey();
     close();
   }
   // The terminal behind takes the focus on its own, after a repaint of the
@@ -56,11 +64,17 @@ function openSessionHistory(sessionId) {
   // it is another session's terminal, the user has moved on: close.
   function onFocusIn(e) {
     if (!e.target.closest || !e.target.closest('#terminals')) return;
-    if (activeSessionId !== sessionId) close({ focus: false });
-    else view.focus();
+    if (activeSessionId !== sessionId) {
+      close({ focus: false });
+      if (document.hasFocus()) sessionOnScreenSeen();
+    } else view.focus();
   }
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+  // Nothing else pressed here is a shortcut of the page underneath.
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && !handleQuickSwitchKey(e)) e.stopPropagation();
+  });
   document.addEventListener('keydown', onKey);
   document.addEventListener('focusin', onFocusIn);
   document.body.appendChild(overlay);
@@ -72,7 +86,9 @@ function openSessionHistory(sessionId) {
 function addHistoryButton() {
   const controls = document.getElementById('terminal-header-controls');
   if (!controls) return;
-  const btn = gitGraphEl('button', 'fp-toolbar-btn', 'History');
+  const btn = gitGraphEl('button', 'fp-toolbar-btn header-icon-btn');
+  btn.append(gitGraphEl('span', 'header-btn-label', 'History')); // hidden in a narrow header
+  btn.setAttribute('aria-label', 'History');
   btn.id = 'terminal-history-btn';
   btn.type = 'button';
   btn.title = 'Git history of this session\'s folder';

@@ -92,6 +92,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       refreshSidebar: () => { seen.redraws++; seen.atRedraw.push({ inSet: activePtyIds.has('sess1'), shown: seen.shown.slice() }); },
       openSessions: new Map([['sess1', entry]]),
       sessionMap: new Map([['sess1', entry.session]]),
+      cleanDisplayName: (name) => name,
     },
   });
   return { ctx, seen, activePtyIds, terminalHeader, placeholder };
@@ -187,6 +188,19 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
       assertStopOrder(page, PANE_UNTOUCHED);
     });
   }
+
+  await t.test('the question names the session', async () => {
+    const asks = async (session) => {
+      const page = bootStop({ yes: false });
+      Object.assign(page.ctx.sessionMap.get('sess1'), session);
+      await page.ctx.confirmAndStopSession('sess1');
+      return page.seen.asked[0];
+    };
+    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), 'Stop "Fix login"?');
+    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), 'Stop "Add tests"?');
+    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop "${'word '.repeat(16).trim()}\u2026"?`);
+    assert.equal(await asks({}), 'Stop session sess1?');
+  });
 
   await t.test('without a yes nothing is stopped, cleared or redrawn', async () => {
     const page = bootStop({ yes: false });

@@ -14,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 function fakePage() {
-  const doc = { activeElement: null, hidden: false, heard: {} };
+  const doc = { activeElement: null, hidden: false, heard: {}, hasFocus: () => true };
   const hear = (heard) => ({
     addEventListener(type, fn) { (heard[type] ||= []).push(fn); },
     removeEventListener(type, fn) { heard[type] = (heard[type] || []).filter((f) => f !== fn); },
@@ -94,6 +94,8 @@ function setup({ answer = null, names = {} } = {}) {
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
     restoreFocusAfterAppDialog: () => { calls.push(['focus back']); terminal.focus(); },
+    ignoreHeldKey: () => { calls.push(['ignore held key']); },
+    sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('processView', ctx)]); },
     window: { api: {
       watchProcessView: async (mode) => { calls.push(['watch', mode]); if (answer instanceof Error) throw answer; return mode === 'closed' ? null : answer; },
       onProcessView: (fn) => { push = fn; },
@@ -201,6 +203,27 @@ test('no row moves under the pointer: the order waits, and an ended row stays un
   assert.deepEqual(t.names(), ['c', 'b']);
 });
 
+test('an opened row keeps its lines while the pointer is in the list', () => {
+  const t = setup();
+  t.open();
+  const kids = (...pids) => ({ processes: pids.map((pid) => proc(pid, { memoryBytes: pid * 1048576 })) });
+  t.push(list([item('a', 30, kids(10, 11)), item('b', 20, kids(20))]));
+  t.byClass('process-view-toggle')[0].click();
+  const lines = () => t.byClass('process-view-children')[0].all().filter((el) => el.classList.contains('process-view-pid')).map((el) => el.textContent);
+  const rows = t.byClass('process-view-list')[0];
+  rows.fire('mouseenter');
+  t.push(list([item('a', 30, kids(9, 11, 12)), item('b', 20, kids(20, 21))]));
+  assert.deepEqual(lines(), ['10', '11'], 'none more, none less, none moved');
+  assert.deepEqual(t.byClass('process-view-children')[0].all().filter((el) => el.classList.contains('process-view-memory')).map((el) => el.textContent), ['–', '11 MB'], 'the numbers go on');
+  t.push(list([item('b', 20, kids(20, 21))]));
+  assert.deepEqual(lines(), ['10', '11'], 'also when the whole session has ended');
+  t.byClass('process-view-toggle')[1].click();
+  assert.deepEqual(t.cells('process-view-pid'), ['10', '11', '20', '21'], 'a row opened now shows what there is now');
+  t.push(list([item('a', 30, kids(9, 11, 12))]));
+  rows.fire('mouseleave');
+  assert.deepEqual(lines(), ['9', '11', '12']);
+});
+
 test('the focus stays on its button when rows move, and in the view when its row is gone', () => {
   const t = setup();
   t.open();
@@ -251,7 +274,9 @@ for (const [how, act] of [
     t.open();
     act(t);
     assert.equal(t.overlay(), null);
-    assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed'], ['focus back']]);
+    // A held Escape would go on into the terminal and interrupt the session.
+    const held = how === 'Escape' ? [['ignore held key']] : [];
+    assert.deepEqual(t.calls, [['watch', 'visible'], ...held, ['watch', 'closed'], ['focus back'], ['seen', null]]);
     assert.equal(t.document.activeElement, t.terminal);
     assert.deepEqual([t.document.heard.focusin, t.document.heard.visibilitychange], [[], []]);
     t.push(list([item('a', 30)]));
@@ -261,6 +286,14 @@ for (const [how, act] of [
     assert.ok(t.overlay());
   });
 }
+
+test('closed for a jump to a session it leaves the focus and the marks alone', () => {
+  const t = setup();
+  t.open();
+  vm.runInContext('processView.close({ focus: false })', t.ctx);
+  assert.equal(t.overlay(), null);
+  assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed']]);
+});
 
 test('keys pressed in it do not reach the shortcuts of the page', () => {
   const t = setup();

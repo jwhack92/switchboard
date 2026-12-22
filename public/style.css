@@ -1358,6 +1358,7 @@ body { display: flex; flex-direction: column; }
   background: #18181f;
   border-bottom: 1px solid rgba(255,255,255,0.06);
   flex-shrink: 0;
+  container: terminal-header / inline-size;
 }
 
 #terminal-header-info {
@@ -1411,11 +1412,35 @@ body { display: flex; flex-direction: column; }
   flex-shrink: 0;
 }
 
+/* What does not fit goes to a second line: a button is never cut off. */
 #terminal-header-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+/* History and Files: an icon and a label, the icon alone in a narrow header. */
+#terminal-header-controls .header-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.header-icon-btn::before {
+  content: '';
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
+  background: currentColor;
+  -webkit-mask: var(--header-icon) center / contain no-repeat;
+  mask: var(--header-icon) center / contain no-repeat;
+}
+.header-icon-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+#terminal-history-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='6' cy='5' r='3'/%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='8' r='3'/%3E%3Cpath d='M6 8v8M18 11c0 4-12 2-12 5'/%3E%3C/svg%3E"); }
+.fp-files-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'/%3E%3C/svg%3E"); }
+@container terminal-header (max-width: 760px) {
+  .header-btn-label { display: none; }
 }
 
 #terminal-header-status {

@@ -170,6 +170,9 @@ const finishedAway = new Set(); // on screen when it finished, but nobody was lo
 /** Is this session's terminal to be seen in this window? activeSessionId stays
  *  set while Stats, a project page or another viewer covers it. */
 function isTerminalShown(sessionId) {
+  // The History panel and the process view lie over the whole window.
+  if (typeof historyPanel !== 'undefined' && historyPanel) return false;
+  if (typeof processView !== 'undefined' && processView) return false;
   const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
   return !!element && element.getClientRects().length > 0;
 }
@@ -428,6 +431,7 @@ function rekeySessionMaps(oldId, newId) {
     terminalWriteBuffers.set(newId, buf);
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
+  if (window.speech) window.speech.rekey(oldId, newId);
   if (sessionOwners.has(oldId)) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
@@ -460,11 +464,16 @@ window.api.onSessionDetected((tempId, realId) => {
   openSessions.set(realId, entry);
   rekeySessionMaps(tempId, realId);
 
-  terminalHeaderId.textContent = realId;
-  terminalHeaderName.textContent = 'New session';
+  // The header and the highlight belong to the session on screen, not to one
+  // that got its id in the background.
+  if (activeSessionId === realId) {
+    terminalHeaderId.textContent = realId;
+    terminalHeaderName.textContent = 'New session';
+  }
 
   // Refresh sidebar to show the new session, then select it
   loadProjects().then(() => {
+    if (activeSessionId !== realId) return;
     const item = document.querySelector(`[data-session-id="${realId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -505,7 +514,8 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  terminalHeaderId.textContent = newId;
+  // As in onSessionDetected: the header shows the active session's id.
+  if (activeSessionId === newId) terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
   //   main (session-transitions.js rekey): everything that is a database row or
@@ -540,6 +550,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   loadProjects().then(() => {
+    if (activeSessionId !== newId) return;
     const item = document.querySelector(`[data-session-id="${newId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -1139,7 +1150,9 @@ async function confirmAndStopSession(sessionId) {
   // (the session-forked listener), so the stop goes to the id it has then.
   const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
-  if (!await confirmDialog('Stop this session?', { confirm: 'Stop', danger: true })) return;
+  // Named, for the row under the pointer may have moved just before the click.
+  const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
+  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   if (!await stopSessionPlain(currentId())) {
     // Not stopped: the terminal stays on screen and in the running set.
     refreshSidebar();
@@ -1153,6 +1166,13 @@ async function confirmAndStopSession(sessionId) {
     placeholder.style.display = '';
   }
   refreshSidebar();
+}
+
+/** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
+function stopQuestionName(session, sessionId) {
+  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  if (!name) return 'session ' + sessionId.slice(0, 8);
+  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
 }
 
 // The two functions below are the only code under public/ that makes the stop
@@ -2012,6 +2032,10 @@ initGridObservers();
       }
       return;
     }
+    // In a field these keys move the text cursor. A terminal's own hidden
+    // textarea is not a field to anybody.
+    const field = e.target.closest?.('input, textarea, select') || e.target.isContentEditable;
+    if (field && !e.target.classList.contains('xterm-helper-textarea')) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
   });
