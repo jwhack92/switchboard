@@ -918,6 +918,41 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('a terminal nobody sees is not drawn, and what is shown is what was printed', async () => {
+    const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
+    const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;
+    // With a graphics card there are no rows to look at.
+    const drawn = (id) => `(() => { const e = ${entry(id)}; return webglPool.has(e) ? null : [...e.element.querySelectorAll('.xterm-rows > *')].map((el) => el.textContent.replaceAll('\u00a0', ' ').trimEnd()).join('\n'); })()`;
+    const there = (id) => `(() => { const { buffer: { active: b }, rows } = ${entry(id)}.terminal; return Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true).trimEnd() ?? '').join('\n'); })()`;
+    const isRight = (id) => `(() => { const seen = ${drawn(id)}; return seen === null || seen === ${there(id)}; })()`;
+    const type = (id, text) => page.eval(`window.api.sendInput(${JSON.stringify(id)}, ${JSON.stringify(text + '\r')})`);
+    const ended = (id) => page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    await page.eval(`showSession(${JSON.stringify(shownId)})`);
+    await sleep(500);
+    await page.eval(`(() => {
+      window.smokeDrawn = 0;
+      window.smokeRows = new MutationObserver((list) => { smokeDrawn += list.length; });
+      const rows = ${entry(behindId)}.element.querySelector('.xterm-rows');
+      if (rows) smokeRows.observe(rows, { childList: true, subtree: true });
+    })()`);
+    await type(behindId, 'run');
+    await sleep(800);
+    await type(behindId, 'halt');
+    await ended(behindId);
+    await sleep(300);
+    const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
+    if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
+    await page.eval(`showSession(${JSON.stringify(behindId)})`);
+    await page.waitFor('its last screen to be drawn', isRight(behindId));
+    await page.eval('toggleGridView()');
+    for (const id of [shownId, behindId]) await type(id, 'run');
+    await sleep(800);
+    for (const id of [shownId, behindId]) await type(id, 'halt');
+    for (const id of [shownId, behindId]) { await ended(id); await page.waitFor('the last lines on its card', isRight(id)); }
+    await picture();
+    await page.eval('toggleGridView()');
+  });
+
   await check('what has scrolled out of view is kept packed, and reads as before', async () => {
     const { id } = SESSIONS.read; // it has printed in the check before
     await page.eval(`showSession(${JSON.stringify(id)})`);

@@ -1008,6 +1008,7 @@ function createTerminalEntry(session) {
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   terminal.open(container);
+  if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;
 
   // --- Terminal search bar (Cmd/Ctrl+F) ---
