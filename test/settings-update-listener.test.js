@@ -13,7 +13,7 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-pa
 test('Settings opened many times listen for updates once, and the form on the page is told', async () => {
   const listeners = [];
   let form = {}; // the elements of the form that is on the page, made anew when it is written
-  const fakeEl = () => ({ style: {}, focus() {}, addEventListener() {}, querySelector: () => fakeEl(), querySelectorAll: () => [] });
+  const fakeEl = () => ({ style: {}, value: '', focus() {}, addEventListener() {}, querySelector: () => fakeEl(), querySelectorAll: () => [] });
   const body = {
     ...fakeEl(),
     set innerHTML(_html) { form = {}; },

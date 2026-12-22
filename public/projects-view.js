@@ -1279,11 +1279,7 @@ function applyPaneWidth() {
       document.body.style.userSelect = '';
       saveProjectsUi();
       window.dispatchEvent(new Event('resize'));
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.projectPaneWidth = projectsUi.paneWidth;
-        window.api.setSetting('global', global);
-      }).catch(() => {});
+      window.api.mergeSetting('global', { projectPaneWidth: projectsUi.paneWidth }).catch(() => {});
     });
   }
   // The width outlives the session: read it back from the global setting on start.

@@ -190,3 +190,35 @@ test('the prompt carries the word budget and the reply, and asks for plain speec
   assert.ok(prompt.includes('The reply body.'));
   assert.ok(/no markdown/i.test(prompt));
 });
+
+const prompt = (s) => line({ type: 'user', message: { role: 'user', content: s } });
+const toolResult = () => line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } });
+
+test('only the last turn is read: what a session said while it was muted or in the background is not made up for', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  const file = writeTranscript(h.root, h.folder, 's6', assistantText('Before.') + turnEnd());
+  const base = mod.newTextSince('s6', undefined).bytes;
+
+  fs.appendFileSync(file, prompt('one') + assistantText('Said while muted.') + turnEnd()
+    + line({ type: 'user', message: { content: [{ type: 'text', text: 'two' }] } })
+    + assistantText('I look first.') + assistantTool() + toolResult()
+    + line({ type: 'user', isMeta: true, message: { content: 'a hook says' } })
+    + line({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text: 'A subagent.' }] } })
+    + assistantText('The answer.') + turnEnd());
+  const r = mod.newTextSince('s6', base);
+  assert.equal(r.text, 'I look first.\n\nThe answer.', 'the whole last turn, over its tool calls');
+  assert.equal(r.bytes, fs.statSync(file).size);
+});
+
+test('a reply read while the next line is being written is not read a second time', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  const file = writeTranscript(h.root, h.folder, 's7', turnEnd());
+  const base = mod.newTextSince('s7', undefined).bytes;
+  fs.appendFileSync(file, assistantText('Once.') + '{"type":"sys');
+  const first = mod.newTextSince('s7', base);
+  assert.equal(first.text, 'Once.');
+  fs.appendFileSync(file, 'tem"}\n');
+  assert.equal(mod.newTextSince('s7', first.bytes).text, '');
+});

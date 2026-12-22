@@ -264,3 +264,42 @@ test('an empty reply or a nonsense budget never reaches the process', async () =
   assert.equal((await h.mod.summarize('text', 0)).error, 'bad-budget');
   assert.equal(h.spawned.length, 0);
 });
+
+test('the end of a process that was replaced does not touch the one that replaced it', async () => {
+  const h = loadModule();
+  for (let i = 0; i < h.mod.RECYCLE_AFTER; i++) {
+    const p = h.mod.summarize('reply ' + i, 40);
+    await tick();
+    h.last().reply('summary ' + i);
+    await p;
+  }
+  const old = h.last();
+  const p = h.mod.summarize('one more', 40);
+  await tick();
+  assert.equal(h.spawned.length, 2);
+  old.reply('a late answer of the old one');
+  old.emit('exit', 1); // the kill lands after the new one was started
+  h.last().reply('from the new one');
+  assert.equal((await p).summary, 'from the new one');
+  assert.ok(!h.custodyCalls.unregister.includes(1001), 'the new process can still be stopped');
+  assert.equal(h.mod.warm.isRunning(), true);
+});
+
+test('a summary in flight when the process is shut down is answered', async () => {
+  const h = loadModule();
+  const p = h.mod.summarize('text', 40);
+  await tick();
+  const child = h.last();
+  h.mod.warm.stop('requested');
+  child.emit('exit', 1);
+  assert.equal((await p).error, 'process-died');
+});
+
+test('a claude that has gone does not end the app when the next text is written to it', async () => {
+  const h = loadModule();
+  const p = h.mod.summarize('text', 40);
+  await tick();
+  assert.doesNotThrow(() => h.last().stdin.emit('error', new Error('write EPIPE')));
+  h.last().emit('exit', 1);
+  assert.equal((await p).error, 'process-died');
+});

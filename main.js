@@ -1878,7 +1878,7 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global' && 'terminalTheme' in patch) registry.broadcast('terminal-theme-changed', value.terminalTheme);
+  if (key === 'global' && Object.keys(patch).length) registry.broadcast('settings-changed', patch);
   return { ok: true, value };
 });
 
@@ -1955,9 +1955,9 @@ const SETTING_DEFAULTS = {
   chrome: false,
   preLaunchCmd: '',
   addDirs: '',
-  visibleSessionCount: 5,
+  visibleSessionCount: 10,
   sidebarWidth: 340,
-  terminalTheme: 'switchboard',
+  terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
   // Whole-renderer zoom. Reading research puts angular character size among the

@@ -2140,6 +2140,8 @@ function boot(opts = {}) {
       now = end;
       await flush();
     },
+    // The clock of the computer is set: the time jumps, and what waits still waits as long.
+    setClock(ms) { now += ms; for (const t of timers) if (!t.done) t.at += ms; },
     setState(state) {
       const file = VM_DIR + '\\' + SID + '.state.json';
       if (state === null) files.delete(file); else files.set(file, JSON.stringify(state));
@@ -7312,4 +7314,79 @@ test('browser: a clear re-key lands while the asks-first box is open: the yes st
   await h.advance(1500);
   assert.deepEqual(h.sent, [[NEW_SID, REQUEST_LINE], [NEW_SID, '\r']]);
   assert.equal(entryOf(h, NEW_SID).request.phase, 'requested', 'made after the clear, on the entry that moved');
+});
+
+// ── the clock is set back, by the time server or after sleep ──
+
+const HOUR = 3600000;
+
+test('browser: after the clock was set back the files are still read', async () => {
+  const h = await bootEnded();
+  const before = h.header().primary;
+  assert.equal(before, 'Hand off');
+  h.setClock(-HOUR);
+  h.setHandoffFile(true);
+  h.setState(writtenVmState(h));
+  await h.refresh();
+  assert.equal(h.header().primary, 'Continue in new session');
+});
+
+test('browser: after the clock was set back "Writing…" ends when the handoff is written', async () => {
+  const h = await bootEnded();
+  await h.click('primary');
+  await h.advance(2000);
+  assert.equal(h.header().primary, 'Writing…');
+  h.setClock(-HOUR);
+  await h.ticks(2);
+  h.setHandoffFile(true);
+  h.setState(endedState(h, { crossed_at: h.sec, written_at: h.sec + 5, handoff_path: VM_HANDOFF, last_prompt_at: h.sec, last_stop_at: h.sec + 6 }));
+  await h.ticks(10);
+  assert.equal(h.header().primary, 'Continue in new session');
+});
+
+test('browser: after the clock was set back "Writing…" still gives up', async () => {
+  const h = await bootEnded();
+  await h.click('primary');
+  await h.advance(2000);
+  h.setClock(-HOUR);
+  await h.ticks(30);
+  assert.equal(h.header().primary, 'Hand off');
+  assert.match(h.header().note, /not picked up/);
+});
+
+test('browser: after the clock was set back Continue is not locked for that long', async () => {
+  const h = await bootWritten();
+  await h.click('primary');
+  h.setClock(-HOUR);
+  await h.ticks(5);
+  assert.equal(h.header().primaryEnabled, true);
+});
+
+// ── Continue and the box, at the moment of the click ──
+
+test('browser: Continue looks at the handoff file once more, and starts nothing when it is gone', async () => {
+  for (const running of [true, false]) {
+    const h = boot({ readCtxState: true });
+    let there = true;
+    h.knobs.ctxReply = () => ({ sidecar: VM_SIDECAR, state: writtenVmState(h), codes: { handoff: there ? null : 'ENOENT' }, handoffReadable: there, busy: false });
+    await h.refresh();
+    if (!running) h.run('activePtyIds = new Set()'); // nobody reads its files any more
+    await h.tick();
+    assert.equal(h.header().primary, 'Continue in new session');
+    there = false;
+    await h.advance(600);
+    await h.click('primary');
+    assert.equal(h.launches.length, 0);
+    assert.equal(h.header().note, 'Not started: the handoff is gone or no longer current.');
+  }
+});
+
+test('gateText: the box names a draft in the input box beside the stronger reason', () => {
+  const box = (over) => gateText(typingGate(buttonArgs(over)), 'box', { line: 'LINE', hold: true });
+  assert.equal(box({ state: null, screen: scr('draft') }),
+    'This session has not reported the end of its turn.\n\n'
+    + "There is also text in this session's input box.\n\n"
+    + 'Type "LINE" into this session anyway?\n\n'
+    + 'If your own text is there, the line is typed after it and is not sent.');
+  assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
 });
