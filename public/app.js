@@ -1786,7 +1786,11 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    sessionMap.set(sessionId, { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' });
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    sessionMap.set(sessionId, session);
+    // Without a transcript yet, only the page that crashed knew of it: without
+    // this it would run without a row to reach it by.
+    if (running && type !== 'terminal') pendingSessions.set(sessionId, { session, projectPath, folder: encodeProjectPath(projectPath) });
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
@@ -1800,6 +1804,7 @@ async function reattachAfterCrash(list) {
   // session ended while the page was down, it would be started again.
   activeSessionId = null;
   await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
+  if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (!activeSessionId) setActiveSession(null);
 }
 

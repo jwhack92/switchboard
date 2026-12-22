@@ -360,7 +360,7 @@ function parentMain() {
   test('the deferred init opens the store in SWITCHBOARD_DATA_DIR, and the watcher line feeds it: a query through the registered handler counts the file', () => {
     const r = result();
     assert.equal(r.opened, true, 'the store did not open within 20 s of ready: ' + JSON.stringify(r.afterInit));
-    assert.ok(r.initMs >= 2500, 'not before the 3 s the init is deferred by (' + r.initMs + ' ms)');
+    assert.ok(r.initMs >= 2500 && r.initMs <= 4000, 'about the 3 s the init is deferred by (' + r.initMs + ' ms)');
     assert.equal(r.handleInData, true, 'the database is the one in the temp data dir');
     assert.deepEqual([r.afterInit.state, r.afterInit.reason, r.afterInit.reasonCode], ['ok', null, null]);
     assert.ok(r.dataFiles.includes('token-usage.db'), r.dataFiles.join(','));

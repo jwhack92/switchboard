@@ -54,7 +54,8 @@ function boot() {
   sessionRestore.startup('off');
 
   const context = load(cut('main.js', '// A window whose page crashed loads it again by itself.', '/**\n * Create an app window.\n')
-    + cut('main.js', '// What a page that replaces a crashed one attaches to', "ipcMain.on('restore-note-active'"), {
+    + cut('main.js', '// What a page that replaces a crashed one attaches to', "ipcMain.on('restore-note-active'")
+    + cut('main.js', 'function scheduleHostWindow() {', 'function fireSchedules('), {
     file: 'main.js',
     globals: {
       path, log, registry, activeSessions, sessionRestore, setImmediate, __dirname: ROOT,
@@ -65,6 +66,7 @@ function boot() {
 
   return {
     registry, sessionRestore, clock, lines, writes, activeSessions,
+    scheduleHost: () => context.scheduleHostWindow(),
     window() {
       const win = new EventEmitter();
       let destroyed = false;
@@ -73,7 +75,7 @@ function boot() {
       win.loaded = [];
       win.isDestroyed = () => destroyed;
       win.loadFile = async (file) => { win.loaded.push(path.basename(file)); };
-      win.webContents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), send() {} });
+      win.webContents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), send() {}, isDestroyed: () => destroyed, isLoading: () => false });
       win.crash = async (details = CRASH) => { win.webContents.emit('render-process-gone', {}, details); await settle(); };
       win.destroy = () => { destroyed = true; };
       windows.push(win);
@@ -153,6 +155,18 @@ test('the third crash within 2 minutes shows the message, and a crash of the mes
   assert.equal(win.loaded.length, 3);
   assert.equal(h.lines.length, 4, 'logged all the same');
   assert.equal(h.registry.ownerId('a'), 1);
+});
+
+test('no due schedule goes to a window that is down or has not come back yet', async () => {
+  const h = boot();
+  const first = h.window(), second = h.window();
+  assert.equal(h.scheduleHost(), first);
+  for (let i = 0; i < 3; i++) await first.crash();
+  assert.equal(h.scheduleHost(), second, 'the message page starts nothing');
+  await second.crash();
+  assert.equal(h.scheduleHost(), null, 'none is left: the run is tried again later');
+  h.take(second);
+  assert.equal(h.scheduleHost(), second, 'its new page is there');
 });
 
 test('crashes further apart, or of different windows, do not add up', async () => {
@@ -235,6 +249,7 @@ test('activeIn: what the window shows, or showed last time while its restore is 
 /** app.js after a load: the first view, with openSession's own main side faked. */
 async function page({ crashed, remembered = null, ended = [] }) {
   const calls = [];
+  Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
   const openSessions = new Map();
   const ctx = load([
     cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
@@ -248,7 +263,8 @@ async function page({ crashed, remembered = null, ended = [] }) {
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null },
       sessionStorage: { getItem: () => null },
-      loadProjects: async () => {}, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
+      encodeProjectPath: (p) => 'folder of ' + p,
+      loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
       isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
       createTerminalEntry: (session) => { const made = { session, closed: false, terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
@@ -272,6 +288,16 @@ test('after a crash the page attaches to every session it showed, starts none, a
   const h = await page({ crashed: { sessions: [running('a'), running('b'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' }, remembered: 'a' });
   assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }], 'show a']);
   assert.equal(h.openSessions.get('t').session.type, 'terminal');
+});
+
+test('a session without a transcript yet gets its row back', async () => {
+  // Started, nothing typed: only the page that crashed knew of it.
+  const h = await page({ crashed: { sessions: [running('a'), running('new'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' } });
+  const pending = [...h.ctx.pendingSessions];
+  assert.deepEqual(pending.map(([id, p]) => [id, p.session.sessionId, p.projectPath, p.folder]), [['new', 'new', '/work/new', 'folder of /work/new']]);
+  const usual = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a' } });
+  assert.equal(usual.ctx.pendingSessions.size, 0);
+  assert.equal(h.calls.loads, usual.calls.loads + 1, 'and the list is drawn with it');
 });
 
 test('a session that ended while the page was down is not started again, and is not remembered as the active one', async () => {

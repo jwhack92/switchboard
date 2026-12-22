@@ -19,6 +19,8 @@
 //    can delete the folder afterwards, on Windows too.
 // What it shares: the process, so TZ belongs to the host (one host per zone),
 // and so does file descriptor 1. A job prints with process.stdout.write.
+// os.homedir() stays the real one whatever the job's process.env says: a job
+// that needs another home folder gets a process of its own.
 //
 // Same rules as source-cut.js: no assertions in here, and it lives outside
 // test/ so that "node --test" does not run it.

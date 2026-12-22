@@ -3371,8 +3371,9 @@ function isSessionBusy(sessionId) {
 function scheduleHostWindow() {
   const windows = registry.allWindows().filter(w => {
     // A crashed renderer leaves the BrowserWindow alive with a dead
-    // webContents; anything sent at it is dropped in silence.
-    try { return !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    // webContents; anything sent at it is dropped in silence. A window that
+    // shows the crash message, or whose page is not back yet, starts nothing.
+    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
