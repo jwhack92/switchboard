@@ -10,11 +10,13 @@ html, body {
 
 body { display: flex; flex-direction: column; }
 
+/* The app shell never scrolls. With overflow: hidden it still could, from a
+   focus() or scrollIntoView() inside it, and then the whole window slid up. */
 #app-container {
   display: flex;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* ========== SESSION RESTORE BAR ========== */
@@ -273,6 +275,8 @@ body { display: flex; flex-direction: column; }
 
 
 /* ========== SIDEBAR ========== */
+/* The sidebar and its handle take the app container's height, not 100vh: the
+   status bar sits below the container, and 100vh ran 22px under it. */
 #sidebar {
   width: 340px;
   min-width: 200px;
@@ -280,7 +284,7 @@ body { display: flex; flex-direction: column; }
   background: #18181f;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  min-height: 0;
   border-right: none;
   flex-shrink: 0;
 }
@@ -289,7 +293,6 @@ body { display: flex; flex-direction: column; }
   width: 4px;
   cursor: col-resize;
   background: transparent;
-  height: 100vh;
   flex-shrink: 0;
   position: relative;
   z-index: 10;
@@ -826,7 +829,6 @@ body { display: flex; flex-direction: column; }
   display: inline-block;
   background: #3ecf5a;
   box-shadow: 0 0 6px rgba(62,207,90,0.5);
-  animation: pulse-dot 2s ease-in-out infinite;
 }
 .slug-group-count {
   font-size: 11px;
@@ -1004,32 +1006,18 @@ body { display: flex; flex-direction: column; }
 
 /* ---- CLI busy spinner (braille spinner detected) ---- */
 /* needs-attention takes precedence — when both are set, attention ripple shows */
+/* busy-spinner.png turns at ten frames a second. A CSS rotation, with steps()
+   or without, has the compositor draw every display frame while one session
+   works (see scripts/generate-busy-spinner.js). The title is a plain color for
+   the same reason: a gradient sweeping through text repaints it every frame. */
 .session-item.cli-busy:not(.needs-attention) .session-status-dot,
 .session-item.cli-busy:not(.needs-attention) .session-status-dot.running {
-  background: transparent !important;
-  border: 1.5px solid #4fc3f7;
-  border-top-color: transparent;
-  animation: spin-dot 0.8s linear infinite !important;
+  background: url("busy-spinner.png") center / contain no-repeat !important;
+  border-radius: 0;
   box-shadow: none !important;
 }
 
-@keyframes spin-dot {
-  to { transform: rotate(360deg); }
-}
-
-.session-item.cli-busy:not(.needs-attention) .session-summary {
-  background: linear-gradient(110deg, #f0f0ff 44%, #4fc3f7 48%, #ffffff 50%, #4fc3f7 52%, #f0f0ff 56%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 3s linear infinite;
-}
-
-@keyframes shimmer-text {
-  0% { background-position: 200% 0; }
-  100% { background-position: -100% 0; }
-}
+.session-item.cli-busy:not(.needs-attention) .session-summary { color: #4fc3f7; }
 
 /* ---- Session info ---- */
 .session-info {
@@ -1236,6 +1224,8 @@ body { display: flex; flex-direction: column; }
 }
 
 /* ---- Needs attention indicator (ripple) ---- */
+/* Three ripples to catch the eye, then the ring stands still: a session can
+   wait for hours, and an endless ripple is drawn every display frame. */
 .session-item.needs-attention .session-status-dot,
 .session-item.needs-attention .session-status-dot.running {
   background: #f0a050;
@@ -1251,7 +1241,7 @@ body { display: flex; flex-direction: column; }
   inset: -2px;
   border-radius: 50%;
   border: 1.5px solid rgba(240,160,80,0.7);
-  animation: ripple-out 2s ease-out infinite;
+  animation: ripple-out 2s ease-out 3;
 }
 
 .session-item.needs-attention .session-status-dot::after {
@@ -5426,10 +5416,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   content: '';
   position: absolute;
   inset: -2px;
-  border-radius: 50%;
-  border: 1.5px solid #4fc3f7;
-  border-top-color: transparent;
-  animation: spin-dot 0.8s linear infinite;
+  background: url("busy-spinner.png") center / contain no-repeat;
 }
 
 .proj-dot.attention {
@@ -7440,19 +7427,9 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid #4fc3f7;
-  border-top-color: transparent;
-  animation: spin-dot 0.8s linear infinite;
+  background: url("busy-spinner.png") center / contain no-repeat;
 }
-.pane-session.cli-busy:not(.needs-attention) .pane-title {
-  background: linear-gradient(110deg, #f0f0ff 44%, #4fc3f7 48%, #ffffff 50%, #4fc3f7 52%, #f0f0ff 56%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 3s linear infinite;
-}
+.pane-session.cli-busy:not(.needs-attention) .pane-title { color: #4fc3f7; }
 .pane-session.response-ready:not(.needs-attention):not(.cli-busy) .pane-dot { display: block; background: #4fc3f7; box-shadow: 0 0 8px rgba(79,195,247,0.7); }
 .pane-session.response-ready:not(.needs-attention):not(.cli-busy) .pane-title { color: #4fc3f7; font-weight: 600; }
 .pane-session.needs-attention .pane-dot { display: block; position: relative; background: #f0a050; box-shadow: none; }
@@ -7463,10 +7440,25 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   inset: -2px;
   border-radius: 50%;
   border: 1.5px solid rgba(240,160,80,0.7);
-  animation: ripple-out 2s ease-out infinite;
+  animation: ripple-out 2s ease-out 3;
 }
 .pane-session.needs-attention .pane-dot::after { animation-delay: 1s; }
 .pane-session.needs-attention .pane-title { color: #f0a050; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .session-item.cli-busy:not(.needs-attention) .session-status-dot,
+  .session-item.cli-busy:not(.needs-attention) .session-status-dot.running,
+  .pane-session.cli-busy:not(.needs-attention) .pane-dot::after,
+  .proj-dot.running::after {
+    background: none !important;
+    border: 1.5px solid #4fc3f7;
+    border-top-color: transparent;
+    border-radius: 50%;
+  }
+  .session-item.needs-attention .session-status-dot::before,
+  .session-item.needs-attention .session-status-dot::after,
+  .pane-session.needs-attention .pane-dot::before,
+  .pane-session.needs-attention .pane-dot::after { animation: none; }
+}
 
 /* The card's status dot keeps its place in the header whether it is lit or not
    (it is transparent when idle), so the session rows below are indented to the

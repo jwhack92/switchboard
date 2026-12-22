@@ -52,12 +52,21 @@ Switchboard monitors all your sessions in the background and shows status indica
 - **Permission approval** — When Claude is blocked waiting for a permission grant, the session badge lets you know immediately.
 - **Activity indicators** — See which sessions are actively running, idle, or finished.
 
-## Keyboard
+## Keyboard Shortcuts
 
 | Shortcut | Action |
 |----------|--------|
 | `Cmd+Shift+P` / `Ctrl+Shift+P` | Go to a session: filter by name, folder or project |
 | `Cmd+Shift+J` / `Ctrl+Shift+J` | Go to the next session that needs you |
+| `Cmd+Shift+G` / `Ctrl+Shift+G` | Session grid overview on or off |
+| `Cmd+Shift+N` / `Ctrl+Shift+N` | New window |
+| `Cmd+Shift+O` / `Ctrl+Shift+O` | Move the active session to its own window |
+| `Cmd+Up/Down` / `Ctrl+Up/Down` | Previous / next open session |
+| `Cmd+Shift+[` `]` / `Ctrl+Shift+[` `]` | Previous / next open session |
+| `Cmd+Arrow` / `Ctrl+Arrow` in the grid | Move between cards |
+| `Ctrl+mouse wheel` over a terminal | Terminal font size |
+
+On Windows and Linux `Ctrl+Left/Right` moves the cursor by word in a terminal. Text fields and editors keep their own arrow keys.
 
 ## Processes
 

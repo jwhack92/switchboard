@@ -251,7 +251,11 @@
        key and focus listeners when it starts (and runs without it if absent). -->
   <script src="focus-watch.js"></script>
   <!-- Before terminal-manager.js: its recorders are called from the terminal's
-       own data and key paths, so window.TermDiag must already exist. -->
+       own data and key paths, so window.TermDiag must already exist. The same
+       goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
+       its pool and its font at load. -->
+  <script src="webgl-pool.js"></script>
+  <script src="terminal-font.js"></script>
   <script src="terminal-diagnostics.js"></script>
   <script src="main-fault-notice.js"></script>
   <script src="terminal-manager.js"></script>
