@@ -14,7 +14,7 @@ class El {
   constructor(cls = '', text = '') {
     Object.assign(this, { cls, own: text, children: [], parent: null, dataset: {}, attributes: {}, listeners: {}, hidden: false, scrollTop: 0, value: '' });
     this.style = { setProperty() {} };
-    this.classList = { contains: (name) => this.names.has(name), add: (name) => this.names.add(name), remove: (name) => this.names.delete(name) };
+    this.classList = { contains: (name) => this.names.has(name), add: (name) => this.names.add(name), remove: (name) => this.names.delete(name), toggle: (name, is) => this.names[is ? 'add' : 'delete'](name) };
     this.names = new Set(cls.split(' '));
   }
   get textContent() { return this.own + this.children.map((c) => c.textContent).join(''); }
@@ -64,6 +64,7 @@ function boot(agents = []) {
   });
   vm.runInContext(SOURCE, context);
   h.page = context.window.AgentsPage;
+  h.viewer = viewer;
   h.list = viewer.children[0];
   h.rowsEl = h.list.querySelector('.ag-rows');
   h.rows = () => h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.children[2].textContent.split(' ')[0]].join(' '));
@@ -140,4 +141,17 @@ test('a window that is seen again shows what came meanwhile: the first agent, or
   h.said = 'Second';
   await hide(false);
   assert.equal(h.box.textContent, 'Second');
+});
+
+test('without an agent there is no conversation to search or export: the header would be about the session', async () => {
+  const h = boot();
+  const bare = () => h.viewer.names.has('no-agent');
+  await h.page.open('s');
+  assert.equal(bare(), true);
+  h.news({ agents: [agent('a')], runs: null });
+  assert.equal(bare(), false);
+  h.agents = [];
+  await h.page.open('s');
+  h.page.leave();
+  assert.equal(bare(), false, 'the message history has its header');
 });

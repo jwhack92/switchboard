@@ -12,6 +12,7 @@
 .with-agents > :is(#jsonl-viewer-header, #jsonl-viewer-body, #agents-texts, #agents-text) { margin-left: var(--ag-w); }
 .with-agents #jsonl-file-drawer { left: var(--ag-w); width: auto; }
 .with-agents #jsonl-viewer-session-id { display: none; }
+.no-agent > #jsonl-viewer-header { display: none; } /* no conversation to search or export */
 .with-agents #jsonl-viewer-title { flex: 1 1 60px; max-width: none; }
 .with-agents #history-find-btn { margin-left: 0; }
 

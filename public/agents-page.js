@@ -200,6 +200,7 @@
 
   /** The chosen one, and the one stop for the Tab key. */
   function mark() {
+    jsonlViewer.classList.toggle('no-agent', !on.key);
     const buttons = [...rows.values()].map(({ button }) => button).filter(Boolean);
     const chosen = rows.get(on.key)?.button;
     const stop = buttons.find((button) => button === document.activeElement) || chosen || buttons[0];
@@ -357,6 +358,7 @@
     finding++;
     on = null;
     jsonlViewer.classList.remove('with-agents');
+    jsonlViewer.classList.remove('no-agent');
     rowsEl.replaceChildren();
     rows = new Map();
     window.api.agentsPageLeave('closed').catch(() => {});
