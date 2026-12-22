@@ -8,10 +8,10 @@
   'use strict';
 
   const HINTS = {
-    sessions: 'Words in any order, \u201can exact sentence\u201d, a file, a folder, a day such as 14 March, #123, or label:name',
-    projects: 'Words of a project or of its sessions, in any order',
-    plans: 'Words of a plan, in any order, or \u201can exact sentence\u201d',
-    memory: 'A file name, a folder, or words of the text, in any order',
+    sessions: 'Words in any order, \u201ca sentence\u201d, folder, 14 March, #123',
+    projects: 'Words in any order: of a project or its sessions',
+    plans: 'Words in any order, or \u201ca sentence\u201d',
+    memory: 'Words in any order: of the name, the folder or the text',
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = { HINTS }; return; }
 

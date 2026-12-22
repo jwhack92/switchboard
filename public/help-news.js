@@ -88,6 +88,7 @@ const HELP_NEWS = [
     { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'History in the terminal header, or in the Git tab of a project', show: 'action:git' },
 
     { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search' },
+    { id: 'search-best', group: 'search', text: 'Search for a folder, a day such as 14 March, or a word with a typing error, and see the best match first.', where: 'The search box over the list of sessions, and the quick switcher', show: 'search' },
     { id: 'search-id', group: 'search', text: 'Find a session by the start of its ID, or by a pull request it names, such as #123.', where: 'The same search box, and the quick switcher', show: 'search' },
 
     { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify when a session needs you. It is off at first', show: 'setting:sv-notifyNeedsYou' },
