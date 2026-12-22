@@ -195,6 +195,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'away', id: sessionId, dir, since }) : Promise.resolve(null);
   }
 
+  /** How the transcript of a session ends, as to the limits of the plan: { limit, atMs } of session-limit.js, or null. */
+  function limit(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'limit', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -231,7 +237,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };
