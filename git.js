@@ -573,7 +573,7 @@ async function checkoutArgs(root, place, options) {
   found.push({ folder: root, filters });
   const { args, off } = planFilters(found.map(repo => repo.filters));
   const leftOff = found.map(({ folder, filters }) => ({ folder, names: [...filters.keys()].filter(name => off.has(name)) }));
-  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length), named: filters.named, steady: filters.steady && found.length === 1 && !submodules.length };
+  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length), filters, steady: filters.steady && found.length === 1 && !submodules.length };
 }
 
 /**
@@ -636,7 +636,7 @@ async function listChanges(root, checkout, ...names) {
 
 /** All changes with their stamps, and { oid, branch, … } of HEAD (git-status.js), in one look. */
 async function look(dir, place, checkout) {
-  const at = Date.now();
+  const at = performance.now(); // not the clock, which can be set back
   const answer = await readList(dir, checkout);
   const changes = changesOf({ ...answer, stdout: whole('status', answer) });
   await stampChanges(place.root, changes);
@@ -645,10 +645,11 @@ async function look(dir, place, checkout) {
 }
 
 /**
- * For git-stage.js, git-commit.js and git-discard.js: { root, place, head, changes, off, leftOff, named, ownFilters }. changes: the list as snapshot() has it, with its
+ * For git-stage.js, git-commit.js and git-discard.js: { root, place, head, changes, off, leftOff, named, ownFilters, mustNameNoOther }. changes: the list as snapshot() has it, with its
  * stamps. head: of the last commit, with oid '' before the first. named: every filter this repository's config names. off: what goes before a command that must not start a filter only this repository names.
  * leftOff: the names of all filters that do not run then, also those of submodules.
  * ownFilters(files): the names of those filters that these files need.
+ * mustNameNoOther(): rejects when the config names other filters by now. For just before a command that would start one: `off` does not have it.
  * all: only for the page, after a change: { changes, state }, as stateAfter() has them.
  */
 async function changedFiles(dir, { all = false } = {}) {
@@ -658,8 +659,15 @@ async function changedFiles(dir, { all = false } = {}) {
   }
   const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
+  const { filters } = checkout;
+  const mustNameNoOther = async () => {
+    if (filters.steady && await places.configStamp(place) === checkout.config) return;
+    const now = await filtersNow(read, root, place, { fresh: true });
+    const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
+    if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
+  };
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { root, place, head, changes, named: checkout.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { root, place, head, changes, mustNameNoOther, named: filters.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
 }
 
 /**
@@ -670,20 +678,6 @@ async function stateAfter(dir) {
   const state = await snapshot(dir);
   if (!state.git) throw new Error('There is no repository in this folder any more');
   return state;
-}
-
-/**
- * act() writes the index, for `changes` and nothing else. Then the submodules in it are those that were
- * known, unless one of these is a submodule, and the index is not listed again to look for them.
- */
-async function writingIndex(place, changes, act) {
-  const before = await places.indexStamp(place);
-  const result = await act();
-  const known = linksIn.get(place.root);
-  if (before && known?.stamp === before && !changes.some(({ inIndex }) => /(^| )160000 /.test(inIndex))) {
-    keep(linksIn, place.root, { stamp: await places.indexStamp(place), links: known.links });
-  }
-  return result;
 }
 
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
@@ -709,8 +703,8 @@ async function openCheckout(dir, own = null, options) {
     const [own, top] = await Promise.all([here, place].map(({ gitDir }) => fsp.realpath(gitDir)));
     if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
   }
-  const state = await places.stateStamp(place); // before anything is read
-  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state } };
+  const [state, config] = await Promise.all([places.stateStamp(place), places.configStamp(place)]); // before anything is read
+  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state, config } };
 }
 
 // Which files are changed is not asked again a moment later, for the diff of one of them.
@@ -723,7 +717,7 @@ const looks = new Map(); // folder → { at, root, place, checkout, changes }
 /** { root, checkout, change } from the last list of this folder, or null when it may not be so any more. */
 async function seenBefore(dir, filePath) {
   const seen = looks.get(dir);
-  if (!seen || Date.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
+  if (!seen || performance.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
   const { root, place, checkout, changes } = seen;
   const relative = safeRelative(root, filePath);
   const change = changes.find(item => item.path === relative);
@@ -886,6 +880,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, writingIndex, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };

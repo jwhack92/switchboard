@@ -56,7 +56,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  const both = async (what, code, ms = 15000) => { for (const where of [page, second]) await where.waitFor(what, code, ms); };
+  const both = async (what, code, ms = 15000) => { for (const where of [page, second]) await where.waitFor(what, code, ms).catch((err) => { throw new Error(`${err.message} in the ${where === page ? 'first' : 'second'} window`); }); };
   const of = (id, what) => `sessionMap.get(${js(id)})?.${what}`;
   const summary = (id) => `document.querySelector(${js(`${row({ id })} .session-summary`)})?.textContent`;
   const argsOf = (id) => waitFor('its program', () => programs(run).find((one) => one.args.includes(id)), 15000).then((one) => one.args.join(' '));
@@ -181,7 +181,8 @@ async function runChecks(run, out, results) {
     if (!busy.stays?.some((why) => why.includes('Nightly look'))) throw new Error(`with a run in it: ${js(busy)}`);
     fs.rmSync(held);
     await waitFor('the run to end', () => !isAlive(program.pid), 15000);
-    await waitFor('it to be free', async () => (await ask()).stays?.length === 0, 15000);
+    let last = null;
+    await waitFor('it to be free', async () => { last = await ask(); return last.stays?.length === 0; }, 15000).catch((err) => { throw new Error(`${err.message}: ${js(last)}`); });
   });
 
   await check('a merge into a folder leaves text that is typed there and not saved, and says so', async () => {
@@ -203,6 +204,14 @@ async function runChecks(run, out, results) {
     const land = (action, request) => page.eval(`window.api.gitLand(${js(action)}, { projectId: ${js(run.project)}, folderPath: ${js(run.harbor)} }, ${js(request)})`, 20000);
     const [head, source] = ['main', branch].map((name) => git(run, run.harbor, 'rev-parse', name));
     const merged = await land('merge', { into: 'main', head, sources: [{ branch, head: source, forward: false, message: 'Mend the net' }] });
+    const version = git(run, run.harbor, '--version');
+    const [, major, minor] = /(\d+)\.(\d+)/.exec(version).map(Number);
+    if (major < 2 || (major === 2 && minor < 38)) {
+      if (merged.ok || !merged.error.includes('takes Git 2.38 or newer')) throw new Error(`with ${version}: ${js(merged)}`);
+      if (!await page.eval(`${text}.includes('typed ')`)) throw new Error('what was typed is gone');
+      console.log(`  not tried any further: this computer has ${version}`);
+      return;
+    }
     if (!merged.ok) throw new Error(merged.error);
     await page.waitFor('the word that the file has changed', `document.querySelector('.git-file-viewer').textContent.includes('This file changed on disk')`, 15000);
     if (!await page.eval(`${text}.includes('typed ')`)) throw new Error('what was typed is gone');
