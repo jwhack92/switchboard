@@ -278,6 +278,9 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file's tab
     "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
+  'program-notice.js': [
+    "if (!await confirmDialog(…, { title: 'Restart Switchboard?', confirm: 'Restart', danger: true })) return;",
+  ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project

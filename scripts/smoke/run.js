@@ -6,6 +6,7 @@
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
 // --all: afterwards the second set too (more.js), in folders and an app of its own.
+// --second: only that one, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -13,6 +14,8 @@
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
+// A built app instead of this folder, in a copy without resources/app-update.yml:
+//   npm run smoke -- --all --program dist/linux-unpacked/switchboard
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
 // set to a folder with a long name or accents, everything runs in there.
 //
@@ -249,6 +252,7 @@ async function runChecks(run, out, results) {
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
@@ -264,6 +268,8 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
     await page.waitFor('the token view', `(${shown('#stats-tokens-body')}) && document.getElementById('stats-tokens-body').textContent.trim() !== ''`);
+    // The price table is a file beside the program: an installed app was without it.
+    await page.waitFor('the price table', `window.api.getTokenStatsSummary({}).then((s) => /^\\d{4}-/.test(s.weighted?.pricesVersion))`, 15000);
     await tab('sessions');
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
@@ -360,8 +366,8 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
-  } else await runSet(SETS.first, out, results);
-  if (process.argv.includes('--all')) await runSet(SETS.more, out, results);
+  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  if (process.argv.includes('--all') || process.argv.includes('--second')) await runSet(SETS.more, out, results);
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';
   console.log(`${count('PASS')} of ${results.length} checks passed${known} in ${Math.round((Date.now() - from) / 1000)} s. Screenshots: ${out}`);
