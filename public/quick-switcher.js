@@ -19,10 +19,10 @@
 // functions down to quickSwitchItems are pure and take what they need, so
 // node --test can run them. The rest reads app.js's globals when it is called:
 //   cachedAllProjects, cachedProjectTreeAll, attentionSessions,
-//   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
+//   responseReadySessions, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
-// signals-client.js (sessionNeedsYou, isSessionSetAside),
+// signals-client.js (stateForId, sessionNeedsYou),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -53,18 +53,19 @@ function isQuickSwitchRunning(sessionId) {
  * What a session is doing: 'attention', 'ready' (finished, not looked at),
  * 'working', 'aside' (set aside until later), or '' for anything else.
  *
- * The only place this file asks. Needs you is main's word, the one the pill
- * shows, for a session in any window and until the question is answered. The two
- * others hold what THIS window was told, and main tells only the window that
- * shows a session. Their marks can outlive a session (the sidebar clears them
- * only on rows it shows), so one that does not run has no status.
+ * The only place this file asks, and it goes by the state of the row
+ * (signals-client.js), for a session in any window. A question counts beside an
+ * error too, as it does in the status bar. The mark of a finish is this window's
+ * own and can outlive a session (the sidebar clears it only on rows it shows),
+ * so one that does not run has no status.
  */
 function quickSwitchStatus(sessionId) {
-  if (isSessionSetAside(sessionId)) return 'aside';
+  const { state } = stateForId(sessionId);
+  if (state === 'aside') return 'aside';
   if (!isQuickSwitchRunning(sessionId)) return '';
   if (sessionNeedsYou(sessionId)) return 'attention';
   // Before 'ready': a session can be marked unread by hand while it works.
-  if (sessionBusyState.get(sessionId) === true) return 'working';
+  if (state === 'running' || state === 'long') return 'working';
   if (responseReadySessions.has(sessionId)) return 'ready';
   return '';
 }
