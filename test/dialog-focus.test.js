@@ -70,6 +70,7 @@ function bootPage() {
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },
     loadProjects: async () => {},
     rebindSidebarEvents() {}, projects: [],
+    focusSessionView: (entry) => entry.terminal.focus(),
     activeSessionId: 'a',
     openSessions: new Map([['a', { terminal: { focus: () => page.calls.push('terminal focus') } }]]),
   });

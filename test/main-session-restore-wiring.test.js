@@ -18,14 +18,13 @@ const { createSessionHandover } = require('../session-handover');
 const BLOCKS = {
   registry: ['window-registry.js', "const { BrowserWindow } = require('electron');", null],
   controller: ['main.js', "const { createRestoreController } = require('./session-restore');", 'function isOnSomeDisplay(x, y) {'],
-  mcpStart: ['main.js', 'const started = sessionRestore.noteStarting(sessionId);', '      const ptyEnv = {'],
   windowEvents: ['main.js', "win.on('resize', saveWindowLayout);", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"],
   beforeQuit: ['main.js', "app.on('before-quit', () => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
-  startup: ['main.js', 'const restoreMode = ', '    startProjectsWatcher();\n\n'],
+  startup: ['main.js', 'const restoreMode = ', "    startProjectsWatcher();\n    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
   open: ['main.js', '// --- IPC: open-terminal ---', "ipcMain.handle('get-window-info', (event) => {"],
   lock: ['main.js', 'const gotSingleInstanceLock = app.requestSingleInstanceLock();', '// Focus the existing window when a second launch is attempted.'],
@@ -470,28 +469,6 @@ test('restore-forget: what did not reopen in that window leaves the record', () 
   assert.deepEqual(h.savedIds(), [['a'], []]);
 });
 
-test('while open-terminal waits for the MCP server, a reload is not given that session again', async () => {
-  for (const fails of [false, true]) {
-    const h = relaunch([['a', 'b']], { mode: 'auto' });
-    const [win] = h.windows;
-    let settle;
-    const src = cut(...BLOCKS.mcpStart);
-    const { go } = load('async function go() { let mcpServer = null; if (true) {\n' + src + '\n}', {
-      file: 'main.js',
-      globals: {
-        ...h.shared, sessionId: 'a', projectPath: '/work/a', flags: [], win,
-        panelPaths: { watchWindow: (w) => w },
-        startMcpServer: () => new Promise((resolve, reject) => { settle = () => (fails ? reject(new Error('port')) : resolve({})); }),
-      },
-    });
-    const waiting = go();
-    assert.deepEqual(h.ask('restore-take', win).sessions, [entry('b')]);
-    settle();
-    await waiting;
-    assert.equal(h.ask('restore-take', win).sessions.length, 2, 'the wait is over: from here on noteOpened decides');
-  }
-});
-
 test("with restoreOnStartup 'auto' the windows are made at once and nothing is asked", () => {
   const h = relaunch([['a'], ['b']], { places: [BOUNDS, SECOND], mode: 'auto' });
   assert.deepEqual(h.made, [{ bounds: BOUNDS }, { bounds: SECOND }]);
@@ -561,7 +538,7 @@ test('open-terminal takes a session it attaches to off the waiting list', async 
   h.shared.setMcpWindow = () => {};
   h.shared.panelPaths = { watchWindow: (w) => w };
   let open = null;
-  run('open', { ...h.shared, ipcMain: { handle: (_name, fn) => { open = fn; } } });
+  run('open', { ...h.shared, require: () => require('../launch-gate'), ipcMain: { handle: (_name, fn) => { open = fn; } } });
   const answer = await open({ sender: win.webContents }, 'a', '/work/a', false, undefined);
   assert.equal(answer.reattached, true);
   h.activeSessions.delete('a'); // it ends again

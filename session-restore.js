@@ -41,7 +41,6 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder }]
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
-  const starting = new Set();       // session ids whose terminal is being started right now
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
 
@@ -129,16 +128,6 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   /**
-   * Its terminal is being started, which main has to wait for. Until the
-   * returned function is called take() leaves it out: a window that reloads in
-   * between would start it a second time.
-   */
-  function noteStarting(sessionId) {
-    starting.add(sessionId);
-    return () => { starting.delete(sessionId); };
-  }
-
-  /**
    * A session runs again, whoever opened it: it is no longer waiting. The
    * returned function takes that back, for a program that did not start.
    */
@@ -196,12 +185,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
 
   /**
    * The sessions this window has yet to reopen: { sessions, activeSessionId },
-   * or null. A window that reloads partway gets the rest, and none twice.
+   * or null. A window that reloads partway gets the rest. One that is being
+   * started right then is among them: main attaches to it (launch-gate.js).
    */
   function take(windowId) {
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
-    const sessions = pending.filter((e) => e.windowIndex === index && !starting.has(e.sessionId))
+    const sessions = pending.filter((e) => e.windowIndex === index)
       .map(({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder }));
     if (!sessions.length) return null;
     const { activeSessionId } = planned[index];
@@ -222,7 +212,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, isFrozen: () => frozen, noteActive, noteRekeyed, activeIn, noteStarting, noteOpened,
+    schedule, flush, freeze, isFrozen: () => frozen, noteActive, noteRekeyed, activeIn, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

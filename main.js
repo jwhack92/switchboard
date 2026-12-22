@@ -6,7 +6,7 @@ const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
 const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
-const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
+const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
@@ -21,13 +21,18 @@ const sessionHandover = require('./session-handover').createSessionHandover();
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
 // instance its own single-instance lock (requestSingleInstanceLock keys on
-// userData), so both can run side by side.
+// userData), so both can run side by side. A start from a git worktree gets a
+// folder of its own when none is named (worktree-data-dir.js).
+const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
 if (process.env.SWITCHBOARD_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
 }
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
+// One older file is kept. At electron-log's 1 MiB the two held about 9 days of a busy week.
+log.transports.file.maxSize = 4 * 1024 * 1024;
+if (worktreeData) log.warn(`[startup] started from a git worktree without SWITCHBOARD_DATA_DIR: using ${worktreeData}, not the real data folder`);
 
 // Windows taskbar identity. Without this an unpackaged Electron app is grouped
 // and iconed as "Electron", so a pinned shortcut shows Electron's icon and a
@@ -170,6 +175,7 @@ const { isOsc9Command, takeOscText } = require('./osc-text');
 // cost is the usual one — editing any of these needs a manual restart before it
 // is in effect.
 const { resolveTerminalFiles } = require('./terminal-file-links');
+const { rendererLogLevel } = require('./renderer-log');
 const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry } = require('./file-management');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
@@ -178,6 +184,15 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
+
+// The stall log (main-stall.js): what held this thread when it stood still.
+// Every IPC handler registered below is timed under its channel; other calls
+// known to take long are named where their module is loaded.
+const mainStall = require('./main-stall').createMainStall({ log });
+mainStall.watchQuit(app, process);
+mainStall.wrapIpc(ipcMain);
+mainStall.nameMethods(pty, { spawn: 'pty.spawn' });
+mainStall.nameMethods(custody, { reap: 'custody.reap' });
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -265,6 +280,7 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
 const dbModule = require('./db');
+mainStall.nameMethods(dbModule, { upsertSearchEntries: 'search index write', keepSearchEntries: 'search index write', closeDb: 'close database' });
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
@@ -616,9 +632,8 @@ function createWindow(opts = {}) {
       } else {
         [, level, message, line, sourceId] = args;
       }
-      if (level === 'error' || level === 3 || level === 'warning' || level === 2) {
-        log.error(`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
-      }
+      const logLevel = rendererLogLevel(level, message, sourceId);
+      if (logLevel) log[logLevel](`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
     });
   }
 
@@ -746,6 +761,7 @@ sessionCache.init({
     setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
   },
 });
+mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
 const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
         notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
 
@@ -1593,35 +1609,44 @@ try {
 // slash into a Windows path, so Claude was handed "C:/Program Files/Git/stats"
 // as a prompt in place of the command /stats. statsPtyEnv (pty-env.js) exempts
 // that one argument, for this run only. Measured 2026-10-06 with Git Bash:
-// /stats arrives unchanged and /c/Users is still converted. NOT measured:
-// whether Stats > Activity then finishes inside the 10 second limit.
+// /stats arrives unchanged and /c/Users is still converted.
 // On Windows the run starts claude.exe directly (launch-plan.js), with no shell between.
+//
+// A run without `long` gets a minute (stats-refresh.js says why). When that was
+// not enough the answer has tooLong, and until a long run has finished no other
+// short one is tried.
 let statsRefreshInFlight = null;
-ipcMain.handle('refresh-stats', async () => {
+let statsTooLong = false;
+ipcMain.handle('refresh-stats', async (_event, { long = false } = {}) => {
   if (statsRefreshInFlight) return statsRefreshInFlight;
 
   statsRefreshInFlight = (async () => {
-    const usagePromise = fetchAndTransformUsage().catch(() => ({}));
-    const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
+    const result = await refreshStatsCache(STATS_CACHE_PATH, async ({ isRefreshed }) => {
+      if (statsTooLong && !long) return { error: 'too long' };
       const globalSettings = getSetting('global') || {};
       const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
       const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: ['/stats'], shellCommand: 'claude "/stats"', profile, env: cleanPtyEnv, target: 'pty' });
       log.info(launchLogLine({ kind: 'stats', plan }, LAUNCH_HOST.fs));
       if (plan.how === 'none') return { error: plan.error };
-      return runStatsCommand({
+      const outcome = await runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
-        // 10 s for the page, 10 s for Windows to create the program, which spawn no longer waits for.
-        timeoutMs: 20000,
         shell: plan.file,
         args: plan.args,
         options: {
           name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
           env: statsPtyEnv(cleanPtyEnv),
         },
+        ...(long ? { timeoutMs: require('./stats-refresh').LONG_RUN_MS } : {}),
+        isRefreshed,
+        onStarted: ptyLaunches.onStarted,
       });
+      if (long || outcome.timedOut) statsTooLong = !!outcome.error;
+      if (outcome.screen) log.info('[stats] last on the screen: ' + outcome.screen);
+      return outcome;
     });
+    if (result.statsError && statsTooLong && !long) return { stats: result.stats, statsError: null, tooLong: true };
     if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
-    return { ...result, usage: await usagePromise || {} };
+    return result;
   })();
   try { return await statsRefreshInFlight; }
   finally { statsRefreshInFlight = null; }
@@ -1854,11 +1879,12 @@ ipcMain.handle('delete-setting', (_event, key) => {
 // getSetting -> spread -> setSetting sequence in settings-panel.js loses any
 // key a second window wrote in between — the lost-update race db.js:403-410
 // already warns about. mergeSetting does the same merge inside a transaction.
-ipcMain.handle('merge-setting', (_event, key, patch) => {
+ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
-  const value = mergeSetting(key, patch);
+  if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
+  const value = mergeSetting(key, patch, unset);
   if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
@@ -2178,7 +2204,12 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
 });
 
 // --- IPC: open-terminal ---
-ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
+// One launch at a time per id: the call of a second window, or of this one after a
+// reload, waits, then attaches (launch-gate.js).
+const oneLaunchPerSession = require('./launch-gate').createLaunchGate();
+ipcMain.handle('open-terminal', (event, sessionId, ...rest) => oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest)));
+
+async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
 
@@ -2404,9 +2435,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
       if (sessionOptions?.mcpEmulation !== false) {
-        // The only wait between the checks above and the terminal: what follows
-        // it either gets to noteOpened or fails, with no other call in between.
-        const started = sessionRestore.noteStarting(sessionId);
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -2414,8 +2442,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           flags.push('--ide');
         } catch (err) {
           log.error(`[mcp] Failed to start MCP server for ${sessionId}: ${err.message}`);
-        } finally {
-          started();
         }
       }
 
@@ -2519,6 +2545,18 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   if (!isPlainTerminal && !session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);
     if (meta?.projectId) { session.projectId = meta.projectId; session.trackId = meta.trackId || null; }
+  }
+  // Opening an archived session takes it out of the archive, once its program is there.
+  if (!isPlainTerminal && getMeta(sessionId)?.archived) {
+    ptyLaunches.onStarted(ptyProcess, (started) => {
+      if (!started || session.stopRequested) return;
+      try {
+        setArchived(sessionId, 0);
+        notifyRendererProjectsChanged();
+      } catch (err) {
+        log.error('[archive] an opened session could not be taken out of the archive', err);
+      }
+    });
   }
 
   // The window that spawned it owns it. Without this a brand-new session has no
@@ -2742,7 +2780,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   }
 
   return { ok: true, reattached: false, mcpActive: !!mcpServer };
-});
+}
 
 // ── Multi-window + session tear-off ──────────────────────────────────
 
@@ -3019,21 +3057,21 @@ function startProjectsWatcher() {
     report: (err) => mainFaults.report('internal', err),
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
     noteTranscript: (filename) => tokenUsage.noteChanged(filename),
-    refresh: (folder, sessionIds) => {
+    refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
       return refreshFolder(folder, sessionIds);
-    },
+    }),
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
-    recover: () => {
+    recover: mainStall.named('watcher recovery', () => {
       searchStore.check();
       tokenUsage.catchUp();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
       return reconcileCacheFromFilesystem({ recheck: true });
-    },
+    }),
   });
 }
 
@@ -3266,6 +3304,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
@@ -3290,6 +3329,8 @@ if (!gotSingleInstanceLock) {
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
+    require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
+    require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
 
     // Git's name for the locale, for later launches. cleanPtyEnv is filled in
     // place: the task manager holds the same object.

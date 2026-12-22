@@ -213,17 +213,6 @@ test('take returns what a window has yet to reopen, then null', () => {
   assert.equal(h.controller.take(null), null);
 });
 
-test('take leaves out the session that is being started at that moment', () => {
-  const h = make({ record: recordOf(['p', 'q']), mode: 'auto' });
-  h.controller.accept(1);
-  const started = h.controller.noteStarting('p');
-  assert.deepEqual(h.controller.take(1).sessions, [entry('q')]);
-  h.controller.flush();
-  assert.deepEqual(h.lastIds(), [['p', 'q']], 'it is not open yet, so it stays in the record');
-  started();
-  assert.deepEqual(h.controller.take(1).sessions, [entry('p'), entry('q')], 'it did not start');
-});
-
 test('forget drops what did not reopen in that window, from the list and from the record', () => {
   const h = make({ record: recordOf(['p', 'q'], ['r']), mode: 'auto' });
   h.controller.accept(1);

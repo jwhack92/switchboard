@@ -60,31 +60,72 @@ function loadStats() {
   return renderActivity();
 }
 
-async function renderActivity() {
-  statsViewerBody.innerHTML = '';
+// Counts the renders, so that only the latest one writes when several wait.
+let activityRender = 0;
 
-  // Show spinner while refreshing
-  const spinner = document.createElement('div');
-  spinner.className = 'stats-spinner';
-  spinner.innerHTML = `<div class="stats-spinner-icon"></div><span>Updating stats\u2026</span>`;
-  statsViewerBody.appendChild(spinner);
+// A refresh with nothing to do answers at once; its note would only flicker.
+const STATS_NOTE_AFTER_MS = 300;
 
-  // Refresh the stats cache via PTY and fetch rate limits via API.
-  let stats, usage, statsError;
-  try {
-    const result = await window.api.refreshStats();
-    stats = result?.stats;
-    usage = result?.usage || {};
-    statsError = result?.statsError;
+// The cached numbers are drawn at once. The refresh goes on in the main process
+// and is drawn when it is done, also after the page was left and opened again
+// (every caller gets the same run). It stops after a minute unless `long` is set
+// (stats-refresh.js); the page then offers the long one.
+async function renderActivity({ long = false } = {}) {
+  const render = ++activityRender;
+  const current = () => render === activityRender;
+  const refresh = window.api.refreshStats({ long }).catch(() => ({ statsError: 'Could not refresh stats.' }));
+  window.api.getUsage().then((usage) => {
     cachedUsage = usage;
-  } catch {
-    // Fallback to cached stats
-    stats = await window.api.getStats().catch(() => null);
-    usage = cachedUsage || {};
-    statsError = 'Could not refresh stats.';
-  }
+    if (current() && usage && Object.keys(usage).length) buildUsageSection(usage);
+  }).catch(() => {});
 
-  statsViewerBody.innerHTML = '';
+  const cached = await window.api.getStats().catch(() => null);
+  if (!current()) return;
+  if (cached) drawActivity(cached);
+  else statsViewerBody.replaceChildren();
+
+  const atOnce = cached && await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, STATS_NOTE_AFTER_MS))]);
+  if (!current()) return;
+  if (!atOnce) statsViewerBody.insertBefore(statsUpdatingNote(cached, long), statsViewerBody.firstChild);
+
+  const result = await refresh;
+  if (!current()) return;
+  drawActivity(result?.stats || cached, { statsError: result?.statsError, done: true });
+  if (result?.tooLong) statsViewerBody.insertBefore(statsTooLongNote(result.stats), statsViewerBody.firstChild);
+}
+
+function statsTooLongNote(stats) {
+  const note = document.createElement('div');
+  note.className = 'stats-refresh-error';
+  note.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.textContent = `${stats ? `These numbers go up to ${stats.lastComputedDate || 'the last update'}` : 'There are no numbers yet'}, and a minute was not enough to update them. `
+    + 'Claude Code reads every transcript on this computer for that. With a long history it can take an hour or more and slow other work down. ';
+  const button = document.createElement('button');
+  button.className = 'stats-long-update';
+  button.textContent = 'Update anyway';
+  button.onclick = () => renderActivity({ long: true });
+  note.append(text, button);
+  return note;
+}
+
+function statsUpdatingNote(cached, long) {
+  const note = document.createElement('div');
+  note.className = 'stats-spinner';
+  note.setAttribute('role', 'status');
+  const icon = document.createElement('div');
+  icon.className = 'stats-spinner-icon';
+  const text = document.createElement('span');
+  text.textContent = `Updating stats\u2026${cached ? ` The numbers below go up to ${cached.lastComputedDate || 'the last update'}.` : ''}`
+    + (long ? ' This can take an hour or more. It goes on when you leave this page, and stops when Switchboard closes.' : '');
+  note.append(icon, text);
+  return note;
+}
+
+function drawActivity(stats, { statsError = null, done = false } = {}) {
+  const scrollTop = statsViewerBody.scrollTop;
+  const usage = cachedUsage || {};
+  statsViewerBody.replaceChildren();
 
   // A refresh that fails must say so. Falling back to the cache and rendering it
   // without comment is how this page showed April data for five months.
@@ -96,9 +137,11 @@ async function renderActivity() {
     statsViewerBody.appendChild(notice);
   }
 
-  if (!stats && !Object.keys(usage).length) {
-    if (!statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some Claude sessions first.</div>';
-    return;
+  if (!stats && done && !statsError) {
+    const empty = document.createElement('div');
+    empty.className = 'plans-empty';
+    empty.textContent = 'No stats data found. Run some Claude sessions first.';
+    statsViewerBody.appendChild(empty);
   }
 
   if (stats) {
@@ -131,6 +174,7 @@ async function renderActivity() {
     notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Data sourced from Claude\u2019s stats cache (last updated ${escapeHtml(lastDate)}).`;
     statsViewerBody.appendChild(notice);
   }
+  statsViewerBody.scrollTop = scrollTop;
 }
 
 function buildUsageSection(usage) {

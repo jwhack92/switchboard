@@ -623,3 +623,18 @@ test('launch-plan: only a launch through an MSYS shell on Windows gets an enviro
     assert.equal('env' in win({ ...asked, ...row }), false, JSON.stringify(row));
   }
 });
+
+test("launch-plan: planLaunch puts the flags ahead of a '--' that ends the arguments, on every way to start", () => {
+  const args = ['--session-id', 'id-1', '--', '- fix it'];
+  const quoted = "claude '--session-id' 'id-1' '--ide' '--' '- fix it'";
+  assert.equal(win({ args }).args, windowsCommandLine(['--session-id', 'id-1', '--ide', '--', '- fix it']), 'direct');
+  assert.equal(win({ args, flags: [] }).args, windowsCommandLine(args), 'no flags: nothing moves');
+  const text = (plan) => { assert.equal(plan.how, 'shell'); return Array.isArray(plan.args) ? plan.args.join(' ') : plan.args; };
+  assert.ok(text(win({ args, preLaunchCmd: PRE })).includes('aws-vault exec p -- ' + quoted), 'pre-launch in Git Bash');
+  assert.ok(text(win({ args, preLaunchCmd: PRE, profile: { id: 'pwsh', name: 'PowerShell 7', path: PWSH7, args: [] } }))
+    .includes('aws-vault exec p -- ' + quoted), 'pre-launch in pwsh');
+  assert.ok(text(win({ args, fs: CMD_FS })).includes(quoted), 'claude.cmd');
+  assert.ok(text(planLaunch({ platform: 'linux', fs: null, gitBash: null, binary: 'claude', args, flags: FLAGS,
+    profile: { id: 'auto', name: 'Auto', path: '/bin/bash', args: [] }, env: {} })).includes(quoted), 'linux');
+  assert.deepEqual(args, ['--session-id', 'id-1', '--', '- fix it'], "the caller's list is left as it was");
+});

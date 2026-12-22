@@ -45,8 +45,6 @@
 // task-runner.js: showTaskPopover, closeTaskPopover, tasksByPath, activeTaskView
 // dialogs.js: showNewSessionDialog, launchTerminalSession, forkSession,
 //   resolveDefaultSessionOptions
-// terminal-manager.js: forgetTerminalHistory, persistTerminalSession,
-//   forgetPersistedTerminalSession
 // jsonl-viewer.js: renderJsonlText
 // viewer-panel.js: ViewerPanel
 // plan-parser.js: parsePlan, parseTodos
@@ -576,20 +574,31 @@ function sessionTitle(session) {
 }
 
 /**
- * Archive or unarchive a session. Archiving a live session stops it first; a
- * session that has not ended, or whose stop failed, is left as it is.
+ * Archive or unarchive a session. Archiving a live session asks, then stops it
+ * first; a session that has not ended, or whose stop failed, is left as it is.
  */
 async function toggleArchiveSession(session) {
   const newVal = session.archived ? 0 : 1;
-  if (newVal && activePtyIds.has(session.sessionId)) {
-    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
+  // As it is in the question. The record itself gets another id when its
+  // terminal moves on to a new conversation while the box is open; that one is
+  // then neither stopped nor archived.
+  const asked = { ...session };
+  const id = asked.sessionId;
+  if (newVal && activePtyIds.has(id)
+    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Archive', danger: true })) return;
+  const onScreen = activeSessionId === id;
+  let stopped = false;
+  // Asked again: it can have ended while the box was open.
+  if (newVal && activePtyIds.has(id)) {
+    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id);
     pollActiveSessions();
     if (!mayArchive) return;
+    stopped = true;
   }
-  await window.api.archiveSession(session.sessionId, newVal);
-  if (newVal) forgetTerminalHistory(session.sessionId);
-  session.archived = newVal;
+  await window.api.archiveSession(id, newVal);
+  if (session.sessionId === id) session.archived = newVal;
   loadProjects();
+  if (newVal) noteArchived([asked], { stopped: stopped ? [asked] : [], shown: stopped && onScreen ? asked : null });
 }
 
 /** The J row: title over one meta line (dot, track label, CLI, age, size). */
@@ -1268,11 +1277,7 @@ function applyPaneWidth() {
       document.body.style.userSelect = '';
       saveProjectsUi();
       window.dispatchEvent(new Event('resize'));
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.projectPaneWidth = projectsUi.paneWidth;
-        window.api.setSetting('global', global);
-      }).catch(() => {});
+      window.api.mergeSetting('global', { projectPaneWidth: projectsUi.paneWidth }).catch(() => {});
     });
   }
   // The width outlives the session: read it back from the global setting on start.
@@ -3271,7 +3276,6 @@ function sessionMoveItems(session) {
     if (result?.error) { alert(result.error); return; }
     session.projectId = projectId;
     session.trackId = trackId;
-    if (session.type === 'terminal') persistTerminalSession(session);
     loadProjects();
   };
   const moveItems = [];
@@ -3475,11 +3479,7 @@ async function deleteTrackFlow(project, track) {
     if (session.trackId !== track.id && !result.sessionIds?.includes(session.sessionId)) continue;
     session.trackId = null;
     session.formerTrackName = result.formerTrackName;
-    if (choice.archiveSessions) {
-      session.archived = 1;
-      forgetTerminalHistory(session.sessionId);
-      if (session.type === 'terminal') forgetPersistedTerminalSession(session.sessionId);
-    } else if (session.type === 'terminal') persistTerminalSession(session);
+    if (choice.archiveSessions) session.archived = 1;
   }
   if (projectsUi.trackByProject[project.id] === track.id) delete projectsUi.trackByProject[project.id];
   await loadProjects();

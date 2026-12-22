@@ -1304,8 +1304,8 @@ const SCENARIOS = {
     workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(info().slice(2), ['info: [token-usage] backfill done 1 files in 2.5 s']);
     // The routine catch-up walk (every 10 minutes, for as long as the app
-    // runs) says the same at DEBUG: at info it was two lines every 10 minutes,
-    // about 290 a day, around the few lines the post-relaunch check looks for.
+    // runs) is logged only when it took 30 s or more, one line at DEBUG: two
+    // lines each, about 290 a day, pushed older lines out of the log file.
     const debug = () => ctx.logs.filter((l) => l.startsWith('debug: '));
     const loud = () => ctx.logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
     const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: 0, missing: [] });
@@ -1313,11 +1313,12 @@ const SCENARIOS = {
     ctx.clock.advance(300);
     doneMsg('catchup');
     assert.deepEqual(info().slice(3), [], 'a routine catch-up adds nothing at info');
-    assert.deepEqual(debug(), ['debug: [token-usage] catch-up started', 'debug: [token-usage] catch-up done 1 files in 0.3 s']);
-    ctx.clock.advance(600000 - 300);        // and the next tick, the same
+    assert.deepEqual(debug(), []);
+    ctx.clock.advance(600000 - 300);        // the next tick, a slow walk
+    ctx.clock.advance(30000);
     doneMsg('catchup');
     assert.deepEqual(info().slice(3), []);
-    assert.deepEqual(debug().slice(2), ['debug: [token-usage] catch-up started', 'debug: [token-usage] catch-up done 1 files in 0.0 s']);
+    assert.deepEqual(debug(), ['debug: [token-usage] catch-up done 1 files in 30.0 s']);
     assert.deepEqual(loud(), [], 'and nothing at warn or error');
 
     // The next open says how many files it already holds, and the FIRST walk
@@ -1332,11 +1333,11 @@ const SCENARIOS = {
     ctx.clock.advance(700);
     doneMsg('catchup');
     assert.deepEqual(info().slice(at), ['info: [token-usage] catch-up started', 'info: [token-usage] catch-up done 1 files in 0.7 s']);
-    assert.equal(debug().length, 4);
+    assert.equal(debug().length, 1);
     ctx.clock.advance(600000 - 10700);      // the tick after it is routine again
     doneMsg('catchup');
     assert.deepEqual(info().slice(at + 2), []);
-    assert.deepEqual(debug().slice(4), ['debug: [token-usage] catch-up started', 'debug: [token-usage] catch-up done 1 files in 0.0 s']);
+    assert.equal(debug().length, 1);
 
     // Every backfill is at info, whenever it runs (here: after a Rebuild).
     assert.deepEqual(t.rescan(), { ok: true });
@@ -1345,7 +1346,7 @@ const SCENARIOS = {
     ctx.clock.advance(1200);
     doneMsg('backfill');
     assert.deepEqual(info().slice(at), ['info: [token-usage] backfill started', 'info: [token-usage] backfill done 0 files in 1.2 s']);
-    assert.equal(debug().length, 6);
+    assert.equal(debug().length, 1);
     assert.deepEqual(loud(), []);
   },
 
