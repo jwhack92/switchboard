@@ -3,6 +3,7 @@
 // work goes on in a second session.
 module.exports = {
   titleOf: (session) => session.name || session.aiTitle || session.summary,
+  partText: () => '',
   setOn() {},
   fold: (projects, _all, hits) => ({ projects, hits }),
 };

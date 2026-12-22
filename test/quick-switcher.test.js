@@ -246,6 +246,16 @@ test('the session you are in is listed, but is not the first choice until you ty
   assert.equal(h.selected(), 0);
 });
 
+test('work that is one row is found by the name of its row, the newest part first, and by its own', () => {
+  const h = harness([session('old', { name: 'Lamp', modified: 1 }), session('new', { aiTitle: 'Bend the hook', modified: 5 })]);
+  h.SessionChains = { titleOf: () => 'Lamp', partText: (s) => (s.sessionId === 'old' ? ' (part 1 of 2)' : '') };
+  h.press('KeyP');
+  h.typeText('lamp');
+  assert.deepEqual(h.names().slice(0, 2), ['Lamp', 'Lamp (part 1 of 2)']);
+  h.typeText('hook');
+  assert.equal(h.names()[0], 'Lamp');
+});
+
 test('typing filters by project too; no match says so and Enter does nothing', async () => {
   const a = session('a'), b = session('b');
   const h = harness([a, b], { projects: [{ name: 'Webshop', sessions: [], tracks: [{ sessions: [b] }] }] });

@@ -190,6 +190,13 @@
     return held.name || own;
   };
 
+  /** ' (part 1 of 3)' for one that another row stands for: its name can be that of the row. */
+  api.partText = (session) => {
+    if (!shown.rowOf.has(session.sessionId)) return '';
+    const parts = api.partsOf(session);
+    return ` (part ${parts.findIndex((part) => part.sessionId === session.sessionId) + 1} of ${parts.length})`;
+  };
+
   const titleOfPart = (part) => cleanDisplayName(part.name || part.aiTitle || part.summary);
 
   /** One entry for each part, the newest first, for a menu. */

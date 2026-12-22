@@ -12,7 +12,7 @@ const WINDOW_NAME_MAX = 60;
 /** 'Mend the gate (work/harbor) – Switchboard', or 'Switchboard' without a session. */
 function windowTitleOf(session) {
   if (!session) return 'Switchboard';
-  const name = (cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session').replace(/\s+/g, ' ').trim();
+  const name = (cleanDisplayName(typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session)) || 'New session').replace(/\s+/g, ' ').trim();
   const short = name.length > WINDOW_NAME_MAX ? `${name.slice(0, WINDOW_NAME_MAX).trim()}\u2026` : name;
   const folder = session.projectPath ? ` (${shortProjectPath(session.projectPath)})` : '';
   return short + folder + WINDOW_TITLE_END;

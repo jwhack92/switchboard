@@ -899,7 +899,7 @@ const SPOKEN_NAME_MAX = 48;
 /** The whole name, or ''. */
 function sessionNameOf(sessionId) {
   const session = sessionMap.get(sessionId);
-  return String((session && (cleanDisplayName(session.name || session.aiTitle || session.summary) || session.slug)) || '').trim();
+  return String((session && (cleanDisplayName(SessionChains.titleOf(session)) || session.slug)) || '').trim();
 }
 function speechNameFor(sessionId) {
   const name = sessionNameOf(sessionId);
@@ -1763,7 +1763,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 }
 
 async function showTerminalHeader(session) {
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const displayName = cleanDisplayName(SessionChains.titleOf(session));
   terminalHeaderName.textContent = displayName;
   terminalHeaderId.textContent = session.sessionId;
   terminalHeader.style.display = '';
@@ -1803,7 +1803,7 @@ function syncTerminalHeaderName() {
   if (!s) return;
   // It names other sessions, which may be the renamed ones.
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
-  const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
+  const title = cleanDisplayName(SessionChains.titleOf(s));
   if (!title || title === terminalHeaderName.textContent) return;
   terminalHeaderName.textContent = title;
 }

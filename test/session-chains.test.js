@@ -182,6 +182,13 @@ test('page: what has a row of its own is told to main, which archives a row with
   assert.deepEqual([...all.chains.ownRows('c')], []);
 });
 
+test('page: a part without a row of its own says which part it is, where sessions are listed one by one', () => {
+  const sessions = three();
+  const page = bootPage(sessions, { open: ['a'] });
+  page.rows();
+  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', ' (part 2 of 3)', '']);
+});
+
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {
   const sessions = three();
   const { chains, rows, calls } = bootPage(sessions);
