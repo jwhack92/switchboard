@@ -107,6 +107,11 @@ function showNewSessionPopover(project, anchorEl) {
   promptBtn.innerHTML = '<span class="popover-option-icon">' + ICONS.claude(16) + '</span> Claude with a saved prompt…';
   promptBtn.onclick = () => { popover.remove(); window.SavedPrompts.startSession(project); };
 
+  const attemptsBtn = document.createElement('button');
+  attemptsBtn.className = 'popover-option';
+  attemptsBtn.innerHTML = '<span class="popover-option-icon">' + PICONS.fork(16) + '</span> Several attempts…';
+  attemptsBtn.onclick = () => { popover.remove(); window.AttemptsStart.open(project); };
+
   const termBtn = document.createElement('button');
   termBtn.className = 'popover-option popover-option-terminal';
   termBtn.innerHTML = '<svg class="popover-option-icon terminal-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> Terminal';
@@ -115,6 +120,7 @@ function showNewSessionPopover(project, anchorEl) {
   popover.appendChild(claudeBtn);
   popover.appendChild(claudeOptsBtn);
   popover.appendChild(promptBtn);
+  popover.appendChild(attemptsBtn);
   popover.appendChild(termBtn);
 
   // Position relative to anchor, flip upward if it would overflow

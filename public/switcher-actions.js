@@ -179,6 +179,8 @@ function switcherActions(here) {
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
   add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
+  add(true, 'attempts', 'Several attempts at one task…', onPage(() => window.AttemptsStart.open()), { also: 'try compare best parallel' });
+  for (const { id, name } of window.Attempts?.all() || []) add(true, `compare-${id}`, `Compare the attempts at ${name}`, () => window.AttemptsCompare.open(id), { also: 'keep best diff' });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });

@@ -101,6 +101,7 @@
     return [
       { label: 'New session with a first message…', hint: keys.start, onClick: () => act.startField() },
       { label: 'New session in a folder…', onClick: () => act.pickFolder() },
+      { label: 'Several attempts…', onClick: () => act.attempts() },
       { label: 'New terminal', onClick: () => act.terminal() },
       { sep: true },
       { label: 'Add folder…', onClick: () => act.addFolder() },
@@ -218,6 +219,7 @@
     newBtn.onclick = () => showContextMenu(plusItems({
       startField: () => window.StartBox.open(),
       pickFolder: () => showContextMenu(folderItems(foldersInOrder(), Date.now(), ({ project }) => showNewSessionPopover(project, newBtn)), { anchor: newBtn }),
+      attempts: () => window.AttemptsStart.open(),
       terminal: startScratchTerminal,
       addFolder: showAddProjectDialog,
       messageAll: openMessageAll,

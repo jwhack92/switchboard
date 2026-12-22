@@ -1,7 +1,8 @@
 // git-worktrees-dialogs.js: the two dialogs of the Worktrees view
 // (git-worktrees-view.js): "Clean up…" and "New worktree…".
 //
-//   WorktreeDialogs.cleanUp({ ask, title })   true when something was removed
+//   WorktreeDialogs.cleanUp({ ask, title, words })   true when something was removed. words: what it says
+//                                             when it is about others than the merged ones (attempts.js)
 //   WorktreeDialogs.create({ ask })           { path, start } of the new one, or null
 //
 // ask(action, ...args) is main (git-worktrees-ipc.js). Whatever comes from the
@@ -60,19 +61,19 @@
     return `Files that Git ignores are deleted with it: ${more(ignored, ignoredNames)}.`;
   }
 
-  function cleanUp({ ask, title }) {
+  function cleanUp({ ask, title, words = {} }) {
     return new Promise((resolve) => {
       let removed = 0;
       let looking = true;
-      const box = openDialog('Clean up worktrees', 'wt-clean app-dialog', () => {
+      const box = openDialog(words.title || 'Clean up worktrees', 'wt-clean app-dialog', () => {
         if (looking) ask('stop');
         resolve(removed > 0);
       });
       const { dialog, actions } = box;
-      const text = el('div', 'add-project-hint', `Looking for worktrees of ${title} that can go…`);
+      const text = el('div', 'add-project-hint', words.looking || `Looking for worktrees of ${title} that can go…`);
       text.setAttribute('role', 'status');
       const list = el('div', 'wt-clean-list');
-      const cancel = el('button', 'add-project-cancel-btn', 'Cancel');
+      const cancel = el('button', 'add-project-cancel-btn', words.cancel || 'Cancel');
       const go = el('button', 'add-project-add-btn app-dialog-danger', 'Remove');
       go.disabled = true;
       cancel.onclick = box.close;
@@ -82,7 +83,7 @@
 
       function paintStaying(staying) {
         if (!staying.length) return;
-        list.append(el('div', 'wt-clean-head', 'Merged too, but they stay'));
+        list.append(el('div', 'wt-clean-head', words.staying || 'Merged too, but they stay'));
         for (const one of staying) {
           const row = el('div', 'wt-clean-stay');
           row.append(el('b', '', pathBasename(one.path)), el('span', '', one.stays.join(' ')));
@@ -91,8 +92,8 @@
       }
 
       function paint({ main, safe, staying }) {
-        if (!main) { text.textContent = 'This repository has no branch named main or master, so nothing can be told to be merged into it.'; return; }
-        text.textContent = safe.length
+        if (!main && !words.found) { text.textContent = 'This repository has no branch named main or master, so nothing can be told to be merged into it.'; return; }
+        text.textContent = words.found ? words.found({ safe }) : safe.length
           ? `These are merged into ${main}, and all their files are committed. The folders of those you choose are deleted, the branches stay.`
           : `No worktree can go: none that is merged into ${main} is free of files or sessions that keep it.`;
         const rows = safe.map((one, i) => {
