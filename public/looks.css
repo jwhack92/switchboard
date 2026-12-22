@@ -158,3 +158,54 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .token-card-narrow .stat-card-value { font-size: inherit; }
 /* Too wide for the page: these scroll by themselves, and the page does not. */
 .heatmap-container, .token-block:has(> .token-table) { overflow-x: auto; }
+
+/* ==== Narrow: a small window, or a normal one at 200 percent ==== */
+#settings-viewer { container: settings / inline-size; }
+#jsonl-viewer { container: history / inline-size; }
+#terminal-split { container: split / inline-size; position: relative; }
+
+/* A setting: its words over its field, both as wide as the page. Switches stay beside them. */
+@container settings (max-width: 620px) {
+  #settings-viewer-body { padding: 20px 16px; }
+  .settings-field:not(:has(> .settings-field-control > .settings-toggle)) { flex-direction: column; align-items: stretch; gap: 8px; }
+  .settings-field:not(:has(> .settings-field-control > .settings-toggle)) > .settings-field-info { flex: none; }
+  .settings-field:not(.settings-field-wide) > .settings-field-control:has(> .settings-select) { max-width: 100%; }
+  .settings-field-control > .settings-input:not(.settings-input-compact), .settings-field-control > .settings-select { flex: 1; width: 100% !important; min-width: 0; }
+  .settings-field-header, .settings-btn-row { flex-wrap: wrap; }
+  .settings-use-global { margin-left: 0; }
+}
+
+/* No room for the terminal and a file: the file lies over the terminal until it is closed. */
+@container split (max-width: 500px) {
+  #file-panel.open { position: absolute; inset: 0; z-index: 11; width: 100% !important; border-left: 0; }
+  #file-panel-resize-handle { display: none !important; }
+}
+
+/* The name on a line of its own, the buttons under it. */
+@container terminal-header (max-width: 480px) {
+  #terminal-header-info, #terminal-header-controls { flex: 1 1 100%; }
+  #terminal-header-controls { justify-content: flex-start; }
+  #terminal-header-id, #terminal-header-pty-title { display: none !important; }
+}
+@container history (max-width: 640px) {
+  #jsonl-viewer-header { flex-wrap: wrap; row-gap: 6px; }
+  #jsonl-viewer-session-id { display: none; }
+  #jsonl-viewer-title { flex: 1 1 120px; }
+}
+@container history (max-width: 450px) {
+  /* The time floats here: no second gap for it. */
+  .jsonl-entry > .jsonl-text:nth-child(3)::before { display: none; }
+  .jsonl-entry > .jsonl-ts-msg { margin-right: 24px; }
+}
+
+@container (max-width: 560px) {
+  .tcard-h { flex-wrap: wrap; }
+  .ws-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ws-row-v { justify-content: flex-start; flex-wrap: wrap; }
+  .ws-row-v .ws-input { flex: 1 1 140px; }
+  .ws-row-v .ws-cwd { align-items: stretch; }
+  .ws-row-v .ws-select { width: 100%; }
+  .ws-path--clip { text-align: left; }
+  .ws-trow { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .ws-trow > :is(.ws-cwd, .ws-trow-cli) { grid-column: 2 / -1; }
+}
