@@ -55,6 +55,25 @@ function redrawIfStateChanged() {
   signalsDrawnKey = key;
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
+  drawSignals();
+}
+
+// Twenty sessions at work change something several times a second. The first change
+// shows at once, and those right after it together.
+const SIGNALS_DRAW_GAP_MS = 1000;
+let signalsDrawnAtMs = -Infinity;
+let signalsDrawTimer = null;
+
+function drawSignals() {
+  if (signalsDrawTimer) return;
+  const wait = signalsDrawnAtMs + SIGNALS_DRAW_GAP_MS - performance.now();
+  if (wait > 0) {
+    signalsDrawTimer = setTimeout(() => { signalsDrawTimer = null; drawSignals(); }, wait);
+    return;
+  }
+  signalsDrawnAtMs = performance.now();
+  // Nobody sees the lists: they are drawn when they are on screen again (project-reload.js).
+  if (typeof projectReload !== 'undefined' && !projectReload.isOnScreen()) { projectReload.changed('sessions'); return; }
   // 'sessions': the project page patches itself and keeps what is being typed.
   if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
 }

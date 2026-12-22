@@ -19,7 +19,8 @@ const sig = (fields = {}) => ({
 });
 
 function boot({ running = [], ready = [], loaded } = {}) {
-  const page = { redraws: [] };
+  // Each look at the clock is long after the one before, so that nothing waits. A test of the wait sets it itself.
+  const page = { redraws: [], timers: [], now: null, clock: 0 };
   const api = {
     snapshot: null, asks: 0, listeners: {},
     getSessionSignals: async () => { api.asks += 1; return api.snapshot; },
@@ -38,6 +39,8 @@ function boot({ running = [], ready = [], loaded } = {}) {
     activePtyIds: new Set(running),
     responseReadySessions: new Set(ready),
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
+    performance: { now: () => page.now ?? (page.clock += 60000) },
+    setTimeout: (fn, ms) => page.timers.push({ fn, ms }),
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
   const ctx = load(SOURCE, { file: FILE, globals });
@@ -70,6 +73,31 @@ test('a changed state repaints the grid cards\' dots too, in the same moment as 
   api.snapshot = { a: sig({ live: true, needsYou: true }) };
   await ctx.refreshSessionSignals();
   assert.equal(painted, 1, 'nothing changed');
+});
+
+test('changes in quick succession are drawn at once the first time, and then together', () => {
+  const { ctx, page } = boot();
+  page.now = 5000;
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  assert.equal(page.redraws.length, 1);
+  page.now = 5300;
+  ctx.applySessionSignal('a', sig({ live: true }));
+  ctx.applySessionSignal('b', sig({ live: true }));
+  assert.deepEqual([page.redraws.length, page.timers.map((t) => t.ms)], [1, [700]]);
+  page.now = 6000;
+  page.timers[0].fn();
+  assert.equal(page.redraws.length, 2);
+  page.now = 7500;
+  ctx.applySessionSignal('b', null);
+  assert.equal(page.redraws.length, 3, 'after a quiet time at once again');
+});
+
+test('nothing is drawn while nobody sees the lists: the reload that waits for them is told', () => {
+  const { ctx, page } = boot();
+  const told = [];
+  ctx.projectReload = { isOnScreen: () => false, changed: (reason) => told.push(reason) };
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  assert.deepEqual([page.redraws.length, told], [0, ['sessions']]);
 });
 
 test('the order main lists its sessions in is not a change', async () => {
@@ -169,7 +197,7 @@ test('with no signal yet, a running session is open and an unread one is finishe
 
 test('a signal that arrives before sidebar.js and app.js are there throws nothing', () => {
   const api = { onSessionSignals: (cb) => { api.cb = cb; } };
-  const ctx = load(SOURCE, { file: FILE, globals: { window: { api }, SessionState: S } });
+  const ctx = load(SOURCE, { file: FILE, globals: { window: { api }, SessionState: S, performance } });
   api.cb('a', sig({ live: true }));
   assert.equal(ctx.stateForId('a').state, 'idle');
 });
