@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const projects = require('../projects');
 const { cut } = require('../test-support/source-cut');

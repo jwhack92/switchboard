@@ -14,7 +14,7 @@ const { createFileNameIndex } = require('../file-name-index');
 const { resolveFileReferences } = require('../terminal-file-links');
 
 const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-names-')));
-test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+test.after(() => fs.rmSync(outer, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 function tree(name, files) {
   const root = path.join(outer, name);

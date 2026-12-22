@@ -15,7 +15,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function boot(t, rows, { alive = () => true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lock-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   store.init({ dir, log: { error() {} } });
   fs.writeFileSync(path.join(dir, 'LOCK'), JSON.stringify({ pid: 4242, startedAtMs: WRITTEN }));
   const h = { events: [], timers: [], samples: 0, ended: 0, alive };

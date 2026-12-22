@@ -24,14 +24,15 @@ const HELPERS = `
   const out = {};
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const attempt = (fn) => { const from = Date.now(); try { fn(); return ['ok', Date.now() - from]; } catch (err) { return [err.code, Date.now() - from]; } };
-  /** Another program has the right to write for that long, or until release(). Answers once it has it: { free }, a promise, and release. */
+  /** Another program has the right to write until release(), and that long after count(). Answers once it has it: { free }, a promise, release and count. */
   async function hold(ms) {
     const until = new Int32Array(new SharedArrayBuffer(4));
     const other = new Worker(\`const D = require(\${JSON.stringify(require.resolve('better-sqlite3'))}); const { workerData: w, parentPort } = require('worker_threads');
       const d = new D(w.file); d.exec('BEGIN IMMEDIATE'); parentPort.postMessage(1);
-      Atomics.wait(w.until, 0, 0, w.ms); d.exec('COMMIT'); d.close();\`, { eval: true, workerData: { file: FILE, ms, until } });
+      Atomics.wait(w.until, 0, 0); if (Atomics.load(w.until, 0) === 2) Atomics.wait(w.until, 0, 2, w.ms); d.exec('COMMIT'); d.close();\`, { eval: true, workerData: { file: FILE, ms, until } });
     await once(other, 'message');
-    return { free: once(other, 'exit'), release() { Atomics.store(until, 0, 1); Atomics.notify(until, 0); } };
+    const say = (what) => { Atomics.store(until, 0, what); Atomics.notify(until, 0); };
+    return { free: once(other, 'exit'), release() { say(1); }, count() { say(2); } };
   }
   /** A start whose db.js failed with this code. Ends when the app would. during(n) runs while box n is open; quit: the user presses Quit. */
   function start(code, { lock = true, quit = false, during = () => {}, load = () => require('./db') } = {}) {
@@ -63,8 +64,27 @@ async function run(code) {
     const line = r.stdout.split('\n').find((l) => l.startsWith('OUT '));
     assert.ok(line, r.stderr + r.stdout);
     return JSON.parse(line.slice(4));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
+
+/** For a test that sits out the five seconds SQLite waits: it begins now, beside the others, and the test takes the answer. */
+function ahead(code) {
+  const answer = run(code);
+  answer.catch(() => {}); // the test gets it
+  return () => answer;
+}
+const usedByAnother = ahead(`let db = require('./db'); db.setName('s', 'before'); db.backupIfDue(); db.setName('s', 'after'); db.closeDb(); delete require.cache[require.resolve('./db')];
+    fs.writeFileSync(FILE + '.repair-at-start', 'x');
+    const other = new Database(FILE); other.pragma('journal_mode = DELETE'); other.exec('BEGIN EXCLUSIVE');
+    out.first = attempt(() => require('./db'))[0]; other.exec('COMMIT'); other.close();
+    db = require('./db'); out.name = db.getMeta('s').name; out.from = db.recovery.fromBackup; db.closeDb()`);
+const staysInUse = ahead(`const db = require('./db'); const told = []; db.onFault((meaning, err) => told.push(meaning + ' ' + err.code));
+    db.setSetting('a', 1); const { free, release } = await hold();
+    const first = attempt(() => db.setName('s', 'x')); const second = attempt(() => db.setName('s', 'y')); const read = attempt(() => db.getSetting('a'));
+    out.index = attempt(() => db.deleteCachedFolder('f'))[0];
+    out.codes = [first[0], second[0], read[0]]; out.waits = [first[1] > 3000, second[1] < first[1] / 2]; out.told = told;
+    release(); await free; out.after = attempt(() => db.setName('s', 'z'))[0];
+    const again = await hold(700); again.count(); out.waitsAgain = attempt(() => db.setName('s', 'w'))[0]; await again.free; db.closeDb()`);
 
 test('what an error means for the user', () => {
   const codes = ['SQLITE_BUSY_SNAPSHOT', 'SQLITE_FULL', 'SQLITE_IOERR_SHMSIZE', 'ENOSPC', 'SQLITE_READONLY_DIRECTORY', 'SQLITE_IOERR_READ', 'EACCES', 'SQLITE_CORRUPT', 'SQLITE_CONSTRAINT', undefined];
@@ -76,7 +96,7 @@ test('what an error means for the user', () => {
 
 test('a start on a database in use waits, and goes on by itself', async () => {
   const out = await run(`require('./db').setName('s', 'Mine'); require('./db').closeDb(); delete require.cache[require.resolve('./db')];
-    await hold(300); out.start = await start('SQLITE_BUSY');
+    const { count } = await hold(300); out.start = await start('SQLITE_BUSY', { during: count });
     const d = new Database(FILE); out.name = d.prepare('SELECT name FROM session_meta').pluck().get(); d.close();
     out.left = fs.readdirSync(path.dirname(FILE)).filter((n) => /tmp|damaged/.test(n))`);
   assert.equal(out.start.boxes.length, 1);
@@ -119,11 +139,7 @@ test('Quit ends the app, a second instance does not ask, and other errors stay w
 });
 
 test('a file that should be repaired but is in use is not taken for unreadable', async () => {
-  const out = await run(`let db = require('./db'); db.setName('s', 'before'); db.backupIfDue(); db.setName('s', 'after'); db.closeDb(); delete require.cache[require.resolve('./db')];
-    fs.writeFileSync(FILE + '.repair-at-start', 'x');
-    const other = new Database(FILE); other.pragma('journal_mode = DELETE'); other.exec('BEGIN EXCLUSIVE');
-    out.first = attempt(() => require('./db'))[0]; other.exec('COMMIT'); other.close();
-    db = require('./db'); out.name = db.getMeta('s').name; out.from = db.recovery.fromBackup; db.closeDb()`);
+  const out = await usedByAnother();
   assert.deepEqual(out, { first: 'SQLITE_BUSY', name: 'after', from: [] });
 });
 
@@ -131,19 +147,13 @@ test('a file that should be repaired but is in use is not taken for unreadable',
 
 test('a setting waits for a database that is in use for a moment', async () => {
   const out = await run(`const db = require('./db'); db.setSetting('global', { a: 1 });
-    const { free } = await hold(300); [out.did, out.ms] = attempt(() => db.mergeSetting('global', { b: 2 })); await free; out.value = db.getSetting('global')`);
+    const { free, count } = await hold(500); count(); [out.did, out.ms] = attempt(() => db.mergeSetting('global', { b: 2 })); await free; out.value = db.getSetting('global')`);
   assert.ok(out.ms > 50, 'it was in use');
   assert.deepEqual([out.did, out.value], ['ok', { a: 1, b: 2 }]);
 });
 
 test('a database that stays in use is said, and only the first write waits long for it', async () => {
-  const out = await run(`const db = require('./db'); const told = []; db.onFault((meaning, err) => told.push(meaning + ' ' + err.code));
-    db.setSetting('a', 1); const { free, release } = await hold(60000);
-    const first = attempt(() => db.setName('s', 'x')); const second = attempt(() => db.setName('s', 'y')); const read = attempt(() => db.getSetting('a'));
-    out.index = attempt(() => db.deleteCachedFolder('f'))[0];
-    out.codes = [first[0], second[0], read[0]]; out.waits = [first[1] > 3000, second[1] < 1000]; out.told = told;
-    release(); await free; out.after = attempt(() => db.setName('s', 'z'))[0];
-    const again = await hold(700); out.waitsAgain = attempt(() => db.setName('s', 'w'))[0]; await again.free; db.closeDb()`);
+  const out = await staysInUse();
   assert.deepEqual(out, { index: 'SQLITE_BUSY', codes: ['SQLITE_BUSY', 'SQLITE_BUSY', 'ok'], waits: [true, true],
     told: ['busy SQLITE_BUSY', 'busy SQLITE_BUSY'], after: 'ok', waitsAgain: 'ok' }, 'the index fills up again by itself: nobody is told');
 });

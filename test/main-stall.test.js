@@ -200,7 +200,7 @@ test('main stall: time before the first beat is the start-up; from before-quit o
 
 test('stall watcher: names the running call in the fault file while the main thread is held, and counts no sleep under load', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-stall-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = path.join(dir, 'main-faults.log');
   const lines = [];
   let slots;
@@ -218,14 +218,20 @@ test('stall watcher: names the running call in the fault file while the main thr
   t.after(() => clearInterval(alive));
   stall.start({ faultFile: file });
   await new Promise((resolve) => worker.once('online', resolve));
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  while (Atomics.load(slots, SLOT.BEAT) < 3) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(fs.existsSync(file), false, 'nothing while the beat goes on');
-  stall.named('ipc:hold', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3500); })();
+  // Held until the worker has written, and not for some seconds in which a busy computer may not let it.
+  stall.named('ipc:hold', () => {
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    for (const end = performance.now() + 60_000; performance.now() < end && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('\n'));) Atomics.wait(nap, 0, 0, 20);
+  })();
   const written = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(written.length, 1);
   assert.deepEqual([written[0].ev, written[0].during, written[0].pid], ['main-thread-held', 'ipc:hold', process.pid]);
-  for (let i = 0; i < 100 && !lines.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.match(lines[0], /^\[stall\] main thread blocked \d+ ms: ipc:hold \d+ ms/);
+  // A slow start of the worker can have a line of its own before.
+  const held = () => lines.find((text) => text.includes('ipc:hold'));
+  for (let i = 0; i < 600 && !held(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.match(held() || lines.join('\n'), /^\[stall\] main thread blocked \d+ ms: ipc:hold \d+ ms/);
   const ended = new Promise((resolve) => worker.once('exit', resolve));
   Atomics.store(slots, SLOT.STOP, 1);
   Atomics.notify(slots, SLOT.STOP);

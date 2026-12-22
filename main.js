@@ -190,7 +190,7 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
-const { registerOpenOutside } = require('./open-outside');
+const { registerOpenOutside, openFolder } = require('./open-outside');
 
 // The stall log (main-stall.js): what held this thread when it stood still.
 // Every IPC handler registered below is timed under its channel; other calls
@@ -1153,12 +1153,13 @@ ipcMain.handle('get-harnesses', () => allHarnesses()
   .map(h => ({ id: h.id, label: h.label, enabled: true })));
 
 // Reveal a folder in the OS file manager. Only existing directories, so a
-// renderer value can never launch a file.
+// renderer value can never launch a file. On macOS a folder can be a program:
+// openFolder (open-outside.js) only shows such a one.
 ipcMain.handle('open-path', async (_event, target) => {
   try {
     const resolved = path.resolve(String(target || ''));
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: 'Not a folder' };
-    const err = await shell.openPath(resolved);
+    const err = await openFolder(resolved, { shell });
     return err ? { error: err } : { ok: true };
   } catch (err) {
     return { error: err.message };
@@ -3766,6 +3767,7 @@ app.on('before-quit', () => {
 
 // The exit after this event waits for every terminal's program.
 app.on('quit', () => pty.endLeft());
+process.on('exit', () => pty.letGo());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {

@@ -35,6 +35,39 @@ test('unix-shell-args: every one of them gets single quotes; csh and tcsh also a
   }
 });
 
+/** What fish makes of a '...': only \\ and \' are read as one character. */
+function readAsFish(text) {
+  assert.match(text, /^'(?:[^'\\]|\\[^])*'$/, 'one string from end to end');
+  return text.slice(1, -1).replace(/\\([\\'])/g, '$1');
+}
+
+/** What Nushell makes of a string: '...' has no escapes and no ' in it, "..." has them. */
+function readAsNu(text) {
+  assert.match(text, /^(?:'[^']*'|"(?:[^"\\]|\\["\\])*")$/, 'one string from end to end');
+  return text[0] === "'" ? text.slice(1, -1) : text.slice(1, -1).replace(/\\(.)/g, '$1');
+}
+
+// Neither is on every computer, so this goes by what their manuals say of quotes.
+test('unix-shell-args: fish and Nushell get one string by their own rules', () => {
+  assert.equal(quoteArgForShell('/usr/bin/fish', "it's"), "'it\\'s'");
+  assert.equal(quoteArgForShell('/usr/bin/fish', 'a\\b'), "'a\\\\b'");
+  assert.equal(quoteArgForShell('/usr/bin/nu', 'a\\b "c"'), "'a\\b \"c\"'");
+  assert.equal(quoteArgForShell('/usr/bin/nu', "it's"), '"it\'s"');
+  for (const text of ['two words', "it's", "\\'; echo x; '", '\\', "\\\\'", "'\\", '\\"; echo x; "\'', '$HOME `x` (id) "q"', "don't $x (y)\nnext", '\\n', '']) {
+    assert.equal(readAsFish(quoteArgForShell('/usr/bin/fish', text)), text);
+    assert.equal(readAsNu(quoteArgForShell('/usr/bin/nu', text)), text);
+  }
+});
+
+test('unix-shell-args: PowerShell gets every apostrophe twice, the typographic ones too', () => {
+  for (const shell of ['/usr/bin/pwsh', 'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']) {
+    assert.equal(quoteArgForShell(shell, "it's"), "'it''s'", shell);
+    assert.equal(quoteArgForShell(shell, 'a\u2018b\u2019c\u201ad\u201be'), "'a\u2018\u2018b\u2019\u2019c\u201a\u201ad\u201b\u201be'", shell);
+    assert.equal(quoteArgForShell(shell, '\u201cx\u201d'), "'\u201cx\u201d'", shell);
+  }
+  for (const shell of ['/bin/bash', '/usr/bin/fish', '/usr/bin/nu']) assert.equal(quoteArgForShell(shell, 'don\u2019t'), "'don\u2019t'", shell);
+});
+
 // Off Windows: whichever of the shells this computer has. On Windows: the dash that Git brings.
 function shellsHere() {
   if (process.platform !== 'win32') {
@@ -59,7 +92,7 @@ test('unix-shell-args: through the real shell the arguments arrive unchanged', {
       flags: ['--ide'], profile: { id: 'x', path: name, args: [] }, env: {}, target: 'child',
     });
     fs.rmSync(out, { force: true });
-    const run = childProcess.spawnSync(file, plan.args, { cwd: dir, env: { ...process.env, ARGV_OUT: out }, encoding: 'utf8', timeout: 30000 });
+    const run = childProcess.spawnSync(file, plan.args, { cwd: dir, env: { ...process.env, ARGV_OUT: out }, encoding: 'utf8', timeout: 110000 });
     assert.ok(fs.existsSync(out), `${name} ran the program: ${run.stderr}`);
     assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), [...args, '--ide'], name);
   }

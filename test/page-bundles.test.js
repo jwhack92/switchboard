@@ -17,7 +17,7 @@ function withRoot(body) {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts }));
     const said = [];
     const log = { info: (...a) => said.push(['info', a.join(' ')]), error: (...a) => said.push(['error', a.join(' ')]) };
-    try { body({ root, at, log, said }); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    try { body({ root, at, log, said }); } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
   };
 }
 
@@ -68,7 +68,7 @@ test('page bundles: the real command builds the real bundle', () => {
     const errors = [];
     assert.deepEqual(buildStaleBundles({ root, log: { info() {}, error: (...a) => errors.push(a.join(' ')) } }), ['../made.js'], errors.join());
     assert.match(fs.readFileSync(file, 'utf8'), /made = 1/);
-  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  } finally { fs.rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('page bundles: main.js looks before it makes the first window', () => {
