@@ -494,8 +494,10 @@ function createGitChangesView(firstProject, firstRepo) {
       file.blocks.push(block);
       parts.push(block);
     }
+    const sideways = file.body._sideways?.scrollLeft || 0; // 0 when it is not in the page
     if (!gitWraps() && rows.length) parts.push(gitSideScroll(file.body, gitDiffColumns(model)));
     file.body.replaceChildren(...parts);
+    if (sideways && !gitWraps()) file.body._sideways.scrollLeft = sideways;
     if (near) for (const block of file.blocks) near.observe(block);
   }
 

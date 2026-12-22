@@ -89,7 +89,7 @@ This is off by default: turn on **IDE Emulation** in **Global Settings**. It app
 
 ## Git
 
-- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be marked as reviewed. [More about it](docs/reviewing-changes.md)
+- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, and marked as reviewed. [More about it](docs/reviewing-changes.md)
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 
