@@ -18,11 +18,11 @@ const { createHash } = require('crypto');
 
 const FOLDER = 'switchboard-worktrees';
 const NOTE = 'worktree.txt';
+const same = (place) => (process.platform === 'win32' ? place.toLowerCase() : place);
 
 /** Whether the folder is this worktree's, or nobody's and now is. One that cannot be asked counts as its own, as before. */
 function isMine(dir, appDir, fs) {
   const note = path.join(dir, NOTE);
-  const same = (place) => (process.platform === 'win32' ? place.toLowerCase() : place);
   try {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(note, appDir, { flag: 'wx' });
@@ -49,7 +49,7 @@ function useOwnDataDir({ appDir, env = process.env, tmpdir = os.tmpdir(), fs = n
   }
   const place = path.resolve(appDir);
   let dir = path.join(tmpdir, FOLDER, path.basename(place));
-  if (!isMine(dir, place, fs)) dir += `-${createHash('sha256').update(place).digest('hex').slice(0, 8)}`;
+  if (!isMine(dir, place, fs)) dir += `-${createHash('sha256').update(same(place)).digest('hex').slice(0, 8)}`;
   env.SWITCHBOARD_DATA_DIR = dir;
   return dir;
 }

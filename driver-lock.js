@@ -7,7 +7,7 @@
 // is in use is therefore looked up once in the process list. When the lock
 // really is another Switchboard's, it is asked for again every minute, so the
 // schedules go on here after that one has closed.
-
+//
 // One that has no schedule turned on does not ask for the lock: a copy that was
 // started for a look would hold it, and the schedules of the everyday app would rest.
 
