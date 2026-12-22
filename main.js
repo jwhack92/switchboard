@@ -300,6 +300,7 @@ const cliStatus = createCliStatus({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
       noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
+      noteAnswered: (...args) => sessionSignals.noteAnswered(...args),
     },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
     flash: (id) => flashUntilFocused(registry.ownerWindow(id)),

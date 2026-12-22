@@ -188,6 +188,7 @@ function createStatusEffects({ waiting, signals, send, flash }) {
       // Idle right after a question: it was dismissed.
       waiting.working(record);
       setBusy(id, record, status === 'busy');
+      signals.noteAnswered(record, id); // no new turn says so when it was dismissed
       return;
     }
     const notice = { kind: 'attention', text: QUESTION[waitingFor] || ANY_QUESTION };

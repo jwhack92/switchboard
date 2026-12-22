@@ -190,7 +190,7 @@ function bootWithRules(rules) {
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
-      sessionSignals: { noteBusy() {}, noteNeedsYou() {} },
+      sessionSignals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {} },
       flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
     cliStatus: NO_FILES,

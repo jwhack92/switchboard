@@ -215,7 +215,7 @@ function effects() {
   const record = {}, out = [];
   const sessions = new Map([['A', record]]);
   const waiting = createSessionWaiting({ activeSessions: sessions, broadcast: (_c, ids) => out.push('waiting:' + ids) });
-  const changed = createStatusEffects({ waiting, signals: { noteBusy() {}, noteNeedsYou() {} }, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
+  const changed = createStatusEffects({ waiting, signals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {} }, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
   return { out, record, to: (status, why) => { out.length = 0; changed('A', record, status, why); return out.slice(); } };
 }
 
@@ -268,4 +268,6 @@ test('main.js: what the file says reaches the signals every window draws from', 
   put('waiting', { waitingFor: 'permission prompt' }); await shows(false, true);
   put('busy'); await shows(true, false);
   put('idle'); await shows(false, false);
+  put('waiting', { waitingFor: 'permission prompt' }); await shows(false, true);
+  put('idle'); await shows(false, false); // dismissed: no new turn begins
 });
