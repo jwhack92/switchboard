@@ -14,6 +14,25 @@ const press = (label, where = '.nm-box') => `(() => {
   el.focus();
 })()`;
 
+/** The panel alone, over a paused list that starts with 'step one' and 'step two'. It leaves the list as it was. */
+async function checkPanel(page, second, id) {
+  const list = (action, ...args) => second.eval(`window.api.nextMessages(${[action, id, ...args].map((one) => JSON.stringify(one)).join(', ')})`);
+  const tool = (n, action) => `document.querySelectorAll('.nm-item')[${n}].querySelector('[data-action="${action}"]')`;
+  const twice = (el) => `${el}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }))`;
+  const [, two] = (await list('list')).items;
+
+  // The other window moves the message that is edited here: what is typed must not land in the field for a new one.
+  await page.eval(`${tool(1, 'edit')}.focus()`);
+  await page.enter();
+  await page.waitFor('the field of the message', `document.activeElement?.matches('.nm-editing textarea')`);
+  await list('move', two.id, -1);
+  await page.waitFor('it to be first', `document.querySelector('.nm-item')?.matches('.nm-editing')`);
+  if (!await page.eval(`document.activeElement.matches('.nm-editing textarea')`)) throw new Error('the message that is edited lost the keyboard when the other window moved it');
+  await page.escape();
+  await list('move', two.id, 1);
+  await page.waitFor('the old order', `document.querySelector('.nm-text')?.textContent === 'step one'`);
+}
+
 async function checkNextMessages({ page, second, open, picture, session }) {
   const { id } = session;
   const size = (width, height, deviceScaleFactor) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
@@ -53,6 +72,7 @@ async function checkNextMessages({ page, second, open, picture, session }) {
     await picture();
   } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
 
+  await checkPanel(page, second, id);
   await page.eval(press('Go on'));
   await page.enter();
   await page.escape();

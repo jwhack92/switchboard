@@ -233,7 +233,8 @@
     }
 
     function draw() {
-      const at = document.activeElement?.closest?.('.nm-item') ? { id: document.activeElement.closest('.nm-item').dataset.id, action: document.activeElement.dataset.action } : null;
+      const active = document.activeElement;
+      const at = active?.closest?.('.nm-item') ? { id: active.closest('.nm-item').dataset.id, action: active.dataset.action } : null;
       const { items } = view;
       const texts = new Map(items.map((item) => [item.id, item.text]));
       for (const [id, row] of rows) if (row.querySelector('.nm-text')?.textContent !== texts.get(id)) rows.delete(id);
@@ -264,8 +265,11 @@
       sent.replaceChildren(...view.sent.map(({ text, atMs }) => el('li', '', {},
         el('time', 'nm-time', { dateTime: new Date(atMs).toISOString(), textContent: timeOf(atMs) }),
         el('span', 'nm-sent-text', { textContent: text.trim().split('\n')[0].slice(0, 300), title: text.slice(0, 2000) }))));
-      // The row that had the keyboard was drawn again, or is gone.
-      if (at && !list.contains(document.activeElement)) focusOn(at.id, at.action);
+      // The row that had the keyboard was moved, which takes it away; or was drawn again; or is gone.
+      if (at && !list.contains(document.activeElement)) {
+        if (active.isConnected) active.focus();
+        else focusOn(at.id, at.action);
+      }
     }
 
     box.addEventListener('click', (e) => { // before the button's own
