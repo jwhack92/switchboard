@@ -26,7 +26,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
 const { changedSince } = require('./git-stamps');
-const { inTurn, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
+const { unlessCommitting, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
 const { gitDiscardKind } = require('./public/git-discard');
 
 const TIMEOUT_MS = 10 * 60_000;
@@ -138,7 +138,7 @@ const GETS_WRITTEN = { staged: change => change.path, committed: change => chang
 
 async function apply(dir, files, { trash, now = new Date(), ...options }) {
   if (!Array.isArray(files) || !files.every(file => !!file && typeof file.path === 'string' && typeof file.code === 'string')) throw new Error('This is not a list of files');
-  const { root, place, head, changes, named, off } = await git.changedFiles(dir);
+  const { root, head, changes, named, off, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   let { wanted, left } = await sortOut(root, changes, files);
   const leave = (which, why) => {
@@ -177,10 +177,10 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   try {
     const names = wanted.filter(needsIndex).flatMap(({ change, kind }) => (kind === 'renamed' ? [change.oldPath, change.path] : [change.path]));
     if (names.length) {
-      await git.writingIndex(place, wanted.map(({ change }) => change),
-        () => unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid));
+      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
     }
     const back = wanted.map(target).filter(Boolean);
+    if (back.length) await mustNameNoOther(); // the bin takes its time
     if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
   } catch (err) { error = err; }
   const state = await git.stateAfter(dir);
@@ -195,6 +195,6 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   return { changes: after, left, bin, state };
 }
 
-const discard = (dir, files, options) => inTurn(() => apply(dir, files, options));
+const discard = (dir, files, options) => unlessCommitting(dir, () => apply(dir, files, options));
 
 module.exports = { discard };

@@ -30,7 +30,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
 const { indexStamp, headStamp } = require('./git-place');
-const { inTurn, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
+const { unlessCommitting, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 
 const COMMIT_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_MESSAGE = 1024 * 1024;
@@ -154,7 +154,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   // A commit of what is staged can leave the index as it was, so HEAD counts too.
   const stampNow = async () => (await Promise.all([indexStamp(ownPlace), headStamp(ownPlace)])).join('|');
   const stamp = await stampNow();
-  const { root, place, head, changes, off, leftOff } = await git.changedFiles(dir);
+  const { root, place, head, changes, off, leftOff, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   if (changes.some(change => change.status === 'conflicted')) throw new Error('Some files have a conflict. Solve it first.');
   const operation = git.gitOperation(place.gitDir);
@@ -178,6 +178,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
     }
   }
   await indexFree(await lockFile(root), options).catch((err) => { throw err.code === 'LOCKED' ? Object.assign(new Error(err.message.replace('nothing was staged or unstaged', NOT_DONE)), { code: 'LOCKED' }) : err; });
+  await mustNameNoOther();
   // A session's git came between the look and this: look again. Its commit must not be the one that is amended.
   const moved = !!amend && await headId(root) !== amend;
   if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen }, options, tries - 1) : { root, stale: true, changes };
@@ -215,7 +216,7 @@ async function commit(dir, request, options) {
   const amend = request?.amend || null;
   const turn = { dir: path.resolve(dir), stopped: false };
   waiting.add(turn);
-  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
+  const ready = await unlessCommitting(dir, () => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
   const { root, staged, before, args } = ready;
   if (ready.stale) return { changes: ready.changes, made: null, stale: true };
   try {

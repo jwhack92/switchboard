@@ -32,11 +32,12 @@ function folder(t) {
   return made;
 }
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
-/** Its config is a minute old: one that was written this moment is not relied on (git-place.js). */
+/** Its config is a minute old, and nothing of it was made this moment: that is not relied on (git-place.js). */
 function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
   const repo = repoWith(files, folder(t));
   const then = new Date(Date.now() - 60_000);
   fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   return repo;
 }
 
@@ -119,9 +120,9 @@ test('stage, unstage, commit, amend, discard: with all that the page shows after
   const step = async (act, wanted) => { const { answer, gits } = await gitsOf(act); assert.equal(gits, wanted); await same(answer); return answer; };
 
   let seen = await seenIn(repo, 'a.txt', 'b.txt');
-  await step(() => setStaged(repo, seen, true), 'config, diff, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, true), 'config, diff, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'b.txt');
-  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'a.txt');
   const { made, last } = await step(() => commit(repo, { message: 'one\n\nmore', seen }), 'commit, config, diff, diff-tree, log, log, ls-files, rev-list, status, status');
   assert.deepEqual([made.subject, made.differs, made.short], ['one', [], gitIn(repo, 'rev-parse', '--short', 'HEAD')]);

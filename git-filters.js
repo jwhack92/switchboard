@@ -14,7 +14,7 @@
 // Everything here only reads the config. git has no switch for this, so the
 // answer is a list of "-c" options that go before the command.
 
-const { configStamp } = require('./git-place');
+const { configStamp, configWritten } = require('./git-place');
 
 const USER_SCOPES = new Set(['system', 'global', 'command']);
 // Git LFS runs programs of its own, its "extensions", and takes them from the
@@ -74,13 +74,13 @@ const OPTIONS = ['clean', 'process', 'required'];
  * values, or is null when they have not set this filter up; `own` has the
  * options that the repository's config names. Beside them, for all of it:
  * `steady`: nothing else than its own config files can change what the repository
- * names. `everywhere`: and it is the same in all its worktrees, as nobody includes a file
+ * names, nor another branch what the user does. `everywhere`: and it is the same in all its worktrees, as nobody includes a file
  * for some folders only. `named`: the filters it names in any way, also with a "smudge" alone.
  */
 function filtersFrom(entries) {
   const filters = new Map();
   const ofRepository = entries.filter(({ user }) => !user).map(({ key }) => key);
-  filters.steady = !ofRepository.some(key => /^include(if)?\./.test(key));
+  filters.steady = !ofRepository.some(key => /^include(if)?\./.test(key)) && !entries.some(({ key }) => key.startsWith('includeif.onbranch:'));
   filters.everywhere = filters.steady && !entries.some(({ key }) => key.startsWith('includeif.'));
   filters.named = new Set(ofRepository.map(key => /^filter\.([^]*)\.[^.]*$/.exec(key)?.[1]).filter(name => name !== undefined));
   let foreign = false;
@@ -114,23 +114,26 @@ const asking = new Map(); // git folder → the question that is on its way
  */
 async function filtersNow(read, root, place, { fresh = false } = {}) {
   if (!place) return readFilters(read, root);
+  const from = Date.now();
   const stamp = await configStamp(place); // before git reads them
-  const known = () => [root, place.commonDir].map(key => kept.get(key)).find(one => one && one.stamp === stamp && Date.now() - one.at < KEPT_MS)?.filters;
+  const known = () => [root, place.commonDir].map(key => kept.get(key)).find(one => one && one.stamp === stamp && performance.now() - one.at < KEPT_MS)?.filters;
   if (!fresh) {
     // The worktrees of one repository are all looked at together.
     if (!known()) await asking.get(place.commonDir)?.catch(() => {});
     if (known()) return known();
   }
-  const at = Date.now();
-  const question = readFilters(read, root);
-  if (!asking.has(place.commonDir)) asking.set(place.commonDir, question);
-  try {
-    const filters = await question;
+  const at = performance.now(); // not the clock, which can be set back
+  // Whoever waits for it finds it kept.
+  const question = (async () => {
+    const filters = await readFilters(read, root);
+    const isKept = filters.steady && !await configWritten(place, from);
     for (const key of [root, place.commonDir]) kept.delete(key);
     if (kept.size >= KEPT) kept.clear();
-    if (filters.steady) kept.set(filters.everywhere ? place.commonDir : root, { at, stamp, filters });
+    if (isKept) kept.set(filters.everywhere ? place.commonDir : root, { at, stamp, filters });
     return filters;
-  } finally { if (asking.get(place.commonDir) === question) asking.delete(place.commonDir); }
+  })();
+  if (!asking.has(place.commonDir)) asking.set(place.commonDir, question);
+  try { return await question; } finally { if (asking.get(place.commonDir) === question) asking.delete(place.commonDir); }
 }
 
 /** The values that put the user's in the place of the repository's `own`, or null when that cannot be done. */
