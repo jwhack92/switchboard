@@ -327,6 +327,9 @@ function createProjectFile(projectId, name, content) {
   return { ok: true, filePath, created: true };
 }
 
+// One for all: localeCompare with options makes a new one for every comparison.
+const BY_NAME = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 /** Files the user has dropped into this project's durable context folder. */
 function addedFilesAtRoot(root) {
   const dirPath = path.join(root, ADDED_FILES_DIR);
@@ -338,18 +341,11 @@ function addedFilesAtRoot(root) {
   const files = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
-    const filePath = path.join(dirPath, entry.name);
-    let stat;
-    try { stat = fs.lstatSync(filePath); } catch { continue; }
-    files.push({
-      name: entry.name,
-      relativePath: path.join(ADDED_FILES_DIR, entry.name),
-      type: 'file',
-      size: stat.size,
-      modified: stat.mtime.toISOString(),
-    });
+    // Names only. A look at each file cost more than all the rest of the tree,
+    // and nothing shows its size or date.
+    files.push({ name: entry.name, relativePath: path.join(ADDED_FILES_DIR, entry.name), type: 'file' });
   }
-  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  files.sort((a, b) => BY_NAME.compare(a.name, b.name));
   return { dirPath, files };
 }
 
@@ -644,8 +640,7 @@ function scheduleNode(row) {
   };
 }
 
-function projectNode(row, folderRows = [], trackRows = [], scheduleRows = []) {
-  const added = addedFilesAtRoot(row.root);
+function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = addedFilesAtRoot(row.root)) {
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
@@ -1724,11 +1719,14 @@ function buildProjectTrees(folderLists) {
   const folderRows = db.listAllProjectFolders();
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
+  // Read once for all lists: this runs again at every change of any session.
+  const addedById = new Map(projectRows.map(row => [row.id, addedFilesAtRoot(row.root)]));
   const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
     row,
     folderRows.filter(f => f.projectId === row.id),
     trackRows.filter(t => t.projectId === row.id),
-    scheduleRows.filter(t => t.projectId === row.id)
+    scheduleRows.filter(t => t.projectId === row.id),
+    addedById.get(row.id)
   )]));
   const rootsById = new Map(projectRows.map(r => [r.id, realOrResolved(r.root)]));
   const cwdCache = new Map();

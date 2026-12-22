@@ -161,3 +161,20 @@ test('a project folder deleted and made again outside the app is watched again o
   assert.equal(sent.length, 1);
   assert.deepEqual(links(), [['a', 's1']]);
 });
+
+test('the lists of all projects read each folder of added files once, and no file in it', async (t) => {
+  const { make } = setUp(t);
+  const { root } = await make({ name: 'Harbor' });
+  const added = path.join(root, 'added-files');
+  fs.mkdirSync(added);
+  for (const name of ['b10.txt', 'b9.txt', 'A.txt']) fs.writeFileSync(path.join(added, name), 'x');
+  const seen = [];
+  for (const name of ['readdirSync', 'lstatSync', 'statSync']) {
+    const real = fs[name];
+    t.mock.method(fs, name, (p, ...rest) => { if (String(p).startsWith(added)) seen.push(`${name} ${path.relative(added, p)}`); return real(p, ...rest); });
+  }
+  const trees = projects.buildProjectTrees([[], []]);
+  t.mock.restoreAll();
+  assert.deepEqual(trees.map((tree) => tree.projects[0].addedFiles.map((f) => f.name)), Array(2).fill(['A.txt', 'b9.txt', 'b10.txt']));
+  assert.deepEqual(seen, ['lstatSync ', 'readdirSync ']);
+});
