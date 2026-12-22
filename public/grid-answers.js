@@ -39,6 +39,7 @@
       do {
         old = false;
         await null; // the grid opens with all of its cards
+        if (typeof gridViewActive === 'undefined') return; // app.js still loads: it opens the grid itself
         if (!gridViewActive || document.hidden || !grid.clientHeight) return;
         const asks = [...gridCards.keys()].some(waits);
         if (!asks && !bars.size) return;
