@@ -28,7 +28,7 @@ function settingsCarryStore(db, { writing }) {
   /** Everything that can go into a file, as it is stored. */
   function carryRows() {
     const settings = {};
-    for (const { key } of db.prepare(`SELECT key FROM settings WHERE key IN ('global', 'appKeys', 'folderGroups', 'starredProjects', 'sidebarProjectOrder') OR key LIKE 'project:%'`).all()) {
+    for (const { key } of db.prepare(`SELECT key FROM settings WHERE key IN ('global', 'appKeys', 'folderGroups', 'starredProjects', 'folderColors', 'sidebarProjectOrder') OR key LIKE 'project:%'`).all()) {
       settings[key] = read(key)?.value ?? null;
     }
     const all = (sql) => db.prepare(sql).all();

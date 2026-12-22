@@ -16,7 +16,7 @@ const PARTS = [
   { id: 'keys', name: 'Keys' },
   { id: 'prompts', name: 'Saved prompts' },
   { id: 'groups', name: 'Groups of folders', paths: true },
-  { id: 'stars', name: 'Stars and order of the folders', paths: true },
+  { id: 'stars', name: 'Stars, colors and order of the folders', paths: true },
   { id: 'folders', name: 'Folder settings', paths: true },
   { id: 'schedules', name: 'Scheduled tasks', paths: true },
 ];

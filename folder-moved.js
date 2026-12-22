@@ -2,7 +2,7 @@
 // A folder that was moved or renamed: what Switchboard keeps for its old path goes to
 // the new one. All of it is in the database, so it is one transaction: all or nothing.
 //
-// Moves: the settings of the folder, its place in the list and in a group of folders, its star, whether it is hidden, the
+// Moves: the settings of the folder, its place in the list and in a group of folders, its star, its color, whether it is hidden, the
 // schedules that run in it, the saved prompts for it, the new sessions of a start set in it, and it as the folder of a project,
 // as one attached to a project and as where a track starts. The same for every folder
 // below it.
@@ -18,6 +18,7 @@ const path = require('path');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { cleanSets, SETS_KEY } = require('./start-sets');
 const { STARS_KEY } = require('./project-stars');
+const { FOLDER_COLORS_KEY, cleanFolderColors } = require('./pin-colors');
 const { samePathKey } = require('./public/worktree-groups');
 
 const ORDER_KEY = 'sidebarProjectOrder';
@@ -141,6 +142,11 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       const now = new Set(stars.map(moved).filter((p) => p !== null).map(samePathKey));
       put.run(STARS_KEY, JSON.stringify(stars.filter((p) => !now.has(samePathKey(p))).flatMap((p) => { const to_ = moved(p); return to_ === null ? [p] : [to_, p]; })));
     }
+    // And the color. One that the new folder has already is newer.
+    const colors = cleanFolderColors(setting(FOLDER_COLORS_KEY));
+    const colored = new Set(colors.map(({ folder }) => samePathKey(folder)));
+    const more = colors.flatMap(({ folder, color }) => { const to_ = moved(folder); return to_ === null || colored.has(samePathKey(to_)) ? [] : [{ folder: to_, color }]; });
+    if (more.length) put.run(FOLDER_COLORS_KEY, JSON.stringify([...colors, ...more]));
     // Both in the group too: they stand side by side in the order. A group that had the new one gives it away.
     const groups = cleanGroups(setting(GROUPS_KEY));
     const joined = new Set(groups.flatMap((group) => group.folders.map(moved)).filter((p) => p !== null).map(samePathKey));
