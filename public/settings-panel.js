@@ -467,7 +467,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. So does a plain terminal with a name, a pin or a color, as a new shell in its folder.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-restore-startup">
