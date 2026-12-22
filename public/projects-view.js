@@ -3054,10 +3054,11 @@ function renderPanes(project) {
 
 function closeContextMenu() {
   if (!openCtxMenu) return;
+  const { _keys } = openCtxMenu;
   openCtxMenu.remove();
   openCtxMenu = null;
+  _keys?.release();
   document.removeEventListener('pointerdown', onCtxPointerDown, true);
-  document.removeEventListener('keydown', onCtxKey, true);
 }
 
 function onCtxPointerDown(e) {
@@ -3065,10 +3066,6 @@ function onCtxPointerDown(e) {
   // Submenus hang off document.body, not the root menu, so they count as inside too.
   const inside = openCtxMenu.contains(e.target) || openCtxMenu._subs.some(s => s.contains(e.target));
   if (!inside) closeContextMenu();
-}
-
-function onCtxKey(e) {
-  if (e.key === 'Escape') { e.stopPropagation(); closeContextMenu(); }
 }
 
 function placeMenu(menu, { x, y, anchor }) {
@@ -3093,14 +3090,17 @@ function buildMenu(items, depth = 0) {
   menu.className = 'ctx-menu';
   for (const item of items) {
     if (!item) continue;
-    if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; menu.appendChild(sep); continue; }
+    if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
     if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head'; head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
     row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
     row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
+    if (item.disabled) row.setAttribute('aria-disabled', 'true');
     if (item.submenu) {
+      row.setAttribute('aria-haspopup', 'menu');
+      row.setAttribute('aria-expanded', 'false');
       let sub = null;
       const openSub = () => {
         if (sub) return;
@@ -3116,9 +3116,12 @@ function buildMenu(items, depth = 0) {
         sub.style.left = `${left}px`;
         sub.style.top = `${top}px`;
         row.classList.add('open');
+        row.setAttribute('aria-expanded', 'true');
+        row._sub = sub;
         openCtxMenu._subs.push(sub);
       };
-      row._closeSub = () => { if (sub) { sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); sub = null; row.classList.remove('open'); } };
+      row._openSub = openSub;
+      row._closeSub = () => { if (sub) { sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
       row.onmouseenter = openSub;
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
     } else if (!item.disabled) {
@@ -3142,12 +3145,12 @@ function showContextMenu(items, position) {
   document.body.appendChild(menu);
   openCtxMenu = menu;
   placeMenu(menu, position || { x: 20, y: 20 });
+  menu._keys = holdMenuKeys(menu, { items: '.ctx-item', close: closeContextMenu, menus: () => [menu, ...menu._subs] });
   setTimeout(() => {
-    // A menu closed before this ran would leave listeners that nothing takes
-    // off again, and the key one swallows every Escape from then on.
+    // A menu closed before this ran would leave a listener that nothing takes
+    // off again.
     if (openCtxMenu !== menu) return;
     document.addEventListener('pointerdown', onCtxPointerDown, true);
-    document.addEventListener('keydown', onCtxKey, true);
   }, 0);
   return menu;
 }

@@ -1,7 +1,8 @@
 // --- Dialogs & session launch helpers ---
 // Depends on globals: launchNewSession, cachedProjects, cachedAllProjects, sessionMap,
 // pendingSessions, openSessions, activePtyIds, refreshSidebar, pollActiveSessions (app.js)
-// Depends on: ICONS (icons.js), holdDialogKeys (dialog-keys.js)
+// Depends on: ICONS (icons.js), holdDialogKeys (dialog-keys.js),
+// holdMenuKeys (menu-keys.js)
 
 // --- New session dialog ---
 async function resolveDefaultSessionOptions(project) {
@@ -119,14 +120,19 @@ function showNewSessionPopover(project, anchorEl) {
   }
   popover.style.left = rect.left + 'px';
 
+  const keys = holdMenuKeys(popover, { items: '.popover-option', close: () => popover.remove() });
+  const remove = popover.remove.bind(popover);
+  popover.remove = () => {
+    remove();
+    document.removeEventListener('mousedown', onClickOutside);
+    keys.release();
+  };
+
   // Close on click outside
   function onClickOutside(e) {
-    if (!popover.contains(e.target) && e.target !== anchorEl) {
-      popover.remove();
-      document.removeEventListener('mousedown', onClickOutside);
-    }
+    if (!popover.contains(e.target) && e.target !== anchorEl) popover.remove();
   }
-  setTimeout(() => document.addEventListener('mousedown', onClickOutside), 0);
+  setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
 async function launchTerminalSession(project) {
