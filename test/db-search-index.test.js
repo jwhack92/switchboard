@@ -75,13 +75,18 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.counts, [1, 1]);
 });
 
-test('searchByType asks the index first and not each entry of the type, which takes seconds for thousands', () => {
+test('searchByType: the full-text index is asked once for all rows, not once for each row of that type', () => {
+  // With search_map first, SQLite runs one MATCH per session: over a second for a common word in 1200 sessions.
+  const sql = /searchQuery: db\.prepare\(`([^`]+)`\)/.exec(fs.readFileSync(path.join(APP_DIR, 'db.js'), 'utf8'))[1];
   const out = inDb(`
-    const sql = require('fs').readFileSync(${JSON.stringify(path.join(APP_DIR, 'db.js'))}, 'utf8').match(/searchQuery: db\\.prepare\\(\`([^\`]+)\`/)[1];
-    db.upsertSearchEntries([{ id: 'a', type: 'kb', folder: null, title: 'a', body: 'tide table' }, { id: 'b', type: 'memory', folder: null, title: 'b', body: 'tide table' }]);
-    return { plan: raw.prepare('EXPLAIN QUERY PLAN ' + sql).all('kb', '"tide"').map((r) => r.detail), found: db.searchByType('kb', 'tide').map((r) => r.id) };`);
-  assert.match(out.plan[0], /^SCAN search_fts/);
-  assert.deepEqual(out.found, ['a']);
+    const row = (id, type, title, body) => ({ id, type, folder: null, title, body });
+    db.upsertSearchEntries([row('far', 'session', 'x', 'one boat among many other words of the harbor log'), row('near', 'session', 'boat', 'boat boat'),
+      row('none', 'session', 'x', 'nothing here'), row('note', 'memory', 'boat', 'boat')]);
+    return { plan: raw.prepare('EXPLAIN QUERY PLAN ' + ${JSON.stringify(sql)}).all('session', '"boat"').map((step) => step.detail),
+      hits: db.searchByType('session', 'boat').map((r) => r.id).sort(),
+      notes: db.searchByType('memory', 'boat').map((r) => r.id) };`);
+  assert.match(out.plan[0], /search_fts/);
+  assert.deepEqual([out.hits, out.notes], [['far', 'near'], ['note']], 'every hit, of one type only');
 });
 
 test('deleteSearchEntries: only the rows named, of one type; an id that is not there is no error', () => {

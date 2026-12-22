@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./app');
+const { isAlive, programs } = require('./run-folder');
 
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
 const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
@@ -19,14 +20,6 @@ const screenOf = (id) => `(() => {
   const buffer = entry && entry.terminal.buffer.active;
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
-
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
-}
-
-/** What the stand-in left behind for each start (claude-standin.js). */
-const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(fs.readFileSync(path.join(run.runDir, f), 'utf8')));
 
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
   () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
