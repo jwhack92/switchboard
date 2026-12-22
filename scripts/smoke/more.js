@@ -23,6 +23,7 @@ const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
+const { checkFolderGroups } = require('./folder-groups');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -915,6 +916,10 @@ async function runChecks(run, out, results) {
 
   await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
     run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
+  }));
+
+  await check('folders get a group in every window, one that asks is seen on it, and it is dissolved and brought back', () => checkFolderGroups({
+    page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
   await check('a page that crashes comes back with its sessions', async () => {
