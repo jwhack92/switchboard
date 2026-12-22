@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 15:47
+Last round: 2026-12-22 15:49
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 15:49 New job two-layers: every pair of dialogs and menus over each other. Suite of the next preview runs.
 - 2026-12-22 15:47 Switch candidate 4184f0d5: a dialog that opens while a message waits no longer hangs the window; full smoke run on it next. Preview: notes review, several branches at once. New jobs: linux-keep, small-screen.
 - 2026-12-22 15:18 five cloud runs: notes, fork gaps, speed, data size, stop and worktrees
 - 2026-12-22 15:10 150 of 150 quits clean; the odd one cannot be reproduced
