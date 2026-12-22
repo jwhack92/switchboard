@@ -48,11 +48,18 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
   async function find(signal, list, words, passages = 0) {
     const titleOf = new Map(titles().map(({ id, title }) => [id, fold(title)]));
     const inTitle = words.map((w) => list.flatMap((s, place) => (titleOf.get(s.sessionId)?.includes(w) ? [place] : [])));
-    const answer = await index.query({ words, paths: list.map((s) => s.folder + '/' + s.sessionId), inTitle, passages }, signal);
+    const ask = () => index.query({ words, paths: list.map((s) => s.folder + '/' + s.sessionId), inTitle, passages }, signal);
+    // A search sees the index as it was when it began: what was read meanwhile is not in its answer.
+    let before = index.state();
+    let answer = await ask();
+    if (answer && !before.ready && index.state().ready) {
+      before = index.state();
+      answer = await ask();
+    }
     if (signal.aborted) return null;
     const { ready, behind, failed, done, files } = index.state();
     const whole = !!answer && ready;
-    const start = new Set(whole && !behind ? [] : searchStart(words));
+    const start = new Set(whole && !behind && !before.behind ? [] : searchStart(words));
     const found = new Set(answer ? answer.places : []);
     const passageAt = new Map(answer ? answer.passages.map((p, i) => [answer.places[i], p]) : []);
 

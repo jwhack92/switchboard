@@ -62,6 +62,20 @@ test('whole: the old index is not asked', async () => {
   assert.deepEqual(await search.search('x'), { ids: ['a', 'c'], passages: { a: passage }, coverage: 'whole', shown: 200, words: ['x'] });
 });
 
+test('what is read while a search runs is not in its answer: it asks again, or adds the start of each', async () => {
+  const list = [session('a', 3), session('b', 2)];
+  const state = { ready: false, behind: true, failed: false, done: 0, files: 2 };
+  let asked = 0;
+  const change = (next, places) => async () => { asked++; Object.assign(state, next); return { places: asked > 1 ? [0, 1] : places, passages: [] }; };
+  const over = (query, searchStart) => createConversationSearch({ index: { query, state: () => ({ ...state }) }, sessions: () => [...list], titles: () => [], searchStart });
+  const first = await over(change({ ready: true, behind: false }, [0]), no).search('x');
+  assert.deepEqual([first.ids, first.coverage, asked], [['a', 'b'], 'whole', 2]);
+  Object.assign(state, { behind: true });
+  asked = 0;
+  const later = await over(change({ behind: false }, [0]), () => ['b']).search('x');
+  assert.deepEqual([later.ids, later.coverage, asked], [['a', 'b'], 'whole', 1]);
+});
+
 test('while reading, both count, in time order', async () => {
   const search = searchOver([session('a', 3), session('b', 2), session('c', 1)],
     { answer: { places: [2], passages: [null] }, state: { done: 5, files: 9 }, start: () => ['a'] });
