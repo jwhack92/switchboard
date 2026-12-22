@@ -42,13 +42,14 @@ const windowsFs = (...files) => ({
 });
 
 /** The scheduler's function, loaded with exactly the names it is handed. */
-function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
+function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, child = null, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
   once(SCHEDULE_START);
   once(SCHEDULE_END);
   const log = fakeLog();
   const spawns = [];
   const events = [];
   const registered = [];
+  const reports = [];
   const context = load(cut('main.js', SCHEDULE_START, SCHEDULE_END), {
     file: 'main.js',
     globals: {
@@ -61,11 +62,11 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
       },
       log,
       cpSpawn: (file, args, options) => {
-        const child = { pid: 7000 + spawns.length, stderr: { on() {} }, on() {} };
         spawns.push({ file, args, options });
-        return child;
+        return child || { pid: 7000 + spawns.length, stderr: { on() {} }, on() {} };
       },
-      custody: { register: (entry) => registered.push(entry), unregister() {}, killTree() {} },
+      mainFaults: { report: (...args) => reports.push(args) },
+      custody: { register: (entry) => { if (typeof entry.pid !== 'number') throw new Error('no pid'); registered.push(entry); }, unregister() {}, killTree() {} },
       cleanPtyEnv,
       LAUNCH_HOST: host,
       planLaunch: launchPlan.planLaunch,
@@ -74,7 +75,7 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
   });
   let done = 0;
   const run = (argv = ['-p', 'the task'], name = 'nightly') => context.runScheduleCommand(argv, 'C:\\proj', name, () => { done++; });
-  return { run, log, spawns, events, registered, done: () => done, cleanPtyEnv };
+  return { run, log, spawns, events, registered, reports, done: () => done, cleanPtyEnv };
 }
 
 test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decides first, a missing claude starts nothing, and every child gets an array', async (t) => {
@@ -149,6 +150,42 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     assert.equal(s.spawns.length, 1);
     assert.equal(s.spawns[0].file, '/bin/bash');
     assert.deepEqual([...s.spawns[0].args], shellArgs('/bin/bash', 'claude ' + quoteArgvForShell('/bin/bash', argv), [], 'linux'));
+  });
+});
+
+test('main-launch-wiring: a run that did not start or did not end well is said', async (t) => {
+  const { EventEmitter } = require('events');
+  const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, stderr: new EventEmitter() });
+  const host = { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null };
+
+  await t.test('the caller gets the reason: the stop, a missing claude; and nothing when it runs', () => {
+    assert.match(bootScheduler({ host, halted: true }).run(), /stop in force/);
+    assert.equal(bootScheduler({ host: { ...host, fs: windowsFs() } }).run(), PATH_ERROR);
+    assert.equal(bootScheduler({ host }).run(), null);
+  });
+
+  await t.test('a program that cannot be started is an answer, not an uncaught error', () => {
+    const child = fakeChild(undefined);
+    const s = bootScheduler({ host, child });
+    assert.match(s.run(), /could not be started/);
+    child.emit('error', new Error('spawn EACCES'));
+    assert.ok(s.log.lines.some((line) => line.includes('spawn EACCES')));
+    assert.equal(s.done(), 1);
+  });
+
+  await t.test('a run that ends with an error is named, with its last line; one that ends well is not', () => {
+    const child = fakeChild(5);
+    const s = bootScheduler({ host, child });
+    s.run();
+    child.stderr.emit('data', 'warning: x\n'.repeat(100000) + 'Error: not logged in\n');
+    child.emit('exit', 1);
+    assert.deepEqual(s.reports, [['schedule', 'nightly: Claude ended with code 1. Error: not logged in']]);
+    assert.ok(s.log.lines.every((line) => line.length < 70000), 'what it printed does not fill the log');
+    const fine = fakeChild(6);
+    const ok = bootScheduler({ host, child: fine });
+    ok.run();
+    fine.emit('exit', 0);
+    assert.deepEqual(ok.reports, []);
   });
 });
 

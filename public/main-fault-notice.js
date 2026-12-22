@@ -36,7 +36,7 @@
       buttons: ['Open log folder', 'Dismiss'],
     },
     schedule: {
-      heading: 'A scheduled task did not start',
+      heading: 'A scheduled task failed',
       line: (firstLine) => firstLine,
       buttons: ['Dismiss'],
     },

@@ -3251,7 +3251,8 @@ if (!gotSingleInstanceLock) {
     firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
     scheduleIpc.ensureScheduleCreatorCommand();
 
-    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string
+    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
+    // Returns null when the run has started, else the reason, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3269,13 +3270,13 @@ if (!gotSingleInstanceLock) {
         log.warn(`[schedule] VETOED ${name} — global stop in force: ${gate.reason}`);
         driverStore.appendEvent('SPAWN_VETOED', { name, reason: gate.reason });
         if (onDone) onDone();   // never leave the task marked as running
-        return;
+        return `The global stop is in force: ${gate.reason}`;
       }
 
       if (plan.how === 'none') {
         log.error(`[schedule] ${name} could not start: ${plan.error}`);
         if (onDone) onDone();
-        return;
+        return plan.error;
       }
 
       log.info(`[schedule] Running: ${plan.file} ${plan.args.join(' ')}`);
@@ -3287,6 +3288,15 @@ if (!gotSingleInstanceLock) {
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
+
+      // First of all: a program that cannot be started reports it here, a moment
+      // later, and without a listener that is an uncaught error.
+      child.on('error', (err) => {
+        if (child.pid !== undefined) custody.unregister(child.pid);
+        log.error(`[schedule] ${name} error:`, err.message);
+        if (onDone) onDone();
+      });
+      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
@@ -3304,24 +3314,24 @@ if (!gotSingleInstanceLock) {
         log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
         try { custody.killTree(child.pid); } catch {}
         if (onDone) onDone();
-        return;
+        return `The run could not be recorded, so it was ended: ${err.message}`;
       }
 
       let stderr = '';
-      child.stderr.on('data', (data) => { stderr += data.toString(); });
+      // Only the end is kept: it goes into the log as it is.
+      child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
         if (stderr.trim()) log.error(`[schedule] ${name} stderr:\n${stderr.trim()}`);
         log.info(`[schedule] ${name} finished (exit ${code})`);
+        // Without a code it was ended from outside, by the global stop for one.
+        if (code && !driverStore.isHalted().halted) {
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+        }
         if (onDone) onDone();
       });
-
-      child.on('error', (err) => {
-        custody.unregister(child.pid);
-        log.error(`[schedule] ${name} error:`, err.message);
-        if (onDone) onDone();
-      });
+      return null;
     }
 
     // --- Global stop, process custody, shared usage poll -------------
