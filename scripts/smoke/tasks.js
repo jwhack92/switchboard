@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { sleep } = require('./app');
 const { row, hasKeyboard } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 
@@ -166,4 +167,33 @@ async function tasksStill(page) {
   await page.waitFor('the list to be there again', `document.getElementById('task-list-btn')?.title === 'Tasks: 9 of 9, all done'`);
 }
 
-module.exports = { checkTasks, tasksStill };
+/** main: the connection to the main process. session: open in `page`, without a list. While no window is seen its transcript is not read. */
+async function tasksHidden({ run, page, main, session }) {
+  const file = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), `${session.id}.jsonl`);
+  const windows = async (what) => {
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', { expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach((w) => w.${what}())` });
+    if (thrown) throw new Error(thrown.exception.description);
+  };
+  const lines = (n) => {
+    const todos = Array.from({ length: n }, (_, i) => ({ content: `Stone ${i}`, status: 'pending', activeForm: '' }));
+    const id = `toolu_smoke_hidden_${n}`;
+    return [
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, toolUseResult: { newTodos: todos } },
+    ].map((entry) => JSON.stringify({ isSidechain: false, sessionId: session.id, timestamp: new Date().toISOString(), ...entry }) + '\n').join('');
+  };
+  const total = `sessionSignals.get(${JSON.stringify(session.id)})?.tasks?.total`;
+  fs.appendFileSync(file, lines(2));
+  await page.waitFor('the list', `${total} === 2`);
+  await windows('hide');
+  try {
+    fs.appendFileSync(file, lines(3));
+    await sleep(1000);
+    if (await page.eval(total) !== 2) throw new Error('the transcript was read while no window was seen');
+  } finally {
+    await windows('show');
+  }
+  await page.waitFor('what came while the window was hidden', `${total} === 3`);
+}
+
+module.exports = { checkTasks, tasksStill, tasksHidden };
