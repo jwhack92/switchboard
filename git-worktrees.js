@@ -14,7 +14,8 @@
 //    files git was told not to compare.
 //  - The branch always stays, and nothing here runs unasked.
 //  - The paths come from the repository, which somebody else may have made. One on
-//    another network share is not touched: asking for it would sign in there.
+//    another network share is not touched, nor one behind a link to a share: asking
+//    for it would sign in there.
 
 const fsp = require('fs/promises');
 const path = require('path');
@@ -22,6 +23,8 @@ const { Worker } = require('worker_threads');
 const { filterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { fileKey } = require('./file-identity');
+const networkLink = require('./network-link');
+const { withoutFolders } = require('./log-detail');
 const { branchNameProblem } = require('./public/branch-name');
 
 const GITS_AT_ONCE = 6;      // as LIMITS.processes in git-graph-service.js
@@ -102,6 +105,7 @@ function parseList(output, end) {
 }
 
 const isMissing = (file) => fsp.lstat(file).then(() => false, (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR');
+const isBehindLink = (name) => { const { root } = path.parse(name); return networkLink.leadsToNetwork(root, name.slice(root.length)); };
 const shareOf = (name) => (/^[\\/]{2}/.test(name) ? name.split(/[\\/]+/).slice(1, 3).join('/').toLowerCase() : '');
 
 /** Run a few of them at a time. */
@@ -154,9 +158,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     }
     if (!entries.length) throw new Error('Git named no worktree');
     const home = shareOf(entries[0].path);
+    const homeIsBehind = !home && isBehindLink(entries[0].path);
     await Promise.all(entries.map(async (entry) => {
       const share = shareOf(entry.path);
-      entry.foreign = !!share && share !== home;
+      entry.foreign = share ? share !== home : !homeIsBehind && isBehindLink(entry.path);
       // An older git does not say that a folder is gone.
       if (!entry.main && !entry.foreign && entry.locked === null) entry.gone ||= await isMissing(path.join(entry.path, '.git'));
       if (entry.locked !== null) entry.absent = !entry.foreign && await isMissing(entry.path);
@@ -203,7 +208,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   /** What can be told of all of them with two gits. */
   async function list(folder) {
     const entries = await entriesOf(folder);
-    const commits = await commitsOf(entries, folder).catch((err) => { log.warn(`[worktrees] the last commits are not known: ${err.message}`); return new Map(); });
+    const commits = await commitsOf(entries, folder).catch((err) => { log.warn(`[worktrees] the last commits are not known: ${withoutFolders(err.message)}`); return new Map(); });
     lists.set(folder, entries);
     return entries.map((entry) => ({ ...entry, commit: commits.get(entry.head) || null, stays: reasonsToStay(entry, { only: 0 }) }));
   }
@@ -418,7 +423,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const tracked = new Set(out.split('\0').filter((line) => line.startsWith('120000 ')).map((line) => path.normalize(line.slice(line.indexOf('\t') + 1))));
     const gone = [];
     const putBack = async () => {
-      for (const { link, target } of gone) await fsp.symlink(target, link, 'junction').catch((err) => log.warn(`[worktrees] not put back: ${err.message}`));
+      for (const { link, target } of gone) await fsp.symlink(target, link, 'junction').catch((err) => log.warn(`[worktrees] not put back: ${withoutFolders(err.message)}`));
     };
     try {
       for (const name of inner) {
@@ -452,11 +457,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     } catch (err) {
       const left = await entriesOf(folder).catch(() => entries);
       if (left.some((one) => one.path === entry.path)) { await putBack(); throw err; }
-      log.warn(`[worktrees] ${entry.path} is off the list, but not all of its folder is gone: ${err.message}`);
+      log.warn(`[worktrees] ${path.basename(entry.path)} is off the list, but not all of its folder is gone: ${withoutFolders(err.message)}`);
       await onRemoved(entry.path);
       throw new Error(`Git took it off its list, but could not delete all of its folder. A program may be using it. What is left is in ${entry.path}\n\n${err.message}`);
     }
-    log.info(`[worktrees] removed ${entry.path}`);
+    log.info(`[worktrees] removed ${path.basename(entry.path)}`);
     await onRemoved(entry.path);
     return { branch: entry.branch };
   });
@@ -550,7 +555,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
       throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
     }
-    log.info(`[worktrees] made ${place}`);
+    log.info(`[worktrees] made ${path.basename(place)}`);
     return { path: place, branch: name };
   });
 

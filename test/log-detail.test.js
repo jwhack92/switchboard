@@ -11,7 +11,7 @@ const path = require('path');
 const util = require('util');
 const acorn = require('acorn');
 const EventEmitter = require('events');
-const { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
+const { createLogDetail, withoutContent, withoutFolders, fromPage, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
 const { sizeText } = require('../public/log-settings');
 const { ROOT } = require('../test-support/source-cut');
 
@@ -117,6 +117,26 @@ test('an error is logged without what a program was started with, printed or was
   const [both] = cleanMessage({ level: 'error', data: [outer] }).data;
   assert.doesNotMatch(util.inspect(both), /secret/);
   assert.match(both, /not started[^]*\[cause\]: Error: spawn claude ENOENT/);
+});
+
+test('an address in a line has no name and password in it, whoever wrote the line', () => {
+  const said = "fatal: unable to access 'https://me:p@ss@git.example/a/b.git/': refused";
+  const clean = "fatal: unable to access 'https://git.example/a/b.git/': refused";
+  assert.equal(withoutContent(said), clean);
+  assert.match(cleanMessage({ level: 'warn', data: [new Error(said)] }).data[0], /access 'https:\/\/git\.example\/a/);
+  assert.equal(withoutContent('ssh://git@host.example:22/x, https://token@host.example'), 'ssh://host.example:22/x, https://host.example');
+  for (const same of ['https://host.example/@scope/name', 'https://host.example/?to=a@b', 'git@host.example:a/b', 'file:///home/a@b/c']) assert.equal(withoutContent(same), same);
+});
+
+test('of a path only the last name is kept', () => {
+  for (const [said, kept] of [
+    ["fatal: '/home/me/my work/repo-fix' already exists", "fatal: 'repo-fix' already exists"],
+    ["ENOENT: no such file or directory, open 'C:\\Users\\me\\a b\\.x.part'", "ENOENT: no such file or directory, open '.x.part'"],
+    ['This is inside another worktree: \\\\nas\\me\\repo', 'This is inside another worktree: repo'],
+    ['What was made is still there: /home/me/repo\nIt has a link: a/b.', 'What was made is still there: repo\nIt has a link: a/b.'],
+    ["cannot delete 'C:/work/repo/'", "cannot delete 'repo'"],
+    ['see https://host.example/a/b and refs/heads/x', 'see https://host.example/a/b and refs/heads/x'],
+  ]) assert.equal(withoutFolders(said), kept);
 });
 
 test('of an address the browser names only where it leads is kept', () => {
