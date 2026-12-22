@@ -31,7 +31,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
-const { App, Page, waitFor, sleep } = require('./app');
+const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
 const more = require('./more');
 const endurance = require('./endurance');
@@ -458,6 +458,7 @@ const SETS = {
 async function runSet(set, out, results, options) {
   const from = Date.now();
   const run = Object.assign(setUp(set.projects), { endurance: options });
+  const totalMs = set.totalMs * PATIENCE;
   let timer;
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -468,7 +469,7 @@ async function runSet(set, out, results, options) {
     set.fill(run);
     const cutOff = new Promise((_, reject) => {
       const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
-      timer = setTimeout(stop, set.totalMs - (Date.now() - from), `not finished after ${set.totalMs / 1000} s`);
+      timer = setTimeout(stop, totalMs - (Date.now() - from), `not finished after ${totalMs / 1000} s`);
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
