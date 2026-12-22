@@ -67,8 +67,10 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     for (const name of names) {
       const [, id, kind] = /^\.([\w-]+)\.(part|old)$/.exec(name) || [];
       if (!id) continue;
-      if (kind === 'old' && !names.includes(id)) await rename(path.join(copiesDir, name), placeOf(id));
-      else await fsp.rm(path.join(copiesDir, name), RETRY);
+      try {
+        if (kind === 'old' && !names.includes(id)) await rename(path.join(copiesDir, name), placeOf(id));
+        else await fsp.rm(path.join(copiesDir, name), RETRY);
+      } catch {} // one that is held must not stop the others; the next run tries again
     }
   }
 

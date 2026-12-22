@@ -121,6 +121,14 @@ test('names that lead elsewhere are refused', async (t) => {
   assert.equal((await d.do({ does: 'drop', id: '..', sure: true })).state, 'failed');
 });
 
+test('a leftover that cannot be cleared away does not stop the copies', async (t) => {
+  const d = disk(t);
+  d.write(path.join(d.copiesDir, '.other.part', 'x'), 'held by another program');
+  const { rm } = fsp;
+  t.mock.method(fsp, 'rm', (file, ...rest) => (file.endsWith('.other.part') ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' })) : rm(file, ...rest)));
+  assert.equal((await d.do({ does: 'copy', stamp: null })).state, 'copied');
+});
+
 test('put back on a disk without hard links: never half a file under the name, and nothing is written over', async (t) => {
   const d = disk(t);
   await d.do({ does: 'copy', stamp: null });
