@@ -471,9 +471,16 @@ function prepareAll() {
   S.markMissing = db.prepare('UPDATE files SET missing_since = COALESCE(missing_since, ?) WHERE rel_path = ?');
   S.upsert = db.prepare(UPSERT_SQL);
   S.sighting = db.prepare('INSERT OR IGNORE INTO sightings (message_id, file_id) VALUES (?, ?)');
+  // The ownership rule of the responses (TAKEOVER), so the scan order does not
+  // decide here either: a fork that is writing when a new store starts is read
+  // before its original. A compaction has no birth time of its own; the files
+  // rows have it, and this file's row is written before its compactions.
   S.compaction = db.prepare(
-    'INSERT OR IGNORE INTO compactions (uuid, file_id, session_id, slug, ts_ms, trigger, pre_tokens, post_tokens)\n' +
-    'VALUES (@uuid, @file_id, @session_id, @slug, @ts_ms, @trigger, @pre_tokens, @post_tokens)');
+    'INSERT INTO compactions (uuid, file_id, session_id, slug, ts_ms, trigger, pre_tokens, post_tokens)\n' +
+    'VALUES (@uuid, @file_id, @session_id, @slug, @ts_ms, @trigger, @pre_tokens, @post_tokens)\n' +
+    'ON CONFLICT(uuid) DO UPDATE SET file_id = excluded.file_id, session_id = excluded.session_id, slug = excluded.slug\n' +
+    'WHERE EXISTS (SELECT 1 FROM files n JOIN files o ON o.id = compactions.file_id\n' +
+    "  WHERE n.id = excluded.file_id AND n.kind = 'main' AND o.kind = 'main' AND n.birthtime_ms < o.birthtime_ms)");
   S.cascadeAffected = db.prepare(
     'SELECT DISTINCT f.id AS id, f.rel_path AS rel_path FROM responses r\n' +
     'JOIN sightings s ON s.message_id = r.message_id\n' +

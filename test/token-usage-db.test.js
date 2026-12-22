@@ -458,6 +458,42 @@ const SCENARIOS = {
     assert.equal(forward.filter((r) => r.session_id === SID_O).length, 3, 'a, b, c belong to the original');
   },
 
+  compactionOwner(H) {
+    // A fork that is writing when a new store starts is scanned before the
+    // original. The copied compaction stayed with the fork for good: the
+    // original showed 0 of them, and its context chart had no mark.
+    const { t } = H;
+    H.start();
+    const O = H.mainRow(SID_O, { birthtime_ms: 1000 });
+    const C = H.mainRow(SID_C, { birthtime_ms: 2000, slug: 'other', rel_path: 'other/' + SID_C + '.jsonl' });
+    const E = H.mainRow(SID_X, { birthtime_ms: 1000 });        // born in the same millisecond as O
+    const comp = (uuid, fr, o) => Object.assign({ uuid, session_id: fr.session_id, slug: fr.slug, ts_ms: T0, trigger: 'auto',
+      pre_tokens: 400000, post_tokens: 30000 }, o);
+    const scan = (fr, uuids, o) => H.apply(H.chunk(fr, [H.cand('own-' + fr.session_id, fr)],
+      Object.assign({ compactions: uuids.map((u) => comp(u, fr)) }, o)));
+    const owners = () => H.all('SELECT c.uuid, f.rel_path, c.session_id, c.slug, c.ts_ms, c.trigger, c.pre_tokens, c.post_tokens ' +
+      'FROM compactions c JOIN files f ON f.id = c.file_id ORDER BY c.uuid');
+    scan(O, ['u1']);
+    scan(C, ['u1', 'u2']);
+    const forward = owners();
+    assert.deepEqual(forward.map((r) => [r.uuid, r.rel_path, r.session_id, r.slug]),
+      [['u1', O.rel_path, SID_O, 'proj'], ['u2', C.rel_path, SID_C, 'other']]);
+
+    assert.deepEqual(t.rescan(), { ok: true });
+    scan(C, ['u1', 'u2']);
+    scan(O, ['u1']);
+    assert.deepEqual(owners(), forward, 'the original owns its compaction in either order');
+    scan(C, ['u1', 'u2']);
+    assert.deepEqual(owners(), forward, 'a later-born file never takes it back');
+    scan(E, ['u1']);
+    assert.deepEqual(owners(), forward, 'nor does one that is not older');
+
+    // The original no longer holds it (rewritten): the fork is the only owner left.
+    scan(O, [], { fullRescan: true });
+    scan(C, ['u1', 'u2'], { fullRescan: true });
+    assert.deepEqual(owners().map((r) => [r.uuid, r.session_id]), [['u1', SID_C], ['u2', SID_C]]);
+  },
+
   cascade(H) {
     const { t } = H;
     const { ctx, workers } = H.start({ worker: true });
@@ -2102,6 +2138,7 @@ function parentMain() {
     schemaBump: 'schema_version changed or missing: the store is rebuilt, backfill_done empty',
     upsertRules: 'the upsert: counter rule with the ts tie-break, independent ownership takeover, sightings, compactions',
     ownershipIsCommutative: 'ownership and counters are the same in either scan order',
+    compactionOwner: 'a compaction copied into a fork belongs to the earlier-born original in either scan order',
     cascade: 'cascade: scan O, scan C, full-rescan O, flush; totals equal a fresh rebuild; O marked missing keeps its rows',
     cascadeGuard: 'cascade guard: mutual owners are rescanned at most once per cycle',
     cascadeContinuationFirst: 'cascade: a continuation and then its original fully rescanned in one cycle end equal to a fresh rebuild',
