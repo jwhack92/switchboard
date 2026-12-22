@@ -87,7 +87,8 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
   };
-  const controller = run('controller', shared, { './session-restore': null });
+  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
+  shared.windowReturn = peek(controller, 'windowReturn');
   shared.sessionRestore = peek(controller, 'sessionRestore');
   if (startup) {
     shared.sessionRestore.startup('off');
@@ -305,6 +306,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
     projects: { stopPlanWatchers: noop },
+    scheduleRuns: { quitting: () => h.steps.push('runs') },
     scheduleTickerStop: null,
     custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
@@ -321,7 +323,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   });
   quit({});
   h.advance(60000);
-  assert.deepEqual(h.steps, ['write', 'mcp', 'kill a', 'kill b', 'close the rest']);
+  assert.deepEqual(h.steps, ['write', 'runs', 'mcp', 'kill a', 'kill b', 'close the rest']);
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
 });
 
@@ -448,7 +450,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
@@ -472,7 +474,7 @@ test('a session that ends is shown by no window any more, and every window is to
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
   });
@@ -691,4 +693,18 @@ test('preload hands the window the six restore calls, each on its own channel', 
   api.restoreForget();
   api.noteActiveSession('a');
   assert.deepEqual(calls, [['restore-status'], ['restore-accept'], ['restore-dismiss'], ['restore-take'], ['restore-forget'], ['send', 'restore-note-active', 'a']]);
+});
+
+test('reopen-closed-window makes the window at its old place, and says what is left for the next one', () => {
+  const h = relaunch([['x']], { mode: 'off' });
+  const first = h.windows[0];
+  const second = h.window({ bounds: { x: 50, y: 60, width: 900, height: 700 } });
+  h.session('a', second);
+  h.session('b', second);
+  second.shut();
+  const before = h.made.length;
+  assert.deepEqual(h.ask('reopen-closed-window', first), { ok: true });
+  assert.deepEqual(h.made.slice(before), [{ bounds: { x: 50, y: 60, width: 900, height: 700 } }]);
+  assert.deepEqual(h.shared.windowReturn.take(h.windows.at(-1).id).sessions, ['a', 'b']);
+  assert.deepEqual(h.ask('reopen-closed-window', first), { ok: false });
 });

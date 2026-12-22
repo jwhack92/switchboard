@@ -21,6 +21,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
     file: 'public/grid-view.js',
     globals: {
       isMac: mac,
+      takeViewTurn: () => () => true,
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',

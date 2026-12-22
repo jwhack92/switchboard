@@ -1,6 +1,7 @@
 // What the quick switcher (quick-switcher.js) offers besides sessions, once
 // something is typed: a new session in a project or folder, and what the app can
-// do now. Everything runs the function that its button or key runs.
+// do now, and the global settings by their names. Everything runs the function that
+// its button or key runs.
 //
 // The functions down to rememberPick are pure or take what they need. The rest
 // reads the page's globals when it is called:
@@ -14,9 +15,11 @@
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
+//   settings-list.js: SettingsList; settings-find.js: SettingsFind
 
 /** More than this many projects for one word is a list nobody reads. */
 const SWITCHER_MAX_PROJECTS = 8;
+const SWITCHER_MAX_SETTINGS = 5;
 const PICKS_KEY = 'quickSwitchPicks';
 const PICKS_MAX = 200;
 
@@ -146,6 +149,7 @@ function switcherActions(here) {
   if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
+  add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
   // The key only switches the grid itself: behind a page it would not be seen.
@@ -154,24 +158,39 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }
 
-/** Projects, then actions, for the typed text. sources: what switcherProjects and switcherActions gave. */
-function findSwitcherExtras(query, { projects, actions }, picks) {
+/** The global settings with the typed words in their label. */
+function switcherSettings(query) {
+  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, group }) => ({
+    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${group}`,
+    run: () => viewHistory.during(() => {
+      closeCoveringViews({ focus: false });
+      return window.SettingsFind.show(id);
+    }),
+  }));
+}
+
+/** Projects, then actions, then settings, for the typed text. sources: what switcherProjects and switcherActions gave, and switcherSettings. */
+function findSwitcherExtras(query, { projects, actions, settings = () => [] }, picks) {
   const words = switcherWords(query);
-  if (!words.length) return { projects: [], actions: [], left: 0 };
+  if (!words.length) return { projects: [], actions: [], settings: [], left: 0 };
   const found = rankPicked(projects.filter((p) => matchesProject(p, words)), picks);
+  const named = rankPicked(settings(query), picks);
   return {
     projects: found.slice(0, SWITCHER_MAX_PROJECTS),
     actions: rankPicked(actions.filter((a) => matchesAction(a, words)), picks),
-    left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS),
+    settings: named.slice(0, SWITCHER_MAX_SETTINGS),
+    left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS) + Math.max(0, named.length - SWITCHER_MAX_SETTINGS),
   };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS };
+  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS, SWITCHER_MAX_SETTINGS };
 }

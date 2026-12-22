@@ -31,6 +31,7 @@ async function forkSession(session, project) {
 }
 
 async function launchScheduleCreator(project) {
+  const stillWanted = takeViewTurn();
   const options = await resolveDefaultSessionOptions(project);
   // Pre-create a JSONL session with the schedule creation prompt, then resume into it
   const result = await window.api.createScheduleSession(project.projectPath);
@@ -74,11 +75,11 @@ async function launchScheduleCreator(project) {
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
-    sessionOpenFailed(entry, openResult.error);
+    sessionOpenFailed(entry, openResult.error, { focus: stillWanted() });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
-  showSession(result.sessionId);
+  placeOpened(entry, stillWanted());
   pollActiveSessions();
 }
 
@@ -141,6 +142,7 @@ function showNewSessionPopover(project, anchorEl) {
 }
 
 async function launchTerminalSession(project) {
+  const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
   const projectPath = project.projectPath;
   const session = {
@@ -177,11 +179,11 @@ async function launchTerminalSession(project) {
 
   const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
   if (!result.ok) {
-    sessionOpenFailed(entry, result.error);
+    sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
   }
 
-  showSession(sessionId);
+  placeOpened(entry, stillWanted());
   pollActiveSessions();
 }
 

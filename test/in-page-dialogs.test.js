@@ -300,7 +300,10 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: 'View messages' })) return null;",
     "const answer = await confirmDialog(…, { title, confirm: 'View messages', other: 'Open here anyway' });",
   ],
-  'settings-panel.js': ["if (!await confirmDialog(…, { confirm: 'Hide' })) return;"],
+  'settings-panel.js': [
+    "if (isEdited && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",   // Escape, after something was changed
+    "if (!await confirmDialog(…, { confirm: 'Hide' })) return;",
+  ],
   'sidebar.js': [
     // Red when running sessions are stopped first: archiveQuestion, tested below.
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",

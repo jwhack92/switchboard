@@ -1,0 +1,160 @@
+// --- The question on a session's screen ----------------------------------------
+//
+// Reads the box in which Claude Code asks something: its text, and its choices
+// when there is no doubt about them. "Waiting for you" (answer-outside.js) makes
+// buttons of the choices, and a press types the number into the session. A wrong
+// answer to a permission question is the worst that can come of it, so every rule
+// here is a reason to say "not certain", and then there is only "Open".
+//
+// Certain is a box that looks like this, with nothing written under it:
+//
+//   ────────────────────────────  a line from edge to edge
+//    Bash command                 at most MAX_LINES lines that say what it is about
+//      npm test
+//    Do you want to proceed?
+//    ❯ 1. Yes                     the pointer still on the first choice, the
+//      2. Yes, and don't ask      numbers without a gap and in one column
+//         again for npm test
+//      3. No
+//                                 an empty row
+//    Esc to cancel · Tab to amend
+//
+// The language of the text and of the choices does not matter. The words of the
+// last row and of the choices that want text are Claude Code's own (2.1).
+//
+// Pure: no page and no globals.
+
+(function () {
+  'use strict';
+
+  const POINTER = '❯'; // PROMPT_MARKS.POINTER of prompt-screen.js
+
+  const MAX_LINES = 12;
+  const MAX_LABEL = 300;
+
+  // One row of hints: "Enter to select · ↑/↓ to navigate · Esc to cancel".
+  const HINT = /^(?:[^·]{1,40} · )*Esc to cancel(?: · [^·]{1,40})*$/;
+  const FIRST = new RegExp(`^( *)${POINTER} 1\\. +\\S`);
+  const OPTION = /^( *)(\d{1,2})\. +(\S.*)$/;
+  // These want text after the number. The number alone is no answer.
+  const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|(?:yes|no), and tell claude\b)/i;
+  const CHECKBOX = /^(?:\[.?\]|[☐☑☒◯◉◻◼✔] )/u;
+  const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
+  const HIDDEN_PART = /(?:…|\.\.\.) *\+\d+ /;  // "… +12 lines"
+  // Characters that take no place or turn the direction: what is read is not what is there.
+  const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
+
+  const visible = (text) => text.replace(UNSEEN, (ch) => `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
+  const indentOf = (row) => row.length - row.trimStart().length;
+
+  /** Without the indent that all rows have, and with one empty row at most between two. */
+  function tidy(rows) {
+    const full = rows.filter(Boolean);
+    const indent = Math.min(...full.map(indentOf));
+    const lines = rows.map((row) => row.slice(indent)).filter((row, i, all) => row || (i > 0 && all[i - 1]));
+    while (lines.length && !lines.at(-1)) lines.pop();
+    return visible(lines.join('\n'));
+  }
+
+  /** `count` rows with text from the start or, with `end`, from the end. The empty ones between them stay. */
+  function some(rows, count, end) {
+    const places = rows.flatMap((row, i) => (row ? [i] : []));
+    if (places.length <= count) return rows;
+    return end ? rows.slice(places[places.length - count]) : rows.slice(0, places[count - 1] + 1);
+  }
+
+  /**
+   * read: { rows, cursorY, cols }, the screen without its scrollback.
+   * → { text, more, choices, rest, key }
+   *   text     what is asked, or the end of the screen when no box is made out
+   *   more     how many lines of it are left out
+   *   choices  [{ n, label }], or null when they are not certain
+   *   rest     there are more choices, which want text
+   *   key      with choices: all of the box. The same key is the same question.
+   */
+  function readQuestion(read) {
+    try {
+      return readBox(read);
+    } catch {
+      return { text: '', more: 0, choices: null, rest: false, key: null };
+    }
+  }
+
+  function readBox({ rows: screen, cursorY, cols }) {
+    const rows = screen.map((row) => row.replace(/\u00a0/g, ' ').trimEnd());
+    let end = rows.length;
+    while (end > 0 && !rows[end - 1]) end--;
+    const isEdge = (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row);
+
+    let first = end - 1;
+    while (first >= 0 && !FIRST.test(rows[first])) first--;
+    let top = first - 1;
+    while (top >= 0 && !isEdge(rows[top])) top--;
+
+    /** No buttons: the start of a box that is made out, or the end of the screen. */
+    const unsure = () => {
+      const all = top >= 0 && first > top ? rows.slice(top + 1, end) : rows.slice(0, end).filter((row) => !isEdge(row));
+      const fromTop = top >= 0 && first > top;
+      const kept = some(all, MAX_LINES, !fromTop);
+      const count = (list) => list.filter(Boolean).length;
+      return { text: count(kept) ? tidy(kept) : '', more: fromTop ? count(all) - count(kept) : 0, choices: null, rest: false, key: null };
+    };
+    if (first < 0 || top < 0) return unsure(); // the box, or its beginning, is not on the screen
+
+    // From the bottom: the hints, an empty row, the choices.
+    let hint = end;
+    while (hint > first && rows[hint - 1]) hint--;
+    if (hint <= first || !HINT.test(rows.slice(hint, end).map((row) => row.trim()).join(' '))) return unsure();
+    let last = hint - 1;
+    while (!rows[last]) last--;
+
+    const about = rows.slice(top + 1, first);
+    const lines = about.filter(Boolean);
+    if (!lines.length || lines.length > MAX_LINES) return unsure();
+    // A second box in it, or a part that Claude Code does not show.
+    if (lines.some((row) => row.includes(POINTER) || /Esc to cancel/.test(row) || HIDDEN_PART.test(row))) return unsure();
+
+    const choices = readChoices(rows.slice(first, last + 1), isEdge);
+    if (!choices) return unsure();
+    // Somebody types into a choice.
+    if (!Number.isInteger(cursorY) || (cursorY >= first && cursorY <= last)) return unsure();
+
+    const box = rows.slice(top + 1, end).join('\n');
+    if (visible(box) !== box) return unsure();
+    const whole = choices.filter(({ label }) => !WANTS_TEXT.test(label));
+    // The pointer is on the first one: a field for text there takes the number as text.
+    if (!whole.length || whole[0].n !== 1) return unsure();
+    return { text: tidy(about), more: 0, choices: whole, rest: whole.length < choices.length, key: box };
+  }
+
+  /** The rows of the choices → [{ n, label }], or null at the first thing that is not as it should be. */
+  function readChoices(rows, isEdge) {
+    const column = rows[0].indexOf(POINTER) + 2;
+    const found = [];
+    let edges = 0;
+    for (const [i, row] of rows.entries()) {
+      const plain = i ? row : row.replace(POINTER, ' ');
+      if (plain.includes(POINTER)) return null;
+      // One line can stand before the last choice ("Chat about this").
+      if (isEdge(plain)) { edges += 1; continue; }
+      if (!plain || DRAWN.test(plain)) return null;
+      const option = OPTION.exec(plain);
+      if (option && option[1].length === column) {
+        if (Number(option[2]) !== found.length + 1) return null;
+        found.push({ n: found.length + 1, label: option[3], afterEdge: edges });
+      } else if (option || indentOf(plain) <= column || found.at(-1)?.afterEdge !== edges) {
+        return null; // another list, or text that belongs to no choice
+      } else {
+        found.at(-1).label += '\n' + plain.trim();
+      }
+    }
+    const apart = found.filter(({ afterEdge }) => afterEdge);
+    if (found.length < 2 || found.length > 9 || edges > 1 || apart.length !== edges || apart.some(({ label }) => !WANTS_TEXT.test(label))) return null;
+    if (found.some(({ label }) => CHECKBOX.test(label) || label.length > MAX_LABEL)) return null;
+    return found.map(({ n, label }) => ({ n, label }));
+  }
+
+  const api = { readQuestion, MAX_LINES };
+  if (typeof window !== 'undefined') window.QuestionScreen = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

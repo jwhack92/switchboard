@@ -57,6 +57,9 @@ class ViewerPanel {
   /** Every panel of this window; they live as long as it does. */
   static all = new Set();
 
+  /** path -> drafts that came over a reload of the page (unsaved-reload.js), for whichever panel opens the file first. */
+  static reloaded = new Map();
+
   /**
    * @param {HTMLElement} container - Parent element to render into
    * @param {Object} opts
@@ -828,6 +831,9 @@ class ViewerPanel {
     // It is no longer unsaved when a save ended after the file was left.
     if (own && own.text !== own.doc.base) return own;
     if (again) return undefined;
+    const reloaded = ViewerPanel.reloaded.get(filePath);
+    if (reloaded?.length === 1) ViewerPanel.reloaded.delete(filePath);
+    if (reloaded) return reloaded.pop();
     const drafts = this._aside.get(filePath);
     if (drafts?.length === 1) this._aside.delete(filePath);
     return drafts?.pop();

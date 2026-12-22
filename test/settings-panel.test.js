@@ -21,8 +21,8 @@ const DEFAULTS = {
 function control(attrs, value) {
   const listeners = {};
   return {
-    attrs, value, checked: / checked/.test(attrs), disabled: / disabled/.test(attrs), style: {}, dataset: {}, textContent: '', isConnected: true, validity: {},
-    addEventListener: (type, fn) => { listeners[type] = fn; }, fire: (type) => listeners[type]?.(), remove() {}, insertBefore() {},
+    attrs, value, type: /type="(\w+)"/.exec(attrs)?.[1], placeholder: /placeholder="([^"]*)"/.exec(attrs)?.[1], checked: / checked/.test(attrs), disabled: / disabled/.test(attrs), style: {}, dataset: {}, textContent: '', isConnected: true, validity: {},
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, fire: (type) => Promise.all((listeners[type] || []).map((fn) => fn())), remove() {}, insertBefore() {},
   };
 }
 
@@ -79,11 +79,20 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     parseLimitK: require('../public/ctx-handoff').parseLimitK,
   });
   for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
+  // The page parts are not here: what the form tells them is kept.
+  let marks = [];
+  let leave = null;
+  const asked = [];
+  window.SettingsMarks = { attach: (_form, list) => { marks = list; return { update() {} }; } };
+  window.SettingsFind = { attach: (told) => { leave = told.leave; }, clear() {} };
+  context.confirmDialog = async (text) => { asked.push(text); return false; };
   await window.openSettingsViewer(project ? 'project' : 'global', project);
   const el = (id) => body.byId.get(id);
   return {
     el, patches, box: (field) => body.boxes.find((b) => b.dataset.field === field),
     set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
+    mark: (id) => marks.find((one) => one.id === id), marks: () => marks, leave: () => leave(), asked,
+    isShown: () => elements['settings-viewer'].style.display !== 'none',
     save: () => el('sv-save-btn').fire('click'), saved: () => /Saved/.test(el('sv-save-btn').textContent), error: () => el('sv-save-error')?.textContent || '',
   };
 }
@@ -186,4 +195,64 @@ test('Save Settings takes the handoff limits along when they were edited, and st
   await p.save();
   assert.deepEqual(written.at(-1), ['/p', 600000, null]);
   assert.equal(p.saved(), true);
+});
+
+test('a setting that differs from its default says so, and put back its key is taken out', async () => {
+  const store = { global: { terminalFontSize: 15, speechVoice: 'Zira', worktree: false, dangerouslySkipPermissions: true, permissionMode: null, chrome: true } };
+  const unsets = [];
+  const p = await openPanel(store, { api: { mergeSetting: async (_key, patch, unset) => { unsets.push([patch, [...unset].sort()]); return { ok: true }; } } });
+  const changed = () => [...p.marks()].filter((one) => one.say()).map((one) => one.id).sort();
+  assert.deepEqual(changed(), ['sv-chrome', 'sv-perm-mode', 'sv-speech-voice', 'sv-terminal-font-size'], 'Zira too, which the list does not have');
+  assert.equal(p.mark('sv-terminal-font-size').say(), 'Changed. Default: 12');
+  assert.equal(p.mark('sv-chrome').say(), 'Changed. Default: Off');
+  for (const id of ['sv-terminal-font-size', 'sv-speech-voice', 'sv-perm-mode', 'sv-chrome']) p.mark(id).reset();
+  assert.deepEqual(changed(), []);
+  assert.equal(p.el('sv-terminal-font-size').value, '12');
+  // Another choice after that is a value like any other.
+  p.set('sv-chrome', true);
+  p.el('sv-chrome').fire('change');
+  await p.save();
+  assert.equal(p.error(), '');
+  assert.deepEqual(JSON.parse(JSON.stringify(unsets)), [[{}, ['dangerouslySkipPermissions', 'permissionMode', 'speechVoice', 'terminalFontSize']]]);
+});
+
+test('typed and put back before it was ever saved: nothing is written', async () => {
+  const p = await openPanel({});
+  p.set('sv-visible-count', '4');
+  assert.equal(p.mark('sv-visible-count').say(), 'Changed. Default: 10');
+  p.mark('sv-visible-count').reset();
+  p.set('sv-max-age', '');
+  assert.equal(p.mark('sv-max-age').say(), '', 'empty is the default');
+  p.set('sv-max-age', '3');
+  await p.save();
+  assert.deepEqual(p.patches, [{}]);
+});
+
+test('in a project it says what does not come from the global settings, and a ticked box shows their value', async () => {
+  const store = { global: { preLaunchCmd: 'aws' }, 'project:/p': { preLaunchCmd: 'own', chrome: true } };
+  const p = await openPanel(store, { project: '/p' });
+  assert.equal(p.mark('sv-pre-launch').say(), 'Set for this project. Global: aws');
+  assert.equal(p.mark('sv-chrome').say(), 'Set for this project. Global: Off');
+  assert.equal(p.mark('sv-worktree').say(), '', 'the ticked box says it');
+  const box = p.box('preLaunchCmd');
+  box.checked = true;
+  box.fire('change');
+  assert.deepEqual([p.el('sv-pre-launch').value, p.el('sv-pre-launch').disabled, p.mark('sv-pre-launch').say()], ['aws', true, '']);
+  box.checked = false;
+  box.fire('change');
+  assert.deepEqual([p.el('sv-pre-launch').value, p.el('sv-pre-launch').disabled], ['own', false]);
+  await p.save();
+  assert.deepEqual(p.patches, [{}], 'as it was');
+});
+
+test('Escape closes an untouched form, and asks before it throws away what was typed', async () => {
+  const p = await openPanel({});
+  p.set('sv-chrome', true);
+  await p.leave();
+  assert.equal(p.asked.length, 1);
+  assert.equal(p.isShown(), true);
+  p.set('sv-chrome', false);
+  await p.leave();
+  assert.equal(p.asked.length, 1);
+  assert.equal(p.isShown(), false);
 });

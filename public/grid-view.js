@@ -138,10 +138,11 @@ function wrapInGridCard(sessionId) {
   // Bound once per element, reading sessionId from the live entry.
   if (!entry._gridFocusinBound) {
     entry._gridFocusinBound = true;
-    entry.element.addEventListener('focusin', () => {
+    entry.element.addEventListener('focusin', (e) => {
       const sid = entry.session.sessionId;
       if (gridViewActive && gridFocusedSessionId !== sid) {
-        focusGridCard(sid);
+        // The keyboard is in the card already. In its find field it stays there.
+        focusGridCard(sid, { focus: e.target === entry.terminal.textarea });
       }
     });
   }
@@ -178,7 +179,7 @@ function uncoverGrid() {
   if (activeTab === 'projects') hideProjectChrome();
 }
 
-function focusGridCard(sessionId) {
+function focusGridCard(sessionId, { focus = true } = {}) {
   // The user goes to this session now and its marks go: he has to see it.
   uncoverGrid();
   gridFocusedSessionId = sessionId;
@@ -188,6 +189,7 @@ function focusGridCard(sessionId) {
   document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
   const sidebarItem = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (sidebarItem) sidebarItem.classList.add('active');
+  if (typeof ListPlace !== 'undefined') ListPlace.follow(sessionId);
   // Update visual focus
   document.querySelectorAll('.grid-card').forEach(c => c.classList.remove('focused'));
   const card = gridCards.get(sessionId);
@@ -196,7 +198,7 @@ function focusGridCard(sessionId) {
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
-  if (entry) focusSessionView(entry);
+  if (entry && focus) focusSessionView(entry);
 }
 
 function showGridView() {
@@ -288,6 +290,27 @@ function updateGridColumns() {
   const cardCount = terminalsEl.querySelectorAll('.grid-card').length;
   const cols = Math.max(1, Math.min(fitCols, cardCount || 1));
   terminalsEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  terminalsEl.classList.toggle('no-headings', !headingsFit(gridGroupSizes(), cols));
+}
+
+/** How many cards each project has, in the order of the grid. */
+function gridGroupSizes() {
+  const sizes = [];
+  for (const el of terminalsEl.children) {
+    if (el.classList.contains('grid-project-heading')) sizes.push(0);
+    else if (el.classList.contains('grid-card')) sizes[Math.max(0, sizes.length - 1)] = (sizes.at(-1) || 0) + 1;
+  }
+  return sizes;
+}
+
+/**
+ * Whether the headings of the projects cost no row of cards. Each begins a new
+ * row, so ten projects with one session each filled one column of a wide window
+ * and left the rest empty. Without them the name on every card says the project.
+ */
+function headingsFit(sizes, cols) {
+  const rows = (cards) => Math.ceil(cards / cols);
+  return sizes.reduce((sum, n) => sum + rows(n), 0) <= rows(sizes.reduce((sum, n) => sum + n, 0));
 }
 
 // initGridObservers is called from app.js after DOM refs are ready
@@ -351,6 +374,7 @@ function navigateSession(direction) {
     next = ids[(idx + direction + ids.length) % ids.length];
   }
   if (ids.length === 0 || !next) return;
+  takeViewTurn();
   if (gridViewActive) {
     focusGridCard(next);
   } else {
@@ -405,6 +429,7 @@ function navigateGrid(direction) {
     }
   }
   if (!best) return;
+  takeViewTurn();
   for (const [sid, card] of gridCards) {
     if (card === best) { focusGridCard(sid); return; }
   }
@@ -430,10 +455,11 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+E, G, L, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+A, E, G, L, N and O (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
+  KeyA: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
   KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   KeyG: () => toggleGridView(),
   KeyL: () => window.RecentFiles.toggle(),

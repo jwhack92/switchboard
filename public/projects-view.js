@@ -1070,8 +1070,9 @@ function refreshProjectViews({ reason = 'project' } = {}) {
  */
 function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
   if (!projectsUi.working || gridViewActive || activeTaskView || !activeSessionId) return;
-  // The transcript occupies the same content pane as the terminal.
-  if (jsonlViewer.style.display !== 'none') return;
+  // The transcript occupies the same content pane as the terminal, and the
+  // settings lie over it: with the terminal back they had no room left.
+  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none') return;
   const entry = openSessions.get(activeSessionId);
   const session = sessionMap.get(activeSessionId) || entry?.session;
   const rememberedHere = projectNavigation(project).mode === 'session' &&

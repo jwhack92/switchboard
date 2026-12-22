@@ -16,7 +16,7 @@
 //   quick-switcher.js: closeCoveringViews, ignoreHeldKey, openQuickSwitcher, sessionOnScreen, showQuickSwitchNote
 //   switcher-actions.js: switcherActions; view-history.js: viewHistory, clickTab
 //   projects-view.js: selectProject, projectsUi; project-git-view.js: setProjectGitView
-//   settings-panel.js: returnToSettings, openSettingsViewer
+//   settings-find.js: SettingsFind
 //   app.js: cachedProjectTree, isMac, sessionMap; file-panel.js: openFileBrowser; dialogs.js: isDialogOpen; open-menus.js: closeOpenMenus
 
 const HELP_SEEN_KEY = 'helpSeen';
@@ -108,24 +108,12 @@ function helpKey(e, mac) {
     },
   };
 
-  async function showSetting(id) {
-    // What was typed into the form and not saved stays.
-    if (!returnToSettings('global')) await openSettingsViewer('global');
-    const field = document.getElementById(id);
-    if (!field) return;
-    const row = field.closest('.settings-field');
-    row.scrollIntoView({ block: 'center' });
-    row.classList.add('help-shown');
-    row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
-    field.focus({ preventScroll: true });
-  }
-
   const findAction = (id, sessionId) => switcherActions(sessionId).find((action) => action.key === 'action:' + id);
 
   /** What a "Show me" does: { needs, run }. sessionId: the session behind Help, or null. */
   function placeOf(show, sessionId) {
     const [kind, id] = show.split(':');
-    if (kind === 'setting') return { needs: '', run: () => showSetting(id) };
+    if (kind === 'setting') return { needs: '', run: () => window.SettingsFind.show(id) };
     if (kind !== 'action') return { ...SHOW[show], needs: SHOW[show].needs(sessionId) };
     return {
       needs: findAction(id, sessionId) ? '' : 'Open a session first',

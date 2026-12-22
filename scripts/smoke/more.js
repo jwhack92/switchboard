@@ -14,6 +14,8 @@ const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, t
 const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
+const { checkAnswers } = require('./answers');
+const { checkScheduleRuns } = require('./schedules');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -851,6 +853,10 @@ async function runChecks(run, out, results) {
     await picture(second);
   });
 
+  await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
+    page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
+  }));
+
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
     await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
@@ -1147,9 +1153,14 @@ async function runChecks(run, out, results) {
     await page.waitFor('the clock in its row', clock, 1000);
   });
 
+  const schedulePage = () => check('the page of the schedules says what became of the run, while it goes on', async () => {
+    if (!scheduled) throw new Error('no schedule ran');
+    await checkScheduleRuns({ page, header: await headerOf(run.harbor), sessionId: scheduled.match(/id="([^"]+)/)[1], item: scheduled, picture });
+  });
+
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;
-  if (early) { await scheduleRuns(); await scheduleClock(); }
+  if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); }
 
   await check('a setting changed in one window is there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
@@ -1165,7 +1176,7 @@ async function runChecks(run, out, results) {
     await page.click('#sv-cancel-btn', 'Cancel');
   });
 
-  if (!early) { await scheduleRuns(); await scheduleClock(); }
+  if (!early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); }
 
   // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
   const closeLikeTheButton = async (main, which) => {

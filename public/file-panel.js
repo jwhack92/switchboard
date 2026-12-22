@@ -303,7 +303,16 @@ function handleClose() {
   // answer to something out of sight.
   for (const tab of state.tabs.tabs.filter(isUnanswered)) answerDiff(tab, 'reject');
   state.tabs.hide();
+  renderAfterClose();
+}
+
+/** The keyboard was in the panel, and the panel is gone: it goes to the terminal. */
+function renderAfterClose() {
+  const focused = filePanelEl.contains(document.activeElement);
   renderPanel();
+  if (!focused || filePanelEl.classList.contains('open')) return;
+  ignoreHeldKey();
+  focusTerminal();
 }
 
 async function closeTab(tab) {
@@ -317,7 +326,7 @@ async function closeTab(tab) {
   if (!state.tabs.tabs.includes(tab)) return;
   if (isUnanswered(tab)) answerDiff(tab, 'reject');
   state.tabs.close(tab);
-  renderPanel();
+  renderAfterClose();
 }
 
 function activateTab(tab) {

@@ -201,6 +201,10 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     noteInput(_session, id, data) { signalCalls.push(['input', id, data]); },
     noteExit(_session, ids, how) { signalCalls.push(['exit', [...ids], { ...how }, [...ids].some((id) => activeSessions.has(id))]); },
   };
+  // The runs of the schedules, as a recorder too (test/schedule-runs.test.js).
+  const runCalls = [];
+  const scheduleRuns = { calls: runCalls };
+  for (const name of ['started', 'notStarted', 'typed', 'ended', 'quitting']) scheduleRuns[name] = (...args) => { runCalls.push([name, ...args]); };
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -211,7 +215,9 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
     sessionHandover: createSessionHandover(),
+    sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
+    scheduleRuns,
     sessionTransitions,
     sessionSignals,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
@@ -3588,8 +3594,8 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   });
   const a = h.window();
   const answer = ({ proc }, started) => { for (const fn of tell.get(proc)) fn(started, started ? undefined : 'error code: 193'); };
-  const good = await start(h, env, a, 's1', { options: { scheduleId: 'n1' } });
-  const bad = await start(h, env, a, 's2', { options: { scheduleId: 'n2' } });
+  const good = await start(h, env, a, 's1', { options: { scheduleId: 'n1', scheduleRunId: 'r1' } });
+  const bad = await start(h, env, a, 's2', { options: { scheduleId: 'n2', scheduleRunId: 'r2' } });
   const stopped = await start(h, env, a, 's3');
   const unseen = await start(h, env, a, 's4', { options: { scheduleId: 'n4' } });
   assert.deepEqual(said, []);
@@ -3598,6 +3604,14 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   stopped.session.stopRequested = true;
   answer(stopped, false);
   assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+  const [[began, { session: startedSession, ...startedRun }], refused, ...rest] = h.globals.scheduleRuns.calls;
+  assert.deepEqual([began, { ...startedRun }], ['started', { runId: 'r1', scheduleId: 'n1', sessionId: 's1' }]);
+  assert.equal(startedSession, good.session);
+  assert.deepEqual([refused, rest], [['notStarted', 'r2', 'error code: 193'], []]);
+  assert.equal((await h.invoke('open-terminal', a, 's9', 'C:\\no-such-folder', true, { scheduleRunId: 'r9' })).ok, false);
+  const [name, run, why] = h.globals.scheduleRuns.calls.at(-1);
+  assert.deepEqual([name, run], ['notStarted', 'r9']);
+  assert.match(why, /no-such-folder|director/i);
   assert.deepEqual(h.globals.mainFaults.calls, [], 'the window that shows it says so, with the name of the task (schedules.js)');
   unseen.session.rendererAttached = false; // its window closed, or loads its page again
   answer(unseen, false);
@@ -3693,6 +3707,25 @@ test('main-pty-wiring: a session whose first start failed is started as a new on
   await start(h, env, a, 's2', { isNew: false, options });
   assert.equal(asked[3].othersStart, true);
   assert.equal(asked[4].isNew || asked[4].startFresh, false);
+});
+
+test('main-pty-wiring: a session that is not indexed yet but has a transcript is resumed, not started under an id that is taken', async (t) => {
+  // The index is empty during the first scan after an update: a session of that time ends, and is clicked again.
+  const [fs, os, path] = [require('fs'), require('os'), require('path')];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-unindexed-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.mkdirSync(path.join(root, 'C--work'));
+  fs.writeFileSync(path.join(root, 'C--work', 's1.jsonl'), '{}\n');
+  const env = spawnFakes();
+  const asked = [];
+  env.globals.getCachedSession = () => null;
+  env.globals.claudeHarness.buildLaunchArgs = (args) => { asked.push(args); return []; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, PROJECTS_DIR: root } });
+  const a = h.window();
+  await start(h, env, a, 's1', { isNew: false });
+  assert.deepEqual([asked[0].isNew, asked[0].startFresh], [false, false]);
+  await start(h, env, a, 's2', { isNew: false });
+  assert.deepEqual([asked[1].isNew, asked[1].startFresh], [false, true], 'one without a transcript has nothing to resume');
 });
 
 test('main-pty-wiring: a fork is filed under the project of its source once, and stays where it was moved to since', async () => {

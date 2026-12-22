@@ -54,7 +54,7 @@ const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
-const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile, writeTextInPlace } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -70,6 +70,7 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 const scheduleTime = require('./public/schedule-time');
 
 let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let onScheduleSkipped = () => {};
 
 function init(ctx) {
   db = ctx.db;
@@ -78,6 +79,8 @@ function init(ctx) {
   // Which CLI ids a track may name. Main passes the harness registry; tests
   // and callers that do not care accept anything.
   isHarnessId = ctx.isHarnessId || (() => true);
+  // A schedule was due while its last run still worked, so this start is left out.
+  onScheduleSkipped = ctx.onScheduleSkipped || (() => {});
   // Where Claude Code keeps plan-mode plans (~/.claude/plans), for adopting one.
   plansDir = ctx.plansDir || path.join(os.homedir(), '.claude', 'plans');
   // Project templates; tests point this at a temp folder or the bundled one.
@@ -198,7 +201,7 @@ function briefRules(root) {
 
 function writeIfMissing(filePath, content) {
   if (fs.existsSync(filePath)) return false;
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   return true;
 }
 
@@ -325,7 +328,7 @@ function createProjectFile(projectId, name, content) {
   if (fs.existsSync(filePath)) return { ok: true, filePath, created: false };
   const label = name.replace(/\.md$/, '').replace(/-/g, ' ');
   const text = typeof content === 'string' ? content : `# ${project.name} ${label}\n\n`;
-  try { fs.writeFileSync(filePath, text, 'utf8'); } catch (err) { return { error: err.message }; }
+  try { writeTextInPlace(filePath, text); } catch (err) { return { error: err.message }; }
   return { ok: true, filePath, created: true };
 }
 
@@ -497,7 +500,7 @@ function syncBriefFile(filePath, block) {
   const next = range
     ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
+  if (next !== text) writeTextInPlace(filePath, keepFileFormat(next, disk.content));
   return true;
 }
 
@@ -1527,7 +1530,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
     // minutes that already ran; a recorded run is proof one did. It cannot see
     // the DST repeat — that is a strictly later instant than the first fire,
     // so this comparison lets it through — which is why both exist.
-    const lastRunMs = Date.parse(row.lastRunAt || '');
+    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
     if (Number.isFinite(lastRunMs) && dueAt <= lastRunMs) {
       fireGate.markFired(row, dueAt);
       continue;
@@ -1538,6 +1541,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
       // too, and unburned it would fire a minute late instead of not at all.
       fireGate.markFired(row, dueAt);
       log.info?.(`[schedule] Skipping ${row.name} — previous run still working`);
+      onScheduleSkipped(row.id);
       continue;
     }
     fireGate.markFired(row, dueAt);
@@ -1883,7 +1887,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
 }
@@ -1901,7 +1905,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
   // on it are gone from its row after the smallest correction.
@@ -1927,7 +1931,7 @@ function appendPlanItem(projectId, kind, text) {
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const content = planParser.appendItem(disk.content, clean, heading);
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   pageWrote(projectId, name, disk.content, content);
   return { ok: true };
 }

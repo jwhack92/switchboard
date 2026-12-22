@@ -325,7 +325,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         },
         destroySession: (id) => { calls.push('destroy ' + id); openSessions.delete(id); },
         releaseSessionView: (id) => { calls.push('release ' + id); openSessions.delete(id); },
-        showSession: (id) => calls.push('show ' + id),
+        showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
         wrapInGridCard: (id) => calls.push('card ' + id),
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
@@ -408,6 +408,7 @@ test('openRestoredSession throws what main answered when the terminal could not 
 test('a restored session that the user has tried by hand without success is tried again behind the view, and reported', async () => {
   const h = bootOpen({ sessions: [entry('a')], reply: { ok: false, error: 'no' } });
   await h.ctx.openSession(entry('a'));
+  h.ctx.activeSessionId = 'b';
   h.calls.length = 0;
   await assert.rejects(h.ctx.openRestoredSession(entry('a')), { message: 'no' });
   assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }]]);
@@ -432,10 +433,10 @@ test('a session whose launch was refused counts as running again once a click ha
   assert.equal(h.ctx.pendingSessions.get('a').exited, false);
 });
 
-test('openSession from a click is as it was: it shows the session, in its own directory', async () => {
+test('openSession from a click shows the session before main has opened it, in its own directory, and tells the size after', async () => {
   const h = bootOpen({ sessions: [entry('a')] });
   await h.ctx.openSession(entry('a'));
-  assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a' }], 'show a', 'poll']);
+  assert.deepEqual(h.calls, ['show a', ['open', 'a', '/work/a', false, { from: '/work/a' }], 'size a 100x40', 'poll']);
   await h.ctx.openSession(entry('a'));
   assert.equal(h.calls.at(-1), 'show a');
 });

@@ -169,7 +169,11 @@ contextBridge.exposeInMainWorld('api', {
   createSchedule: (spec) => ipcRenderer.invoke('create-schedule', spec),
   updateSchedule: (id, patch) => ipcRenderer.invoke('update-schedule', id, patch),
   deleteSchedule: (id) => ipcRenderer.invoke('delete-schedule', id),
-  resolveScheduleLaunch: (id) => ipcRenderer.invoke('resolve-schedule-launch', id),
+  // The user starts one now, or makes up for a missed run: { schedule, target, runtime, runId } or { error }.
+  startScheduleRun: (id, makesUp) => ipcRenderer.invoke('start-schedule-run', id, makesUp),
+  // { schedule id: its last runs, newest first } (schedule-runs-db.js has their fields)
+  listScheduleRuns: () => ipcRenderer.invoke('list-schedule-runs'),
+  onScheduleRunsChanged: (callback) => ipcRenderer.on('schedule-runs-changed', () => callback()),
   // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
   getScheduleContext: (spec) => ipcRenderer.invoke('get-schedule-context', spec),
   // A schedule is due NOW. Main has already decided that — it owns the clock,
@@ -177,15 +181,16 @@ contextBridge.exposeInMainWorld('api', {
   // sends this to exactly ONE window, so the handler must not re-check the
   // time or coordinate with other windows.
   //
-  // `launch` is resolveScheduleLaunch's { schedule, target, runtime }: open a
+  // `launch` is { schedule, target, runtime, runId }: open a
   // terminal at target.projectPath with schedule.prompt as initialPrompt and
-  // schedule.id as scheduleId on the launch options, and WITHOUT stealing
+  // schedule.id as scheduleId and runId as scheduleRunId on the launch options, and WITHOUT stealing
   // focus. Recording the run is main's job (open-terminal does it), so the
   // handler must not try to.
   onScheduleDue: (callback) => {
     ipcRenderer.on('schedule-due', (_event, launch) => callback(launch));
   },
-  reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
+  // isTold: the user has been told already.
+  reportScheduleNotStarted: (name, error, runId, isTold) => ipcRenderer.send('schedule-not-started', name, error, runId, isTold),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is
@@ -225,6 +230,15 @@ contextBridge.exposeInMainWorld('api', {
   getWaitingSessions: () => ipcRenderer.invoke('get-waiting-sessions'),
   onWaitingSessions: (callback) => {
     ipcRenderer.on('waiting-sessions', (_event, ids) => callback(ids));
+  },
+  // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
+  getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),
+  answerQuestion: (answer) => ipcRenderer.invoke('answer-question', answer),
+  onQuestionsChanged: (callback) => { ipcRenderer.on('questions-changed', () => callback()); },
+  onReadQuestion: (read) => {
+    ipcRenderer.on('read-question', async (_event, request, sessionId) => {
+      ipcRenderer.send('question-read', request, await Promise.resolve(read(sessionId)).catch(() => null));
+    });
   },
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
@@ -275,6 +289,9 @@ contextBridge.exposeInMainWorld('api', {
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),
   newWindow: () => ipcRenderer.invoke('new-window'),
+  reopenClosedWindow: () => ipcRenderer.invoke('reopen-closed-window'),
+  closedWindowSessions: () => ipcRenderer.invoke('closed-window-sessions'),
+  onClosedWindow: (callback) => { ipcRenderer.on('closed-window', (_event, count, told) => callback(count, told)); },
 
   // ── The sessions of the last run ─────────────────────────────────────
   // { sessions, windows }: how many there are to reopen. Null: nothing to ask here.

@@ -7,10 +7,12 @@ const { cut, load } = require('../test-support/source-cut');
 const RESTORE = cut('public/sidebar.js', '  // Restore terminal focus after morphdom', '/**\n * What the two "archive all" buttons ask.').replace(/\}\s*$/, '');
 
 /** Did the terminal take the focus from an element inside `className`? */
-function takesFocusFrom(className, { tag = 'BUTTON', dialog = false } = {}) {
+function takesFocusFrom(className, { tag = 'BUTTON', dialog = false, byKey = false, selected = '' } = {}) {
   let taken = false;
+  const body = { tagName: 'BODY', closest: () => null, matches: () => false };
+  const at = { tagName: tag, closest: (list) => (list.split(', ').includes((className.startsWith('#') ? '' : '.') + className) ? {} : null), matches: (what) => what === ':focus-visible' && byKey };
   load(`(() => {${RESTORE}})()`, { file: 'public/sidebar.js', globals: {
-    document: { activeElement: { tagName: tag, closest: (list) => (list.split(', ').includes('.' + className) ? {} : null) } },
+    document: { body, activeElement: className ? at : body, getSelection: () => ({ isCollapsed: !selected }) },
     isDialogOpen: () => dialog,
     activeSessionId: 'a', focusSessionView: (entry) => entry.terminal.focus(),
     openSessions: new Map([['a', { terminal: { focus: () => { taken = true; } } }]]),
@@ -23,6 +25,19 @@ test('a repaint of the sidebar leaves the focus in a dialog, History and the pro
   assert.equal(takesFocusFrom('session-item', { dialog: true }), false, 'while any dialog is open, wherever the focus is');
   assert.equal(takesFocusFrom('settings', { tag: 'SELECT' }), false, 'a list to choose from is a field too');
   assert.equal(takesFocusFrom('session-item'), true, 'from a row it goes back to the terminal');
+});
+
+test('a repaint of the sidebar leaves the file panel alone: its keys, and the text selected in it', () => {
+  // Every session that writes brings one, with twenty of them every other second.
+  assert.equal(takesFocusFrom('#file-panel.open', { tag: 'DIV' }), false);
+  assert.equal(takesFocusFrom('#file-panel', { tag: 'DIV' }), true, 'not when it is closed');
+});
+
+test('a repaint of the sidebar leaves a button that was reached with the Tab key, and text selected to copy it', () => {
+  assert.equal(takesFocusFrom('session-item', { byKey: true }), false, 'its Enter would send what stands in the prompt');
+  assert.equal(takesFocusFrom('', { selected: 'the id of the session' }), false, 'its Ctrl+C would interrupt the session');
+  assert.equal(takesFocusFrom('session-item', { selected: 'the id of the session' }), true, 'not when a button was clicked since');
+  assert.equal(takesFocusFrom(''), true, 'the keyboard that is nowhere goes to the terminal');
 });
 
 test('every dialog of the page counts as open: New Session, Resume Session, a schedule and the rest', () => {

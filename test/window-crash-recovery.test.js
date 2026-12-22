@@ -30,6 +30,7 @@ function boot() {
   const activeSessions = new Map();
   const clock = { now: 1000000 };
   const writes = [];
+  const reopened = new Map(); // window id -> what window-return.js has for it
   const log = { info() {}, warn: (...args) => lines.push(['warn', args.join(' ')]), error: (...args) => lines.push(['error', args.join(' ')]) };
 
   const registryModule = { exports: {} };
@@ -59,14 +60,14 @@ function boot() {
     + cut('main.js', 'function scheduleHostWindow() {', 'function fireSchedules('), {
     file: 'main.js',
     globals: {
-      path, log, registry, activeSessions, sessionRestore, setImmediate, __dirname: ROOT,
+      path, log, registry, activeSessions, sessionRestore, setImmediate, windowReturn: { take: (id) => reopened.get(id) || null }, __dirname: ROOT,
       Date: { now: () => clock.now },
       ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     },
   });
 
   return {
-    registry, sessionRestore, clock, lines, writes, activeSessions,
+    registry, sessionRestore, clock, lines, writes, activeSessions, reopened,
     scheduleHost: () => context.scheduleHostWindow(),
     window() {
       const win = new EventEmitter();
@@ -129,7 +130,29 @@ test('the sessions keep their window, and the new page is told which it showed a
     ],
     activeSessionId: 'b',
   });
-  assert.equal(h.take(win), null, 'a reload by hand later is an ordinary one');
+  assert.equal(h.take(win), null, 'once');
+});
+
+test('the page after a reload gets the sessions of its window back; the first page of a window does not', () => {
+  const h = boot();
+  const win = h.window();
+  win.webContents.emit('did-navigate');
+  h.session('a', win);
+  assert.equal(h.take(win), null);
+  win.webContents.emit('did-navigate');
+  assert.deepEqual(h.take(win).sessions.map((s) => s.sessionId), ['a']);
+  h.registry.clearOwner('a');
+  win.webContents.emit('did-navigate');
+  assert.equal(h.take(win), null, 'with nothing running the page starts as always');
+});
+
+test('the page of a closed window that was opened again gets the sessions no window shows', () => {
+  const h = boot();
+  const win = h.window();
+  h.session('a', win);
+  h.registry.clearOwner('a');
+  h.reopened.set(win.id, { sessions: ['a'], activeSessionId: 'a' });
+  assert.deepEqual(h.take(win), { sessions: [{ sessionId: 'a', projectPath: '/work/a', running: true }], activeSessionId: 'a' });
 });
 
 test('the saved record keeps the sessions of a crashed window, also while it stays down', async () => {
@@ -272,7 +295,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
       isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
-      showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
+      showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
       fitUnseen() {}, pollActiveSessions() {}, fitForHistory() {}, sessionOwners: new Map(), myWindowId: 1,
       window: { api: {
@@ -332,9 +355,9 @@ test('a session without a transcript that ends just before the attach leaves no 
   assert.deepEqual(h.calls.at(-1), ['open', 'new', { resumes: true }], 'Retry starts it, it does not look for the one that ended');
 });
 
-test('an ordinary reload is as it was: the remembered session comes back', async () => {
+test('a reload with nothing running: the remembered session comes back', async () => {
   const h = await page({ crashed: null, remembered: 'a' });
-  assert.deepEqual(h.calls, [['open', 'a', { resumes: true }], 'show a']);
+  assert.deepEqual(h.calls, ['show a', ['open', 'a', { resumes: true }]]);
 });
 
 test('the message says the sessions are running, and its button asks main for the reload', () => {

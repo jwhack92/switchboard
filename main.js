@@ -285,7 +285,18 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
-const dbModule = require('./db');
+//
+// A database that is in use, on a full disk or not writable is waited for: this
+// start then only says so, and the app starts anew when it is over.
+const dbTrouble = require('./db-trouble');
+const DB_DIR = process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
+const loadDb = () => require('./db');
+let dbModule;
+try { dbModule = loadDb(); } catch (err) {
+  if (!dbTrouble.waitForDatabase(err, { app, dialog, log, mainFaults, dbPath: path.join(DB_DIR, 'switchboard.db'), load: loadDb })) throw err;
+  return;
+}
+dbModule.onFault((meaning, err) => mainFaults.report('db-not-saved', dbTrouble.faultText(meaning, err, DB_DIR)));
 mainStall.nameMethods(dbModule, { upsertSearchEntries: 'search index write', keepSearchEntries: 'search index write', closeDb: 'close database' });
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
@@ -381,6 +392,7 @@ const { createSessionSignals, readTurnMarkerFile } = require('./session-signals'
 const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
+let scheduleRuns = null; // made further down
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -391,6 +403,7 @@ const sessionSignals = createSessionSignals({
     registry.broadcast('session-signals', id, entry);
     sessionOutside.changed();
     if (sessionFiles) sessionFiles.runningChanged();
+    if (scheduleRuns) scheduleRuns.changed(id, entry);
   },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
@@ -415,6 +428,15 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   waitingIds: () => sessionWaiting.ids(),
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
+});
+// "Waiting for you": the open questions, and an answer from any window.
+const sessionAnswer = require('./session-answer').createSessionAnswer({
+  ipcMain, registry, log, findSession: resolveLiveSession, waiting: sessionWaiting,
+  write(session, data) {
+    if (!ptyGuard.write(session, data)) return false;
+    if (!cliStatus.knows(session)) sessionWaiting.typed(session, data); // as for a key in the terminal
+    return true;
+  },
 });
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
@@ -454,6 +476,13 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown();
 // would race: every writer does read → mutate → write-whole-blob, so two windows
 // saving bounds at the same moment lose one of the updates.
 let layoutTimer = null;
+// From a timer and while a window closes, where nobody can catch it: db.js has
+// told the user already, and the next move or the quit writes it again.
+function storeWindowLayout(layout) {
+  if (!layout.length) return;
+  try { mergeSetting('global', { windowLayout: layout }); } catch {}
+}
+
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
@@ -464,7 +493,7 @@ function saveWindowLayout() {
         const b = w.getBounds();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       });
-    if (layout.length) mergeSetting('global', { windowLayout: layout });
+    storeWindowLayout(layout);
   }, 500);
 }
 
@@ -476,7 +505,7 @@ function flushWindowLayout() {
       const b = w.getBounds();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-  if (layout.length) mergeSetting('global', { windowLayout: layout });
+  storeWindowLayout(layout);
 }
 
 // The record of the open sessions, for the next start (session-restore.js).
@@ -512,6 +541,9 @@ const sessionRestore = createRestoreController({
   onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
 });
 registry.onOwnersChanged(sessionRestore.schedule);
+const windowReturn = require('./window-return').createWindowReturn({
+  find: (sessionId) => resolveLiveSession(sessionId), isShown: (id) => registry.ownerId(id) != null,
+});
 
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
@@ -552,7 +584,7 @@ function nextWindowBounds() {
 // attach to them (restore-after-crash).
 const CRASH_LIMIT = 3;
 const CRASH_SPAN_MS = 2 * 60 * 1000;
-const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+const crashedWindows = new Set(); // ids of windows whose new page, after a crash or a reload, has not asked for its sessions yet
 
 function recoverFromCrashes(win) {
   const id = win.id; // cannot be read any more once the window is destroyed
@@ -564,6 +596,12 @@ function recoverFromCrashes(win) {
   const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
     .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
 
+  // A page after the first one is a reload: it gets the sessions of the window back, as after a crash.
+  let hadPage = false;
+  win.webContents.on('did-navigate', () => {
+    if (hadPage && registry.sessionsOwnedBy(id).length) crashedWindows.add(id); // with none it starts as always
+    hadPage = true;
+  });
   win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
     if (reason === 'clean-exit') return;
     const now = Date.now();
@@ -724,6 +762,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
     if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
     // Closing the last window quits the app (window-all-closed). The record is
@@ -740,6 +779,7 @@ function createWindow(opts = {}) {
       dragProxy.destroy();
     }
     flushWindowLayout();
+    lastPlace = win.isMinimized() ? win.getNormalBounds() : win.getBounds();
   });
   // Its page keeps it open after all.
   win.webContents.on('will-prevent-unload', () => {
@@ -758,6 +798,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
@@ -765,6 +806,7 @@ function createWindow(opts = {}) {
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
+    if (released.length) registry.broadcast('closed-window', windowReturn.last(), true);
   });
 
   registry.broadcast('windows-changed', registry.describeWindows());
@@ -840,8 +882,8 @@ sessionCache.init({
   log,
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
-    deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
@@ -872,6 +914,12 @@ projects.init({
   // and then fail at launch with nothing to run it.
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
   plansDir: PLANS_DIR,
+  onScheduleSkipped: (id) => scheduleRuns.skipped(id),
+});
+// What became of each run of a schedule.
+scheduleRuns = require('./schedule-runs-wiring').wireScheduleRuns({
+  ipcMain, registry, db: dbModule, projects, sessions: activeSessions, projectsDir: PROJECTS_DIR, guarded, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
 });
 // An upgrade can change the working rules in the brief. Bring every project's
 // managed blocks up to date once at startup; unchanged files are not written.
@@ -1195,8 +1243,10 @@ ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
-ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
-ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
+ipcMain.on('schedule-not-started', (_event, name, error, runId, isTold) => {
+  scheduleRuns.notStarted(runId, error);
+  if (!isTold) mainFaults.report('schedule', `${name}: ${error}`);
+});
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
 
@@ -2037,12 +2087,14 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   }
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
-  if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
+  // A key that was taken out counts as its default from now on.
+  const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
+  if (key === 'global' && ('terminalFontSize' in now || 'terminalFontFamily' in now)) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') sessionOutside.settingsSaved(patch);
-  if (key === 'global' && Object.keys(patch).length) registry.broadcast('settings-changed', patch);
+  if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
 
@@ -2125,6 +2177,7 @@ const SETTING_DEFAULTS = {
   preLaunchCmd: '',
   addDirs: '',
   visibleSessionCount: 10,
+  sessionMaxAgeDays: 3,
   sidebarWidth: 340,
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
@@ -2307,6 +2360,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
 // --- IPC: toggle-star ---
 ipcMain.handle('toggle-star', (_event, sessionId) => {
   const starred = toggleStar(sessionId);
+  notifyRendererProjectsChanged('sessions'); // the lists of the other windows
   return { starred };
 });
 
@@ -2317,6 +2371,7 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   const cached = getCachedSession(sessionId);
   const summary = cached?.summary || '';
   updateSearchTitle(sessionId, 'session', (name ? name + ' ' : '') + summary);
+  notifyRendererProjectsChanged('sessions');
   return { name: name || null };
 });
 
@@ -2346,6 +2401,7 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
+  notifyRendererProjectsChanged('sessions');
   return { archived: val };
 });
 
@@ -2375,7 +2431,12 @@ require('./history-export').registerHistoryExport({
 // One launch at a time per id: the call of a second window, or of this one after a
 // reload, waits, then attaches (launch-gate.js).
 const oneLaunchPerSession = require('./launch-gate').createLaunchGate();
-ipcMain.handle('open-terminal', (event, sessionId, ...rest) => oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest)));
+ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {
+  const result = await oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest));
+  const { scheduleRunId } = rest[2] || {};
+  if (scheduleRunId && !result.ok) scheduleRuns.notStarted(scheduleRunId, result.error); // the page only knows that it failed
+  return result;
+});
 
 async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
   const win = registry.windowOf(event);
@@ -2512,8 +2573,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // which the CLI refuses outright: "Session ID <id> is already in use."
   // (verified against claude 2.x on this machine). A caller that knows it laid
   // the transcript down says so, and --resume is used instead.
+  //
+  // It is wrong as well while the first scan after an update runs, which takes
+  // minutes: the cache is empty then. So the disk is asked before a new start.
   let startFresh = isNew;
-  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)) {
+  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)
+      && !sessionRelaunch.hasTranscript(sessionId, PROJECTS_DIR)) {
     log.info(`[open-terminal] ${sessionId} has no transcript; starting a new session instead of resuming`);
     startFresh = true;
   }
@@ -2724,8 +2789,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It waits for the program (pty-spawn.js): a run that never started is not one,
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    ptyLaunches.onStarted(ptyProcess, (started) => {
+    ptyLaunches.onStarted(ptyProcess, (started, reason) => {
       if (!started) {
+        scheduleRuns.notStarted(sessionOptions.scheduleRunId, reason);
         // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
         if (!session.rendererAttached && !session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
         return;
@@ -2733,6 +2799,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
         log.error('[schedule] could not record the run', err);
       }
+      scheduleRuns.started({ runId: sessionOptions.scheduleRunId, scheduleId: sessionOptions.scheduleId, sessionId, session });
     });
   }
   // A resumed project session is a project session too, for the plan watcher.
@@ -2904,6 +2971,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // it has opened it: until then the output is held for it (session-handover.js).
     const mark = sessionHandover.note(session, data);
     if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionAnswer.output(session);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -2923,6 +2991,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
     // Clean up MCP server
@@ -3005,6 +3074,15 @@ function reopenLastRun(firstWindowId) {
   }
 }
 
+// The window that was closed last, with its sessions that still run and that no window shows.
+ipcMain.handle('reopen-closed-window', () => {
+  const ok = windowReturn.reopen((bounds) => createWindow(savedPlace(bounds)));
+  registry.broadcast('closed-window', windowReturn.last(), false);
+  return { ok };
+});
+
+ipcMain.handle('closed-window-sessions', () => windowReturn.last());
+
 ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
 
 // Only the window that is asked can answer: status() is null for every other sender.
@@ -3025,16 +3103,18 @@ ipcMain.handle('restore-forget', (event) => {
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 
 // What a page that replaces a crashed one attaches to: the sessions this window
-// still shows. Null for every other page.
+// still shows. The page after a reload gets them too, and that of a closed window
+// that was opened again (window-return.js). Null for every other page.
 ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (!crashedWindows.delete(windowId)) return null;
-  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+  const reopened = windowReturn.take(windowId);
+  if (!crashedWindows.delete(windowId) && !reopened) return null;
+  const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
     return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
   });
-  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
@@ -3118,6 +3198,8 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
   sessionSignals.noteInput(session, liveId, data);
+  session._typedAt = Date.now(); // session-answer.js
+  scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   // The file says at once what a key did. One that answers the first of two questions ends nothing.
@@ -3368,9 +3450,11 @@ function fireSchedules(ids, reason) {
   // queueing it -- projects.dueSchedules has already burned the slot by the
   // time we are called, which is the same "vetoed means missed" the old
   // runCommand had.
+  const catchUp = reason === 'catch-up';
   const gate = driverStore.isHalted();
   if (gate.halted) {
     for (const id of ids) {
+      scheduleRuns.notStarted(scheduleRuns.begin(id, { catchUp }).id, 'All scheduled tasks were stopped.');
       log.warn(`[schedule] VETOED ${id} - global stop in force: ${gate.reason}`);
       try { driverStore.appendEvent('SPAWN_VETOED', { name: `schedule:${id}`, reason: gate.reason }); } catch {}
     }
@@ -3378,7 +3462,7 @@ function fireSchedules(ids, reason) {
   }
 
   for (const id of ids) {
-    const launch = projects.resolveScheduleLaunch(id);
+    const launch = scheduleRuns.launch(id, { catchUp });
     if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
     log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
     registry.sendTo(win.id, 'schedule-due', launch);
@@ -3428,6 +3512,7 @@ function startScheduleTicker() {
       // slot one path burns would not be the slot the other reads.
       const now = new Date();
       const due = projects.dueSchedules(now, isSessionBusy);
+      scheduleRuns.looked(now.getTime());
       fireSchedules(due, 'due');
       // The computer slept, or there was no window for a while: what is older
       // than the tick looks back was missed, as if the app had been closed.
@@ -3476,6 +3561,7 @@ function startScheduleTicker() {
       return;
     }
     lookedAt = Date.now();
+    scheduleRuns.looked(lookedAt, { catchUp: true }); // what was missed is in the list before it is made up for
     try { fireSchedules(projects.missedSchedules(new Date(), isSessionBusy), 'catch-up'); } catch (err) {
       log.error('[schedule] catch-up failed', err);
     }
@@ -3726,6 +3812,7 @@ if (!gotSingleInstanceLock) {
     // and the /create-schedule slash command (public/dialogs.js). Neither
     // can double-fire anything, because neither fires on its own.
     scheduleIpc.init(log, runScheduleCommand);
+    scheduleRuns.startup();
 
     // Retry the legacy import each launch: each schedule-*.md that lands
     // becomes a folder schedule and is remembered in the DB's import ledger
@@ -3757,7 +3844,8 @@ if (!gotSingleInstanceLock) {
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+    // And for one whose rows have to be read again, or whose scan was cut off.
+    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {
@@ -3783,6 +3871,7 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
+  scheduleRuns.quitting();
   // Shut down all MCP servers
   shutdownAllMcp();
 

@@ -102,7 +102,7 @@ function bootHeaderStatus({ active = 'sess1', running = [] } = {}) {
     file: APP,
     globals: {
       activeSessionId: active,
-      activePtyIds: new Set(running),
+      activePtyIds: new Set(running), openSessions: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       updatePtyTitle: () => { seen.ptyTitles++; },
@@ -677,6 +677,7 @@ function bootTypedName() {
           getActiveTerminals: async () => [],
           getActiveSessions: async () => [...page.running],
           renameSession: async (id, name) => { page.order.push('rename'); page.renames.push([id, name]); return { name }; },
+          resizeTerminal() {},
           openTerminal: async (id) => { page.order.push('open'); page.running.push(id); return { ok: true }; },
           getEffectiveSettings: async () => ({ shellProfile: 'auto' }),
           getShellProfiles: async () => [],
@@ -724,7 +725,7 @@ function bootTypedName() {
         openSessions.set(session.sessionId, entry);
         return entry;
       },
-      showSession: (id) => pane.showSession(id),
+      showSession: (id) => pane.showSession(id), takeViewTurn: () => () => true, placeOpened() {},
     },
   });
 
@@ -892,7 +893,7 @@ test('header-and-status: the header reads "Did not stop" for a live session whos
   const draw = (running, didNotStop) => {
     const header = fakeHeader();
     const ctx = load(HEADER_STATUS, { file: APP, globals: {
-      activeSessionId: 'sess1', activePtyIds: new Set(running), didNotStopIds: new Set(didNotStop),
+      activeSessionId: 'sess1', openSessions: new Map(), activePtyIds: new Set(running), didNotStopIds: new Set(didNotStop),
       terminalHeaderStatus: header.status, terminalStopBtn: header.stop, updatePtyTitle: () => {},
     } });
     header.stop.style.display = 'none';
@@ -1287,11 +1288,13 @@ function bootRenameBox(session, sync) {
       removeEventListener: () => {},
       replaceWith: (other) => { row.shows = other; },
       focus() {}, select() {},
+      blur() { this.leave(); },
+      press: (key) => heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key })),
       leave: () => Promise.all(heard.filter((l) => l.type === 'blur').map((l) => l.fn({}))),
     };
   };
   const globals = {
-    document: { createElement: element },
+    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
@@ -1329,6 +1332,17 @@ test('header-and-status: a rename updates the header', async () => {
   alone.input.value = 'Still saved';
   await assert.doesNotReject(alone.input.leave());
   assert.deepEqual(alone.order, [['saved', 's3', 'Still saved']]);
+});
+
+test('header-and-status: Enter and Escape in the rename box give the keyboard back, a click elsewhere keeps it there', async () => {
+  for (const key of ['Enter', 'Escape']) {
+    const box = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
+    box.input.press(key);
+    assert.deepEqual(box.order, ['held key ignored', ['keyboard back', null]], key);
+  }
+  const left = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
+  await left.input.leave();
+  assert.deepEqual(left.order, []);
 });
 
 // The session-forked listener, cut by a prefix of its first line so the cut

@@ -83,15 +83,15 @@ function createAppBuild({
   const where = () => (fromSource ? `Runs from source in ${root}${commit && `, commit ${commit}`}` : `Installed in ${place}`)
     + `.${others ? ` ${others === 1 ? 'Another copy is' : `${others} other copies are`} on this computer.` : ''}`;
 
-  const windows = new Set();
-  const nameWindow = (win) => { if (!win.isDestroyed()) win.setTitle(title()); };
+  const windows = new Map(); // window -> what stands before the name: its session (window-title.js)
+  const nameWindow = (win) => { if (!win.isDestroyed()) win.setTitle(windows.get(win) + title()); };
 
   app.on('browser-window-created', (_event, win) => {
     // The page brings a title of its own each time it loads. The drag ghost has another one.
     win.on('page-title-updated', (event, pageTitle) => {
-      if (pageTitle !== 'Switchboard') return;
+      if (!pageTitle.endsWith('Switchboard')) return;
       event.preventDefault();
-      windows.add(win);
+      windows.set(win, pageTitle.slice(0, -'Switchboard'.length));
       nameWindow(win);
     });
     win.on('closed', () => windows.delete(win));
@@ -203,7 +203,7 @@ function createAppBuild({
     }
     log.info(`[build] ${version}. ${where()}`);
     app.setAboutPanelOptions({ applicationName: 'Switchboard', applicationVersion: `${version}\n${where()}`, version: '' });
-    windows.forEach(nameWindow);
+    for (const win of windows.keys()) nameWindow(win);
   }
 
   return {

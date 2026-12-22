@@ -57,6 +57,20 @@ test('the lock of a Switchboard that runs is left alone, and taken when that one
   assert.deepEqual([h.events, h.timers.length], [['refused', 'locked'], 0]);
 });
 
+test('a left lock whose file is held for a moment is tried again soon, and nobody is told of another Switchboard', async (t) => {
+  const { unlinkSync } = fs;
+  t.after(() => { fs.unlinkSync = unlinkSync; });
+  fs.unlinkSync = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+  const h = boot(t, [], { alive: () => false });
+  await settle();
+  assert.deepEqual([h.events, h.timers.length], [[], 1]);
+  assert.ok(h.timers[0].ms < RETRY_MS);
+  fs.unlinkSync = unlinkSync;
+  h.timers.shift().fn();
+  await settle();
+  assert.deepEqual([h.events, h.timers.length], [['locked'], 0]);
+});
+
 test('without a process list the lock is respected, and stop ends the waiting', async (t) => {
   const h = boot(t, new Error('no list'));
   await settle();

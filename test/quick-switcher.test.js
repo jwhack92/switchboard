@@ -118,6 +118,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   document.body.appendChild(terminal);
   terminal.focus();
   const ctx = {
+    ClosedWindow: { canReopen: () => false },
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     attentionSessions: new Set(), waitingSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
@@ -149,7 +150,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const query = document.querySelector;
   document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
-  ctx.window = { Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
+  ctx.window = { SchedulesPage: { isOpen: () => false, open: did('schedules') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
       if (id in live) return live[id];
       if (!ctx.activePtyIds.has(id)) return null;
@@ -431,10 +432,11 @@ test('a window that comes forward closes its own list', () => {
 });
 
 test('whatever covers the terminals is put away first', async () => {
-  const from = async (tab) => { const h = harness([session('a')], { tab }); h.press('KeyP'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
+  const from = async (tab, active) => { const h = harness([session('a'), session('b')], { tab, active }); h.press('KeyP'); h.typeText('a'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
   assert.deepEqual(await from('sessions'), [['uncover'], ['open', 'a']], 'Settings and messages open over the Sessions tab');
   assert.deepEqual(await from('stats'), [['sessions tab'], ['open', 'a']]);
-  assert.deepEqual(await from('projects'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
+  assert.deepEqual(await from('projects', 'a'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
+  assert.deepEqual(await from('projects', 'b'), [['uncover'], ['hide project page'], ['open', 'a']], 'the user has gone on to another one while it opened');
 });
 
 test('from another tab a session that is open here is the active one before the Sessions tab shows anything', async () => {
@@ -718,7 +720,7 @@ test('an action runs the function of its button, for the session on screen', asy
   const id = 'fix the tools';
   for (const [text, call] of [
     ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['prompt', ['prompts']],
-    ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']], ['shortcuts', ['help', 'keys']], ['what is new', ['help', undefined]],
+    ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']], ['last runs', ['schedules']], ['shortcuts', ['help', 'keys']], ['what is new', ['help', undefined]],
     ['new window', ['move']], ['copy id', ['copy', id]], ['rename', ['ask name', id]],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
   assert.deepEqual(await pick(here({ typedName: 'Boats' }), 'rename'), [['ask name', id], ['save name', id, 'Boats']]);
@@ -745,12 +747,12 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['edit-prompts', 'grid', 'settings', 'processes', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'waiting', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'edit-prompts', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');

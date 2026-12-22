@@ -25,6 +25,7 @@ const KNOWN = new Map([['busy', 'busy'], ['waiting', 'waiting'], ['idle', 'idle'
 const OWN_MENU = 'dialog open';
 const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
+const LOCKED_TRIES = 10; // a virus scanner lets go of a file within some hundred ms
 
 /** Busy, waiting, idle, or null when the file does not say so in a word this app knows. */
 const statusOf = ({ status, waitingFor }) => (status === 'waiting' && waitingFor === OWN_MENU ? 'idle' : KNOWN.get(status) || null);
@@ -80,18 +81,20 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     }, () => {});
   }
 
-  async function read(pid, isRetry = false) {
+  async function read(pid, { isRetry = false, locked = 0 } = {}) {
     if (reading.has(pid)) { reading.set(pid, true); return; }
     do {
       reading.set(pid, false);
       let text = null;
       try { text = await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8'); } catch (err) {
         if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); release(pid); onOutsiders(); }
+        // Another program holds it. The write is over, so no event says that it is free.
+        else if (!reading.get(pid) && locked < LOCKED_TRIES) later(() => read(pid, { isRetry, locked: locked + 1 }), HALF_WRITTEN_MS);
       }
       if (text === null) continue;
       try { accept(pid, JSON.parse(text)); } catch {
         // Half written. The write that completes it is an event as well, mostly.
-        if (!isRetry) later(() => read(pid, true), HALF_WRITTEN_MS);
+        if (!isRetry) later(() => read(pid, { isRetry: true }), HALF_WRITTEN_MS);
         isRetry = true;
       }
     } while (reading.get(pid));
