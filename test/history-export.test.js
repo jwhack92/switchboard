@@ -107,6 +107,14 @@ test('of a selection the chosen messages, a tool call with its result', async (t
   assert.ok(!/I look|Read|this/.test(text), text);
 });
 
+test('with the earlier parts of the work, in order, one Markdown file', async (t) => {
+  const { dir, source, target } = folder(t);
+  const first = path.join(dir, 'first.jsonl');
+  fs.writeFileSync(first, JSON.stringify(user('p1', 0, 'The first part')) + '\n');
+  assert.deepEqual(await writeHistoryExport([first, source], target, options({ only: new Set(['p1', 'u2']) })), { messages: 2 });
+  assert.match(fs.readFileSync(target, 'utf8'), /The first part[^]*Thanks/);
+});
+
 test('a line longer than a chunk, and letters cut in two by one', async (t) => {
   const long = '\u00e9\u20ac'.repeat(200000);
   const { source, target } = folder(t, [user('u1', 0, 'x' + long), user('u2', 1, 'end')]);

@@ -28,7 +28,8 @@
  * unsaved text waits in `_aside`.
  *
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js, preview-place.js,
- * codemirror-bundle.js, markdown-sanitize.js, file-refs.js for the links of a
+ * codemirror-bundle.js, which the caller of open() has asked for (editor-load.js),
+ * markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
  * preview.
  */
@@ -128,6 +129,7 @@ class ViewerPanel {
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
+      open: !!window.FileMenu,
       more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
@@ -246,6 +248,7 @@ class ViewerPanel {
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
     toolbar.outlineBtn?.addEventListener('click', () => this._openOutline(toolbar.outlineBtn));
+    toolbar.openBtn?.addEventListener('click', () => window.FileMenu.showOpenMenu(this.filePath, toolbar.openBtn, this.lineInView()));
     toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
@@ -263,6 +266,11 @@ class ViewerPanel {
         if (await copyText(this.getContent())) toolbar.flashCopyContent();
       });
     }
+  }
+
+  /** For an editor outside: the line the user looks at, or null in a preview. The end of a long file does not know its lines. */
+  lineInView() {
+    return this._options.tail || this.editorEl.style.display === 'none' ? null : window.FileMenu.lineInView(this.editorView);
   }
 
   /**
@@ -542,7 +550,7 @@ class ViewerPanel {
       this.previewEl.style.display = 'none';
       this.editorEl.style.display = '';
       toolbar.previewBtn.classList.remove('active');
-      toolbar.previewBtn.title = 'Toggle JSON reader';
+      toolbar.previewBtn.title = 'Show as a tree';
       return false;
     }
 
@@ -628,7 +636,7 @@ class ViewerPanel {
     const shown = this._shown;
     const request = ++this._linkRequest;
     let result;
-    try { result = await window.api.readFileForPanel(target.filePath, { view: true }); }
+    try { result = await readWithEditor(window.api.readFileForPanel(target.filePath, { view: true }), this.editorEl); }
     catch (err) { result = { ok: false, error: err.message }; }
     if (shown !== this._shown || request !== this._linkRequest) return;
     if (!result.ok && result.code !== 'PREVIEW_UNAVAILABLE') {
@@ -971,7 +979,7 @@ class ViewerPanel {
     // for its type: rendered markdown, or the JSON reader tree.
     if (toolbar.previewBtn) {
       toolbar.previewBtn.style.display = (isJson || this._isMarkdown(this.filePath)) ? '' : 'none';
-      toolbar.previewBtn.title = isJson ? 'Toggle JSON reader' : 'Toggle markdown preview';
+      toolbar.previewBtn.title = isJson ? 'Show as a tree' : 'Preview';
     }
     if (toolbar.outlineBtn) toolbar.outlineBtn.style.display = this._isMarkdown(this.filePath) ? '' : 'none';
     if (toolbar.findBtn) toolbar.findBtn.style.display = '';

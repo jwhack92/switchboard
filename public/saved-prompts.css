@@ -134,3 +134,8 @@
   .sp-item { flex-wrap: wrap; }
   .sp-item-text { flex: 1 0 100%; }
 }
+
+/* --- Commands, skills and agents in the list --- */
+.sp-heading { padding: 8px 10px 4px; color: var(--c-quiet-73c); font-size: 11px; font-weight: 600; }
+.sp-heading:not(:first-child) { margin-top: 4px; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
+.sp-row.is-command .sp-name { font-family: monospace; font-size: 12px; }

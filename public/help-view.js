@@ -3,7 +3,7 @@
 // Opened with the Help button in the status bar, from the quick switcher and with F1.
 // In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
 // Ctrl+Shift+H (Cmd on a Mac) opens it at the keys, from a terminal too: xterm.js sends
-// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global Settings,
+// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global settings,
 // the quick switcher and the page before the first session.
 // It is one more view of the panel that lies over the window (git-graph-panel.js),
 // which brings Close, Escape, Alt+Left and the way back of the keyboard.
@@ -36,18 +36,14 @@ function helpMatches(text, query) {
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
 }
 
-/** 'news' for F1 outside a terminal, 'keys' for Ctrl+Shift+H, else null: where Help opens. */
-function helpKey(e, mac) {
-  if (e.code === 'KeyH' && e.shiftKey && !e.altKey && (mac ? e.metaKey : e.ctrlKey)) return 'keys';
-  const alone = !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
-  return e.key === 'F1' && alone && !e.target?.classList?.contains('xterm-helper-textarea') ? 'news' : null;
-}
+/** 'news' for the key of Help (F1 in a terminal is the program's), 'keys' for the one at the keys, else null: where Help opens. */
+const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e)] || null);
 
 (function () {
   if (typeof document === 'undefined') return;
 
   const button = document.getElementById('help-btn');
-  const keyGroups = window.KeyboardKeys.keysFor(window.api.platform);
+  let keyGroups = []; // with the keys as they are set when Help opens
   let panel = null; // the one of git-graph-panel.js while Help is in it
   let view = null;  // what is in it
   const isOpen = () => !!panel && historyPanel === panel;
@@ -77,6 +73,13 @@ function helpKey(e, mac) {
   }
 
   /** needs: what has to be there first, or ''. run: opens the place, once Help is closed. inside: it is in Help. */
+  function showGitView(view) {
+    const project = gitProject();
+    clickTab('projects');
+    setProjectGitView(project, view);
+    selectProject(project.id, { tab: 'git' });
+  }
+
   const SHOW = {
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
@@ -94,12 +97,11 @@ function helpKey(e, mac) {
     },
     'git-changes': {
       needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
-      run() {
-        const project = gitProject();
-        clickTab('projects');
-        setProjectGitView(project, 'changes');
-        selectProject(project.id, { tab: 'git' });
-      },
+      run: () => showGitView('changes'),
+    },
+    'git-worktrees': {
+      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
+      run: () => showGitView('worktrees'),
     },
   };
 
@@ -172,6 +174,7 @@ function helpKey(e, mac) {
   }
 
   function createHelpView(sessionId) {
+    keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
     const root = el('div', 'help');
     const bar = el('div', 'help-bar');
     const input = el('input', 'help-search');
@@ -239,7 +242,19 @@ function helpKey(e, mac) {
       sections.push(box);
     }
     const keys = part('keys', 'All keys');
+    const firstKey = rows.length;
     for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
+    /** The user has changed a key, here or in another window. The rows are the same ones. */
+    function drawKeys() {
+      keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
+      keyGroups.flatMap(({ place, keys: items }) => items.map((item) => ({ place, item }))).forEach(({ place, item }, i) => {
+        const row = rows[firstKey + i];
+        const drawn = keyRow(item);
+        drawn.hidden = row.el.hidden;
+        row.el.replaceWith(drawn);
+        Object.assign(row, { el: drawn, text: `${place}\n${drawn.textContent}` });
+      });
+    }
     sections.push(news, keys);
     page.append(nothing);
     bar.append(found);
@@ -272,7 +287,7 @@ function helpKey(e, mac) {
       mount: (body) => body.append(root),
       focus: () => { if (!root.contains(document.activeElement)) input.focus(); },
       destroy() {},
-      goTo,
+      goTo, drawKeys,
       at: () => at,
     };
   }
@@ -289,10 +304,13 @@ function helpKey(e, mac) {
   }
 
   button.addEventListener('click', () => open());
+  const nameButton = () => { button.title = `What is new, and all keys${AppKeys.inBrackets('help')}`; };
+  AppKeys.onChange(() => { nameButton(); if (isOpen()) view.drawKeys(); });
+  nameButton();
   // Capturing: the panels and the quick switcher keep the keys pressed in them to
   // themselves, and a terminal would send them on.
   window.addEventListener('keydown', (e) => {
-    const at = helpKey(e, isMac);
+    const at = helpKey(e);
     if (!at) return;
     e.preventDefault();
     e.stopPropagation();

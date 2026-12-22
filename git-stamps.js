@@ -40,19 +40,31 @@ async function stampChanges(root, changes, { maxFiles = MAX_FILES, budgetMs = BU
   for (const change of changes.slice(Math.min(i, maxFiles))) change.listedAt = listedAt;
 }
 
+/**
+ * The same file, by two stamps. On Windows the ctime alone says nothing: virus
+ * scanners write a note of theirs on a file, seconds after it was made.
+ */
+function sameFile(a, b, platform = process.platform) {
+  const known = (stamp) => (platform === 'win32' ? stamp.split('-').filter((_, i) => i !== 1).join('-') : stamp);
+  return a === b || (!!a && !!b && known(a) === known(b));
+}
+
+/** Written after `listedAt`? Not by the mtime alone: a program can set that, also to a time that is still to come. */
+const writtenAfter = ({ ctimeMs, mtimeMs }, listedAt, platform = process.platform) => ctimeMs > listedAt
+  && (platform !== 'win32' || (mtimeMs > listedAt && mtimeMs <= Date.now()));
+
 /** Which of `seen` ({ path, stamp, listedAt }, from an earlier list) are not the same on disk any more: Set of paths. */
 async function changedSince(root, seen) {
   const changed = new Set();
   for (let i = 0; i < seen.length; i += AT_ONCE) {
     await Promise.all(seen.slice(i, i + AT_ONCE).map(async ({ path: name, stamp, listedAt }) => {
-      if (stamp) { if (await stampOf(path.join(root, name)) !== stamp) changed.add(name); return; }
+      if (stamp) { if (!sameFile(await stampOf(path.join(root, name)), stamp)) changed.add(name); return; }
       if (!listedAt) return;
       const stat = await fsp.lstat(path.join(root, name)).catch(() => null);
-      // Not mtime: a program can set that, also to a time that is still to come.
-      if (stat && !stat.isDirectory() && stat.ctimeMs > listedAt) changed.add(name);
+      if (stat && !stat.isDirectory() && writtenAfter(stat, listedAt)) changed.add(name);
     }));
   }
   return changed;
 }
 
-module.exports = { stampChanges, changedSince };
+module.exports = { stampChanges, changedSince, sameFile, writtenAfter };

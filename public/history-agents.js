@@ -114,13 +114,24 @@ const historyAgents = (() => {
     return box;
   }
 
-  async function open(agent) {
-    const mine = ++opening, id = sessionId;
+  /** first: nothing leads back from it, as on the Agents page (agents-page.js). */
+  async function open(agent, { first = false } = {}) {
+    const mine = ++opening;
+    const { sessionId: id, list: others } = agent.of || { sessionId, list }; // of: of an earlier part (jsonl-viewer.js)
     const read = (before) => window.api.readSessionAgent(id, agent.key, before);
-    let result;
-    try { result = await read(); } catch (err) { result = { error: err.message }; }
+    let result, end;
+    try {
+      end = await window.AgentsPage?.endOf(agent.key); // on that page it grows from here on (history-grow.js)
+      result = await read(end);
+    } catch (err) { result = { error: err.message }; }
     if (mine !== opening || !jsonlViewer.getClientRects().length) return;
     historyFind.reset();
+    if (first) {
+      giveUp();
+      agentKey = agent.key;
+      show(agent, result, read, end, others);
+      return;
+    }
     // The page is kept as it is, for Back: writing a long one again takes seconds.
     const page = historyPage, place = historyPlace();
     // They lose their place when they are taken out. Back adds them again.
@@ -128,10 +139,16 @@ const historyAgents = (() => {
     scrolled.clear();
     left.push({ page, boxes, place, agentKey, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
     agentKey = agent.key;
+    showBack();
+    show(agent, result, read, end, others);
+  }
+
+  function show(agent, result, read, end, others) {
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
-    showBack();
-    writeHistory(result, list, read);
+    writeHistory(result, others, read);
+    if (historyPage) historyPage.end = end;
+    window.AgentsPage?.shown(agent.key);
   }
 
   function goBack() {
@@ -149,6 +166,7 @@ const historyAgents = (() => {
     historyGoTo(to.place);
     showBack();
     to.page.readOn(); // it may have come near its top just before
+    window.AgentsPage?.shown(agentKey);
   }
 
   /** By the key of main's list. */
@@ -157,7 +175,10 @@ const historyAgents = (() => {
     if (agent) await open(agent);
   }
 
-  return { start, links, openKey, shown: () => ({ sessionId, agentKey }) };
+  /** New ones came: a call that is written from now on can lead to them. */
+  function setList(agents) { list = agents; }
+
+  return { start, links, open, openKey, setList, shown: () => ({ sessionId, agentKey }) };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

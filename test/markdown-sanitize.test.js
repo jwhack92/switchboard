@@ -534,7 +534,7 @@ test('only the sanitiser builds a file: URL', () => {
 // renderMarkdownSafe is undefined and both the markdown preview and the JSONL
 // transcript throw at first use. It starts enforcing the ordering, and the
 // skip disappears from the run, the moment the tag lands.
-const SANITISER_TAG = '<script src="markdown-sanitize.js"></script>';
+const SANITISER_TAG = '<script defer src="markdown-sanitize.js"></script>';
 const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
 
 test('index.html loads markdown-sanitize.js before every consumer', () => {
@@ -548,7 +548,7 @@ test('index.html loads markdown-sanitize.js before every consumer', () => {
     `public/index.html does not load the sanitiser — put ${SANITISER_TAG} `
     + 'immediately above <script src="viewer-toolbar.js"></script>'
   );
-  const at = (file) => INDEX_HTML.indexOf(`<script src="${file}"></script>`);
+  const at = (file) => INDEX_HTML.indexOf(`<script defer src="${file}"></script>`);
   const sanitiser = at('markdown-sanitize.js');
   for (const name of Object.keys(CONSUMERS)) {
     const consumer = at(name);

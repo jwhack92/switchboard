@@ -12,7 +12,7 @@ const layersOf = (folder) => [
   ['the changed files', 'openSessionFiles(activeSessionId)', '.gg-panel'],
   ['the Git history', 'openSessionHistory(activeSessionId)', '.gg-panel'],
   ['the process view', 'openProcessView()', '.process-view'],
-  ['the New Session dialog', `showNewSessionDialog({ projectPath: ${JSON.stringify(folder)} })`, '.new-session-dialog'],
+  ['the New session dialog', `showNewSessionDialog({ projectPath: ${JSON.stringify(folder)} })`, '.new-session-dialog'],
 ];
 
 const inside = (box) => `!!document.activeElement.closest(${JSON.stringify(box)})`;

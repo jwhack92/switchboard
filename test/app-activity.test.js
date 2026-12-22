@@ -41,7 +41,7 @@ const T0 = 1800000000000;   // the fake clock; no test reads the real one
 // The four messages the CLI sends when it wants something, and what the real
 // speech module makes of each.
 const ATTENTION = [
-  { message: 'Claude Code needs your attention', spoken: 'needs your attention' },
+  { message: 'Claude Code needs your attention', spoken: 'needs you' },
   { message: 'Claude Code needs your approval for the plan', spoken: 'needs plan approval' },
   { message: 'Claude needs your permission to use Bash', spoken: 'needs permission' },
   { message: 'Claude Code wants to enter plan mode', spoken: 'wants to enter plan mode' },
@@ -90,6 +90,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     static now() { return clock.now; }
   }
   const listeners = {};
+  const agents = {};      // how many go on, by session id: signals-client.js has it from main
   const said = [];       // recorder: [method, ...arguments]
   const spoken = [];     // real speech: the texts handed to the voice
   const asked = [];      // real speech: the reads of the transcript's new text
@@ -104,6 +105,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
   const api = {
     onTerminalNotification: (cb) => { listeners.notify = cb; },
     onCliBusyState: (cb) => { listeners.busy = cb; },
+    onSessionSignals: (cb) => { listeners.signals = cb; },
     onReleaseSession: (cb) => { listeners.release = cb; },
     onSessionOwnerChanged: (cb) => { listeners.owner = cb; },
   };
@@ -154,12 +156,13 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       ResizeObserver: class { constructor(cb) { listeners.resized = cb; } observe() {} },
       terminalArea: {},
       openSessions: new Map([[onScreen, terminal]]),
-      sessionMap, listReleasedSession() {},
+      sessionMap, SessionChains: require('../test-support/no-session-chains'), listReleasedSession() {},
       activeSessionId: onScreen,
       // Named by the release and re-key code only.
       gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,
       projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
+      stateForId: (id) => ({ agents: agents[id] || 0 }),
       releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
       gridViewActive: true,
       terminalHeaderPtyTitle: header,
@@ -175,6 +178,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     // As main sends it: the message with what the harness makes of it.
     notify: (id, message, about) => { listeners.notify(id, message, claude.classifyNotification(message, about)); if (!hold) passHold(); },
     passHold,
+    agents: (id, n) => { agents[id] = n; listeners.signals(id); },
     release: (id) => listeners.release(id),
     owner: (sessionId, windowId) => listeners.owner({ sessionId, windowId }),
     cover: () => { page.covered = true; listeners.resized(); },
@@ -535,6 +539,35 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(renamed.said, [['announceFinished', 'back-2', 'Review Pass']], 'follows a new id');
   });
 
+  await t.test('"finished" waits for the agents that go on after the turn, and is said once', () => {
+    const finish = (page) => { page.busy('back', true); page.agents('back', 2); page.busy('back', false); page.passHold(); };
+    const page = bootPage({ hold: true });
+    finish(page);
+    page.agents('back', 1);
+    page.passHold();
+    assert.deepEqual(page.said, []);
+    page.agents('back', 0);
+    assert.deepEqual(page.said, [], 'their end mostly begins the next turn');
+    page.passHold();
+    page.agents('back', 0);
+    page.passHold();
+    assert.deepEqual(page.said, [['announceFinished', 'back', 'Review Pass']]);
+
+    const goesOn = bootPage({ hold: true });
+    finish(goesOn);
+    goesOn.agents('back', 0);
+    goesOn.busy('back', true);
+    goesOn.passHold();
+    assert.deepEqual(goesOn.said, []);
+
+    const opened = bootPage({ hold: true });
+    finish(opened);
+    opened.ctx.clearNotifications('back');
+    opened.agents('back', 0);
+    opened.passHold();
+    assert.deepEqual(opened.said, []);
+  });
+
   await t.test('the real speech module: a muted session stays muted under its new id, its reply stays its own, and the new transcript is read from its own start', async () => {
     const page = bootPage({ speech: 'real' });
     await settle();
@@ -717,7 +750,7 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.equal(page.spoken.length, 3);
     page.notify('front', ASKS, JUST_IDLE);
     await settle();
-    assert.equal(page.spoken.at(-1), 'Phase 7 needs your input.');
+    assert.equal(page.spoken.at(-1), 'Phase 7 needs you.');
   });
 
   await t.test('the real speech module: the short permission sentence, old and new form, and a question', async () => {
@@ -729,7 +762,7 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     await settle();
     page.notify('back', 'Claude Code · Review Pass: Is the approval for the plan still open', JUST_IDLE);
     await settle();
-    assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs your input.']);
+    assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs you.']);
   });
 });
 
@@ -882,7 +915,7 @@ test('app activity: what is told outside the app comes with the same events as t
     const page = bootPage({ hold: true, ...options });
     page.told = [];
     page.window.sessionAlerts = Object.fromEntries(['question', 'finished', 'seen', 'rekey']
-      .map((what) => [what, (...args) => { if (what !== 'seen') page.told.push([what, ...args]); }]));
+      .map((what) => [what, (...args) => { if (what !== 'seen') page.told.push([what, ...args.slice(0, 2)]); if (what === 'question') page.byVoice = args[2].byVoice; }]));
     return page;
   };
   for (const speech of ['recorder', 'none']) {
@@ -897,6 +930,7 @@ test('app activity: what is told outside the app comes with the same events as t
     page.notify('back', 'Claude needs your permission to use Bash');
     page.passHold();
     assert.deepEqual(page.told.slice(1), [['question', 'back', 'Claude needs your permission to use Bash']], 'it was not finished, it asks');
+    if (speech === 'none') assert.equal(page.byVoice, false, 'so there is a sound');
   }
 
   // On screen: nothing while the user looks. While he is away the voice reads the reply, and the notification comes all the same.

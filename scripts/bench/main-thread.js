@@ -167,7 +167,7 @@ async function measureMain({ run, options, data, start, phase }) {
   });
   await page.click('.stats-subtab[data-subtab="activity"]');
   await tab('memory');
-  await part('the page Agent Files', 3, async () => { await tab('sessions'); await tab('memory'); });
+  await part('the page Agent files', 3, async () => { await tab('sessions'); await tab('memory'); });
   await part('the page Projects', 3, async () => { await tab('projects'); await tab('sessions'); });
   await part('the Git tab of a project', 3, async () => {
     await tab('projects');

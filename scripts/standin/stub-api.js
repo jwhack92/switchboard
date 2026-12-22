@@ -52,6 +52,19 @@
     };
   }
 
+  // The groups of folders are kept by main's own code (make-standin.js puts it into the page).
+  const tell = (channel, ...args) => (listeners[{ 'project-order': 'onProjectOrder', 'folder-groups': 'onFolderGroups' }[channel]] || []).forEach((callback) => callback(structuredClone(args[0])));
+  const groupStore = (() => {
+    if (!window.STANDIN_MAIN) return null;
+    const { createProjectOrder, createFolderGroups } = window.STANDIN_MAIN();
+    const kept = { folderGroups: { v: 1, groups: data.groups || [] } };
+    const parts = {
+      getSetting: (key) => (key === 'folderGroups' ? kept.folderGroups : { v: 1, order: data.order }), broadcast: tell,
+      setSetting: (key, value) => { if (key === 'folderGroups') kept.folderGroups = value; else data.order = value.order; },
+    };
+    return createFolderGroups({ ...parts, projectOrder: createProjectOrder(parts) });
+  })();
+
   const projectList = (showArchived) => data.projects.map(p => ({
     ...p, sessions: p.sessions.filter(s => showArchived || !s.archived),
   }));
@@ -59,7 +72,7 @@
   const answers = {
     getSetting: (key) => (key === 'global' ? {} : null),
     getProjectLists: () => ({
-      projects: projectList(false), allProjects: projectList(true), tree: { projects: [] }, treeAll: { projects: [] },
+      projects: projectList(false), allProjects: projectList(true), tree: data.tree || { projects: [] }, treeAll: data.tree || { projects: [] },
     }),
     getEffectiveSettings: () => ({}),
     sessionBranch: (id) => (data.places || {})[id] || null,
@@ -84,6 +97,8 @@
       (listeners.onProjectOrder || []).forEach((callback) => callback([...rest]));
       return rest;
     },
+    getFolderGroups: () => groupStore?.get() || [],
+    changeFolderGroups: (action) => groupStore?.change(action) || null,
     getScratchPath: () => 'C:/work/claude-tmp',
     ensureScratchFolder: () => ({ ok: true, path: 'C:/work/claude-tmp' }),
     getWindowInfo: () => ({
@@ -99,6 +114,8 @@
     listTasksForProjects: (paths) => Object.fromEntries(paths.map(p => (
       [p, (data.tasks && data.tasks[p]) || { tasks: [], error: null, hasTaskFile: false }]))),
     getMainFaults: () => [],
+    messageAllList: () => data.messageAll || [],
+    returnedSessions: () => [],
     getPlans: () => [],
     getHarnesses: () => [],
     getShellProfiles: () => [],

@@ -56,10 +56,12 @@ const fenceLanguage = code => /(?:^|\s)language-([\w#+.-]+)/.exec(code.className
 
 /** Color one `pre > code` of rendered Markdown. False when it stays plain. */
 async function colorCodeBlock(code) {
+  const language = fenceLanguage(code);
+  if (!language || code.dataset.colored) return false;
+  await needEditor();
   // Missing with an old bundle.
   const highlight = window.highlightCodeBlock;
-  const language = fenceLanguage(code);
-  if (!highlight || !language || code.dataset.colored) return false;
+  if (!highlight) return false;
   const text = code.textContent;
   let pieces;
   try { pieces = await highlight(text, language); } catch { return false; }
@@ -179,7 +181,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     previewEl.style.display = 'none';
     editorEl.style.display = '';
     toggleBtn.classList.remove('active');
-    toggleBtn.title = 'Toggle markdown preview';
+    toggleBtn.title = 'Preview';
     if (storageKey) localStorage.setItem(storageKey, 'false');
     return false;
   }
@@ -202,6 +204,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.folder       - Make a button for the file's folder
  * @param {boolean} opts.find         - Show a find button
  * @param {boolean} opts.refresh      - Show a refresh button
+ * @param {boolean} opts.open         - Show "Open…", the ways out of the app
  * @param {boolean} opts.more         - Show a "..." button for a menu
  *
  * @returns {Object} toolbar API:
@@ -221,6 +224,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .folderBtn    - Folder button (or null)
  *   .findBtn      - Find button (or null)
  *   .refreshBtn   - Refresh button (or null)
+ *   .openBtn      - "Open…" button (or null)
  *   .moreBtn      - Menu button (or null)
  *   .setNav({ back, forward, folder })
  *   .setTitle(text)
@@ -297,7 +301,7 @@ function createViewerToolbar(opts = {}) {
     previewBtn = document.createElement('button');
     previewBtn.className = 'fp-toolbar-btn fp-icon-btn';
     previewBtn.innerHTML = window.ICONS.preview(14);
-    previewBtn.title = 'Toggle markdown preview';
+    previewBtn.title = 'Preview';
     viewEl.appendChild(previewBtn);
   }
 
@@ -306,7 +310,7 @@ function createViewerToolbar(opts = {}) {
     copyContentBtn = document.createElement('button');
     copyContentBtn.className = 'fp-toolbar-btn fp-icon-btn';
     copyContentBtn.innerHTML = window.ICONS.copy(14);
-    copyContentBtn.title = 'Copy raw content';
+    copyContentBtn.title = 'Copy the text';
     viewEl.appendChild(copyContentBtn);
   }
 
@@ -351,6 +355,16 @@ function createViewerToolbar(opts = {}) {
     endEl.appendChild(saveBtn);
   }
 
+  let openBtn = null;
+  if (opts.open) {
+    openBtn = document.createElement('button');
+    openBtn.className = 'fp-toolbar-btn viewer-open-btn';
+    openBtn.title = 'Open the file outside Switchboard';
+    openBtn.setAttribute('aria-haspopup', 'menu');
+    openBtn.textContent = 'Open\u2026';
+    endEl.appendChild(openBtn);
+  }
+
   let moreBtn = null;
   if (opts.more) {
     moreBtn = document.createElement('button');
@@ -391,6 +405,7 @@ function createViewerToolbar(opts = {}) {
     folderBtn,
     findBtn,
     refreshBtn,
+    openBtn,
     moreBtn,
 
     /** For an owner with a history: what can be done now. */
@@ -414,7 +429,7 @@ function createViewerToolbar(opts = {}) {
     setPreviewMode(active) {
       if (!previewBtn) return;
       previewBtn.classList.toggle('active', active);
-      previewBtn.title = active ? 'Back to editor' : 'Toggle markdown preview';
+      previewBtn.title = active ? 'Back to editor' : 'Preview';
     },
 
     setWrapMode(active) {
@@ -424,7 +439,7 @@ function createViewerToolbar(opts = {}) {
 
     flashSave() {
       if (!saveBtn) return;
-      flashButtonText(saveBtn, 'Saved!');
+      flashButtonText(saveBtn, 'Saved');
     },
 
     flashCopyPath() {
@@ -434,7 +449,7 @@ function createViewerToolbar(opts = {}) {
 
     flashCopyContent() {
       if (!copyContentBtn) return;
-      flashButtonText(copyContentBtn, 'Copied!');
+      flashButtonText(copyContentBtn, 'Copied');
     },
   };
 

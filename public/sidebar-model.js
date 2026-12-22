@@ -19,6 +19,16 @@
     return Math.floor(ms / (7 * DAY)) + 'w';
   }
 
+  const times = new WeakMap();
+  /** When it was last used, 0 for unknown. Kept, for a render asks this of every session, and there can be thousands. */
+  function usedMs(session) {
+    const known = times.get(session);
+    if (known && known.modified === session.modified) return known.ms;
+    const ms = new Date(session.modified).getTime() || 0;
+    times.set(session, { modified: session.modified, ms });
+    return ms;
+  }
+
   /**
    * The sessions as list items, in their order. Folding puts those of one plan
    * (slug) under one item at the place of the first of them. Only old sessions
@@ -63,14 +73,14 @@
 
   /**
    * Where each project or worktree goes, the order kept: open ones first, below
-   * them a header for each closed one still near at hand, or with a task that
-   * runs or failed: the header is what shows it. The rest are only in the Older
+   * them a header for each closed one still near at hand, with a star, or with a
+   * task that runs or failed: the header is what shows it. The rest are only in the Older
    * fold. lastUsedMs: of its newest session, 0 for none.
    */
   function classifyGroups(groups, nowMs) {
     const places = { open: [], recent: [], rest: [] };
-    for (const { path, hasAboveFold, hasTaskBadge, lastUsedMs } of groups) {
-      const place = hasAboveFold ? 'open' : hasTaskBadge || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
+    for (const { path, hasAboveFold, hasTaskBadge, starred, lastUsedMs } of groups) {
+      const place = hasAboveFold ? 'open' : hasTaskBadge || starred || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
       places[place].push(path);
     }
     return places;
@@ -81,11 +91,11 @@
    * newest session first. preview: the ones shown until all are asked for - the
    * recent ones, or in a folder with none of those simply its newest.
    * Folders with no session come last: they stand nowhere else, and are not counted.
+   * closed: only its line is drawn, so nothing is put in order.
    */
-  function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs }) {
-    const usedMs = (session) => new Date(session.modified).getTime() || 0;
+  function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs, closed = false }) {
     const oldest = nowMs - sessionMaxAgeDays * DAY;
-    const listed = folders.map((folder) => {
+    const listed = closed ? folders.map((folder) => ({ ...folder, total: folder.sessions.length })) : folders.map((folder) => {
       const { sessions } = folder;
       const newestFirst = [...sessions].sort((a, b) => usedMs(b) - usedMs(a));
       const newest = newestFirst.slice(0, visibleSessionCount);
@@ -95,7 +105,7 @@
     return {
       sessionCount: listed.reduce((sum, folder) => sum + folder.total, 0),
       folderCount: listed.filter((folder) => folder.total).length,
-      folders: listed.sort((a, b) => b.lastUsedMs - a.lastUsedMs),
+      folders: closed ? listed : listed.sort((a, b) => b.lastUsedMs - a.lastUsedMs),
     };
   }
 
@@ -162,12 +172,13 @@
     error: TRIANGLE,
     attention: DIAMOND,
     long: HOURGLASS,
+    limit: HOURGLASS,
     agents: svg('<circle cx="6" cy="3.4" r="2.4" fill="currentColor"/><path d="M1.5 11.5c0-6 9-6 9 0z" fill="currentColor"/>'),
     workflow: svg('<path d="M2.5 6h2.5l2.5-3.5h2M5 6l2.5 3.5h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>'),
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

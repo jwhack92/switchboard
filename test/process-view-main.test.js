@@ -274,7 +274,7 @@ test('a page that is no app window, or a mode that is none, is not a view', () =
 
 test('main.js: wired to the live sessions and the stop state, and shut down before the app quits', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  assert.match(main, /createProcessView\(\{ registry, sessions: activeSessions, stopState: ptyGuard\.stopState, log \}\)/);
+  assert.match(main, /createProcessView\(\{ registry, sessions: activeSessions, stopState: ptyGuard\.stopState, log, diskLow \}\)/);
   assert.match(main, /ipcMain\.handle\('process-view-watch', \(event, mode\) => processView\.watch\(event, mode\)\)/);
   assert.match(main, /app\.on\('before-quit', \(e\) => \{ if \(!e\.defaultPrevented\) processView\.shutdown\(\); \}\)/);
   const preload = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');

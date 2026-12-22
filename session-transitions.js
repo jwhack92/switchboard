@@ -12,8 +12,8 @@ const { headLines } = require('./session-head');
  * Call init(ctx) once with shared context.
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
-let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, rekeyAside, waitingRekeyed;
+let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
+let copyHandoffOff, copyStartOptions, rekeyAside, linkParts, waitingRekeyed;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -36,8 +36,12 @@ function init(ctx) {
   rekeyPlanLinks = ctx.rekeyPlanLinks || (() => {});
   rekeyScheduleSession = ctx.rekeyScheduleSession || (() => {});
   copyStar = ctx.copyStar || (() => {});
+  copyLabels = ctx.copyLabels || (() => {});
+  copyKeepCopy = ctx.copyKeepCopy || (() => {});
   copyHandoffOff = ctx.copyHandoffOff || (() => {});
+  copyStartOptions = ctx.copyStartOptions || (() => {}); // it is the same program, started with the same
   rekeyAside = ctx.rekeyAside || (() => {});
+  linkParts = ctx.linkParts || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
@@ -197,8 +201,8 @@ function rekey(session, oldId, newId, kind, signals) {
     ['rekeyPlanLinks', rekeyPlanLinks],
     ['rekeyScheduleSession', rekeyScheduleSession],
   ];
-  if (kind === 'clear') followUps.push(['copyStar', copyStar]);
-  followUps.push(['rekeyAside', rekeyAside], ['copyHandoffOff', copyHandoffOff]);
+  if (kind === 'clear') followUps.push(['copyStar', copyStar], ['copyKeepCopy', copyKeepCopy]);
+  followUps.push(['copyLabels', copyLabels], ['rekeyAside', rekeyAside], ['copyStartOptions', copyStartOptions], ['copyHandoffOff', copyHandoffOff], ['linkParts', (from, to) => linkParts(from, to, kind)]);
   for (const [name, followUp] of followUps) {
     try {
       followUp(oldId, newId);

@@ -16,7 +16,7 @@
 
   const NOTICE_KINDS = {
     internal: {
-      heading: 'Switchboard hit an internal error',
+      heading: 'Something in Switchboard went wrong',
       line: (firstLine) => firstLine,
       buttons: ['Show details', 'Open log folder', 'Dismiss'],
     },

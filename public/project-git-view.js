@@ -2,8 +2,8 @@
 // all commands run in main and the renderer only receives data. Read only, but
 // for "Add to .gitignore" on an untracked file, "Stage" (git-stage.js), "Commit"
 // (git-commit.js) and "Discard changes…" (git-discard.js).
-// The tab has two views: Changes, here, and History (git-graph-panel.js). The
-// diffs of Changes are git-changes-view.js.
+// The tab has three views: Changes, here, History (git-graph-panel.js) and
+// Worktrees (git-worktrees-view.js). The diffs of Changes are git-changes-view.js.
 
 const projectGitTabState = new Map();
 
@@ -20,22 +20,24 @@ function gitTabState(projectId) {
   return projectGitTabState.get(projectId);
 }
 
-// --- The two views of the Git tab ---
+// --- The views of the Git tab ---
+
+const GIT_VIEWS = { changes: 'Changes', history: 'History', worktrees: 'Worktrees' };
 
 function projectGitView(projectOrId) {
   const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
-  return projectId && gitTabState(projectId).workspaceView === 'history' ? 'history' : 'changes';
+  return projectId ? gitTabState(projectId).workspaceView : 'changes';
 }
 
 function setProjectGitView(projectOrId, view) {
   const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
-  if (!projectId || !['changes', 'history'].includes(view)) return;
+  if (!projectId || !Object.hasOwn(GIT_VIEWS, view)) return;
   gitTabState(projectId).workspaceView = view;
 }
 
 function gitWorkspaceNavHtml(view) {
   const button = (name, label) => `<button type="button" id="git-workspace-${name}-tab" class="git-workspace-nav-btn${view === name ? ' active' : ''}" data-git-view="${name}" role="tab" aria-selected="${view === name}" aria-controls="git-workspace-view">${label}</button>`;
-  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${button('changes', 'Changes')}${button('history', 'History')}</div></div>`;
+  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${Object.entries(GIT_VIEWS).map(([name, label]) => button(name, label)).join('')}</div></div>`;
 }
 
 function renderProjectGitWorkspace(project, body) {
@@ -52,14 +54,19 @@ function renderProjectGitWorkspace(project, body) {
   });
   const viewBody = body.querySelector('#git-workspace-view');
   if (view === 'history') renderProjectHistoryTab(project, viewBody);
+  else if (view === 'worktrees') renderGitFolderTab(project, viewBody, 'git-tab-body', GitWorktrees.render);
   else renderProjectGitTab(project, viewBody);
   back();
 }
 
-/** The history of one attached folder. Which one is shared with Changes. */
 function renderProjectHistoryTab(project, body) {
+  renderGitFolderTab(project, body, 'git-history-body', renderProjectGitHistory);
+}
+
+/** A view of one attached folder: render(project, body, path). Which folder is shared with Changes. */
+function renderGitFolderTab(project, body, className, render) {
   const state = gitTabState(project.id);
-  body.className = 'git-workspace-view git-history-body';
+  body.className = `git-workspace-view ${className}`;
   const folders = (project.folders || []).map(folder => folder.path);
   if (!folders.length) {
     paintNoGitFolder(project, body);
@@ -80,12 +87,12 @@ function renderProjectHistoryTab(project, body) {
       option.className = 'git-repo-option' + (path === chosen ? ' active' : '');
       option.textContent = gitRepoName({ path });
       option.title = path;
-      option.onclick = () => { state.selectedRepo = path; renderProjectHistoryTab(project, body); };
+      option.onclick = () => { state.selectedRepo = path; renderGitFolderTab(project, body, className, render); };
       picker.appendChild(option);
     }
     body.appendChild(picker);
   }
-  renderProjectGitHistory(project, body, chosen);
+  render(project, body, chosen);
 }
 
 function gitRepoName(repo) {
@@ -301,6 +308,7 @@ function paintNoGitFolder(project, body) {
 
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
+  if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',

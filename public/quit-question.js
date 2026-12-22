@@ -30,6 +30,8 @@
       for (const panel of ViewerPanel.all) {
         add(() => [...panel._drafts.keys(), ...panel._aside.keys(), ...(panel.isDirty() ? [panel.filePath] : [])].map(fileName));
       }
+      // Kept over a reload (unsaved-reload.js), and in no viewer until its file is opened.
+      add(() => [...ViewerPanel.reloaded.keys()].map(fileName));
     }
     if (typeof filePanelState !== 'undefined') {
       add(() => [...filePanelState.values()].map((state) => state.currentTab)

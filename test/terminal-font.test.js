@@ -111,7 +111,7 @@ test('main tells every window when the font was saved, and only then', async () 
     globals: {
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
-      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, appLook: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
+      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
     },
   });
   const merge = handlers.get('merge-setting');
@@ -146,8 +146,8 @@ test('both kinds of terminal take the font, and the page loads it first', () => 
     assert.match(options, /\.\.\.terminalFont\.options\(\)/, file);
   }
   const html = read('public/index.html');
-  const at = html.indexOf('<script src="terminal-font.js">');
-  assert.ok(at !== -1 && at < html.indexOf('<script src="terminal-manager.js">'));
+  const at = html.indexOf('<script defer src="terminal-font.js">');
+  assert.ok(at !== -1 && at < html.indexOf('<script defer src="terminal-manager.js">'));
 });
 
 /** Open the global settings, change some inputs, press Save. Returns what was merged. */
@@ -206,7 +206,7 @@ test('a change of the terminal theme reaches every window, and the task logs too
   let merge = null;
   load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), { file: 'main.js', globals: {
     ipcMain: { handle: (_name, cb) => { merge = cb; } },
-    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, appLook: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
+    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
   } });
   merge(null, 'global', { terminalTheme: 'nord' });
   assert.deepEqual(sent, [['settings-changed', { terminalTheme: 'nord' }]]);

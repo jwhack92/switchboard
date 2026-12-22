@@ -362,6 +362,6 @@ test('names of sessions and files are written as text only, and the files are lo
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   for (const file of ['public/changed-by.js', 'public/turn-files.js']) assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
   const html = read('public/index.html');
-  const order = ['project-git-view.js', 'changed-by.js', 'git-changes-view.js', 'git-graph-panel.js', 'session-files.js', 'turn-files.js', 'app.js'].map((name) => html.indexOf(`<script src="${name}">`));
+  const order = ['project-git-view.js', 'changed-by.js', 'git-changes-view.js', 'git-graph-panel.js', 'session-files.js', 'turn-files.js', 'app.js'].map((name) => html.indexOf(`<script defer src="${name}">`));
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
 });

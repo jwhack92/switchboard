@@ -14,12 +14,15 @@ const VIEWER_NOTICES = {
   readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
   failed: { text: 'Not saved: ', buttons: [] },
   saved: { text: 'Saved. ', buttons: [] },
+  diffChanged: { text: 'This file changed on disk after this diff was made. The left side shows it as it was.', buttons: ['compare', 'keepDiff'] },
 };
 
 const VIEWER_NOTICE_BUTTONS = {
   load: ['Load the file', 'Show the file as it is on disk instead of your text. Undo brings your text back.'],
   keep: ['Keep my text', 'Your next save replaces the file on disk.'],
   save: ['Save my text', 'Replace the file on disk with your text.'],
+  compare: ['Compare with the file now', 'The left side becomes the file as it is on disk. The text on the right stays.'],
+  keepDiff: ['Keep this diff', 'Save and Accept then replace the file on disk without asking.'],
 };
 
 /**

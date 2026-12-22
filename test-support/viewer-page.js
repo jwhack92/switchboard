@@ -1,6 +1,6 @@
 'use strict';
 // test-support/viewer-page.js: a small page on which the shipped viewer files
-// run: text-base.js, viewer-notice.js, viewer-toolbar.js, viewer-panel.js and,
+// run: editor-load.js, text-base.js, viewer-notice.js, viewer-toolbar.js, viewer-panel.js and,
 // for the tests that need it, file-panel.js or parts of projects-view.js.
 //
 // Real: those files, CodeMirror's state and its undo history. Fake: the DOM,
@@ -187,7 +187,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     },
     async settle() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); },
   };
-  page.run('icons.js', 'text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
+  page.run('editor-load.js', 'icons.js', 'text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
   return page;
 }
 

@@ -385,8 +385,8 @@ test('index.html loads continue-name.js before ctx-handoff.js', () => {
   // window.ContinueName up on each click, so the order is not strictly needed;
   // it is kept so the file is there by the time anything could ask.
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const names = html.indexOf('<script src="continue-name.js"></script>');
-  const handoff = html.indexOf('<script src="ctx-handoff.js"></script>');
+  const names = html.indexOf('<script defer src="continue-name.js"></script>');
+  const handoff = html.indexOf('<script defer src="ctx-handoff.js"></script>');
   assert.ok(names > 0, 'continue-name.js has a script tag');
   assert.ok(handoff > names, 'and it comes before ctx-handoff.js');
 });
@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], letGo: 0, letGoAtRefresh: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], letGo: 0, letGoAtRefresh: [], placed: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     resizeTerminal() {},
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
@@ -414,7 +414,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     console: { warn: (...a) => calls.warns.push(a), error() {}, log() {} },
     encodeProjectPath: (p) => 'enc:' + p,
     pendingSessions: new Map(),
-    RelaunchOptions: require('../public/relaunch-options'),
+    StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
     sessionMap: new Map(),
     cachedProjects: [],
     cachedAllProjects: [],
@@ -423,7 +423,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     createTerminalEntry: (session) => ({ session, terminal: { write() {} }, closed: false }),
     activeSessionId: null,
     showSession: (id) => { calls.shown.push(id); ctx.activeSessionId = id; },
-    placeOpened() {}, takeViewTurn: () => () => true,
+    placeOpened: (entry, show) => { calls.placed.push(show); }, takeViewTurn: () => () => true, gridViewActive: false,
     pollActiveSessions() {},
     askForTerminal: (...args) => api.openTerminal(...args),
     sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
@@ -478,6 +478,15 @@ test('a session the user starts is in the list at once, though the pointer is on
   assert.equal(app.calls.letGo, 1);
   const dialogs = fs.readFileSync(path.join(path.dirname(APP), 'dialogs.js'), 'utf8');
   assert.equal(dialogs.match(/letGo\(\);\s+refreshSidebar\(\);/g).length, 2, 'the schedule creator and a plain terminal too');
+});
+
+test('a session that starts behind what is on screen gets its card in the grid', async () => {
+  const app = bootLaunch();
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.deepEqual(app.calls.placed, []);
+  app.ctx.gridViewActive = true;
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.deepEqual(app.calls.placed, [false], 'and does not come to the front');
 });
 
 test('launchNewSession: the name is trimmed, and a scheduled launch can carry one without taking the view', async () => {
@@ -857,7 +866,7 @@ function bootRename(session) {
   const ctx = {
     document: { createElement: (tag) => fakeEl(tag, null) },
     window: { api: { renameSession: async (id, name) => { calls.renames.push([id, name]); return { name }; } } },
-    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
+    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {}, SessionChains: require('../test-support/no-session-chains'),
   };
   vm.createContext(ctx);
   vm.runInContext(RENAME, ctx, { filename: SIDEBAR });

@@ -95,15 +95,24 @@ function createSearchStore({
     /** ids: a Set of session ids, or null for the whole folder. Without a worker there is nothing to tell: it looks at every folder when it starts. */
     changed(folder, ids) { worker?.postMessage({ type: 'changed', folder, ids: ids && [...ids] }); },
     check() { worker?.postMessage({ type: 'check' }); },
-    /** { places, passages } as query() in search-index.js answers, or null: ask elsewhere. Never rejects. */
-    query(request) {
+    /**
+     * { places, passages } as search() in search-index.js answers, or null: ask elsewhere. Never rejects.
+     * signal: an AbortSignal, or none. When it aborts, the search ends and the answer is null.
+     */
+    query(request, signal) {
       start();
       if (!worker) return Promise.resolve(null);
       return new Promise((resolve) => {
         const id = nextId++;
+        const stop = () => {
+          if (!waiting.has(id)) return;
+          worker.postMessage({ type: 'cancel', id });
+          settle(id, null);
+        };
+        signal?.addEventListener('abort', stop, { once: true });
         waiting.set(id, { resolve, timer: setTimer(() => {
           log.warn('[search] no answer within ' + ANSWER_WITHIN_MS / 1000 + ' s');
-          settle(id, null);
+          stop();
         }, ANSWER_WITHIN_MS) });
         worker.postMessage({ type: 'query', id, request });
       });

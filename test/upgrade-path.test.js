@@ -9,6 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
+const { ROW_VERSION, ROW_TAG } = require('../session-row-version');
+const { hashHead } = require('../harnesses/claude');
 
 const APP_DIR = path.join(__dirname, '..');
 const OLD = path.join(APP_DIR, 'test-support', 'old-tables.json');
@@ -130,6 +132,7 @@ const SCAN = `
   cache.init({
     PROJECTS_DIR: path.join(DIR, 'projects'), activeSessions: new Map(), log: { info() {}, error() {} }, db,
     broadcast(channel, text, type) {
+      if (channel === 'projects-changed') cache.buildProjectLists(); // as a window does
       if (channel !== 'status-update' || type !== 'done') return;
       out(db.getAllCached().map((s) => [s.sessionId, s.projectPath, db.getMeta(s.sessionId).name]));
       db.closeDb();
@@ -159,6 +162,36 @@ test('forward again: a row of the old version that the scan does not come to ask
   await inFolder(dir, `const db = start(); out(db.getSetting('sessionScanWanted')); db.setSetting('sessionScanWanted', false); db.closeDb();`).then((wanted) => assert.equal(wanted, true));
   await inFolder(dir, 'start().closeDb();');
   assert.equal((await inFolder(dir, READ)).scanWanted, false);
+}));
+
+test('forward again: the rows of every older version ask for a scan, those of this one and of a newer one do not', withDir(async (dir) => {
+  await inFolder(dir, `${MAKE_OLD} const db = start(); db.setSetting('sessionScanWanted', false); db.closeDb();`);
+  const wantedAfter = (tag) => inFolder(dir, `
+    { const raw = open(); raw.prepare("UPDATE session_cache SET headHash = ? WHERE sessionId = 's1'").run('${tag}0123'); raw.close(); }
+    const db = start(); out(!!db.getSetting('sessionScanWanted')); db.setSetting('sessionScanWanted', false); db.closeDb();`);
+  for (let v = 1; v <= ROW_VERSION + 1; v++) assert.equal(await wantedAfter(`v${v}:`), v < ROW_VERSION, `v${v}`);
+}));
+
+test('the rows that are written now have the tag of this version', withDir(async (dir) => {
+  const file = path.join(dir, 'a.jsonl');
+  fs.writeFileSync(file, '{}\n');
+  const fd = fs.openSync(file, 'r');
+  try { assert.ok(hashHead(fd, fs.fstatSync(fd)).startsWith(ROW_TAG)); } finally { fs.closeSync(fd); }
+}));
+
+test('an old version that ran while search entries were missing: its rows hold no text for them, so the scan is made again', withDir(async (dir) => {
+  const row = (id, more) => ({ sessionId: id, folder: 'F', projectPath: '/p', cwd: '/p', summary: 'q', firstPrompt: 'q', created: 'c', messageCount: 1,
+    textContent: 'q', headHash: ROW_TAG + 'x', indexedBytes: 1, fileMtime: '2026-01-02T00:00:00.000Z', ...more });
+  const mine = [row('s1', { lastTimestamp: '2026-01-01T00:00:00.000Z', modified: '2026-01-01T00:00:00.000Z' }), row('s8', { modified: '2026-01-02T00:00:00.000Z' })];
+  await inFolder(dir, `const db = start(); db.upsertCachedSessions(${JSON.stringify(mine)}); db.setSetting('sessionScanWanted', 'search'); db.closeDb();`);
+  const wanted = "const db = start(); out(db.getSetting('sessionScanWanted')); db.closeDb();";
+  assert.equal(await inFolder(dir, wanted), 'search', 'rows of this version are right');
+  // The released version: a session that went on, and a new one.
+  await inFolder(dir, `{ const db = open(); db.prepare("UPDATE session_cache SET modified = '2026-01-03T00:00:00.000Z', fileMtime = '2026-01-03T00:00:01.000Z' WHERE sessionId = 's1'").run(); db.close(); }`);
+  assert.equal(await inFolder(dir, wanted), true, 'went on');
+  await inFolder(dir, `const db = start(); db.upsertCachedSessions(${JSON.stringify(mine)}); db.setSetting('sessionScanWanted', 'search'); db.closeDb();
+    { const db = open(); db.prepare("INSERT INTO session_cache (sessionId, folder, projectPath, summary, modified, fileMtime) VALUES ('s9', 'F', '/p', 'q', 'm', 'm')").run(); db.close(); }`);
+  assert.equal(await inFolder(dir, wanted), true, 'new');
 }));
 
 test('a table of a newer version: its rows are in the backup, and a recovery without the table says so', withDir(async (dir) => {

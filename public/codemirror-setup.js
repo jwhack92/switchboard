@@ -12,7 +12,6 @@ import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
-import { marked } from 'marked';
 import { rust } from '@codemirror/lang-rust';
 import { go } from '@codemirror/lang-go';
 import { java } from '@codemirror/lang-java';
@@ -28,7 +27,7 @@ import { editorColors } from './editor-colors-setup.js';
 import { editorKeys } from './editor-keys-setup.js';
 
 const appThemePatch = EditorView.theme({
-  '&': { height: '100%', fontSize: '12.5px' },
+  '&': { height: '100%', fontSize: 'calc(12.5px * var(--read-scale, 1))' }, // reading-size.js
   '.cm-content': { padding: '10px 8px' },
   '.cm-scroller': {
     scrollbarWidth: 'thin',
@@ -72,7 +71,7 @@ function createCMSearchBar(parent, view) {
   bar.className = 'terminal-search-bar';
   bar.style.display = 'none';
   bar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
@@ -547,6 +546,3 @@ window.cmOpenSearch = openCMSearch;
 window.cmGoToChange = (view, way) => (way > 0 ? goToNextChunk : goToPreviousChunk)(view);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
-
-marked.setOptions({ breaks: true, gfm: true });
-window.marked = marked;

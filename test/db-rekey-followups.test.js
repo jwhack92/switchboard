@@ -50,6 +50,15 @@ test('db re-key follow-ups: copyStar stars the new id when the old id is starred
   assert.deepEqual(out, { a: true, b: true, c: false, d: false, e: false, stars: [1, 1, 1, 1, 1, 1, null, null, 0, null], name: 'named' });
 });
 
+test('db re-key follow-ups: copyLabels gives the new id the labels of the old one, unless it has its own', async () => {
+  const out = await inDb(`
+    db.setLabels('old', ['a', 'b']); db.setLabels('own', ['c']); db.setLabels('none', []);
+    const did = [db.copyLabels('old', 'new'), db.copyLabels('old', 'own'), db.copyLabels('none', 'other'), db.copyLabels('nobody', 'other')];
+    return { did, labels: ['old', 'new', 'own', 'none', 'other'].map((id) => db.getMeta(id)?.labels ?? null) };
+  `);
+  assert.deepEqual(out, { did: [true, false, false, false], labels: ['["a","b"]', '["a","b"]', '["c"]', null, null] });
+});
+
 test('db re-key follow-ups: copySessionAssignment gives the new id the project and track of the old id, which keeps its own', async () => {
   const out = await inDb(`
     db.setSessionAssignment('old-1', 'proj-1', 'track-1');
@@ -82,4 +91,36 @@ test("db re-key follow-ups: rekeyScheduleSession moves the schedule's last sessi
     return { last: db.getSchedule('sched-1').lastSessionId, old: link('old-1'), now: link('new-1') };
   `);
   assert.deepEqual(out, { last: 'new-1', old: [null, null], now: ['sched-1', '2026-01-02T00:00:00.000Z'] });
+});
+
+test('session links: a row for each session, written again when more is known; a database without the table, and one an older build left, both work', async () => {
+  const out = await inDb(`
+    db.putSessionLink('b', 'a', 'clear');
+    db.putSessionLink('c', null, 'none');
+    db.putSessionLink('c', 'b', 'handoff');
+    const before = db.listSessionLinks();
+    db.closeDb();
+    const Database = require('better-sqlite3');
+    const raw = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
+    raw.exec('DROP TABLE session_links; CREATE TABLE session_links (sessionId TEXT PRIMARY KEY)');
+    raw.close();
+    delete require.cache[require.resolve(${JSON.stringify(path.join(APP_DIR, 'db.js'))})];
+    const again = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
+    again.putSessionLink('b', 'a', 'clear');
+    const after = again.listSessionLinks();
+    again.closeDb();
+    return { before, after };
+  `);
+  const first = { sessionId: 'b', continues: 'a', kind: 'clear' };
+  assert.deepEqual(out, { before: [first, { sessionId: 'c', continues: 'b', kind: 'handoff' }], after: [first] });
+});
+
+test('db re-key follow-ups: what was chosen at the start goes along, over a row that is there and into one that is not', async () => {
+  const out = await inDb(`
+    db.setStartOptions('old-1', '{"model":"opus"}'); db.setName('new-1', 'named');
+    db.copyStartOptions('old-1', 'new-1'); db.copyStartOptions('old-1', 'new-2');
+    db.setName('old-3', 'named'); db.copyStartOptions('old-3', 'new-3'); db.copyStartOptions('old-4', 'new-4');
+    return ['new-1', 'new-2', 'new-3', 'new-4'].map((id) => { const m = db.getMeta(id); return m && [m.name, m.startOptions]; });
+  `);
+  assert.deepEqual(out, [['named', '{"model":"opus"}'], [null, '{"model":"opus"}'], null, null]);
 });

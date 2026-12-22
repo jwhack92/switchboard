@@ -32,7 +32,8 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     static now() { return NOW; }
   }
   const globals = {
-    window: { api },
+    // When it draws is sidebar-motion.js's: sidebar-draws.test.js.
+    window: { api, SidebarMotion: { drawSoon: (how) => { page.redraws.push({ ...how }); } } },
     SessionState: S,
     Date: FakeDate,
     isSessionRunning: (id) => running.includes(id),
@@ -50,7 +51,7 @@ test('refreshSessionSignals replaces the map with main\'s snapshot and redraws o
   const { ctx, api, page, signals } = boot();
   api.snapshot = { a: sig({ live: true, needsYou: true }) };
   await ctx.refreshSessionSignals();
-  assert.deepEqual(page.redraws, [{ reason: 'sessions' }]);
+  assert.deepEqual(page.redraws, [{ atOnce: true }]);
   await ctx.refreshSessionSignals();
   assert.equal(page.redraws.length, 1);
   api.snapshot = { b: sig({ live: true }) };
@@ -112,6 +113,17 @@ test('a workflow that moves on, or an error that changes its word, redraws thoug
   ctx.applySessionSignal('a', sig({ live: true, faultId: 'f1' }));
   ctx.applySessionSignal('a', sig({ live: true, stop: 'failed' }));
   assert.equal(page.redraws.length, 4);
+});
+
+test('an alarm that comes, changes or goes is drawn at once; work that goes on can wait for what follows', () => {
+  const { ctx, page } = boot();
+  const atOnce = (id, fields) => { ctx.applySessionSignal(id, sig({ live: true, ...fields })); return page.redraws.at(-1).atOnce; };
+  assert.equal(atOnce('a', { busy: true }), false);
+  assert.equal(atOnce('b', { needsYou: true }), true);
+  assert.equal(atOnce('a', {}), false, 'another one still asks');
+  assert.equal(atOnce('a', { faultId: 'f1' }), true);
+  assert.equal(atOnce('b', { busy: true }), true, 'answered');
+  assert.equal(page.redraws.length, 5);
 });
 
 test('nothing is redrawn before the first project list is in', () => {
@@ -250,7 +262,7 @@ test('the project order of main redraws the list when it changed, and an answer 
 
 test('index.html loads schedule-run-text.js, snooze.js, session-state.js and then signals-client.js, directly after utils.js: a signal can come between two of them', () => {
   assert.match(read('public', 'index.html'),
-    /<script src="utils\.js"><\/script>\r?\n\s*<script src="schedule-run-text\.js"><\/script>\r?\n\s*<script src="snooze\.js"><\/script>\r?\n\s*<script src="session-state\.js"><\/script>\r?\n\s*<script src="signals-client\.js"><\/script>/);
+    /<script defer src="utils\.js"><\/script>\r?\n\s*<script defer src="schedule-run-text\.js"><\/script>\r?\n\s*<script defer src="snooze\.js"><\/script>\r?\n\s*<script defer src="session-state\.js"><\/script>\r?\n\s*<script defer src="signals-client\.js"><\/script>/);
 });
 
 test('a grid card\'s dot reads the one answer when stateForId is there, and the 3 s check paints it with the same code', () => {
@@ -345,6 +357,13 @@ test('a reader that throws, a screen that cannot be read and a closed terminal r
   assert.deepEqual(h.reports, []);
 });
 
+test("a running turn's screen is not reported", async () => {
+  const h = bootScreens({ b: 'working' });
+  h.api.snapshot = { b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual([h.reads, h.reports], [['b'], []]);
+});
+
 test('a terminal that is behind its output catches up before its screen is read; one that cannot is read at the next check', async () => {
   const screens = { a: 'empty', b: 'empty', c: 'empty' };
   const h = bootScreens(screens);
@@ -398,4 +417,34 @@ test('the number of agents redraws the list; what else runs tells only the card'
   ctx.applySessionSignal('a', work(2, 'y'));
   assert.equal(page.redraws.length, 2);
   assert.deepEqual(told, ['a', 'a', 'a']);
+});
+
+test('a question that waits in an unknown form is told to main once, when it has looked so for 5 s', async () => {
+  const h = bootScreens({ a: 'unknown' });
+  const told = [];
+  let part = 'hints';
+  let now = NOW;
+  h.ctx.Date.now = () => now;
+  h.api.reportUnknownQuestion = (...args) => { told.push(args); };
+  h.ctx.window.QuestionScreen = { unknownPart: () => part };
+  const check = (ms, needsYou = true) => {
+    now += ms;
+    h.api.snapshot = { a: sig({ live: true, needsYou }) }; // as main sends it: without the time
+    return h.ctx.refreshSessionSignals();
+  };
+  await check(0);
+  await check(3000);
+  assert.deepEqual(told, [], 'it may be half drawn');
+  await check(3000);
+  await check(3000);
+  assert.deepEqual(told, [['a', 'hints']]);
+  part = 'top'; // another question
+  await check(3000);
+  part = null;
+  await check(60_000);
+  part = 'top';
+  await check(3000);
+  await check(60_000, false);
+  await check(3000);
+  assert.equal(told.length, 1, 'never the same for 5 s');
 });

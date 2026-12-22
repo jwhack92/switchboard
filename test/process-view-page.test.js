@@ -175,14 +175,14 @@ test('a row opens into its processes, stays open over refreshes, and offers no E
   assert.equal(box().hidden, true);
 });
 
-test('End asks through the stop path of the app, with the id of its own session', () => {
+test('Stop asks through the stop path of the app, with the id of its own session', () => {
   const t = setup();
   t.open();
   t.push(list([item('a', 30), item('b', 20)]));
   t.end(1).click();
   assert.deepEqual(t.calls.slice(1), [['stop', 'b']]);
   t.push(list([item('b', 90), item('a', 30, { stop: 'stopping' })]));
-  assert.equal(t.end(0).textContent, 'End');
+  assert.equal(t.end(0).textContent, 'Stop');
   t.end(0).click();
   assert.deepEqual(t.calls.slice(2), [['stop', 'b']], 'the row moved, its button moved with it');
   assert.equal(t.end(1).disabled, true);
@@ -201,7 +201,7 @@ test('no row moves under the pointer: the order waits, and an ended row stays un
   t.push(list([item('c', 99), item('b', 50)]));
   assert.deepEqual(t.names(), ['a', 'b', 'c']);
   assert.equal(t.end(0).disabled, true);
-  assert.equal(t.end(0).textContent, 'Ended');
+  assert.equal(t.end(0).textContent, 'Stopped');
   assert.equal(t.cells('process-view-memory')[2], '50 MB', 'the numbers do not wait');
   rows.fire('mouseleave');
   assert.deepEqual(t.names(), ['c', 'b']);
@@ -315,7 +315,7 @@ test('when there is no list the view says why and when it tries again; the sessi
   const t = setup();
   t.open();
   t.push(list([item('a', null)], { state: 'error', error: 'spawn ENOENT', retryMs: 4000 }));
-  assert.equal(t.cells('process-view-note')[0], 'Cannot read the process list: spawn ENOENT. Trying again in 4 s.');
+  assert.equal(t.cells('process-view-note')[0], 'The processes could not be read: spawn ENOENT. Trying again in 4 s.');
   assert.equal(t.names().length, 1);
   assert.equal(t.cells('process-view-memory')[1], '–');
 });
@@ -324,7 +324,7 @@ test('a main process that does not know the view: it says so', async () => {
   const t = setup({ answer: new Error('No handler registered') });
   t.open();
   await settled();
-  assert.match(t.cells('process-view-note')[0], /^Cannot read the process list/);
+  assert.match(t.cells('process-view-note')[0], /^The processes could not be read/);
 });
 
 test('index.html: the button in the status bar, the script after the dialogs and before app.js, its own stylesheet', () => {
@@ -332,9 +332,9 @@ test('index.html: the button in the status bar, the script after the dialogs and
   const bar = /<div id="status-bar">.*<\/div>/.exec(html)[0];
   assert.match(bar, /<button id="process-view-btn"[^>]*>Processes<\/button>/);
   const at = (s) => { assert.equal(html.split(s).length, 2, s); return html.indexOf(s); };
-  assert.ok(at('id="process-view-btn"') < at('<script src="process-view.js">'));
-  assert.ok(at('<script src="dialogs.js">') < at('<script src="process-view.js">'));
-  assert.ok(at('<script src="process-view.js">') < at('<script src="app.js">'));
+  assert.ok(at('id="process-view-btn"') < at('<script defer src="process-view.js">'));
+  assert.ok(at('<script defer src="dialogs.js">') < at('<script defer src="process-view.js">'));
+  assert.ok(at('<script defer src="process-view.js">') < at('<script defer src="app.js">'));
   at('<link rel="stylesheet" href="process-view.css">');
   // Under the question that End asks.
   const layer = Number(/\.process-view-overlay\s*\{[^}]*z-index:\s*(\d+)/.exec(read('public/process-view.css'))[1]);

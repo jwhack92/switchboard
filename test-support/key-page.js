@@ -89,6 +89,8 @@ function keyPage() {
     querySelector(list) { return this.querySelectorAll(list)[0] || null; }
     appendChild(child) { child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1); child.parentElement = this; this.children.push(child); return child; }
     append(...all) { for (const child of all) this.appendChild(child); }
+    prepend(child) { this.appendChild(child); this.children.unshift(this.children.pop()); }
+    after(...all) { const list = this.parentElement.children; for (const child of all) this.parentElement.appendChild(child); list.splice(list.length - all.length, all.length); list.splice(list.indexOf(this) + 1, 0, ...all); }
     replaceChildren(...all) { for (const child of [...this.children]) child.remove(); this.append(...all); }
     remove() {
       if (!this.parentElement) return;

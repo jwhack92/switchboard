@@ -5,7 +5,7 @@
 // gridViewActive, gridCards, gridViewerCount, placeholder, terminalHeader,
 // sessionMap, activePtyIds (app.js)
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
-// wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
+// wrapInGridCard, showGridView, handleWindowShortcut (grid-view.js), AppKeys (app-keys.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
 // Depends on: SessionPaste (session-paste.js), TerminalMenu (terminal-menu.js), focusSessionView (open-failure.js)
 
@@ -123,30 +123,26 @@ function setupTerminalKeyBindings(terminal, container, { onFind, onMenu, isPlain
       return false;
     }
 
-    // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
+    // Which keys these are: app-keys.js. Go to a session, the next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+T → new Scratch session
+    // New Scratch session
     if (window.ViewMenu?.handleScratchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+G, N, O → grid view, new window, tear off
+    // Grid view, new window, tear off and others
     if (handleWindowShortcut(e)) {
       e._handled = true;
       return false;
     }
 
-    // Ctrl+Left/Right is xterm's word jump. Only the grid keeps them, for
-    // moving between cards.
-    if (isWordJumpKey(e) && !gridViewActive) {
-      e._handled = true;
-      return true;
-    }
-
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
+    // Session navigation
     if (isSessionNavKey(e)) {
       if (e.type === 'keydown') { e._handled = true; handleSessionNavKey(e); }
       return false;
     }
+
+    // Any other key of the app: the listeners of the page act on it.
+    if (AppKeys.actionOf(e)) return false;
 
     const enterSequence = modifiedEnterSequence(e, { mac: isMac, plainTerminal: isPlainTerminal() });
     if (enterSequence) {
@@ -1019,7 +1015,7 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>

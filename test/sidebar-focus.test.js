@@ -50,3 +50,22 @@ test('every dialog of the page counts as open: New Session, Resume Session, a sc
   assert.equal(ctx.isDialogOpen(), false);
   for (there of ['modal-overlay', 'add-project-overlay', 'new-session-overlay', 'task-confirm-overlay']) assert.equal(ctx.isDialogOpen(), true, there);
 });
+
+test('a click where no row is leaves the keyboard where it is, and ends the typing of a name', () => {
+  let press;
+  const list = { addEventListener: (_type, fn) => { press = fn; } };
+  const el = (selector) => ({ closest: () => null, matches: (list) => list.split(', ').includes(selector) });
+  const document = { activeElement: null };
+  load(cut('public/sidebar-layout.js', 'const JUMP = ', "sidebarList.addEventListener('click'"), { file: 'public/sidebar-layout.js', globals: { sidebarList: list, document } });
+  const isKept = (target, focused) => {
+    let kept = false;
+    document.activeElement = { matches: (selector) => selector === `.${focused}` };
+    press({ target, preventDefault: () => { kept = true; } });
+    return kept;
+  };
+  assert.equal(isKept(el('#sidebar-content'), 'xterm-helper-textarea'), true);
+  assert.equal(isKept(el('.older-folders'), 'xterm-helper-textarea'), true, 'between two folders');
+  assert.equal(isKept(el('#sidebar-content'), 'cm-content'), true, 'and in the text of a file');
+  assert.equal(isKept(el('#sidebar-content'), 'session-rename-input'), false);
+  assert.equal(isKept(el('.session-item'), 'xterm-helper-textarea'), false, 'a row takes it itself');
+});

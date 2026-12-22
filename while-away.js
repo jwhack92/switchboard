@@ -28,12 +28,13 @@ const ENDED_MAX = 200;
 const IDS_MAX = 500;
 
 /**
- * createWhileAway({ activeSessions, registry, findSession, waitingIds, readAway })
+ * createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside, readAway })
  *   findSession(id)      { id, session } under the id it has now; session is null when it has ended
  *   waitingIds()         the sessions that wait for an answer (session-signals.js)
+ *   isAside(id)          the user set it aside (session-aside.js): it is no news then, unless it failed
  *   readAway(id, since)  what it said last and the files it changed: { text, files } (session-files.js)
  */
-function createWhileAway({ activeSessions, registry, findSession, waitingIds, readAway, now = Date.now }) {
+function createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside = () => false, readAway, now = Date.now }) {
   const records = new Map(); // the record of a session that ran -> the id it had last
   const ended = new Map();   // id -> { away, at, exit, projectPath, priorIds, since }
   const notes = new Map();   // window id -> the sessions its line in the status bar is about
@@ -64,8 +65,10 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, re
     records.set(session, id);
     const away = awayOf(session);
     const turn = turnOf(entry);
-    if (turn.running && away.startedAt === null) start(away, turn.sinceMs);
-    else if (!turn.running && away.startedAt !== null) {
+    // As its row has it: agents that go on after the turn are work, and it is done when they are.
+    const works = turn.running || entry.work?.agents > 0;
+    if (works && away.startedAt === null) start(away, turn.sinceMs);
+    else if (!works && away.startedAt !== null) {
       stop(away);
       away.doneAt = now();
     }
@@ -109,11 +112,12 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, re
     const waiting = new Set(waitingIds());
     const list = [];
     for (const [id, session] of activeSessions) {
-      if (session.exited || session.isPlainTerminal || !session.away) continue;
+      if (session.exited || session.isPlainTerminal || !session.away || isAside(id)) continue;
       const row = rowOf(id, session, session.away.waits || waiting.has(id));
       if (row) list.push(row);
     }
     for (const [id, one] of ended) {
+      if (!one.exit && isAside(id)) continue;
       list.push({
         sessionId: id, priorIds: one.priorIds, projectPath: one.projectPath, windowId: null, since: one.since,
         workedMs: one.away.workedMs, exit: one.exit, state: one.exit ? 'failed' : 'ended', at: one.at,

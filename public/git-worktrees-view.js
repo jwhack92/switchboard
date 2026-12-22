@@ -1,0 +1,355 @@
+// git-worktrees-view.js: the Worktrees view of a project's Git tab: what each
+// worktree of the repository holds, the ways into it, and the way out for those
+// that can go. What can go is decided in main (git-worktrees.js), once for the
+// list and once more right before.
+//
+//   GitWorktrees.render(project, body, folderPath)   an attached folder
+//   GitWorktrees.changed()                           read the list again, if it is on screen
+//
+// The list comes at once; what takes a look into each worktree comes after it, a
+// few at a time, and only while the view can be seen. Nothing polls: it is read
+// when it comes on screen, after a change made here, and with "Read again".
+//
+// Depends on globals: makeEl, formatDate (utils.js), confirmDialog, alertDialog,
+// resolveDefaultSessionOptions, launchTerminalSession (dialogs.js),
+// launchNewSession, pathBasename (app.js), launchInView (switcher-actions.js),
+// launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
+// createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
+// (git-graph-panel.js), gitEmptyState (project-git-view.js), FileBrowser
+// (file-browser.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
+
+(function (root) {
+  const LOOKS_AT_ONCE = 2;
+  const LOOKING = 'Looking…';
+  const FRESH_MS = 10_000; // the page is drawn anew at each change of a session
+
+  const el = makeEl;
+  const states = new Map(); // project and folder → what is known of its worktrees
+  let shown = null;         // the one on the page: { state, host, end }
+
+  function stateOf(project, folderPath) {
+    const key = `${project.id}\n${folderPath}`;
+    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], looking: 0, request: 0, at: 0, error: '' });
+    const state = states.get(key);
+    state.project = project;
+    return state;
+  }
+
+  const ask = async (state, action, ...args) => {
+    try { return await window.api.gitWorktrees(action, state.project.id, state.folderPath, ...args); } catch (err) { return { ok: false, error: err.message }; }
+  };
+  const isShown = (state) => shown?.state === state && shown.visible;
+
+  // --- Reading ---
+
+  async function load(state) {
+    const request = ++state.request;
+    state.at = Date.now();
+    const result = await ask(state, 'list');
+    if (request !== state.request) return;
+    state.error = result.ok ? '' : result.error;
+    if (result.ok) {
+      state.entries = result.entries;
+      const there = new Set(result.entries.map((entry) => entry.path));
+      for (const known of [state.facts, state.sizes]) for (const path of known.keys()) if (!there.has(path)) known.delete(path);
+      state.left = result.entries.filter((entry) => !entry.foreign && !entry.bare).map((entry) => entry.path);
+    }
+    paint(state);
+    lookOn(state);
+  }
+
+  /** The next ones, while somebody can see them. What is left waits until then. */
+  function lookOn(state) {
+    while (isShown(state) && state.looking < LOOKS_AT_ONCE && state.left.length) {
+      const path = state.left.shift();
+      const request = state.request;
+      state.looking += 1;
+      ask(state, 'details', path).then((facts) => {
+        state.looking -= 1;
+        if (request === state.request) {
+          state.facts.set(path, facts.ok ? facts : { error: facts.error, stays: [] });
+          paintRow(state, path);
+        }
+        lookOn(state);
+      });
+    }
+  }
+
+  function seen(state, visible) {
+    if (shown?.state !== state) return;
+    shown.visible = visible;
+    if (!visible) {
+      if ([...state.sizes.values()].includes(null) || [...state.busy.values()].includes(LOOKING)) ask(state, 'stop');
+      return;
+    }
+    if (Date.now() - state.at > FRESH_MS) load(state);
+    else lookOn(state);
+  }
+
+  // --- What can be done ---
+
+  const targetIn = (state, entry) => ({ ...launchTargetFor(state.project), projectPath: entry.path });
+
+  function startSession(state, entry) {
+    return launchInView(async () => {
+      const target = targetIn(state, entry);
+      const options = await resolveDefaultSessionOptions(target);
+      if (!entry.main) options.worktree = false; // it is in one already
+      await launchNewSession(target, options);
+    });
+  }
+  const startTerminal = (state, entry) => launchInView(() => launchTerminalSession(targetIn(state, entry)));
+  const showChanges = (state, entry) => openPanelOver({
+    sessionId: null, title: `Changes in ${pathBasename(entry.path)}`,
+    view: () => createGitGraphView({ projectId: state.project.id, folderPath: entry.path }, { openNewest: true }),
+  });
+  async function openFolder(entry) {
+    const { error } = await window.api.openPath(entry.path);
+    if (error) await alertDialog(error, { title: 'Open the folder' });
+  }
+
+  async function measure(state, entry) {
+    if (state.sizes.get(entry.path) === null) return;
+    state.sizes.set(entry.path, null); // on its way
+    paintRow(state, entry.path);
+    const result = await ask(state, 'size', entry.path);
+    if (result.ok) state.sizes.set(entry.path, `${result.partly ? 'more than ' : ''}${FileBrowser.formatBytes(result.bytes)}`);
+    else {
+      state.sizes.delete(entry.path);
+      if (result.error !== 'stopped') await alertDialog(result.error, { title: 'Size on disk' });
+    }
+    paintRow(state, entry.path);
+  }
+
+  function questionFor(check) {
+    const only = check.only ? `, with ${check.only} commit${check.only === 1 ? '' : 's'} that ${check.only === 1 ? 'is' : 'are'} nowhere else` : '';
+    return [
+      `This folder is deleted: ${check.path}`,
+      check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and a branch or a tag has all of its commits.',
+      WorktreeDialogs.lostText(check),
+      WorktreeDialogs.ignoredText(check),
+      check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',
+    ].filter(Boolean).join('\n\n');
+  }
+
+  async function removeOne(state, entry) {
+    if (state.busy.has(entry.path)) return;
+    const during = async (text, action, ...args) => {
+      state.busy.set(entry.path, text);
+      paintRow(state, entry.path);
+      const result = await ask(state, action, entry.path, ...args);
+      state.busy.delete(entry.path);
+      paintRow(state, entry.path);
+      return result;
+    };
+    const name = pathBasename(entry.path);
+    const check = await during(LOOKING, 'check');
+    if (check.error === 'stopped') return;
+    if (!check.ok || check.stays.length) {
+      await alertDialog(check.ok ? check.stays.join('\n\n') : check.error, { title: `“${name}” cannot be removed` });
+      if (check.ok) changed(state);
+      return;
+    }
+    const title = `Remove the worktree “${name}”?`;
+    if (!await confirmDialog(questionFor(check), { title, confirm: 'Remove', danger: true })) return;
+    const result = await during('Removing…', 'remove', { branch: check.branch, head: check.head, question: check.question });
+    if (!result.ok) await alertDialog(result.error, { title: `“${name}” was not removed` });
+    changed(state);
+  }
+
+  async function forget(state) {
+    const gone = state.entries.filter((entry) => entry.gone);
+    const isLoose = (entry) => !entry.branch && state.facts.get(entry.path)?.only !== 0;
+    // A click can be faster than the look at each of them.
+    for (const { path } of gone.filter((entry) => !state.facts.has(entry.path))) state.facts.set(path, await ask(state, 'details', path));
+    const goes = (entry) => {
+      const lost = state.facts.get(entry.path)?.lost;
+      if (isLoose(entry)) return ' (on no branch: its commits may be nowhere else)';
+      if (lost === undefined) return ' (Git could not say whether commits go with it)';
+      return lost ? ` (${count(lost, 'commit')} that no branch has ${lost === 1 ? 'goes' : 'go'} with it)` : '';
+    };
+    const lines = gone.map((entry) => entry.path + goes(entry));
+    const more = lines.length - 10;
+    const text = `Git still has ${gone.length === 1 ? 'this worktree' : 'these worktrees'} on its list, but the folder is gone:\n\n${lines.slice(0, 10).join('\n')}${more > 0 ? `\nand ${more} more` : ''}\n\nBranches stay. If a folder is on a drive that is not connected now, connect it first.`;
+    const title = gone.length === 1 ? 'Take it off the list?' : `Take ${gone.length} off the list?`;
+    if (!await confirmDialog(text, { title, confirm: 'Take off the list', danger: true })) return;
+    const result = await ask(state, 'prune', gone.map((entry) => entry.path));
+    if (!result.ok) await alertDialog(result.error, { title: 'Take off the list' });
+    changed(state);
+  }
+
+  async function cleanUp(state) {
+    if (await WorktreeDialogs.cleanUp({ ask: (...args) => ask(state, ...args), title: pathBasename(state.folderPath) })) changed(state);
+  }
+
+  async function create(state) {
+    const made = await WorktreeDialogs.create({ ask: (...args) => ask(state, ...args) });
+    if (!made) return;
+    if (made.start) await startSession(state, { path: made.path, main: false });
+    changed(state);
+  }
+
+  /** Read it again now, or when it is on screen the next time. */
+  function changed(state = shown?.state) {
+    if (!state) return;
+    state.at = 0;
+    if (isShown(state)) load(state);
+  }
+
+  // --- Painting ---
+
+  const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+  function button(label, name, onClick, icon) {
+    const btn = el('button', 'wt-btn');
+    if (icon) { btn.innerHTML = icon; btn.append(' '); }
+    btn.append(label);
+    btn.setAttribute('aria-label', name);
+    btn.onclick = onClick;
+    return btn;
+  }
+
+  /** One line of what is known: [text, class]. */
+  function factsOf(state, entry) {
+    const facts = state.facts.get(entry.path);
+    const { running, count: all, at } = entry.sessions || { running: 0, count: 0 };
+    const list = [];
+    if (running) list.push([`${count(running, 'session')} running`, 'running']);
+    if (all) list.push([`${running ? 'last used' : `${count(all, 'session')}, last used`} ${formatDate(new Date(at))}`, '']);
+    else if (entry.sessions && !running) list.push(['No sessions', '']);
+    if (entry.gone || entry.foreign || entry.bare || entry.absent) return list;
+    if (!facts) return [...list, ['Reading its files…', '']];
+    if (facts.error) return [...list, ['Git could not read it', 'waiting']];
+    const open = (facts.changed || 0) + (facts.untracked || 0);
+    list.push(open ? [`${count(open, 'file')}${facts.cut ? ' or more' : ''} not committed`, 'waiting'] : ['All files committed', '']);
+    if (facts.only) list.push([`${count(facts.only, 'commit')} only here`, 'waiting']);
+    else if (facts.only === 0) list.push(['No commits only here', '']);
+    return list;
+  }
+
+  function rowFor(state, entry) {
+    const name = pathBasename(entry.path);
+    const row = el('li', 'wt-row');
+    row.dataset.path = entry.path;
+    const facts = state.facts.get(entry.path);
+    const top = el('div', 'wt-top');
+    top.append(el('span', 'wt-name', name));
+    const branch = el('span', 'wt-branch mono');
+    branch.innerHTML = PICONS.branch(12);
+    branch.append(el('span', '', entry.bare ? 'Bare repository' : entry.branch || `No branch, at ${entry.head.slice(0, 8)}`));
+    top.append(branch);
+    for (const [is, label] of [[entry.main, 'Main folder'], [entry.locked !== null, 'Locked'], [entry.gone || entry.absent, 'Folder gone'], [entry.foreign, 'On another network folder']]) if (is) top.append(el('span', 'wt-mark', label));
+    row.append(top, el('div', 'wt-path mono', entry.path));
+
+    if (entry.commit) {
+      const commit = el('div', 'wt-commit');
+      commit.append(el('span', 'wt-subject', entry.commit.subject), el('span', 'wt-quiet', formatDate(new Date(entry.commit.at))));
+      commit.title = `${entry.commit.subject}\n${new Date(entry.commit.at).toLocaleString()}`;
+      row.append(commit);
+    }
+    const line = el('div', 'wt-facts');
+    for (const [text, kind] of factsOf(state, entry)) line.append(el('span', kind ? `wt-fact ${kind}` : 'wt-fact', text));
+    const size = state.sizes.get(entry.path);
+    if (typeof size === 'string') line.append(el('span', 'wt-fact', `${size} on disk`));
+    row.append(line);
+    if (entry.gone) return row;
+
+    const actions = el('div', 'wt-actions');
+    const there = !entry.foreign && !entry.absent;
+    if (there && !entry.bare) {
+      actions.append(
+        button('Session', `Start a session in ${name}`, () => startSession(state, entry), PICONS.plus(11)),
+        button('Terminal', `Open a terminal in ${name}`, () => startTerminal(state, entry), PICONS.terminal(12)),
+        button('Changes', `Changes in ${name}`, () => showChanges(state, entry)),
+      );
+    }
+    if (there) {
+      actions.append(button('Open folder', `Open the folder of ${name}`, () => openFolder(entry), PICONS.folder(12)));
+      if (typeof size !== 'string') {
+        const ask = button(size === null ? 'Measuring…' : 'Size', `Size of ${name} on disk`, () => measure(state, entry));
+        ask.setAttribute('aria-disabled', String(size === null));
+        actions.append(ask);
+      }
+    }
+    const stays = facts?.stays?.length ? facts.stays : entry.stays;
+    const busy = state.busy.get(entry.path);
+    const remove = button(busy || 'Remove…', busy ? `${busy} ${name}` : `Remove ${name}`, () => removeOne(state, entry));
+    remove.classList.add('wt-remove');
+    remove.setAttribute('aria-disabled', String(!!busy || stays.length > 0));
+    actions.append(remove);
+    row.append(actions);
+    if (stays.length) {
+      const why = el('div', 'wt-stays', entry.main ? stays[0] : `Cannot be removed. ${stays.join(' ')}`);
+      why.id = `wt-stays-${state.entries.indexOf(entry)}`;
+      if (entry.main) why.classList.add('wt-spoken');
+      remove.setAttribute('aria-describedby', why.id);
+      remove.title = stays.join('\n');
+      row.append(why);
+    }
+    return row;
+  }
+
+  function paintRow(state, path) {
+    if (shown?.state !== state || !shown.host.isConnected) return;
+    const row = [...shown.host.querySelectorAll('.wt-row')].find((one) => one.dataset.path === path);
+    const entry = state.entries?.find((one) => one.path === path);
+    if (!row || !entry) return;
+    const back = rememberFocus(row);
+    const next = rowFor(state, entry);
+    row.replaceChildren(...next.childNodes);
+    back();
+  }
+
+  function paint(state) {
+    if (shown?.state !== state || !shown.host.isConnected) return;
+    const { host } = shown;
+    if (state.error) {
+      const notRepo = /not a git repository/i.test(state.error);
+      host.replaceChildren(gitEmptyState(notRepo ? 'This folder is not a Git repository' : 'The worktrees could not be read', notRepo ? state.folderPath : state.error, ['Try again', () => load(state)]));
+      return;
+    }
+    if (!state.entries) {
+      const wait = el('div', 'git-loading');
+      wait.append(el('span', 'git-loading-dot'), 'Reading worktrees…');
+      host.replaceChildren(wait);
+      return;
+    }
+    const back = rememberFocus(host);
+    const linked = state.entries.filter((entry) => !entry.main);
+    const gone = linked.filter((entry) => entry.gone);
+    const section = el('section', 'git-section wt-section');
+    section.setAttribute('aria-label', 'Worktrees');
+    const heading = el('div', 'git-section-heading');
+    const tools = el('div', 'wt-tools');
+    tools.append(button('New worktree…', 'New worktree', () => create(state), PICONS.plus(11)));
+    if (linked.length > gone.length) tools.append(button('Clean up…', 'Clean up worktrees', () => cleanUp(state)));
+    tools.append(button('Read again', 'Read the worktrees again', () => load(state)));
+    heading.append(el('span', '', `Worktrees (${linked.length})`), tools);
+    section.append(heading);
+    if (gone.length) {
+      const note = el('div', 'wt-gone');
+      note.append(el('span', '', gone.length === 1 ? 'One worktree has no folder any more.' : `${gone.length} worktrees have no folder any more.`),
+        button('Take off the list…', 'Take worktrees without a folder off the list', () => forget(state)));
+      section.append(note);
+    }
+    const list = el('ul', 'wt-list');
+    list.append(...state.entries.map((entry) => rowFor(state, entry)));
+    section.append(list);
+    if (!linked.length) section.append(el('div', 'git-empty-row', 'Only the main folder. A worktree is a second folder of the same repository with a branch of its own, so two sessions do not change the same files.'));
+    host.replaceChildren(section);
+    back();
+  }
+
+  function render(project, body, folderPath) {
+    const state = stateOf(project, folderPath);
+    if (shown && shown.state !== state) seen(shown.state, false); // it is not told any more
+    shown?.end();
+    const host = el('div', 'git-tab-shell wt');
+    body.append(host);
+    shown = { state, host, visible: false, end: () => {} };
+    paint(state);
+    shown.end = watchOnScreen(host, (visible) => seen(state, visible));
+  }
+
+  root.GitWorktrees = { render, changed };
+})(typeof window !== 'undefined' ? window : globalThis);

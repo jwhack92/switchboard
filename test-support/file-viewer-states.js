@@ -276,8 +276,8 @@
       newContent: CODE.replace('const RATE = 0.0825;', 'const RATE = 0.085; // raised in March')
         .replace('withTax = true', 'withTax = false') });
     await settle();
-    const toggle = [...document.querySelectorAll('#file-panel-diff button')].find(one => /^(Inline|Side-by-Side)$/.test(one.textContent));
-    if (toggle.textContent === (inline ? 'Inline' : 'Side-by-Side')) toggle.click();
+    const toggle = [...document.querySelectorAll('#file-panel-diff button')].find(one => /^(Inline|Side by side)$/.test(one.textContent));
+    if (toggle.textContent === (inline ? 'Inline' : 'Side by side')) toggle.click();
     await settle();
   };
 

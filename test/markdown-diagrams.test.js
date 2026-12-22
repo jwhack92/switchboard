@@ -135,6 +135,13 @@ test('mermaidConfig: strict, dark, and every default key locked, with those that
   }
 });
 
+test('mermaidConfig in light: dark text where mermaid would write white on a pale section or bar, and no diagram may set it', () => {
+  const { theme, themeVariables, secure } = mermaidConfig(['theme'], true);
+  assert.equal(theme, 'default');
+  assert.deepEqual(themeVariables, { cScaleLabel0: '#000000', cScaleLabel3: '#000000', taskTextColor: '#000000' });
+  assert.ok(secure.includes('themeVariables'));
+});
+
 // --- The source ---
 
 test('checkDiagramSource: plain diagrams of each kind pass', () => {

@@ -19,7 +19,7 @@
 const os = require('os');
 const { createProcessSampler } = require('./process-sampler');
 const { measureSessions } = require('./process-table');
-const { totalMemory, createMemoryLow } = require('./session-memory');
+const { totalMemory, mostMemory, createMemoryLow } = require('./session-memory');
 
 /** From one answer to the next question. */
 const INTERVAL_MS = 3000;
@@ -37,11 +37,12 @@ const GOOD_AGAIN = 5;
  *   watch(event, mode)   what a page says about its view; returns what to show now
  *   watchTotal(event, mode)   the same for the number in the status bar: 'visible' or 'hidden'
  *   shutdown()           the app quits
+ *   diskLow(changed)     disk-space.js: a disk with little space left, or null
  */
 function createProcessView({
   registry, sessions, stopState, log, cores = os.cpus().length || 1,
   setTimer = setTimeout, clearTimer = clearTimeout, createSampler = createProcessSampler,
-  now = () => performance.now(), memoryLow = createMemoryLow(),
+  now = () => performance.now(), memoryLow = createMemoryLow(), diskLow = () => null,
 }) {
   const views = new Map();         // window id → 'visible' | 'hidden'
   const bars = new Set();          // the windows whose status bar can be seen
@@ -87,7 +88,15 @@ function createProcessView({
   /** sample: null when no session runs. */
   function showTotal(sample) {
     totalAt = now();
-    total = { ...totalMemory(sample ? payload('ok', sample).sessions : []), low: memoryLow() };
+    const measured = sample ? payload('ok', sample).sessions : [];
+    const low = memoryLow();
+    total = { ...totalMemory(measured), low: low && { ...low, most: mostMemory(measured, total?.low?.most) }, disk: diskLow(diskChanged) };
+    for (const id of bars) registry.sendTo(id, 'session-memory', total);
+  }
+
+  function diskChanged() {
+    if (!total || !bars.size) return; // with the next number, then
+    total = { ...total, disk: diskLow(() => {}) };
     for (const id of bars) registry.sendTo(id, 'session-memory', total);
   }
 

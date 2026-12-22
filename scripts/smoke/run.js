@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -15,6 +15,10 @@
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
+//
+//   npm run smoke -- --page-speed [--out <dir>]
+//
+// The page with 1,100 sessions: how long its parts take, also slowed four times (page-speed.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -38,13 +42,18 @@ const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
+const keepHistory = require('./keep-history');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
 const day = require('./day');
+const pageSpeed = require('./page-speed');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook } = require('./looks');
 const { checkSettings } = require('./settings');
+const { checkEditor } = require('./editor');
+const { checkOwnKeys } = require('./own-keys');
+const { checkAgentsPage } = require('./agents-page');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -65,7 +74,8 @@ function fill(run) {
   const fence = (source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`;
   fs.writeFileSync(path.join(run.harbor, 'diagrams.md'), ['# Diagrams\n',
     ...Object.entries({ ...KINDS, wide: WIDE, broken: 'flowchart TD\nA[' }).map(([name, source]) => `## ${name}\n\n${fence(source)}`)].join('\n'));
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
+  // core.longpaths for these calls only: git for Windows stops at 260 characters, and the app has to cope without it.
+  const git = (...args) => execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
     { cwd: run.harbor, env: run.env, stdio: 'pipe' });
   git('init', '-q');
   git('add', '.');
@@ -161,6 +171,8 @@ async function runChecks(run, out, results) {
     const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
     await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
+    // It has gone up from Older, and the list slides: a click now would meet what stood there before.
+    await second.waitFor('the row to stand still', `!document.getAnimations().some((a) => a.effect?.target?.contains(document.querySelector(${JSON.stringify(pin)})))`);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
   });
@@ -292,6 +304,11 @@ async function runChecks(run, out, results) {
     await backToSession();
   });
 
+  await check('the Agents page lists what the agents do, grows with one that runs, and gives the keyboard back', async () => {
+    await backToSession();
+    await checkAgentsPage({ page, run, cwd: run.harbor, session: short, picture });
+  });
+
   await check('the History (Git) panel opens and closes', async () => {
     await backToSession();
     await page.click('#terminal-history-btn', 'History');
@@ -312,6 +329,11 @@ async function runChecks(run, out, results) {
     await page.click('.process-view-close', 'Close');
     await page.waitFor('it to close', '!document.querySelector(".process-view")');
     await page.waitFor('the memory of both beside the button', `/^\\d.* (MB|GB)$/.test(document.getElementById('session-memory').textContent) && document.getElementById('session-memory').title.includes('all 2 running sessions')`, 35000);
+  });
+
+  await check('the editor is loaded by the first file, which says that it waits and keeps what is typed', async () => {
+    await backToSession();
+    await checkEditor({ page, folder: run.harbor, picture });
   });
 
   await check('the file panel opens and closes', async () => {
@@ -341,7 +363,7 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-diagrams', 'diagrams.md');
     await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
     const preview = '#file-panel-viewer .markdown-preview';
-    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Toggle markdown preview"]\').click()');
+    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Preview"]\').click()');
     const from = Date.now();
     await page.waitFor('the first drawing', `!!document.querySelector('${preview} .md-diagram-view')`);
     console.log(`     the first drawing after about ${Date.now() - from} ms, with the bundle`);
@@ -500,7 +522,7 @@ async function runChecks(run, out, results) {
     if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
     if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
     await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
-    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in its usual program')`);
     await page.escape();
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
     await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
@@ -554,6 +576,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('a setting is found with the keyboard, put back to its default, and found by the quick switcher', () => checkSettings({ page, project: run.harbor, picture }));
+
+  await check('a key set in the settings works at once in both windows and in a terminal, and Help shows it', () => checkOwnKeys({ pages: [page, second], session: short, picture }));
 
   await check('in a narrow window every setting and every button of a file is in reach', () => checkNarrow({
     page, session: short, file: path.join(run.harbor, 'README.md'), picture,
@@ -656,6 +680,7 @@ async function runChecks(run, out, results) {
         app.assertRunning();
         return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
       }, 20000);
+      await waitFor('the debugging port of the app', () => app.port); // can come after the line in the log
       if ((await app.targets()).length) throw new Error('it opened a window without its database');
     } catch (err) {
       await app.kill(); // before the database is free: it would start anew by itself
@@ -683,6 +708,7 @@ async function runChecks(run, out, results) {
 const SETS = {
   first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
   more,
+  keepHistory,
   firstStart,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
@@ -739,9 +765,12 @@ async function main() {
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
+  else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
+    await runSet(SETS.keepHistory, out, results);
     await runSet(SETS.firstStart, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }

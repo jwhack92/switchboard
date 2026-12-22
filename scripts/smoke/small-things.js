@@ -63,27 +63,46 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       await toggleFilter(page, 'Archived');
       await page.waitFor('it in the list without the archive', `!showArchived && (${shown(row(SESSIONS.read))}) && !sessionMap.get(${JSON.stringify(id)}).archived`);
       await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
+      // Its row goes to the older ones a moment later, and moves the folders the next check clicks on.
+      await page.waitFor('its row among the older ones', `(() => {
+        const row = document.querySelector(${JSON.stringify(row(SESSIONS.read))}), older = document.querySelector('.older-fold-head');
+        return !!row && !!older && !!(older.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+      })()`);
     }],
 
     ['the menu of a folder leads to its repository, without the token of the remote', async (picture) => {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
-      const header = await page.eval(`(() => {
-        const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
-        el.scrollIntoView({ block: 'center' });
-        const box = el.querySelector('.project-name').getBoundingClientRect();
+      const FOLDER = `[...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)})`;
+      const placeOf = () => page.eval(`(() => {
+        const box = ${FOLDER}.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
+      await page.eval(`${FOLDER}.scrollIntoView({ block: 'center' })`);
+      // The list still slides after the check before this one: a click where the header was
+      // opened the menu of another row, and the address was waited for in vain.
+      let header = null;
+      const since = Date.now();
+      for (let same = 0; same < 5;) {
+        if (Date.now() - since > 8000) throw new Error('the list of sessions does not come to rest');
+        const now = await placeOf();
+        same = header && now.x === header.x && now.y === header.y ? same + 1 : 0;
+        header = now;
+        await sleep(50);
+      }
+      if (!await page.eval(`${FOLDER}.contains(document.elementFromPoint(${header.x}, ${header.y}))`)) throw new Error('something covers the header of the folder');
       const press = async () => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
       await press();
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
       if (!(await page.eval(menuLabels)).includes('repository')) { // git took longer than the menu waits: it is there the next time
         await page.escape();
+        await press();
         await page.waitFor('the address', `repoLinks.get(${JSON.stringify(run.dashed)})`);
+        await page.escape();
         await press();
       }
-      await page.waitFor('its menu with the repository', `(${menuLabels} || '').endsWith('Archive all sessions…,Open the repository in the browser,Open the folder,Copy the path')`);
+      await page.waitFor('its menu with the repository', `(${menuLabels} || '').endsWith('Folder settings…,Open repository in the browser,Open folder,Copy path,Archive all sessions…')`);
       const url = await page.eval(`window.api.getRepoWebUrl(${JSON.stringify(run.dashed)})`);
       if (url !== 'https://github.com/example/harbor') throw new Error(`the address: ${url}`);
       await picture();

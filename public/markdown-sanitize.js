@@ -436,4 +436,6 @@
   const api = { renderMarkdownSafe, sanitizeMarkdownHtml, escapeHtmlMarkup, maskRawHtml, safeUrlValue, decodeEntitiesOnce, localImageUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) Object.assign(root, api);
+  // In a message a line break is one. A file is read without that (renderFilePreview, viewer-toolbar.js).
+  root?.marked?.setOptions?.({ breaks: true, gfm: true });
 })(typeof window !== 'undefined' ? window : globalThis);

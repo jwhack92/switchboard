@@ -112,7 +112,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const bar = gitEl('div', 'gd-bar');
   const count = gitEl('span', 'gd-count');
   const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
-  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
+  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Inline'], ['split', 'Side by side']], () => layout, setLayout);
   const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session'], ['folder', 'By folder']], () => groups, setGroups);
   const wrapSwitch = gitButton('gd-switch-btn', 'Wrap lines', 'Long lines go on below. Off: each stays on one line, and all move sideways');
   wrapSwitch.onclick = () => { setGitWraps(!gitWraps()); applyWrap(); };
@@ -422,19 +422,22 @@ function createGitChangesView(firstProject, firstRepo) {
       box.onchange = () => setReviewed(file, box.checked);
       reviewed.append(box, gitEl('span', '', 'Reviewed'));
       reviewed.title = 'Folds the file until it changes again (R)';
-      const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
+      const open = gitButton('gd-btn', 'Open here', 'Open the file in the app, at this change (O)');
       open.onclick = () => openFile(file);
+      const outside = gitButton('gd-btn', 'Open\u2026', 'Open the file outside Switchboard');
+      outside.setAttribute('aria-haspopup', 'menu');
+      outside.onclick = () => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, outside, lineInView(file));
       const by = gitEl('span', 'gd-head-by');
       const staging = stage.buttons(change);
       const more = gitButton('gd-btn gd-more', '⋯', 'More: Discard changes…');
       more.setAttribute('aria-label', `More for ${file.path}`);
       more.setAttribute('aria-haspopup', 'menu');
       more.onclick = () => showContextMenu(menuItems([file.change]), { anchor: more });
-      file.parts = { fold, code, path, since, lines, box, open, by, stage: staging };
-      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open, more);
+      file.parts = { fold, code, path, since, lines, box, open, outside, by, stage: staging };
+      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open, outside, more);
       paintBy(file);
     }
-    const { fold, code, path, since, lines, box, open } = file.parts;
+    const { fold, code, path, since, lines, box, open, outside } = file.parts;
     fold.title = name;
     fold.setAttribute('aria-expanded', String(!file.folded));
     code.className = `git-file-code ${change.status}`;
@@ -459,6 +462,8 @@ function createGitChangesView(firstProject, firstRepo) {
     file.parts.stage.paint(change);
     open.hidden = !canOpen(file);
     open.setAttribute('aria-label', `Open ${file.path}`);
+    outside.hidden = open.hidden;
+    outside.setAttribute('aria-label', `Open ${file.path} outside Switchboard`);
     file.el.classList.toggle('folded', file.folded);
   }
 
@@ -508,7 +513,7 @@ function createGitChangesView(firstProject, firstRepo) {
     if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
     if (file.plain) note('Shown without colors: this diff is too large for them.');
     const rows = rowsOf(file);
-    if (!rows.length && !parts.length) { say(file.diff ? 'The file is empty.' : 'No textual diff is available.'); return; }
+    if (!rows.length && !parts.length) { say(file.diff ? 'The file is empty.' : 'There is no text to compare.'); return; }
     const digits = Math.max(3, String(Math.max(0, ...model.hunks.map(hunk => Math.max(hunk.oldNext, hunk.newNext)))).length);
     file.body.style.setProperty('--gd-digits', digits);
     for (let from = 0; from < rows.length; from += GIT_BLOCK) {
@@ -551,7 +556,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function numberEl(line, value, open) {
     if (value === null || !open) return gitEl('span', 'gd-no', value === null ? '' : value);
     const button = gitButton('gd-no', value, `Open the file at line ${line.at}`);
-    button.tabIndex = -1; // "Open file" and O are the way for the keyboard
+    button.tabIndex = -1; // "Open here" and O are the way for the keyboard
     button.setAttribute('aria-label', `Open the file at line ${line.at}`);
     button._line = line;
     return button;
@@ -567,7 +572,7 @@ function createGitChangesView(firstProject, firstRepo) {
   }
 
   function wordsOf(line) {
-    if (!line.mate) return [];
+    if (!line.mate || !window.DiffColors) return [];
     if (line.words === undefined) {
       const [before, after] = line.kind === 'del' ? [line, line.mate] : [line.mate, line];
       const found = window.DiffColors.wordChanges(before.text, after.text);
@@ -613,6 +618,7 @@ function createGitChangesView(firstProject, firstRepo) {
   /** Colors the lines of a block, or leaves it for the next time when `ms` for each text is not enough. */
   function colorBlock(block, ms) {
     const { file } = block._at;
+    if (!window.DiffColors) { toColor.delete(block); return; } // the bundle could not be loaded
     if (file.language === undefined) {
       file.language = null;
       window.DiffColors.languageFor(file.path).then((language) => {
@@ -695,11 +701,13 @@ function createGitChangesView(firstProject, firstRepo) {
     loading += 1;
     file.stale = false;
     const { oldPath, code } = file.change;
+    const editor = needEditor();
     const pictures = readGitPictures(file.path, () => window.api.getProjectGitPictures(project.id, repo.path, file.path, code.includes('R') ? oldPath : null));
     return file.reading = window.api.getProjectGitDiff(project.id, repo.path, file.path)
-      .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'Could not load this diff.' }))
-      .catch(err => ({ error: err?.message || 'Could not load this diff.' }))
-      .then(async (answer) => ({ ...answer, seen: await pictures }))
+      .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'This diff could not be read. Read the changes again, or open the file.' }))
+      .catch(err => ({ error: err?.message || 'This diff could not be read. Read the changes again, or open the file.' }))
+      // The words and the colors of a diff need the bundle; without it the text is plain.
+      .then(async (answer) => { await editor; return { ...answer, seen: await pictures }; })
       .then(({ diff = '', error = '', seen }) => {
         loading -= 1;
         file.reading = null;
@@ -1095,6 +1103,21 @@ function createGitChangesView(firstProject, firstRepo) {
     if (!canOpen(file)) return;
     const change = file.changes?.[current?.file === file && current.index >= 0 ? current.index : 0];
     openGitFile(project, repo, file.path, line || change?.line || 1);
+  }
+
+  /** For an editor outside: the change gone to while it is on screen, else the first line of the file that can be seen. */
+  function lineInView(file) {
+    if (!file.rows?.length || file.folded || !file.blocks.length) return file.changes?.[0]?.line || null;
+    const top = topLine() + headPx(file);
+    const bottom = scroller.getBoundingClientRect().bottom;
+    const change = current?.file === file && file.changes[current.index];
+    if (change && rowBox(file, change.from) >= top && rowBox(file, change.from) < bottom) return change.line;
+    for (let i = Math.max(0, firstRowBelow(file, top)); i < file.rows.length; i += 1) {
+      const row = file.rows[i];
+      const at = (row.line || row.right || row.left)?.at;
+      if (at) return at;
+    }
+    return file.changes[0]?.line || null;
   }
 
   /** The file a key is meant for: that of the change gone to, else the one at the top. */

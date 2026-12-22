@@ -14,7 +14,7 @@ const { REMIND_MS } = require('../schedule-runs');
 const ID = '11111111-2222-3333-4444-555555555555';
 const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(ok()); };
 
-function boot({ launch = { schedule: { id: 'a' }, target: {} }, projectsDir = '/nowhere', folder = null, owner = null } = {}) {
+function boot({ launch = { schedule: { id: 'a' }, target: {} }, projectsDir = '/nowhere', folder = null, owner = null, mustAnswer = async () => {} } = {}) {
   const rows = new Map(), handlers = new Map(), sent = [], timers = [], errors = [], told = [];
   const sessions = new Map();
   const db = {
@@ -25,7 +25,7 @@ function boot({ launch = { schedule: { id: 'a' }, target: {} }, projectsDir = '/
   const runs = wireScheduleRuns({
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, db, sessions, projectsDir,
     registry: { broadcast: (...args) => sent.push(args), sendTo: (...args) => sent.push(args), ownerWindow: () => owner, allWindows: () => [{ id: 1 }, { id: 2 }] },
-    projects: { resolveScheduleLaunch: () => launch, schedulePausedReason: () => null }, idOf: (session) => session.id,
+    mustAnswer, projects: { scheduleFolder: () => '/p', resolveScheduleLaunch: () => launch, schedulePausedReason: () => null }, idOf: (session) => session.id,
     report: (text) => told.push(text), guarded: (fn) => async (_event, ...args) => fn(...args), log: { warn() {}, error: (...args) => errors.push(args) },
     setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
   });
@@ -41,6 +41,12 @@ test('Run now gives the run with the launch; a launch that cannot be is a run th
   const bad = boot({ launch: { error: 'Its folder is not there: /p' } });
   assert.match((await bad.call('start-schedule-run', 'a')).error, /folder/);
   assert.deepEqual([...bad.rows.values()].map((run) => [run.state, run.reason]), [['failed', 'Its folder is not there: /p']]);
+});
+
+test('Run now in a folder on a share that does not answer starts no run and says so', async () => {
+  const h = boot({ mustAnswer: async (folder) => { throw new Error(`${folder} cannot be reached`); } });
+  await assert.rejects(h.call('start-schedule-run', 'a'), /^Error: \/p cannot be reached$/); // guarded makes an answer of it
+  assert.equal(h.rows.size, 0);
 });
 
 test('a question that stays open is told by the window that shows the session, else by the first', () => {

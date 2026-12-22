@@ -2210,6 +2210,8 @@ module.exports = {
   daily: guardQuery('daily', (q) => runQuery('daily', q)),
   sessions: guardQuery('sessions', (q) => runQuery('sessions', q)),
   context: guardQuery('context', (q) => runQuery('context', q)),
+  recent: guardQuery('recent', (q) => runQuery('recent', q)),
+  ofSessions: guardQuery('ofSessions', (q) => runQuery('ofSessions', q)),
   // For tests and for the queries module's tests.
   createSchema: plain((handle) => { createSchema(handle); return { ok: true }; }),
   createIndexes: plain((handle) => { createIndexes(handle); return { ok: true }; }),

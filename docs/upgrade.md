@@ -20,6 +20,28 @@ Use the same source folder as before. A second folder made with `git worktree` g
 
 **The first start reads all transcripts again**, in the background. The window opens as fast as always, with the sessions in it. Until the reading is done (a second for 4000 small sessions, about a minute for 40 GB of transcripts) a session can still be listed under another project with nearly the same folder name, "my app" and "my-app". If you quit before that, the next start does it. Whole conversations are then read for the search.
 
+What looks different then, and why:
+
+- Two projects whose folder names are nearly the same are two groups. `b5bfedf` listed both under one of them.
+- In the Projects tab a project shows the sessions you put into it. `b5bfedf` kept that choice and did not show them.
+- A search leaves out sessions of projects you removed from the list.
+
+**If the disk is full, or the database is read-only or in use by another program**, Switchboard says so and starts by itself once that is over. If it is stopped in the middle, start it again. Nothing is lost in either case.
+
+## The first day with `integ/features`
+
+Names, pins, archived sessions, projects, scheduled tasks and all settings are as they were. Nothing you had turned off is on. New things to know:
+
+- **The list**: sessions that do not run are behind the line **Older** at its end. Running and pinned ones, and those that need you, stand under their folder.
+- **`Ctrl+Left` and `Ctrl+Right` in a terminal** go word by word. `b5bfedf` went to the previous and next session; `Ctrl+Up` and `Ctrl+Down` still do.
+- **`Ctrl+C` with selected text** copies it and takes the selection away. Pressed a second time it interrupts the program.
+- **`Shift+F10` in a terminal** opens a menu and no longer goes to the program. A right-click opens it too.
+- **Quitting** asks first when a session still works or a text is not saved, and the next start offers to reopen the last sessions. Both can be turned off in the settings, and so can the count on the taskbar button. Notifications are off until you turn them on.
+- **Colors**: if you never chose a terminal theme, it is now **Switchboard Neutral**. **Switchboard** is still in the list.
+- Runs of `claude -p` are not listed. The View menu shows them.
+
+**Help** in the status bar (`F1`) has everything that is new, and all keys.
+
 ## Back to `b5bfedf`
 
 Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to be undone in the data, and no packages have to be installed, also not after `integ/features`.
@@ -27,7 +49,9 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 - Settings that only the new version has are kept, and do nothing. Saving the settings in `b5bfedf` keeps them too.
 - When you come forward again, sessions that went on in `b5bfedf` make the new version read all transcripts once more, in the same way.
 - `b5bfedf` replaces a name you gave a session by the title typed with `/title` in it, whenever that session goes on. The new version does not, but it cannot bring the name back.
-- **Reopen last sessions** offers the ones from the last run of the new version. `b5bfedf` does not write down which sessions are open, so the first start after it has nothing newer to offer.
+- **Reopen last sessions** offers the ones from the last run of the new version. `b5bfedf` does not write down which sessions are open, so the first start after it has nothing newer to offer. If the setting is **Automatically**, these are opened without a question: set it to **Ask** before you go back.
+- A scheduled task that makes up for missed runs, and that you turned on or gave another time in `b5bfedf`, can run once right after the next start. `b5bfedf` itself does that too.
+- `b5bfedf` does not know the terminal theme **Switchboard Light** of `integ/features`. Saving the settings there replaces it.
 
 ## What changes in the data
 
@@ -42,4 +66,6 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
-`integ/features` adds the tables `saved_prompts`, `schedule_runs` and `schedule_watch`, and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it.
+`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions` and `session_links` (which session goes on from which), the columns `scripted`, `pulls` and `forkedFrom` in the session list, the columns `labels` and `keepCopy` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
+
+`scripts/upgrade/run.js` tries all of this with the real apps. How to start it stands at its top.

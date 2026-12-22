@@ -24,7 +24,7 @@
     const keys = field => field.type === 'permission' ? [field.key, 'dangerouslySkipPermissions'] : [field.key];
     function permissionButtons(field) {
       return field.choices.map(c => `<button type="button" class="permission-option${!values.dangerouslySkipPermissions && values[field.key] === c.value ? ' selected' : ''}" aria-pressed="${!values.dangerouslySkipPermissions && values[field.key] === c.value}" data-permission="${escapeHtml(c.value ?? '')}"><span class="perm-name">${escapeHtml(c.label)}</span><span class="perm-desc">${escapeHtml(c.desc)}</span></button>`).join('') +
-        `<button type="button" class="permission-option dangerous${values.dangerouslySkipPermissions ? ' selected' : ''}" aria-pressed="${!!values.dangerouslySkipPermissions}" data-permission="dangerous-skip"><span class="perm-name">Dangerous Skip</span><span class="perm-desc">Never asks for permission (--dangerously-skip-permissions)</span></button>`;
+        `<button type="button" class="permission-option dangerous${values.dangerouslySkipPermissions ? ' selected' : ''}" aria-pressed="${!!values.dangerouslySkipPermissions}" data-permission="dangerous-skip"><span class="perm-name">Skip permissions</span><span class="perm-desc">Never asks for permission (--dangerously-skip-permissions)</span></button>`;
     }
     function control(field) {
       const value = values[field.key];

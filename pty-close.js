@@ -36,7 +36,9 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
       // process.kill(0) on Windows ends this app.
       // unref: a quit must not wait for it, as it never waited for the fork's timeout either.
       // A shell that has ended is left out: Windows may have given its pid to another program.
-      const timer = setTimer(() => resolve(agent._exitCode === undefined && agent._innerPid > 0 ? [agent._innerPid] : []), FORCE_END_MS);
+      // _closing (pty-spawn.js): Windows is still at it. It tells one program of the console after
+      // the other, so the shell may have its notice only now, and Windows ends what does not react.
+      const timer = setTimer(() => resolve(agent._exitCode === undefined && agent._innerPid > 0 && !agent._closing ? [agent._innerPid] : []), FORCE_END_MS);
       if (timer && typeof timer.unref === 'function') timer.unref();
     });
   }

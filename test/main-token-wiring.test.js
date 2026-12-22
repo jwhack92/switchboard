@@ -32,7 +32,7 @@ const HANDLER_BLOCK = between('function guardedTokens(fn) {', '// --- IPC: refre
 const INIT_BLOCK = between('tokenUsageInitTimer = setTimeout(() => {', '// Memory written while the app was closed');
 
 const METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
-  'status', 'summary', 'models', 'daily', 'sessions', 'context'];
+  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent'];
 const STUB_ERROR = { error: 'Token store unavailable: load failed' };
 const SID = 'aaaaaaaa-1111-2222-3333-444444444444';
 
@@ -482,7 +482,7 @@ test('main wiring: the watcher line, the quit lines and the placement after the 
   const beforeQuit = between("app.on('before-quit', (event) => {", "app.on('will-quit', () => {");
   assert.match(beforeQuit, /try \{\s+clearTimeout\(tokenUsageInitTimer\);\s+tokenUsage\.shutdown\(\);\s+\} catch \(err\) \{/);
   const willQuit = SRC.slice(SRC.indexOf("app.on('will-quit', () => {"));
-  assert.match(willQuit, /closeDb\(\);\s+try \{ tokenUsage\.close\(\); \} catch \{\}\s+\}\);/);
+  assert.match(willQuit, /closeDb\(\);\s+try \{ tokenUsage\.close\(\); \} catch \{\}\s+folderAccess\.end\(\);\s+\}\);/);
 
   // Required after the electron-reloader line: a module required before it
   // relaunches the app, and kills every session, on every save.

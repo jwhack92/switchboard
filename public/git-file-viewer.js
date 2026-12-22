@@ -37,7 +37,7 @@ async function openGitFile(project, repo, path, line) {
   const request = viewer.request += 1;
   const from = document.activeElement;
   let result;
-  try { result = await window.api.readProjectFile(repo.root || repo.path, path); } catch (err) { result = { ok: false, error: err.message }; }
+  try { result = await readWithEditor(window.api.readProjectFile(repo.root || repo.path, path)); } catch (err) { result = { ok: false, error: err.message }; }
   const view = document.getElementById('git-workspace-view');
   if (request !== viewer.request || !view || view.offsetParent === null || selectedProject()?.id !== project.id || projectGitView(project) !== 'changes') return;
   const cannotShow = result?.code === 'PREVIEW_UNAVAILABLE';

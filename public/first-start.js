@@ -1,5 +1,5 @@
 // What the app says where there is nothing to show yet: the page before a
-// session is chosen (#placeholder), the lists of Plans and Agent Files, the
+// session is chosen (#placeholder), the lists of Plans and Agent files, the
 // grid without a session, and Stats without Claude.
 //
 // Each says in one or two short sentences what belongs there, with a button for
@@ -27,7 +27,7 @@ const INSTALL_GIT_URL = 'https://git-scm.com/downloads';
  * box: the field that starts a session stands under the text (start-box.js).
  */
 function firstStartWords(place, now) {
-  const start = now.folder ? ['start', `New session in ${now.folder}`] : ['folder', 'Add project folder…'];
+  const start = now.folder ? ['start', `New session in ${now.folder}`] : ['folder', 'Add folder…'];
   const keys = ['keys', 'Keyboard shortcuts'];
   if (now.claude === false && !now.sessions && place !== 'projects') {
     return {

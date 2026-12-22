@@ -7,8 +7,11 @@
 
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
+let alarmsDrawnKey = '';
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
+const unknownQuestions = new Map();   // sessionId -> { part, sinceMs, told }: the unknown part of its question, since when, and whether main knows
+const QUESTION_DRAWN_MS = 5000;
 
 async function refreshSessionSignals() {
   if (!window.api || typeof window.api.getSessionSignals !== 'function') return;
@@ -20,6 +23,7 @@ async function refreshSessionSignals() {
   checkOwnedScreens();
   tellWhoNeedsYou();
   redrawIfStateChanged();
+  window.TaskList?.signalled();
 }
 
 function applySessionSignal(sessionId, entry) {
@@ -28,6 +32,7 @@ function applySessionSignal(sessionId, entry) {
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
+  window.TaskList?.signalled(sessionId);          // and no row shows its tasks
 }
 
 function stateForId(sessionId, nowMs = Date.now()) {
@@ -56,6 +61,7 @@ function tellWhoNeedsYou() {
   const key = ids.join();
   if (key === needsYouKey) return;
   needsYouKey = key;
+  window.questionSound?.waitingChanged(ids);
   window.AnswerOutside?.waitingChanged(ids);    // it loads later, and asks once itself
 }
 
@@ -73,7 +79,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, st.limitText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
   })].join('|');
 }
 
@@ -85,8 +91,11 @@ function redrawIfStateChanged() {
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
-  // 'sessions': the project page patches itself and keeps what is being typed.
-  if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
+  const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
+  const atOnce = alarms !== alarmsDrawnKey;
+  alarmsDrawnKey = alarms;
+  // Twenty sessions at work change something several times a second.
+  window.SidebarMotion?.drawSoon({ atOnce });
 }
 
 /** Every session main knows of, whatever this window's lists and filters show. */
@@ -118,7 +127,7 @@ function checkOwnedScreens() {
   const reader = window.PromptScreen;
   if (!open || !reader || typeof handoffScreenRead !== 'function') return;
   if (!window.api || typeof window.api.reportPromptScreen !== 'function') return;
-  for (const id of [...reportedScreens.keys()]) if (!open.has(id)) reportedScreens.delete(id);
+  for (const known of [reportedScreens, unknownQuestions]) for (const id of [...known.keys()]) if (!open.has(id)) known.delete(id);
   for (const [id, view] of open) {
     const signals = sessionSignals.get(id);
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
@@ -129,14 +138,32 @@ function checkOwnedScreens() {
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
+      tellUnknownQuestion(id, signals, state, read);
     } catch { continue; }
-    if (state === 'unknown') continue;
+    if (state === 'unknown' || state === 'working') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';
     if (!disagrees && reportedScreens.get(id) === state) continue;
     reportedScreens.set(id, state);
     try {
       Promise.resolve(window.api.reportPromptScreen(id, state)).catch(() => reportedScreens.delete(id));
     } catch { reportedScreens.delete(id); }
+  }
+}
+
+/**
+ * A question that waits and is drawn in a form this app does not know: main
+ * writes that to the log, once (session-answer.js). It has to look the same for
+ * a while, for a check can see a box that is half drawn. Only the name of the part goes.
+ */
+function tellUnknownQuestion(id, signals, state, read) {
+  const waits = signals.needsYou && (state === 'question' || state === 'unknown');
+  const part = waits ? window.QuestionScreen?.unknownPart(read) : null;
+  const known = unknownQuestions.get(id);
+  if (!part) unknownQuestions.delete(id);
+  else if (known?.part !== part) unknownQuestions.set(id, { part, sinceMs: Date.now(), told: false });
+  else if (!known.told && Date.now() - known.sinceMs >= QUESTION_DRAWN_MS) {
+    known.told = true;
+    window.api.reportUnknownQuestion?.(id, part);
   }
 }
 

@@ -98,6 +98,7 @@ const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
 const { asOlder } = require('./git-status');
 const { picturesOf } = require('./git-pictures');
+const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 1024 * 1024;
@@ -126,6 +127,11 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
   };
 }
 
+// Without it git for Windows fails on a file or an object past 260 characters,
+// also below a folder that is much shorter. Not for "worktree": it would make a
+// checkout that the user's own git cannot read.
+const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 // Looked for once (git-program.js says where), and again after a failed start:
 // git may have moved.
 let program = null;
@@ -137,7 +143,8 @@ function spawnGit(args, cwd, timeout, done, options) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
     return () => {};
   }
-  return runGit(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  const argv = verbOf(args) === 'worktree' ? args : [...LONG_PATHS, ...args];
+  return runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
@@ -242,13 +249,17 @@ async function branchExists(repo, name) {
 
 /**
  * Check the branch out at targetPath, creating the branch from HEAD if needed.
+ * from: a full ref to begin a new branch at. It is then an error when the branch exists.
  * The user's own order, and so is worktreeRemove: hooks and filters run, and a
  * partial clone fetches the files it needs.
  */
-async function worktreeAdd(repo, targetPath, branch) {
+async function worktreeAdd(repo, targetPath, branch, { from } = {}) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
   const slow = { timeout: WORKTREE_TIMEOUT_MS };
-  if (await branchExists(repo, branch)) {
+  if (from) {
+    // Not tracked: a push would otherwise go to the branch it begins at.
+    await run(['worktree', 'add', '--no-track', '-b', branch, targetPath, from], repo, slow);
+  } else if (await branchExists(repo, branch)) {
     await run(['worktree', 'add', targetPath, branch], repo, slow);
   } else {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
@@ -378,7 +389,7 @@ async function countUntrackedInsertions(dir, changes) {
     if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
     try {
       const stat = await fsp.stat(absolute);
-      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES) continue;
+      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES || isOnlineOnly(stat)) continue;
       const content = await fsp.readFile(absolute);
       if (content.includes(0)) continue;
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);

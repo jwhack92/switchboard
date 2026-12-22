@@ -172,8 +172,10 @@
       if (!item) return;
       close({ focus: false });
       // The session on screen is still this one, but /clear may have given it another id.
+      const from = document.activeElement;
       await openFileInPanel(sessionOnScreen() || sessionId, item.filePath);
-      focusPanel();
+      // The first file waits for the editor, and the user may type to the session by then.
+      if (document.activeElement === from) focusPanel();
     }
 
     input.addEventListener('input', render);
@@ -183,13 +185,12 @@
       // Enter and the arrows belong to an input method while it composes.
       if (e.isComposing || e.keyCode === 229) return;
       // The two of the quick switcher work here as over the panels, and this list makes room.
-      if (quickSwitchKey(e, isMac)) {
+      if (quickSwitchKey(e)) {
         if (!e.repeat) close();
         handleQuickSwitchKey(e);
         return;
       }
-      const mod = root.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
-      if (e.key === 'Escape' || (e.code === 'KeyL' && mod && e.shiftKey && !e.altKey)) {
+      if (e.key === 'Escape' || AppKeys.actionOf(e) === 'recent-files') {
         e.preventDefault();
         if (!e.repeat) { ignoreHeldKey(); close(); }
       } else if (e.key === 'Enter') {

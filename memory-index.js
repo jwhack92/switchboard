@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { SCRATCH_LABEL, isScratchPath } = require('./scratch-folder');
+const { hiddenTest } = require('./public/worktree-groups');
 
 /**
  * The memory and notes files: the list the Memory tab shows, and their rows in the search index.
@@ -27,10 +28,11 @@ const folderToShortPath = (folder) => folder.split('-').filter(Boolean).slice(-2
  * hiddenProjects()               the project paths the user hid
  * folderMeta()                   Map of folder → { projectPath }, as the session index knows it
  * deriveProjectPath(dir)         for a folder that is not in it yet
+ * reachable(paths)               those whose drive or share answers
  * surface(filePath)              the file is one the Memory tab offers: it may be read and saved there
  * keepRows(ids), writeRows(rows) drop the memory rows with other ids; write these
  */
-function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, surface, keepRows, writeRows, log }) {
+function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, reachable = async (paths) => paths, surface, keepRows, writeRows, log }) {
   // path → { mtimeMs, size, empty, title } of what is in the index.
   const indexed = new Map();
   let closed = false;
@@ -54,7 +56,21 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
     return files;
   }
 
-  async function listProject(folder, projectPath) {
+  /** The skills in a folder: each is a folder with a SKILL.md, called by the name of its folder. A link to one counts. */
+  async function listSkills(dotClaude, shown) {
+    const files = [];
+    const dir = path.join(dotClaude, 'skills');
+    try {
+      for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+        if (!e.isDirectory() && !e.isSymbolicLink()) continue;
+        try { files.push({ ...await statMd(path.join(dir, e.name, 'SKILL.md')), name: e.name, displayPath: `${shown}skills/${e.name}/` }); } catch {}
+      }
+    } catch {}
+    return files.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** isThere false: only what Claude Code keeps itself. Each file of a share that does not answer holds a read for half a minute. */
+  async function listProject(folder, projectPath, isThere) {
     // The same two-part short path as the Sessions tab, e.g. "dev/MyClaude".
     const shortName = isScratchPath(projectPath) ? SCRATCH_LABEL : projectPath ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : folderToShortPath(folder);
     const files = [];
@@ -63,36 +79,42 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
       for (const f of found) {
         if (seen.has(f.filePath)) continue;
         seen.add(f.filePath);
-        files.push({ ...f, displayPath, source });
+        files.push({ displayPath, ...f, source });
       }
     };
     const home = path.join(projectsDir, folder);
     add(await listMd(home), '~/.claude', 'claude-home');
     add(await listMd(path.join(home, 'memory')), '~/.claude', 'claude-home');
-    if (projectPath) {
+    if (isThere) {
       for (const name of PROJECT_ROOT_FILES) {
         try { add([await statMd(path.join(projectPath, name))], shortName + '/', 'project'); } catch {}
       }
       const dotClaude = path.join(projectPath, '.claude');
       add(await listMd(dotClaude), shortName + '/.claude/', 'project');
       add(await listMd(path.join(dotClaude, 'commands')), shortName + '/.claude/commands/', 'project');
+      add(await listSkills(dotClaude, shortName + '/.claude/'), '', 'project');
     }
     return { folder, projectPath: projectPath || '', shortName, files };
   }
 
   async function listAll() {
-    const globalFiles = (await listMd(claudeDir)).map(f => ({ ...f, displayPath: '~/.claude' }));
+    const globalFiles = [...(await listMd(claudeDir)).map(f => ({ ...f, displayPath: '~/.claude' })), ...await listSkills(claudeDir, '~/.claude/')];
     const projects = [];
-    const hidden = hiddenProjects();
+    const isHidden = hiddenTest(hiddenProjects());
     const known = folderMeta();
     try {
+      const listed = [];
       for (const d of await fs.promises.readdir(projectsDir, { withFileTypes: true })) {
         if (!d.isDirectory() || d.name === '.git') continue;
         const meta = known.get(d.name);
+        // Reads a transcript, which can be a long one.
+        if (!meta) await breathe();
         const projectPath = meta ? meta.projectPath : deriveProjectPath(path.join(projectsDir, d.name));
-        if (projectPath && hidden.has(projectPath)) continue;
-        projects.push(await listProject(d.name, projectPath));
+        if (projectPath && isHidden(projectPath)) continue;
+        listed.push([d.name, projectPath]);
       }
+      const there = new Set(await reachable(listed.map(([, projectPath]) => projectPath).filter(Boolean)));
+      for (const [folder, projectPath] of listed) projects.push(await listProject(folder, projectPath, there.has(projectPath)));
     } catch (err) {
       if (err.code !== 'ENOENT') log.error('[memory] scan failed:', err.message);
     }
@@ -145,7 +167,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
 
     // One row per file. Of two places that list the same file the last names it.
     const titles = new Map();
-    const name = (file, label) => titles.set(file.filePath, { file, title: label + ' ' + file.filename });
+    const name = (file, label) => titles.set(file.filePath, { file, title: [label, file.name, file.filename].filter(Boolean).join(' ') });
     for (const f of globalFiles) name(f, 'Global');
     for (const p of projects) for (const f of p.files) name(f, p.shortName);
 

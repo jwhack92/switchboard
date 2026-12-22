@@ -6,8 +6,12 @@
 
 const ARCHIVE_UNDO_MS = 6000;
 
+/** After a session that was to be archived did not stop. */
+const ARCHIVE_NEXT = 'Look at its terminal, press Stop, and archive it when it has ended. If it does not end, stop its program under Processes in the status bar.';
+
 function archivedName(session) {
-  return cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+  const title = typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session);
+  return cleanDisplayName(title) || 'New session';
 }
 
 function archiveRunningQuestion(session) {

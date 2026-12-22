@@ -113,6 +113,9 @@ function runJob({ id, file, code, env }) {
 
 // Threads load this file only through a test file, never as the main module.
 if (require.main === module && process.send) {
+  // As in the app, whose main thread has a database open. With no other user, Node unloads the file of
+  // better-sqlite3 when a thread ends, and V8 then calls into it to clear away what it had made: a crash.
+  try { new (require('better-sqlite3'))(':memory:').close(); } catch {} // plain node cannot load it
   process.on('message', runJob);
   process.on('disconnect', () => process.exit(0));
 }

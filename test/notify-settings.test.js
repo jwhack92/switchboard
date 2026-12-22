@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { notifySettings } = require('../public/notify-settings');
 
-const DEFAULTS = { notifyNeedsYou: false, notifyFinished: false, taskbarCount: true };
+const DEFAULTS = { notifyNeedsYou: false, notifyFinished: false, questionSound: false, taskbarCount: true, planNotice: true };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('the notifications start off and the count on, and each shows what is stored', () => {
+test('the notifications start off, the count and the note about the plan on, and each shows what is stored', () => {
   assert.deepEqual(notifySettings.values((_key, fallback) => fallback), DEFAULTS);
   const stored = { ...DEFAULTS, notifyFinished: true, taskbarCount: false };
   const html = notifySettings.html(notifySettings.values((key) => stored[key]));

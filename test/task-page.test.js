@@ -33,6 +33,29 @@ test('a task that prints without end does not fill the memory of the page', () =
   assert.ok(entry.outputMirror.length >= 256 * 1024, 'as much as the main process keeps');
 });
 
+test('a task that main does not start, because of its folder, says why', async () => {
+  const said = [];
+  const handlers = {};
+  load(cut('main.js', 'const ifThere = ', "ipcMain.handle('stop-task'"), {
+    file: 'main.js',
+    globals: {
+      ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, taskManager: { startTask: (...args) => args, restartTask: (...args) => args },
+      projects: { worktreeParentFor: () => null },
+      folderAccess: { mustAnswer: async (p) => { if (p === 'silent') throw new Error('no answer'); }, whatIsWrong: (p) => (p === 'gone' ? 'it is gone' : null) },
+    },
+  });
+  for (const name of ['start-task', 'restart-task']) {
+    assert.deepEqual(await handlers[name]({}, 'p', 'a', 1), ['p', 'a', 1]);
+    assert.equal((await handlers[name]({}, 'silent', 'a')).refused, 'no answer');
+    assert.equal((await handlers[name]({}, 'gone', 'a')).refused, 'it is gone');
+  }
+  const page = load(cut(FILE, 'async function withTaskConfirmation(', 'async function runProjectTask('), {
+    file: FILE, globals: { alertDialog: async (text) => said.push(text), confirmTaskRun: async () => true },
+  });
+  assert.equal(await page.withTaskConfirmation('p', 'a', async () => ({ refused: 'it is gone' })), null);
+  assert.deepEqual(said, ['it is gone']);
+});
+
 test('Restart that is not confirmed brings the log on screen back', async () => {
   const shown = [];
   const said = [];

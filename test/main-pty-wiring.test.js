@@ -205,6 +205,10 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   const scheduleRuns = { calls: runCalls };
   for (const name of ['started', 'notStarted', 'typed', 'ended', 'quitting']) scheduleRuns[name] = (...args) => { runCalls.push([name, ...args]); };
   scheduleRuns.claim = () => null;
+  // The queue of "Message all sessions", as a recorder too (test/message-all.test.js).
+  const messageCalls = [];
+  const messageAll = { calls: messageCalls };
+  for (const name of ['typed', 'ended']) messageAll[name] = (...args) => { messageCalls.push([name, ...args]); };
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -218,6 +222,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
     scheduleRuns,
+    messageAll,
     sessionTransitions,
     sessionSignals,
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
@@ -1318,6 +1323,7 @@ function spawnFakes() {
       readdirSync: () => [],
       readFileSync: () => { throw new Error('ENOENT: no transcript in this test'); },
     },
+    folderAccess: { answers: async () => true, mayLook: () => true, whatIsWrong: (p) => (p === PROJECT ? null : 'not there') },
     path: require('path'),
     os: { homedir: () => 'C:\\home' },
     PROJECTS_DIR: 'C:\\nowhere\\projects',
@@ -1385,7 +1391,7 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   env.globals.pty.spawn = () => { throw new Error('no such program'); };
   const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
   const answer = await h.invoke('open-terminal', h.window(), 's1', PROJECT, true, undefined);
-  assert.equal(answer.error, 'Error spawning PTY: no such program');
+  assert.equal(answer.error, 'The terminal could not be started: no such program');
   assert.deepEqual(env.mcpStarted, ['s1']);
   assert.deepEqual(env.mcpShutdowns, ['s1']);
 });
@@ -1406,6 +1412,7 @@ test('main pty wiring: a window that closes while its session starts: the sessio
   const { env, ready, h } = slowStarts();
   const [a, b] = [h.window(), h.window()];
   const answer = h.invoke('open-terminal', a, 's1', PROJECT, true, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
   a.destroy();
   h.registry.releaseWindow(a.id);
   ready[0]();
@@ -1849,7 +1856,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
   await t.test('a track that is not there, and a delete that answers an error: nothing is marked, killed or changed', async () => {
     const notThere = trackFakes();
     const failed = trackFakes({ result: { error: 'the database said no' } });
-    for (const [fakes, trackId, error, deletes] of [[notThere, 'track-9', 'Track not found', 0], [failed, 'track-1', 'the database said no', 1]]) {
+    for (const [fakes, trackId, error, deletes] of [[notThere, 'track-9', 'This track is not there any more. It may have been deleted in another window.', 0], [failed, 'track-1', 'the database said no', 1]]) {
       const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: fakes.globals });
       const a = h.window();
       const session = h.session('s1', { trackId });
@@ -1947,7 +1954,7 @@ function quitFakes({ failing = [] } = {}) {
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
     memoryIndex: { close: step('memoryIndex.close') },
-    sessionCache: { close: step('sessionCache.close') },
+    sessionCache: { close: step('sessionCache.close') }, sessionLinks: { close() {} },
     searchStore: { close: step('searchStore.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
@@ -2813,6 +2820,22 @@ test('main-pty-wiring: stop-session with { wait: true } answers ended true once 
   assert.deepEqual(late, { ok: true, ended: false });
 });
 
+test('main-pty-wiring: a session is started anew at once after the answer of a stop that waits', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });
+  const a = h.window();
+  const { proc } = await start(h, env, a, 's1');
+  let answer = 'no answer yet';
+  const stop = h.invoke('stop-session', a, 's1', { wait: true }).then((given) => { answer = plain(given); });
+  h.timers.advance(5000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answer, 'no answer yet', 'one that needs long is not called stopped before it is');
+  proc.emitExit({ exitCode: 0 });
+  await stop;
+  assert.deepEqual(answer, { ok: true, ended: true });
+  await start(h, env, a, 's1', { isNew: false });
+});
+
 test('main-pty-wiring: a stop that has not ended the terminal after 8 s is reported once as stop-stalled, under the id the record lives under at that moment', async () => {
   const env = spawnFakes();
   const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });
@@ -3238,6 +3261,7 @@ test('main-pty-wiring: two windows opening the same stopped session at once star
     const a = h.window();
     const before = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined);
     const after = h.invoke('open-terminal', a, 's1', PROJECT, false, { hasTranscript: true });
+    await new Promise((resolve) => setImmediate(resolve));
     await ready();
     assert.equal((await before).ok, true);
     assert.equal((await after).reattached, true);
@@ -3253,6 +3277,7 @@ test('main-pty-wiring: two windows opening the same stopped session at once star
     const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
     const first = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
     const second = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
+    await new Promise((resolve) => setImmediate(resolve));
     await ready();
     assert.equal((await first).ok, false);
     while (env.mcpStarted.length < 2) await new Promise((resolve) => setImmediate(resolve));
@@ -3615,7 +3640,7 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   assert.equal((await h.invoke('open-terminal', a, 's9', 'C:\\no-such-folder', true, { scheduleRunId: 'r9' })).ok, false);
   const [name, run, why] = h.globals.scheduleRuns.calls.at(-1);
   assert.deepEqual([name, run], ['notStarted', 'r9']);
-  assert.match(why, /no-such-folder|director/i);
+  assert.equal(why, 'not there');
   assert.deepEqual(h.globals.mainFaults.calls, [], 'the window that shows it says so, with the name of the task (schedules.js)');
   unseen.session.rendererAttached = false; // its window closed, or loads its page again
   answer(unseen, false);
@@ -3624,9 +3649,42 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   for (const { proc } of [good, bad, stopped]) proc.emitExit({ exitCode: 193 });
   assert.deepEqual(got(a, 'process-exited'), [
     ['process-exited', 's1', 193, undefined, false],
-    ['process-exited', 's2', 193, undefined, false, 'Error spawning PTY: error code: 193'],
+    ['process-exited', 's2', 193, undefined, false, 'The terminal could not be started: error code: 193'],
     ['process-exited', 's3', 193, undefined, true],
   ], 'open-terminal has answered ok by then, so the exit report says why');
+});
+
+test('main pty wiring: a program that did not start because of its folder says that, and a share that went silent meanwhile is not looked at', async () => {
+  const tell = new Map();
+  const env = spawnFakes();
+  let silent = false;
+  const folderAccess = {
+    answers: async () => true, mayLook: () => !silent,
+    whatIsWrong: (_folder, { failed = false } = {}) => { assert.equal(silent, false); return failed ? 'it keeps its name for a device' : null; },
+  };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, folderAccess, ptyLaunches: { onStarted: (term, fn) => { tell.set(term, [...(tell.get(term) || []), fn]); } } } });
+  const a = h.window();
+  const [device, dead] = [await start(h, env, a, 's1'), await start(h, env, a, 's2')];
+  const refuse = ({ proc }) => { for (const fn of tell.get(proc)) fn(false, 'error code: 267'); proc.emitExit({ exitCode: 267 }); };
+  refuse(device);
+  silent = true;
+  refuse(dead);
+  assert.deepEqual(got(a, 'process-exited').map((m) => m[5]), ['it keeps its name for a device', 'The terminal could not be started: error code: 267']);
+});
+
+test('main pty wiring: a session on its way to another window is found also while its share is silent; a new one is refused', async () => {
+  const env = spawnFakes();
+  let silent = false;
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, folderAccess: { answers: async () => !silent, mayLook: () => !silent, whatIsWrong: () => null, whyNot: () => 'cannot be reached' } } });
+  const [a, b] = [h.window(), h.window()];
+  const { session } = await start(h, env, a, 's1');
+  h.activeSessions.delete('s1');
+  h.activeSessions.set('s1-now', session);
+  Object.assign(session, { realSessionId: 's1-now', priorIds: ['s1'] });
+  silent = true;
+  assert.equal((await h.invoke('open-terminal', b, 's1', PROJECT, false, { adopt: true })).rekeyedTo, 's1-now');
+  assert.equal((await h.invoke('open-terminal', b, 's2', PROJECT, true, undefined)).error, 'cannot be reached');
+  assert.equal(env.spawned.length, 1);
 });
 
 test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {
@@ -3778,6 +3836,19 @@ test('main-pty-wiring: a fork is filed under the project of its source once, and
   assert.deepEqual(contexts, ['q'], 'the folders come from the project it is in now');
 });
 
+test('main-pty-wiring: a fork has the labels of its source, also when it is started in a project; not again once it ran', async () => {
+  const env = spawnFakes(), copied = [];
+  const h = boot({ blocks: ['resolve', 'open'], globals: {
+    ...env.globals, getMeta: (id) => (id === 'source' ? { labels: '["x"]' } : null), dbModule: { copyLabels: (...ids) => copied.push(ids) },
+    projects: { launchContext: () => null, recordLaunchAssignment: () => null },
+  } });
+  const a = h.window();
+  await start(h, env, a, 'plain', { options: { forkFrom: 'source' } });
+  await start(h, env, a, 'inProject', { options: { forkFrom: 'source', projectId: 'p' } });
+  await start(h, env, a, 'again', { isNew: false, options: { forkFrom: 'source', projectId: 'p', filed: true, relaunch: true } });
+  assert.deepEqual(copied, [['source', 'plain'], ['source', 'inProject']]);
+});
+
 // --- The session signals ---
 
 test('main-pty-wiring: a spawn tells the session signals after the record is stored; an exit tells noteExit after both deletes, with both ids while the start id is still ours', async (t) => {
@@ -3846,6 +3917,30 @@ test('main-pty-wiring: terminal-input tells the session signals each write of th
   h.session('s-new', { owner: a, realSessionId: 's-new', priorIds: ['s-old'], rekeyedAtMs: Date.now() });
   h.emit('terminal-input', a, 's-old', 'x');
   assert.deepEqual(calls.slice(1), [['input', 's-new', 'x']]);
+});
+
+test('main-pty-wiring: a key of the owner reaches the message queue, also while the status file decides; one of another window does not', () => {
+  const h = boot({ blocks: ['input'] });
+  const a = h.window();
+  const b = h.window();
+  const session = h.session('s1', { owner: a });
+  const { calls } = h.globals.messageAll;
+  h.emit('terminal-input', a, 's1', 'l');
+  h.emit('terminal-input', b, 's1', 'x');
+  h.globals.cliStatus.knows = () => true;
+  h.emit('terminal-input', a, 's1', '\r');
+  assert.deepEqual(calls.map(([name, , data]) => [name, data]), [['typed', 'l'], ['typed', '\r']]);
+  assert.ok(calls.every(([, one]) => one === session));
+});
+
+test('main-pty-wiring: an exit is told to the message queue once', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const { session, proc } = await start(h, env, h.window(), 's1');
+  assert.equal(h.globals.messageAll.calls.length, 0);
+  proc.emitExit({ exitCode: 0 });
+  assert.equal(h.globals.messageAll.calls.length, 1);
+  assert.deepEqual([h.globals.messageAll.calls[0][0], h.globals.messageAll.calls[0][1] === session, session.exited], ['ended', true, true]);
 });
 
 test('open-terminal: starting an archived session takes it out of the archive, once it has started', async (t) => {

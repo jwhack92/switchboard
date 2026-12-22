@@ -5,7 +5,8 @@
 // holdMenuKeys (menu-keys.js)
 
 // --- New session dialog ---
-async function resolveDefaultSessionOptions(project) {
+/** sessionId: of one that is started again: with what was chosen for it (start-options.js). */
+async function resolveDefaultSessionOptions(project, sessionId = null) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
   const options = {};
   if (effective.dangerouslySkipPermissions) {
@@ -21,7 +22,7 @@ async function resolveDefaultSessionOptions(project) {
   if (effective.preLaunchCmd) options.preLaunchCmd = effective.preLaunchCmd;
   if (effective.addDirs) options.addDirs = effective.addDirs;
   if (effective.mcpEmulation === false) options.mcpEmulation = false;
-  return options;
+  return sessionId ? StartOptions.apply(options, await StartOptions.of(sessionId)) : options;
 }
 
 async function forkSession(session, project) {
@@ -39,7 +40,7 @@ async function launchScheduleCreator(project) {
 
   const session = {
     sessionId: result.sessionId,
-    summary: 'Create scheduled task',
+    summary: 'New scheduled task',
     firstPrompt: '',
     projectPath: project.projectPath,
     name: null,
@@ -197,7 +198,7 @@ async function launchTerminalSession(project) {
  * replaces could not: it runs the folder defaults through
  * SessionConfig.resolveOptions, and a stored value the registry does not
  * recognise — an old permissionMode left behind by a previous version, say —
- * raises "Invalid Permission Mode" before a single field is rendered. Letting
+ * raises "Invalid Permission mode" before a single field is rendered. Letting
  * that escape would leave an empty dialog with a dead Start button, so the
  * message is shown and the dialog still opens.
  */
@@ -207,7 +208,7 @@ function mountSessionConfig(dialog, defaults) {
   try {
     return SessionConfigForm.mount(host, { runtime: 'claude', defaults });
   } catch (err) {
-    errorEl.textContent = `Could not read these settings: ${err.message}`;
+    errorEl.textContent = `The settings could not be read: ${err.message}. Close this and open it again.`;
     return null;
   }
 }
@@ -216,7 +217,7 @@ function mountSessionConfig(dialog, defaults) {
  * Read the form, or show why it will not launch and return null.
  *
  * getOptions() validates, so this is a real failure path — a control
- * character pasted into Allowed Tools throws here. The old code could not
+ * character pasted into Allowed tools throws here. The old code could not
  * throw at all, so without the catch a bad value would kill the click handler
  * and the button would simply stop responding.
  */
@@ -294,7 +295,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   // Keyboard support
   function onKey(e) {
     if (e.key === 'Escape') close();
-    // textarea is new here: Additional System Prompt is multi-line, and Enter
+    // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
     // button the browser presses that button: Cancel cancels.
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) start();
@@ -303,7 +304,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
 }
 
 async function showResumeSessionDialog(session) {
-  const effective = await window.api.getEffectiveSettings(session.projectPath);
+  const effective = StartOptions.apply(await window.api.getEffectiveSettings(session.projectPath), await StartOptions.of(session.sessionId));
 
   const overlay = document.createElement('div');
   overlay.className = 'new-session-overlay';
@@ -352,6 +353,9 @@ async function showResumeSessionDialog(session) {
     delete options.worktree;
     delete options.worktreeName;
     close({ focus: false });
+    const settings = resolveDefaultSessionOptions({ projectPath: session.projectPath });
+    StartOptions.keep(session.sessionId, options, settings);
+    RelaunchOptions.chose(pendingSessions.get(session.sessionId)?.launch, options, settings);
     openSession(session, options);
   }
 
@@ -400,7 +404,8 @@ async function openFirstSession(target, { runtime = null } = {}) {
   }
 }
 
-function showAddProjectDialog() {
+/** path: from the quick switcher. It is added at once, and the dialog stays only if that does not work. */
+function showAddProjectDialog(path = '') {
   const overlay = document.createElement('div');
   overlay.className = 'add-project-overlay';
 
@@ -408,10 +413,10 @@ function showAddProjectDialog() {
   dialog.className = 'add-project-dialog';
 
   dialog.innerHTML = `
-    <h3>Add project folder</h3>
+    <h3>Add folder</h3>
     <div class="add-project-hint">The folder appears in the list, and a first session starts in it. For another session in a folder of the list, use the + beside its name.</div>
     <div class="folder-input-row">
-      <input type="text" id="add-project-path" placeholder="/path/to/project" autocomplete="off" spellcheck="false">
+      <input type="text" id="add-project-path" placeholder="/path/to/folder" autocomplete="off" spellcheck="false">
       <button class="add-project-browse-btn">Browse</button>
     </div>
     <div class="add-project-error" id="add-project-error"></div>
@@ -510,6 +515,11 @@ function showAddProjectDialog() {
     if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
   document.addEventListener('keydown', onKey);
+
+  if (typeof path === 'string' && path) {
+    pathInput.value = path;
+    addProject();
+  }
 }
 
 // --- In-page confirm and alert ---

@@ -52,7 +52,7 @@ test('the store reads any other shape of stored value as empty', () => {
 });
 
 test('main.js: the three channels read, sync and move the stored order, and Scratch joins at the end', () => {
-  const block = cut('main.js', '// --- IPC: project order ---', '// --- IPC: Scratch folder ---');
+  const block = cut('main.js', '// --- IPC: project order ---', '// --- IPC: project stars ---');
   const handlers = {}; const rows = {}; const sent = [];
   const scratch = scratchPath();
   load(block, {

@@ -21,12 +21,13 @@
 //   quick-switcher.js: showTerminalArea, closeCoveringViews, showQuickSwitchNote, ignoreHeldKey
 //   history-page.js: historyKeyPlace, historyIsCovered
 //   grid-view.js, plans-memory-view.js, projects-view.js, task-runner.js,
-//   jsonl-viewer.js, settings-panel.js, dialogs.js: the function that opens each view
+//   jsonl-viewer.js, agents-page.js, settings-panel.js, dialogs.js: the function that opens each view
 
 const VIEW_HISTORY_MAX = 50;
 /** A view on screen for less than this was only passed through. */
 const VIEW_SETTLE_MS = 400;
 
+const TRANSCRIPTS = new Set(['messages', 'agents']);
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
 /**
@@ -86,7 +87,9 @@ function createViewHistory({ current, exists, show, nothing, setTimer = setTimeo
 
   /** The session goes on under another id. */
   function rekey(oldId, newId) {
-    for (const view of views) if (view.sessionId === oldId) Object.assign(view, { id: newId, sessionId: newId });
+    // Its conversation so far can still be on screen, and is left with one step back.
+    const now = current();
+    for (const view of views) if (view.sessionId === oldId && !(TRANSCRIPTS.has(view.kind) && sameView(view, now))) Object.assign(view, { id: newId, sessionId: newId });
   }
 
   return { changed, during, go, rekey };
@@ -111,11 +114,8 @@ function createSideButtons(go, now = Date.now) {
   };
 }
 
-/** -1 for Alt+Left, 1 for Alt+Right, else 0. */
-function viewHistoryStep(e) {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return 0;
-  return e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-}
+/** -1 for the key of Back, 1 for Forward, else 0. */
+const viewHistoryStep = (e) => ({ back: -1, forward: 1 }[AppKeys.actionOf(e)] || 0);
 
 // --- This window ---
 
@@ -126,6 +126,7 @@ function viewOnScreen() {
     const { scope, projectPath } = window._settingsOf || { scope: 'global' };
     return { kind: 'settings', id: scope === 'project' ? projectPath : '', scope, projectPath };
   }
+  if (isViewShown(jsonlViewer) && window.AgentsPage?.isOpen()) return { kind: 'agents', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(jsonlViewer)) return historySessionId && { kind: 'messages', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(planViewer)) return { kind: 'plan', id: currentPlanFilename };
   if (isViewShown(memoryViewer)) return { kind: 'memory', id: currentMemoryFilePath };
@@ -145,6 +146,7 @@ function canShowView(view) {
   switch (view.kind) {
     case 'session': return openSessions.has(view.id) && !isOwnedElsewhere(view.id);
     case 'grid': return view.id === null || (openSessions.has(view.id) && !isOwnedElsewhere(view.id));
+    case 'agents':
     case 'messages': return sessionMap.has(view.id);
     case 'plan': return !!planOf(view);
     case 'memory': return !!memoryOf(view);
@@ -192,10 +194,11 @@ async function showPastView(view) {
     case 'task':
       showTerminalArea(null);
       return showTaskLog(view.projectPath, view.label);
+    case 'agents':
     case 'messages':
       if (activeTab === 'projects') hideProjectChrome();
       else clickTab('sessions');
-      return showJsonlViewer(sessionMap.get(view.id));
+      return view.kind === 'agents' ? window.AgentsPage.open(view.id) : showJsonlViewer(sessionMap.get(view.id));
     case 'plan':
       clickTab('plans');
       return currentPlanFilename === view.id ? uncoverPage(planViewer) : openPlan(planOf(view));
@@ -231,13 +234,10 @@ function goInViewHistory(step) {
   viewHistory.go(step).catch((err) => console.error('[views] the view could not be shown', err));
 }
 
-/** A checkbox is an INPUT too, and has no use for these keys. */
-const hasNoText = (el) => el?.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
-
-/** True when the key is Alt+Left or Alt+Right and not the terminal's or a text field's. */
+/** True when the key is that of Back or Forward and not the terminal's or a text field's. */
 function handleViewHistoryKey(e) {
   const step = viewHistoryStep(e);
-  if (!step || (isTextEditingTarget(e.target) && !hasNoText(e.target))) return false;
+  if (!step) return false;
   e.preventDefault();
   if (!e.repeat) goInViewHistory(step);
   return true;

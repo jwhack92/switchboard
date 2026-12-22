@@ -2,11 +2,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
+const recentPart = require('./token-usage-recent');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
  *
- *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q) }
+ *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q) }
  *
  * Every function is synchronous and returns the design section 4 shape WITHOUT
  * the `scan` field (token-usage.js adds it), or { error: 'bad request: ...' }.
@@ -167,6 +168,12 @@ const SQL = {
     WHERE ts_ms >= ? AND ts_ms < ?`,
 
   // "Its own responses only": owner rows of kind main, nothing from sightings.
+  ofSession: `
+    SELECT model, ${SUMS}
+    FROM responses
+    WHERE session_id = ?
+    GROUP BY model`,
+
   contextPoints: `
     SELECT message_id, ts_ms, model, slug, input, cache_write, cache_read, output, finalized
     FROM responses
@@ -181,6 +188,8 @@ const SQL = {
     FROM compactions
     WHERE session_id = ?
     ORDER BY ts_ms, uuid`,
+
+  recent: recentPart.SQL,
 };
 
 // --- small pure helpers ---
@@ -487,7 +496,7 @@ function readHandoffs(sessionId, slug, ctxDir, handoffsDir) {
 // --- the two ends of the thread boundary ---
 
 // Every field a request may carry (design section 4).
-const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId'];
+const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds'];
 const WIRE_STRING_MAX = 4096;
 
 // A value no field accepts and postMessage can always clone. A function, a
@@ -574,8 +583,8 @@ function decorateResult(name, result, lookups) {
       for (const p of result.projects) {
         if (isPlainObject(p) && names.indexOf(p.label) !== names.lastIndexOf(p.label)) p.label = p.projectPath;
       }
-    } else if (name === 'sessions' && Array.isArray(result.rows)) {
-      for (const r of result.rows) {
+    } else if ((name === 'sessions' && Array.isArray(result.rows)) || (name === 'recent' && Array.isArray(result.sessions))) {
+      for (const r of name === 'recent' ? result.sessions : result.rows) {
         if (!isPlainObject(r)) continue;
         r.projectPath = pathOf(r.slug);
         r.title = titleOf(r.sessionId);
@@ -1194,12 +1203,41 @@ function createQueries(db, deps) {
     };
   }
 
+  /** Who used the tokens between two instants, and what stands out (token-usage-recent.js). */
+  function recent(q) {
+    const req = request(q);
+    if (req.error) return req;
+    const { fromMs, toMs } = req;
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return bad('fromMs and toMs must be two instants');
+    if (toMs - fromMs > recentPart.MAX_SPAN_MS) return bad('the span is too long');
+    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs }) };
+  }
+
+  /**
+   * { weighted: { id: tokens } }: all that these sessions used, their agents too.
+   * sessionIds: one text, with commas between them. No list goes to the worker.
+   */
+  function ofSessions(q) {
+    const ids = isPlainObject(q) && typeof q.sessionIds === 'string' ? q.sessionIds.split(',') : [];
+    if (!ids.length || !ids.every((id) => SESSION_RE.test(id))) return bad('sessionIds must be session uuids');
+    const pr = pricing();
+    const weighted = {};
+    for (const id of ids) {
+      let sum = 0;
+      for (const row of stmt('ofSession').all(id)) sum += pr.weigh(row, pr.of(row.model).w);
+      weighted[id] = Math.round(sum);
+    }
+    return { weighted };
+  }
+
   return {
     summary: guarded('summary', summary),
     models: guarded('models', models),
     daily: guarded('daily', daily),
     sessions: guarded('sessions', sessions),
     context: guarded('context', context),
+    recent: guarded('recent', recent),
+    ofSessions: guarded('ofSessions', ofSessions),
   };
 }
 

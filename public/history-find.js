@@ -119,7 +119,7 @@ function historyIndexOf(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
     const { classList } = node;
-    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-part', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -152,7 +152,7 @@ const historyFind = (() => {
     input = document.createElement('input');
     input.type = 'text';
     input.className = 'terminal-search-input';
-    input.placeholder = 'Find...';
+    input.placeholder = 'Find…';
     input.setAttribute('aria-label', 'Find in the message history');
     count = document.createElement('span');
     count.className = 'terminal-search-count';
@@ -272,6 +272,13 @@ const historyFind = (() => {
     if (span && !(now >= 0 && matches.starts[now] >= span.from && matches.starts[now] < span.to)) historyGoTo({ entry: asked, from: 48 });
   }
 
+  /** Something was put above all that was there: the search goes on over that too. */
+  function again() {
+    if (!isOpen()) return;
+    forget();
+    search();
+  }
+
   function step(by) {
     if (typing) { search(); return; }
     const all = matches.starts.length;
@@ -368,7 +375,7 @@ const historyFind = (() => {
   if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
-  return { open, openAt, close, reset, needs };
+  return { open, openAt, close, reset, needs, again };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

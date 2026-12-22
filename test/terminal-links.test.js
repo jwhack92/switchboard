@@ -369,7 +369,7 @@ test('the terminal gives both kinds of link the session context and the chooser'
   assert.ok(manager.includes('chooseFile: (event, answer, open) => window.FileRefs?.chooseFile(event, answer, open),'));
   assert.ok(manager.includes("watchTerminalFolder(terminal, entry, window.api.platform === 'win32')"));
   const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(page, /<script src="terminal-links\.js"><\/script>\r?\n\s*<script src="file-refs\.js"><\/script>/);
+  assert.match(page, /<script defer src="terminal-links\.js"><\/script>\r?\n\s*<script defer src="file-refs\.js"><\/script>/);
 });
 
 const files = (reference, options) => parseTerminalFileReference(reference, { hostname: 'Harbor-PC', home: '/home/x', ...options }).map((t) => t.filePath);

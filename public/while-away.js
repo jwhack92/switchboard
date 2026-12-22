@@ -257,7 +257,7 @@
     function makeItem() {
       const node = el('li', 'wa-item');
       const parts = {
-        open: el('button', 'wa-open'), name: el('span', 'wa-name'), state: el('span', 'wa-state'), where: el('div', 'wa-where'),
+        open: el('button', 'wa-open'), name: el('span', 'wa-name'), state: el('span', 'wa-state'), where: el('div', 'wa-where'), tasks: el('div', 'wa-where'),
         question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
       };
       const item = { node, parts, row: null, key: '', name: '', files: [] };
@@ -265,7 +265,7 @@
       parts.files.hidden = true;
       parts.open.addEventListener('click', () => go(item));
       parts.files.addEventListener('click', () => showFiles(item));
-      node.append(parts.open, parts.where, parts.question, parts.text, parts.files);
+      node.append(parts.open, parts.where, parts.tasks, parts.question, parts.text, parts.files);
       return item;
     }
 
@@ -278,6 +278,7 @@
       parts.state.textContent = state;
       const place = known ? [known.project, known.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
       parts.where.textContent = [took, ...place, row.windowId != null && row.windowId !== myWindowId ? 'Other window' : ''].filter(Boolean).join(' \u00b7 ');
+      parts.tasks.textContent = window.TaskList?.lineOf(row.sessionId) || '';
       if (row.state !== 'waits') parts.question.textContent = '';
     }
 
@@ -342,7 +343,7 @@
     });
 
     function onKey(e) {
-      if (e.code === 'KeyS' && e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey)) {
+      if (AppKeys.actionOf(e) === 'away') {
         e.preventDefault();
         if (!e.repeat) panel.close();
       } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {

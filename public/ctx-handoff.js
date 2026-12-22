@@ -30,7 +30,7 @@
 // The thresholds are per project (the hook's <ctx folder>/limits.json): the
 // state file carries a session's own limit, rearm and next_trigger, and for a
 // session whose state has none main's read-ctx-limits gives its project's
-// numbers (handoffProjectLimits). The file is written from Project Settings
+// numbers (handoffProjectLimits). The file is written from Folder settings
 // (settings-panel.js), never from here.
 //
 // How the state file is read follows the hook's own "Reader contract"
@@ -201,7 +201,7 @@ function handoffLimits(state, project) {
   return { limit, rearm, nextTrigger: next, dueAt: next, warnAt: limit - WARN_BELOW, source };
 }
 
-// One of Project Settings' handoff inputs (settings-panel.js), in K tokens:
+// One of Folder settings' handoff inputs (settings-panel.js), in K tokens:
 // { value: null } for blank (the default's), { value: tokens }, or { error }.
 // A number input that holds text it cannot read ("550-", "5e") has value ''
 // and validity.badInput, which is refused, not taken for blank: blank would
@@ -1771,7 +1771,7 @@ function handoffClock(seconds) {
 }
 
 // Our own elements inside #terminal-header-controls, the way file-panel.js
-// adds its Files button and IDE Emulation indicator (addMcpToggle).
+// adds its Files button and IDE emulation indicator (addMcpToggle).
 function handoffBuildHeader() {
   const controls = document.getElementById('terminal-header-controls');
   const status = document.getElementById('terminal-header-status');
@@ -2179,6 +2179,7 @@ async function handoffContinue(id) {
     // `--effort ultracode` is ultracode on at xhigh (harnesses/claude.js).
     if (ultracodeValue(entry.state, entry.ultraConfirmed) === true) options.effort = 'ultracode';
     options.initialPrompt = continuePrompt(info.path);
+    options.goesOnFrom = entry.id; // one row with it in the list (session-chains.js)
     const name = handoffContinueName(entry.id);
     const newId = await launchNewSession(target, options, { name });
     // Remembered, so that continuing the sibling counts its number up and
@@ -2342,11 +2343,17 @@ function handoffScreenRead(id) {
       const line = buffer.getLine(buffer.baseY + y);
       return line ? line.translateToString(true, ...columns) : '';
     });
-    const rows = read();
+    // A row keeps what stood beyond the right edge when the terminal was made narrower. Nobody sees that.
+    const rows = read(0, terminal.cols);
     // What the program draws beside its input box is no text in the box.
     const width = window.PromptScreen?.boxWidth?.(rows);
     const number = (value) => (typeof value === 'number' ? value : null);
-    return { rows: width ? read(0, width) : rows, cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
+    // beyond: for question-screen.js, which has to know that a row is cut.
+    const seen = { rows: width ? read(0, width) : rows, beyond: read(terminal.cols), cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
+    // Which text in the input box is only suggested shows in its look, not in the rows.
+    const solidRows = window.PromptScreen?.solidRows;
+    if (solidRows) seen.solid = solidRows(seen.rows, seen.cursorY, (y) => buffer.getLine(buffer.baseY + y), width);
+    return seen;
   } catch {
     return null;
   }

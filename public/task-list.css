@@ -1,0 +1,72 @@
+/* How far a session is with its own list of tasks (task-list.js): the count in the
+   terminal header, the panel behind it, and the line on a card of the grid. */
+
+#task-list-btn {
+  flex: none;
+  padding: 0 7px;
+  border: none;
+  border-radius: 4px;
+  background: rgb(var(--c-accent-tint) / 0.12);
+  color: var(--c-accent-80);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;    /* no higher than the name beside it, or the header would grow */
+  white-space: nowrap;
+  cursor: pointer;
+}
+#task-list-btn:hover, #task-list-btn[aria-expanded="true"] { background: rgb(var(--c-accent-tint) / 0.22); }
+#task-list-btn.at-rest { background: rgb(var(--c-veil) / 0.06); color: var(--c-quiet-74); }
+#task-list-btn.at-rest:hover, #task-list-btn.at-rest[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.12); }
+#task-list-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+#task-list-btn[hidden] { display: none; }
+
+#task-list-panel {
+  position: fixed;
+  z-index: 900;    /* under every dialog */
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  padding: 10px 0 8px;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  border-radius: 9px;
+  background: var(--c-raised-23e);
+  box-shadow: 0 10px 30px rgb(var(--c-shadow) / 0.48);
+  color: var(--c-text-86d);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color-scheme: var(--scheme);
+}
+.tl-head { flex: none; padding: 0 14px 8px; border-bottom: 1px solid rgb(var(--c-veil) / 0.08); font-weight: 600; overflow-wrap: anywhere; }
+.tl-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 6px 14px 2px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.tl-list:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.tl-task { display: flex; gap: 9px; padding: 3px 0; }
+.tl-sign { flex: none; width: 1em; text-align: center; }
+.tl-text { min-width: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: left; }    /* a text that runs to the left keeps its end there */
+.tl-task.is-completed { color: var(--c-quiet-69d); }
+.tl-task.is-completed .tl-sign { color: var(--c-running-82); }
+.tl-task.is-in_progress { color: var(--c-text-91); font-weight: 600; }
+.tl-task.is-in_progress .tl-sign { color: var(--c-accent-80); }
+.tl-rest { flex: none; padding: 4px 14px 0; color: var(--c-quiet-69d); }
+.tl-rest:empty { display: none; }
+
+/* Between the state and the time, and the first to be cut. */
+.grid-card-footer { gap: 10px; }
+.grid-card-footer > * { flex-shrink: 0; }
+.grid-card-footer > .grid-card-tasks { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-quiet-74); }
+
+/* It stands beside the name, in the part of the header that gives way: it never
+   costs the terminal a line. A long name leaves room for it, and a very narrow
+   part has room for the name alone. */
+#terminal-header-info { container: terminal-name / inline-size; }
+#terminal-header-name:has(+ #task-list-btn:not([hidden])) { max-width: calc(100% - 58px); }
+@container terminal-name (max-width: 150px) {
+  #task-list-btn { display: none; }
+  #terminal-header-name:has(+ #task-list-btn:not([hidden])) { max-width: 100%; }
+}
+
+@media (forced-colors: active) {
+  #task-list-btn { border: 1px solid ButtonText; }
+}

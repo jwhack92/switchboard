@@ -253,7 +253,7 @@
       searches.set(search, hear);
       stale = true;
       status.classList.remove('ff-failed');
-      status.textContent = 'Searching...';
+      status.textContent = 'Searching…';
       api.findInFiles({ id: search, root: folder, words: words(), regex, fresh });
     }
 
@@ -264,7 +264,7 @@
       input.setAttribute('aria-expanded', String(active()));
       if (active()) {
         stale = true;
-        status.textContent = 'Searching...';
+        status.textContent = 'Searching…';
         typing = setTimer(start, TYPING_MS);
       } else {
         wanted = false;

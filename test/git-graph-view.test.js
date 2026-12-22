@@ -291,6 +291,14 @@ test('a folder without history says why, and can be tried again', async () => {
   }
 });
 
+test('a problem main names is shown as it is', async () => {
+  const page = harness({ log: () => ({ ok: true, state: 'no-folder', folder: 'X:\\work', problem: 'Drive X: is not there.' }) });
+  await page.open();
+  const text = page.byClass('gg-message')[0].text();
+  assert.match(text, /Drive X: is not there\./);
+  assert.doesNotMatch(text, /does not exist/);
+});
+
 test('an empty repository, a detached HEAD, an error, and an answer that never comes right', async () => {
   const empty = harness({ log: () => baseLog({ head: null, commits: [], refs: [] }) });
   await empty.open();
@@ -1125,7 +1133,7 @@ test('a project without folders has no history to ask for', () => {
 test('index.html loads the files in order, after the header and the dialogs', () => {
   const html = read('index.html');
   const order = ['id="terminal-header-controls"', 'dialogs.js', 'project-git-view.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js', 'app.js']
-    .map(name => html.indexOf(name.endsWith('.js') ? `<script src="${name}"></script>` : name));
+    .map(name => html.indexOf(name.endsWith('.js') ? `<script defer src="${name}"></script>` : name));
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
   assert.ok(html.indexOf('href="git-graph.css"') > html.indexOf('href="style.css"'));
   assert.match(read('git-graph.css'), /\.gg-row \{[^}]*height: 28px/);
