@@ -176,3 +176,12 @@ test('the choice for several sessions needs a session and a choice', () => {
   update(0);
   assert.equal(go.disabled, true);
 });
+
+test('a model in use whose name cannot be typed is said, and not offered', async () => {
+  const h = boot();
+  h.use = { ...USE, model: 'anthropic/claude-opus-5:0' };
+  await h.show('a');
+  assert.match(h.button().textContent, /^anthropic\/claude-opus-5:0/);
+  await h.choice.open('a', {});
+  assert.equal(h.item('anthropic/claude-opus-5:0'), undefined);
+});

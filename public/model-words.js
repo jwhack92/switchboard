@@ -66,6 +66,9 @@
     return { took: null, now: '' };
   }
 
+  /** The level an answer to /model names beside the model, or ''. */
+  const effortWith = (text) => /^set model to .*?\bwith ([a-z]+) effort\b/i.exec(plain(text))?.[1].toLowerCase() || '';
+
   const bare = (row) => row.replace(/\u00a0/g, ' ').trimEnd();
   /** Whether this row repeats the line. The input box begins like that too: under its upper line. */
   const isEcho = (rows, y, line) => /^[\u276f>] (.*)$/.exec(bare(rows[y]))?.[1].trim() === line && !/^\u2500{10,}/.test(rows[y - 1] || '');
@@ -89,7 +92,7 @@
     return '';
   }
 
-  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, effortLabel, labelOf, plain, readAnswer, answerOn, echoesOn };
+  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, effortLabel, labelOf, plain, readAnswer, effortWith, answerOn, echoesOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ModelWords = api;
 })(typeof window !== 'undefined' ? window : globalThis);

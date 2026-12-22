@@ -67,7 +67,7 @@
       title: `Types ${window.ModelWords.lineOf({ what, value })}`,
     });
     const now = modelInUse(use);
-    const exact = [...new Set([use?.model, started.model, ...names].filter((name) => name && !MODELS.some(([value]) => value === name)))];
+    const exact = [...new Set([use?.model, started.model, ...names].filter((name) => isModelName(name) && !MODELS.some(([value]) => value === name)))];
     const waiting = waitingFor(id);
     return [
       ...waiting.map(({ messageId, copyId, state, reason, choice }) => ({

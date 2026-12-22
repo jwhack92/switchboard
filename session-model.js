@@ -12,7 +12,7 @@
 
 const path = require('path');
 const { linesFromEnd } = require('./transcript-tail');
-const { isModelName, lineOf, readAnswer, plain } = require('./public/model-words');
+const { isModelName, lineOf, readAnswer, effortWith, plain } = require('./public/model-words');
 
 /** What is read at most, of the lines that are new since the last time. */
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -34,21 +34,23 @@ function commandAnswer(entry) {
 }
 
 /**
- * { model, set, effort, upTo } from the end of a transcript.
- *   model   the one of the last answer, or null
+ * { model, set, modelAt, effort, effortAt, upTo } from the end of a transcript.
+ *   model   the one of the last answer, or null. It can be a name that cannot be typed.
  *   set     the name /model said after that answer, or ''
- *   effort  what /effort said last after sinceMs; '' when it was not used; null when that is not known
+ *   effort  what /effort or /model said last after sinceMs; '' when neither was used; null when that is not known
+ *   modelAt, effortAt   when that was written, 0 when it was not
  * known: what this gave the last time; only what came after it is read.
  */
 async function readUse(file, sinceMs, known = null) {
-  let model = null, set = '', effort = null, upTo = null, bytes = 0;
-  const done = () => ({ model, set, effort, upTo: upTo ?? 0 });
+  let model = null, set = '', effort, upTo = null, bytes = 0;
+  let modelAt = 0, effortAt = 0;
+  const done = () => ({ model, set, modelAt, effort, effortAt, upTo: upTo ?? 0 });
   for await (const { line, start } of linesFromEnd(file)) {
     upTo ??= start + Buffer.byteLength(line);
     if (known && upTo < known.upTo) known = null; // written anew
     if (known && start < known.upTo) {
-      if (!model) { model = known.model; set ||= known.set; }
-      effort ??= known.effort;
+      if (!model) { model = known.model; set ||= known.set; modelAt ||= known.modelAt; }
+      if (effort === undefined) ({ effort, effortAt } = known);
       return done();
     }
     bytes += line.length;
@@ -58,16 +60,25 @@ async function readUse(file, sinceMs, known = null) {
       try { entry = JSON.parse(line); } catch { /* being written */ }
       if (entry && entry.isSidechain !== true) {
         const used = answered && entry.type === 'assistant' ? entry.message?.model : null;
-        if (isModelName(used)) model = used;
+        // "<synthetic>" is no model. Any other name is the one in use, also when it could not be typed.
+        if (typeof used === 'string' && used && !used.startsWith('<')) {
+          model = plain(used).slice(0, 100);
+          modelAt ||= atMsOf(entry);
+        }
         const said = commandAnswer(entry);
-        if (said && !model && !set) set = readAnswer('model', said).now;
-        if (said && effort === null && atMsOf(entry) >= sinceMs) effort = readAnswer('effort', said).now || null;
+        const change = said ? readAnswer('model', said) : null;
+        if (change?.now && !model && !set) { set = change.now; modelAt = atMsOf(entry); }
+        if (said && effort === undefined && atMsOf(entry) >= sinceMs) {
+          // Each model has an effort of its own: after /model the one from before is not known to hold.
+          const level = change?.now ? effortWith(said) || null : readAnswer('effort', said).now;
+          if (level !== '') { effort = level; effortAt = atMsOf(entry); }
+        }
       }
     }
-    if (model && effort) return done();
-    if (bytes > MAX_BYTES) return done();
+    if (model && effort !== undefined) return done();
+    if (bytes > MAX_BYTES) { effort ??= null; return done(); }
   }
-  effort ??= '';
+  if (effort === undefined) effort = '';
   return done();
 }
 

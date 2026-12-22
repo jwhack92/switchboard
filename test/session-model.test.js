@@ -20,7 +20,7 @@ function place(t) {
   const file = path.join(dir, 'p', 'a.jsonl');
   return { dir, file, write: (...lines) => fs.writeFileSync(file, lines.join('\n') + '\n'), add: (...lines) => fs.appendFileSync(file, lines.join('\n') + '\n') };
 }
-const use = async (...args) => { const { upTo, ...rest } = await readUse(...args); return rest; };
+const use = async (...args) => { const { upTo, modelAt, effortAt, ...rest } = await readUse(...args); return rest; };
 
 test('the last answer names the model, not an agent and not a made up one', async (t) => {
   const p = place(t);
@@ -30,11 +30,27 @@ test('the last answer names the model, not an agent and not a made up one', asyn
 
 test('/model counts until the next answer, /effort only since the program was started', async (t) => {
   const p = place(t);
-  p.write(answer(1, 'claude-sonnet-5'), said(2, HIGH), said(3, 'Set model to Opus 5.5'));
+  p.write(answer(1, 'claude-sonnet-5'), said(1, 'Set model to Opus 5.5'), said(2, HIGH));
   assert.deepEqual(await use(p.file, 0), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
   assert.deepEqual(await use(p.file, 1e12 + 2500), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: '' });
   p.add(answer(4, 'claude-opus-5-5'));
   assert.equal((await use(p.file, 0)).set, '');
+});
+
+test('each model has an effort of its own: after /model only the one it names is known', async (t) => {
+  const p = place(t);
+  p.write(said(1, HIGH), said(2, 'Set model to Opus 5.5 with max effort'));
+  assert.deepEqual(await use(p.file, 0), { model: null, set: 'Opus 5.5', effort: 'max' });
+  p.add(said(3, 'Kept model as Opus 5.5'));
+  assert.equal((await use(p.file, 0)).effort, 'max');
+  p.add(said(4, 'Set model to Haiku 5.5 and saved as your default for new sessions'));
+  assert.deepEqual(await use(p.file, 0), { model: null, set: 'Haiku 5.5', effort: null });
+});
+
+test('a model whose name cannot be typed is shown, not the one before it', async (t) => {
+  const p = place(t);
+  p.write(answer(1, 'claude-sonnet-5'), answer(2, 'anthropic/claude-opus-5:0'));
+  assert.equal((await use(p.file, 0)).model, 'anthropic/claude-opus-5:0');
 });
 
 test('what a user writes about it is no answer', async (t) => {
@@ -51,8 +67,8 @@ test('only what is new is read the next time', async (t) => {
   const old = fs.readFileSync(p.file, 'utf8');
   fs.writeFileSync(p.file, 'x'.repeat(old.length - 1) + '\n');
   p.add(said(3, 'Set model to Opus 5.5'));
-  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
-  p.add(answer(4, 'claude-opus-5-5'));
+  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: null });
+  p.write('x'.repeat(old.length - 1), answer(4, 'claude-opus-5-5'));
   assert.deepEqual(await use(p.file, 0, first), { model: 'claude-opus-5-5', set: '', effort: 'high' });
 });
 
