@@ -7,9 +7,9 @@ const path = require('node:path');
 const { createDriveLook } = require('../drive-look');
 
 /** drive-look.js with a stand-in for its process. */
-function boot(quietMs) {
+function boot(quietMs, limitMs) {
   const children = [];
-  const look = createDriveLook({ quietMs, start: () => {
+  const look = createDriveLook({ quietMs, limitMs, start: () => {
     const child = Object.assign(new EventEmitter(), { asked: [], killed: 0, unref() {}, send(root, done) { this.asked.push(root); done(null); }, kill() { this.killed++; } });
     children.push(child);
     return child;
@@ -73,7 +73,8 @@ test('many looks that hang hold up no other: the process has a thread for each',
 
 test('the real process: a folder that is there, one that is not, and it goes when the app is gone', async (t) => {
   const look = createDriveLook();
-  t.after(() => look.end());
+  const awake = setInterval(() => {}, 1000);   // the look itself keeps no process alive
+  t.after(() => { clearInterval(awake); look.end(); });
   const { root } = path.parse(__dirname);
   assert.equal(await look.behind(root), root);
   await assert.rejects(look.behind(path.join(root, 'no-such-folder-here')), { code: 'ENOENT' });
@@ -83,4 +84,25 @@ test('the real process: a folder that is there, one that is not, and it goes whe
   const gone = new Promise((resolve) => alone.once('exit', resolve));
   alone.disconnect();
   await gone;
+});
+
+test('a look that never ends is given up, and its process with it; the other questions go to a new one', { timeout: 3000 }, async () => {
+  const { look, children } = boot(undefined, 30);
+  const awake = setInterval(() => {}, 1000);
+  try {
+    const dead = look.behind('n:\\');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const other = look.behind('d:\\');
+    await assert.rejects(dead, { code: 'ETIMEDOUT' });
+    assert.equal(children[0].killed, 1);
+    assert.deepEqual(children[1].asked, ['d:\\']);
+    children[1].emit('message', { root: 'd:\\', real: 'D:\\', code: null });
+    assert.equal(await other, 'D:\\');
+    look.behind('n:\\').catch(() => {});
+    assert.deepEqual(children[1].asked, ['d:\\', 'n:\\'], 'it can be asked again');
+    look.behind('q:\\').catch(() => {});
+    look.end();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(children.length, 2, 'nothing is started after the end');
+  } finally { clearInterval(awake); look.end(); }
 });

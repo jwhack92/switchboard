@@ -253,3 +253,63 @@ test('the real file system: this folder, and one that is gone', () => {
   assert.match(access.whatIsWrong(__dirname + '-gone'), /no longer exists/);
   assert.equal(access.realPath(__dirname), fs.realpathSync(__dirname));
 });
+
+test('a share that has just let a click wait is not looked at by the lists either, however short ago it answered', async () => {
+  for (const before of ['\\\\server\\share\\', 'ENOENT']) {
+    const shares = { '\\\\server\\share\\': before };
+    const { access, skip } = boot(shares);
+    await access.answers(DEAD);
+    skip(RETRY_MS - 1);
+    if (before !== 'ENOENT') await access.answers(DEAD);
+    delete shares['\\\\server\\share\\'];
+    skip(FRESH_MS);
+    const click = access.answers(DEAD, 5);
+    assert.equal(access.mayLook(DEAD), true, 'the question has only just been asked');
+    skip(FRESH_MS);
+    assert.equal(await click, false);
+    assert.equal(access.mayLook(DEAD), false, before);
+    shares['\\\\server\\share\\ later']('\\\\server\\share\\');
+    await settle();
+    assert.equal(access.mayLook(DEAD), true, 'it is back');
+  }
+});
+
+test('a folder that did not answer, or may not be opened, is never called gone', () => {
+  const says = (code, platform = 'win32', root = null) => createFolderAccess({
+    platform, home: 'C:\\', statSync: (p) => { if (root && p === root) return { isDirectory: () => true }; throw Object.assign(new Error(code), { code }); },
+  });
+  for (const code of ['UNKNOWN', 'ETIMEDOUT', 'EHOSTUNREACH', 'EIO']) {
+    assert.equal(says(code).whatIsWrong(DEAD), '\\\\server\\share cannot be reached. Check the network and try again.', code);
+    assert.equal(says(code).noAnswer(DEAD), '\\\\server\\share cannot be reached. Check the network and try again.', code);
+  }
+  assert.equal(says('ENOTCONN', 'linux').whatIsWrong('/mnt/share/work'), '/mnt/share/work cannot be reached. Check the network and try again.');
+  for (const root of [null, '\\\\server\\share\\']) assert.equal(says('EACCES', 'win32', root).whatIsWrong(DEAD), `This folder cannot be opened (EACCES): ${DEAD}`);
+  assert.equal(says('ENOENT', 'win32', '\\\\server\\share\\').whatIsWrong(DEAD), `This folder no longer exists: ${DEAD}`);
+  assert.equal(says('ENOENT').noAnswer(DEAD), null);
+});
+
+test('asynchronous looks: a silent share is not looked at, and one that goes away meanwhile holds two threads, not all four', async () => {
+  const shares = { '\\\\server\\share\\': '\\\\server\\share\\' };
+  let clock = 0;
+  const out = [];
+  const access = createFolderAccess({
+    platform: 'win32', home: 'C:\\', now: () => clock, later: () => () => {},
+    behind: async (root) => { if (shares[root] === 'UNKNOWN') throw Object.assign(new Error('x'), { code: 'UNKNOWN' }); return shares[root] || 'D:\\'; },
+    promises: { stat: (p) => new Promise((resolve, reject) => out.push({ p, resolve, reject })) },
+  });
+  const said = Promise.allSettled([1, 2, 3, 4, 5].map((n) => access.fsp.stat(`${DEAD}\\${n}`)));
+  await settle();
+  assert.deepEqual(out.map(({ p }) => p), [`${DEAD}\\1`, `${DEAD}\\2`]);
+  for (const p of ['C:\\a', 'C:\\b']) access.fsp.stat(p);
+  assert.equal(out.length, 4, 'the drive of the home waits for no turn');
+  shares['\\\\server\\share\\'] = 'UNKNOWN';
+  clock += 27000;
+  for (const { reject } of out.slice(0, 2)) reject(Object.assign(new Error('UNKNOWN'), { code: 'UNKNOWN' }));
+  assert.deepEqual((await said).map(({ reason }) => reason.code), ['UNKNOWN', 'UNKNOWN', 'NOT_REACHABLE', 'NOT_REACHABLE', 'NOT_REACHABLE']);
+  assert.equal(out.length, 4, 'the others were asked again first');
+  shares['\\\\server\\share\\'] = '\\\\server\\share\\';
+  const back = access.fsp.stat(DEAD);
+  await settle();
+  out[4].resolve('stat');
+  assert.equal(await back, 'stat', 'the turns are given back');
+});

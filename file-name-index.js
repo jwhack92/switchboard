@@ -5,14 +5,17 @@
 
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
+const folderAccess = require('./folder-access');
 
 const WORKER = path.join(__dirname, 'workers', 'index-file-names.js');
 // Above the worker's own time limit for a walk: a worker still silent is stuck.
 const DEADLINE_MS = 8000;
+// For a share to answer: a walk of one that does not would hold threads that all of the app reads with.
+const SHARE_MS = 1000;
 
 const missed = () => ({ matches: [], total: 0, partial: true });
 
-function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs = 60000 } = {}) {
+function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs = 60000, access = folderAccess } = {}) {
   let current = null; // { worker, pending: id -> finish, idle }
   let lastId = 0;
   let stopped = false;
@@ -39,8 +42,18 @@ function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs
   }
 
   /** `{ matches: [{ root, relative }], total, partial }`. Never rejects. */
-  function lookup(roots, name, { suffix, limit, deadlineMs = DEADLINE_MS } = {}) {
+  function lookup(roots, name, options) {
     if (!Array.isArray(roots) || !roots.length) return Promise.resolve({ matches: [], total: 0, partial: false });
+    return roots.every(root => access.mayLook(root, { tell: false })) ? walk(roots, name, options) : walkReachable(roots, name, options);
+  }
+
+  async function walkReachable(roots, name, options) {
+    const there = await access.reachable(roots, SHARE_MS);
+    if (there.length === roots.length) return walk(roots, name, options);
+    return there.length ? { ...await walk(there, name, options), partial: true } : missed();
+  }
+
+  function walk(roots, name, { suffix, limit, deadlineMs = DEADLINE_MS } = {}) {
     if (stopped) return Promise.resolve(missed());
     try { current = current || start(); } catch { return Promise.resolve(missed()); }
     const box = current;

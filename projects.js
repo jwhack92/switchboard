@@ -253,7 +253,7 @@ function knownAddedFiles(root) {
   return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
 }
 /** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
-const folderGone = (project) => `The project folder is not there: ${project.root}`;
+const folderGone = (project) => folderAccess.noAnswer(project.root) || `The project folder is not there: ${project.root}`;
 
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
@@ -1312,7 +1312,8 @@ function resolveScheduleLaunch(id) {
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
   if (!isDirectory(context.target.projectPath)) {
-    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+    return { name: row.name, error: folderAccess.noAnswer(context.target.projectPath)
+      || `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
   }
   return { schedule: scheduleNode(row), ...context };
 }
@@ -1940,7 +1941,11 @@ function watchPlanFolder(row) {
   if (folder) startPlanWatcher(row, folder, entry?.snapshots);
 }
 
+// A server that takes no watch ends each at once: it is not asked for another over and over.
+const REAL_WATCH_MS = 10000;
+
 function startPlanWatcher(row, folder, known) {
+  const began = Date.now();
   const snapshots = known || new Map();
   for (const name of [TRACKER_FILE, TODOS_FILE]) if (!snapshots.has(name)) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
   const pending = new Set();
@@ -1969,7 +1974,10 @@ function startPlanWatcher(row, folder, known) {
     log.error?.(`[projects] watcher error for ${row.root}`, err);
     // Windows reports a deleted folder this way, and cannot let go of its name while it is watched.
     try { watcher.close(); } catch {}
-    if (planWatchers.get(row.id)?.watcher === watcher) planWatchers.delete(row.id);
+    if (planWatchers.get(row.id)?.watcher !== watcher) return;
+    planWatchers.delete(row.id);
+    // The connection to a share broke: watched anew at once, or when it answers again (onAnswer).
+    if (Date.now() - began >= REAL_WATCH_MS && folderAccess.isAsked(row.root)) folderAccess.answers(row.root).then((there) => { if (there) refreshPlanWatchers(); }).catch(() => {});
   });
   planWatchers.set(row.id, { watcher, snapshots, folder });
 }
@@ -2014,7 +2022,11 @@ function onPlanFileChanged(projectId, name) {
   const project = db.getProject(projectId);
   const entry = planWatchers.get(projectId);
   if (!project || !entry) return;
-  const next = readTextOrEmpty(path.join(project.root, name));
+  let next = '';
+  try { next = fs.readFileSync(path.join(project.root, name), 'utf8'); } catch (err) {
+    // Any other error does not say that the list is empty: every tick in it would be new at the next look.
+    if (err.code !== 'ENOENT') { planCtx.send?.('project-plan-changed', projectId); return; }
+  }
   const prev = entry.snapshots.get(name) || '';
   entry.snapshots.set(name, next);
   if (next === prev) return;
@@ -2048,6 +2060,8 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
     if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
+    // Not kept: the page asks again as soon as the share is back.
+    if (err.code === 'NOT_REACHABLE') return status;
   }
   gitStatusCache.set(folderPath, { at: Date.now(), status });
   return status;

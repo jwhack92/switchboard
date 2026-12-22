@@ -13,7 +13,8 @@ const { createDriveLook } = require('./drive-look');
  * time per drive or share (drive-look.js).
  *
  * What this cannot prevent: a share that goes away while it is in use. For TRUST_MS after its last
- * answer the lists still look at it directly, and for FRESH_MS so does what the user asks for.
+ * answer the lists still look at it directly, and for FRESH_MS so does what the user asks for. But
+ * not once a new question to it has been out for FRESH_MS.
  *
  * On other systems and for a local drive all of this says yes at once.
  */
@@ -28,9 +29,12 @@ const TRUST_MS = 20000;    // a share that answered may be looked at directly fo
 const FRESH_MS = 2000;     // and by something the user asked for
 const RETRY_MS = 30000;    // one that did not is asked again after this, each time after twice as long
 const RETRY_MAX_MS = 5 * 60 * 1000;
+// Every asynchronous look of the app takes one of 4 threads (libuv), and one that hangs keeps it.
+// With all 4 on a dead share no file of any other folder is read.
+const AT_ONCE = 2;
 
 // The server is not there, or the way to it: Node has no name of its own for most of these.
-const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'EIO']);
+const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'EHOSTDOWN', 'ECONNREFUSED', 'ECONNRESET', 'ENOTCONN', 'ESTALE', 'EIO']);
 
 class NotReachable extends Error {
   constructor(message) { super(message); this.code = 'NOT_REACHABLE'; }
@@ -45,7 +49,7 @@ function startTimer(fn, ms) {
 function createFolderAccess({
   platform = process.platform, home = os.homedir(), now = () => performance.now(), later = startTimer,
   realpathSync = fs.realpathSync, statSync = fs.statSync,
-  driveLook = createDriveLook(), behind = driveLook.behind,
+  driveLook = createDriveLook(), behind = driveLook.behind, promises = fs.promises,
 } = {}) {
   const roots = new Map();   // root -> { state, at, looking, since, turnedAway, refused, retryMs, cancel }
   const reals = new Map();   // folder on a share -> its real path, as last seen
@@ -96,7 +100,9 @@ function createFolderAccess({
   }
 
   const age = (entry) => now() - entry.at;
-  const isGood = (entry, trustMs = TRUST_MS) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < trustMs);
+  // It is being asked again and takes long: what it said before is no longer good.
+  const isLate = (entry) => !!entry.looking && now() - entry.since >= FRESH_MS;
+  const isGood = (entry, trustMs = TRUST_MS) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < trustMs && !isLate(entry));
 
   /**
    * Whether main may look at this path right now without a long wait. If not, it is asked in the
@@ -106,7 +112,7 @@ function createFolderAccess({
     const entry = entryOf(p);
     if (!entry || isGood(entry)) return true;
     if (entry.state === 'answers' || age(entry) >= RETRY_MS) look(entry);
-    if (entry.state === 'away') return true;
+    if (entry.state === 'away' && !isLate(entry)) return true;
     if (tell) entry.turnedAway = true;
     return false;
   }
@@ -130,7 +136,7 @@ function createFolderAccess({
     return false;
   }
 
-  const nameOf = (p) => (isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
+  const nameOf = (p) => (platform !== 'win32' ? p : isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
 
   const whyNot = (p) => `${nameOf(p)} cannot be reached. Check the network and try again.`;
 
@@ -140,6 +146,29 @@ function createFolderAccess({
     const silent = good.indexOf(false);
     if (silent >= 0) throw new NotReachable(whyNot(paths[silent]));
   }
+
+  let busy = 0;
+  const queue = [];
+
+  /** One call of fs.promises. For a share it asks first, throws like mustAnswer(), and takes AT_ONCE threads at most. */
+  async function carefully(name, p, ...rest) {
+    const entry = entryOf(p);
+    if (!entry || entry.state === 'local') return promises[name](p, ...rest);
+    await mustAnswer(p);
+    const waits = busy >= AT_ONCE;
+    if (waits) await new Promise((resolve) => queue.push(resolve));
+    else busy++;
+    try {
+      // The one before may have been a look that hung.
+      if (waits) await mustAnswer(p);
+      return await promises[name](p, ...rest);
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else busy--;
+    }
+  }
+  const fsp = Object.fromEntries(['stat', 'lstat', 'realpath', 'readdir', 'readFile', 'open'].map((name) => [name, (...args) => carefully(name, ...args)]));
 
   /** For a list: those of the paths that main may look at, after a short wait for the others. One that was silent a moment ago is not asked again. */
   async function reachable(paths, waitMs = WAIT_MS) {
@@ -158,7 +187,8 @@ function createFolderAccess({
   function whatIsWrong(folder, { failed = false } = {}) {
     folder = String(folder ?? '');
     let stat = null;
-    try { stat = statSync(folder); } catch {}
+    let code;
+    try { stat = statSync(folder); } catch (err) { code = err.code; }
     if (stat && !stat.isDirectory()) return `This is not a folder: ${folder}`;
     if (stat) {
       if (platform !== 'win32') return null;
@@ -170,11 +200,20 @@ function createFolderAccess({
       if (folder.length > MAX_CWD) return `The path of this folder has ${folder.length} characters. Windows can start a program only in one of at most ${MAX_CWD}: ${folder}`;
       return null;
     }
+    // Only these two say that it is not there.
+    if (NO_ANSWER.has(code)) return whyNot(folder);
+    if (code && code !== 'ENOENT' && code !== 'ENOTDIR') return `This folder cannot be opened (${code}): ${folder}`;
     if (platform === 'win32') {
       const { root } = path.win32.parse(folder);
       try { statSync(root); } catch { return `${nameOf(folder)} is not there. Connect it and try again: ${folder}`; }
     }
     return `This folder no longer exists: ${folder}`;
+  }
+
+  /** After a look at it that failed: whyNot() when it only did not answer, null when it is really not there. */
+  function noAnswer(p) {
+    try { statSync(p); } catch (err) { if (NO_ANSWER.has(err.code)) return whyNot(p); }
+    return null;
   }
 
   /** The words for an error with something in this folder: "ENOENT" says little when the whole folder is gone. */
@@ -192,7 +231,9 @@ function createFolderAccess({
   }
 
   return {
-    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, explain, realPath,
+    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, noAnswer, explain, realPath, fsp,
+    /** Whether this is on a share, or on a drive that may stand for one: only those are ever asked. */
+    isAsked: (p) => !!entryOf(p) && entryOf(p).state !== 'local',
     /** For the end of the app. */
     end() {
       ended = true;

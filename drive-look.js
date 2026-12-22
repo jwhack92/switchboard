@@ -11,6 +11,8 @@ const fs = require('fs');
  */
 
 const QUIET_MS = 60000;
+// Windows gives up after about 27 s. A look still out after this never ends, and with it nobody would hear that the share is back.
+const LIMIT_MS = 90000;
 // Each look that hangs holds a thread. With the usual 4, four silent shares held up every other drive.
 // Not more than needed: Windows reserves 8 MB for each.
 const THREADS = 12;
@@ -19,11 +21,11 @@ const startProcess = () => fork(__filename, [], {
   windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...process.env, UV_THREADPOOL_SIZE: THREADS },
 });
 
-function createDriveLook({ start = startProcess, quietMs = QUIET_MS } = {}) {
+function createDriveLook({ start = startProcess, quietMs = QUIET_MS, limitMs = LIMIT_MS } = {}) {
   let child = null;
   let quiet = null;
   let ended = false;
-  const waiting = new Map();   // root -> { resolve, reject }
+  const waiting = new Map();   // root -> { resolve, reject }, of the last question about it
 
   function stop() {
     clearTimeout(quiet);
@@ -54,13 +56,36 @@ function createDriveLook({ start = startProcess, quietMs = QUIET_MS } = {}) {
     mine.channel?.unref();
   }
 
+  function ask(root) {
+    if (!child) open();
+    const mine = child;
+    mine.send(root, (err) => {
+      if (!err || mine !== child) return;
+      const asked = waiting.get(root);
+      waiting.delete(root);
+      asked?.reject(Object.assign(err, { code: 'EIO' }));
+    });
+  }
+
+  /** Its thread is lost, so the process is too. What else is asked goes to a new one. */
+  function giveUp(root) {
+    if (ended) return;
+    const asked = waiting.get(root);
+    waiting.delete(root);
+    stop();
+    for (const other of waiting.keys()) ask(other);
+    asked.reject(Object.assign(new Error('no answer'), { code: 'ETIMEDOUT' }));
+  }
+
   return {
     behind: (root) => new Promise((resolve, reject) => {
       if (ended) { reject(Object.assign(new Error('the app is ending'), { code: 'EIO' })); return; }
       clearTimeout(quiet);
-      waiting.set(root, { resolve, reject });
-      if (!child) open();
-      child.send(root, (err) => { if (err) { waiting.delete(root); reject(Object.assign(err, { code: 'EIO' })); } });
+      const limit = setTimeout(giveUp, limitMs, root);
+      limit.unref();
+      const ends = (settle) => (value) => { clearTimeout(limit); settle(value); };
+      waiting.set(root, { resolve: ends(resolve), reject: ends(reject) });
+      ask(root);
     }),
     /** For the end of the app. */
     end() { ended = true; stop(); },

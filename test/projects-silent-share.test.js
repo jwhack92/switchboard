@@ -113,3 +113,71 @@ test('the page keeps what it showed while the share does not answer, and reads a
   assert.equal((await context.loadRecentFiles(project)).error, null);
   assert.deepEqual(asked, ['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md', 'recent']);
 });
+
+test('a share that goes away between the question and the look is not called gone, and nobody is told to turn a task off', async (t) => {
+  boot(t, { root: share });
+  t.mock.method(folderAccess, 'noAnswer', () => 'share cannot be reached');
+  assert.deepEqual(projects.listRecentProjectFiles('p1'), { error: 'share cannot be reached' });
+  assert.deepEqual(projects.resolveScheduleLaunch('folder'), { name: 'F', error: 'share cannot be reached' });
+  t.mock.method(folderAccess, 'noAnswer', () => null);
+  assert.match(projects.resolveScheduleLaunch('folder').error, /^Its folder is not there: /);
+});
+
+test('the Git state of a folder whose share was silent is read as soon as it is back, not half a minute later', async (t) => {
+  const folder = path.join(here, 'back');
+  boot(t, { folders: [{ path: folder }] });
+  t.mock.method(require('../git'), 'isGitRepo', async () => true);
+  t.mock.method(require('../git'), 'status', async () => ({ branch: 'main' }));
+  const asked = t.mock.method(folderAccess, 'mustAnswer', async () => { throw Object.assign(new Error('silent'), { code: 'NOT_REACHABLE' }); });
+  fs.mkdirSync(folder);
+  const state = async () => (await projects.folderGitStatus('p1')).byPath[folder];
+  assert.deepEqual(await state(), { git: false });
+  asked.mock.mockImplementation(async () => {});
+  assert.deepEqual(await state(), { git: true, branch: 'main' });
+});
+
+test('the plan of a project on a share is watched again after the connection broke, and an unread list is not an empty one', async (t) => {
+  boot(t, { root: here });
+  let up = false;
+  const watchers = [];
+  t.mock.method(fs, 'watch', (_dir, heard) => { const w = { heard, on(_name, fn) { this.fail = fn; }, close() {} }; watchers.push(w); return w; });
+  t.mock.method(folderAccess, 'isAsked', () => true);
+  t.mock.method(folderAccess, 'answers', async () => up);
+  const onAnswer = t.mock.method(folderAccess, 'onAnswer', () => {});
+  const file = path.join(here, 'todos.md');
+  fs.writeFileSync(file, '- [x] done long ago\n');
+  t.after(() => fs.rmSync(file));
+  const sent = [];
+  projects.initPlanWatch({ activeSessions: new Map(), send: (...args) => sent.push(args) });
+  t.after(() => projects.stopPlanWatchers());
+  const settle = () => new Promise(setImmediate);
+
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  clock += 60000;
+  watchers[0].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 1, 'silent: not looked at');
+  onAnswer.mock.calls[0].arguments[0]();
+  assert.equal(watchers.length, 2, 'it answers again');
+  up = true;
+  clock += 60000;
+  watchers[1].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 3, 'only the connection broke');
+
+  const read = fs.readFileSync;
+  const failing = t.mock.method(fs, 'readFileSync', (p, ...rest) => { if (p === file) throw Object.assign(new Error('x'), { code: 'UNKNOWN' }); return read(p, ...rest); });
+  watchers[2].heard('change', 'todos.md');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.ok(failing.mock.calls.some((c) => c.arguments[0] === file));
+  assert.equal(sent.length, 1, 'the page reads it itself');
+  failing.mock.restore();
+  watchers[2].heard('change', 'todos.md');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(sent.length, 1, 'the list is as it was before');
+
+  watchers[2].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 3, 'a server that takes no watch is not asked over and over');
+});

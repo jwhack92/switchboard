@@ -1711,6 +1711,8 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   const entries = [];
   for (const dirent of kept) {
     const absolutePath = path.join(resolved, dirent.name);
+    // Its share can go away on the way: each of up to 2000 entries would then wait for half a minute.
+    await folderAccess.mustAnswer(absolutePath);
     let stat;
     try {
       stat = await fsp.lstat(absolutePath);
@@ -2592,7 +2594,7 @@ const ifThere = (fn) => async (_event, projectPath, ...rest) => {
     await folderAccess.mustAnswer(projectPath, projects.worktreeParentFor(projectPath));
     refused = folderAccess.whatIsWrong(projectPath);
   } catch (err) { refused = err.message; }
-  return refused ? { refused } : fn(projectPath, ...rest);
+  return refused ? { ok: false, refused, error: refused } : fn(projectPath, ...rest);
 };
 ipcMain.handle('start-task', ifThere(taskManager.startTask));
 ipcMain.handle('restart-task', ifThere(taskManager.restartTask));

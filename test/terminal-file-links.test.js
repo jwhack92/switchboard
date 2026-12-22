@@ -330,3 +330,8 @@ test('only a relative reference, or a link, needs the session folders', () => {
   assert.equal(needsFolders(['/docs/x.md'], { mode: 'link' }, posix), true, 'a link means the repository root');
   assert.equal(needsFolders('x.js', {}, posix), false, 'not a list');
 });
+
+test('a file on a drive that does not answer may be there: the answer does not say that there is none', async () => {
+  const stat = async () => { throw Object.assign(new Error('Drive N: cannot be reached.'), { code: 'NOT_REACHABLE' }); };
+  assert.deepEqual(await resolveFileReferences(['N:\\work\\a.js'], { platform: 'win32', stat }), [{ choices: [], partial: true }]);
+});

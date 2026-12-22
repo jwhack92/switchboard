@@ -49,7 +49,7 @@ async function cli(win) {
   const connect = async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, 'mcp', { headers: { 'x-claude-code-ide-authorization': authToken } });
     const answers = new Map();
-    ws.on('message', (raw) => { const m = JSON.parse(raw); answers.get(m.id)?.(m.result.content.map((c) => c.text)); });
+    ws.on('message', (raw) => { const m = JSON.parse(raw); answers.get(m.id)?.(m.error ? m.error.message : m.result.content.map((c) => c.text)); });
     await new Promise((resolve, reject) => { ws.on('open', resolve); ws.on('error', reject); });
     let calls = 0;
     const call = (name, args = {}) => new Promise((resolve) => {
@@ -299,4 +299,28 @@ test('a server whose lock file cannot be written does not go on listening', asyn
   t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC'); });
   await assert.rejects(bridge.startMcpServer('no-lock', [TMP], null, log), /ENOSPC/);
   assert.equal(closed.length, 1);
+});
+
+test('a file on a share that does not answer is not read: the CLI is told, and no diff says that all of the file is new', { timeout: 5000 }, async (t) => {
+  const folderAccess = require('../folder-access');
+  let answer;
+  t.mock.method(folderAccess, 'answers', () => new Promise((resolve) => { answer = resolve; }));
+  t.mock.method(folderAccess, 'whyNot', () => 'share cannot be reached');
+  const read = t.mock.method(fs, 'readFileSync');
+  const win = fakeWindow();
+  const s = await cli(win);
+  const args = { old_file_path: '//server/share/a.js', new_file_contents: 'new', tab_name: 'a' };
+  for (const [tool, given] of [['openDiff', args], ['openFile', { filePath: args.old_file_path }]]) {
+    const said = s.call(tool, given);
+    await s.call('getDiagnostics');
+    answer(false);
+    assert.equal(await said, 'share cannot be reached');
+  }
+  assert.deepEqual([win.diffs(), read.mock.calls.filter((c) => String(c.arguments[0]).includes('share'))], [[], []]);
+  // Answered in the terminal meanwhile.
+  const said = s.call('openDiff', args);
+  await s.call('close_tab', { tab_name: 'a' });
+  answer(true);
+  assert.deepEqual(await said, ['TAB_CLOSED']);
+  assert.deepEqual(win.diffs(), []);
 });
