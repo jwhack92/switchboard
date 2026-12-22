@@ -2615,8 +2615,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
-    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    isPlainTerminal,
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
@@ -2878,7 +2877,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   });
 
   if (sessionOptions?.forkFrom) {
-    log.info(`[fork-spawn] tempId=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
+    log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
   return { ok: true, reattached: false, mcpActive: !!mcpServer };

@@ -285,7 +285,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
         rendererAttached: true, exited: false,
         outputBuffer: [], outputBufferSize: 0, altScreen: false,
         projectPath: 'C:\\proj', firstResize: true,
-        isPlainTerminal: false, forkFrom: null, mcpServer: null,
+        isPlainTerminal: false, mcpServer: null,
         ptyGate: { hasOutput: true },
         ...fields,
       };
@@ -3423,9 +3423,9 @@ test('main-pty-wiring: open-terminal notes a launch with --worktree on the recor
   assert.equal(resumed.session.worktreeLaunch, false);
   assert.equal((await start(h, env, a, 's3')).session.worktreeLaunch, false);
   assert.equal(asked.length, 1);
-  // A fork in a worktree has its own id from the start and does not wait for another.
-  assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, null);
-  assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, 's0');
+  // A fork has its own id from the start and does not wait for another.
+  assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, undefined);
+  assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, undefined);
 });
 
 // --- The session signals ---

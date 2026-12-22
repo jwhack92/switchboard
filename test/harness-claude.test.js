@@ -33,17 +33,11 @@ test('an existing session resumes', () => {
   );
 });
 
-test('forkFrom wins over both, and forks the source not the new id', () => {
-  assert.deepEqual(
-    claude.buildLaunchArgs({ sessionId: 'new', isNew: true, options: { forkFrom: 'src' } }),
-    ['--resume', 'src', '--fork-session']
-  );
-});
-
-test('a fork in a new worktree is given its id: nothing else tells which folder is its own', () => {
-  const args = (isNew) => claude.buildLaunchArgs({ sessionId: 'new', isNew, options: { forkFrom: 'src', worktree: true } });
-  assert.deepEqual(args(true), ['--worktree', '--resume', 'src', '--fork-session', '--session-id', 'new']);
-  assert.deepEqual(args(false), ['--resume', 'src', '--fork-session']);
+test('forkFrom forks the source and tells the fork its id: nothing else says for certain which transcript is its own', () => {
+  const args = (isNew, options) => claude.buildLaunchArgs({ sessionId: 'new', isNew, options: { forkFrom: 'src', ...options } });
+  assert.deepEqual(args(true), ['--resume', 'src', '--fork-session', '--session-id', 'new']);
+  assert.deepEqual(args(true, { worktree: true }), ['--worktree', '--resume', 'src', '--fork-session', '--session-id', 'new']);
+  assert.deepEqual(args(false, { worktree: true }), ['--resume', 'src', '--fork-session', '--session-id', 'new']);
 });
 
 test('dangerouslySkipPermissions suppresses permissionMode', () => {

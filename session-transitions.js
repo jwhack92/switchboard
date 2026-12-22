@@ -96,49 +96,28 @@ function forgetPriorId(id) {
 /** Read first few lines of a new .jsonl to extract signals.
  *  Skips file-history-snapshot lines which can be very large (tens of KB)
  *  and reads on until it has the first user/assistant entry, whole: a pasted
- *  screenshot makes that one line larger than a block of 512 KB. What follows
- *  that entry is looked at for a /clear only as far as it is read already. */
-function readNewSessionSignals(filePath, fileId) {
+ *  screenshot makes that one line larger than a block of 512 KB. */
+function readNewSessionSignals(filePath) {
   try {
     let forkedFrom = null;
     let planContent = false;
     let slug = null;
     let parentSessionId = null;
-    let hasSnapshots = false;
-    let clearHead = false;
-    let inMessages = false; // the first user or assistant message has been seen
-    let looked = 0;
-    for (const line of headLines(filePath, () => !inMessages)) {
-      if (inMessages && (clearHead || looked >= 40)) break;
-      let entry;
-      try { entry = JSON.parse(line); } catch (err) {
-        if (inMessages) break;
-        throw err; // still being written: no signals yet
-      }
+    for (const line of headLines(filePath, () => true)) {
+      const entry = JSON.parse(line); // throws while the line is still being written: no signals yet
       // Skip snapshot lines — they carry no fork/session signals
-      if (entry && entry.type === 'file-history-snapshot') { if (!inMessages) hasSnapshots = true; continue; }
-      if (++looked <= 40 && marksClear(entry, fileId)) clearHead = true;
-      // Only up to the first user or assistant message
-      if (inMessages) continue;
+      if (entry && entry.type === 'file-history-snapshot') continue;
       if (entry.forkedFrom) forkedFrom = entry.forkedFrom.sessionId;
       if (entry.planContent) planContent = true;
       if (entry.slug && !slug) slug = entry.slug;
-      // --fork-session copies messages with original sessionId
       if (entry.sessionId && !parentSessionId) parentSessionId = entry.sessionId;
-      if (entry.type === 'user' || entry.type === 'assistant') inMessages = true;
+      // Only up to the first user or assistant message
+      if (entry.type === 'user' || entry.type === 'assistant') break;
     }
-    return { forkedFrom, planContent, slug, parentSessionId, hasSnapshots, clearHead };
+    return { forkedFrom, planContent, slug, parentSessionId };
   } catch {
-    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null, hasSnapshots: false, clearHead: false };
+    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null };
   }
-}
-
-function marksClear(entry, fileId) {
-  if (!entry || typeof entry !== 'object') return false;
-  const content = entry.message && entry.message.content;
-  const mark = (entry.type === 'user' && typeof content === 'string' && content.includes('<command-name>/clear</command-name>'))
-    || (entry.type === 'attachment' && !!entry.attachment && entry.attachment.hookName === 'SessionStart:clear');
-  return mark && (entry.sessionId === undefined || entry.sessionId === fileId);
 }
 
 function validClearNote(note, id) {
@@ -247,7 +226,7 @@ function clearNoteMemo() {
 
 function isClearEligible(session, folder) {
   return folderKey(session.projectFolder) === folderKey(folder) && !!session.hostToken && !session.exited && !session.isPlainTerminal
-    && !!session.knownJsonlFiles && !(session.forkFrom && !session.realSessionId);
+    && !!session.knownJsonlFiles;
 }
 
 function walkBack(note, key, priorIds, noteOf) {
@@ -386,15 +365,12 @@ function detectSessionTransitions(folder) {
 
   for (const [sessionId, session] of [...activeSessions]) {
     if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || folderKey(session.projectFolder) !== folderKey(folder)) {
-      if (!session.exited && !session.isPlainTerminal && session.forkFrom) {
-        log.info(`[fork-detect] skipped session=${sessionId} forkFrom=${session.forkFrom||'none'} reason=${session.exited ? 'exited' : session.isPlainTerminal ? 'terminal' : !session.knownJsonlFiles ? 'noKnown' : 'folderMismatch('+session.projectFolder+' vs '+folder+')'}`);
-      }
       continue;
     }
 
     const newFiles = currentFiles.filter(f => !session.knownJsonlFiles.has(f));
 
-    if (newFiles.length > 0) log.debug(`[detect] session=${sessionId} forkFrom=${session.forkFrom||'none'} folder=${folder} newFiles=${newFiles.length} knownCount=${session.knownJsonlFiles.size} currentCount=${currentFiles.length}`);
+    if (newFiles.length > 0) log.debug(`[detect] session=${sessionId} folder=${folder} newFiles=${newFiles.length} knownCount=${session.knownJsonlFiles.size} currentCount=${currentFiles.length}`);
 
     if (newFiles.length === 0) continue;
 
@@ -403,55 +379,30 @@ function detectSessionTransitions(folder) {
     for (const newFile of newFiles) {
       const newFilePath = path.join(folderPath, newFile);
       const newId = path.basename(newFile, '.jsonl');
-      const signals = readNewSessionSignals(newFilePath, newId);
+      const signals = readNewSessionSignals(newFilePath);
 
       // File exists but has no parseable content yet — skip and retry next cycle
       // But if the file's mtime is older than 1 hour, treat it as stale and archive it
       if (!signals.forkedFrom && !signals.parentSessionId && !signals.slug && !signals.planContent) {
-        // Fork file with only snapshots (no user turn yet) — match immediately
-        if (signals.hasSnapshots && session.forkFrom && !session.realSessionId) {
-          log.info(`[detect] session=${sessionId} matching snapshot-only fork file=${newId}`);
-          // Fall through to matching logic — will match via the fork-snapshot path below
+        let stale = false;
+        try {
+          const mtime = fs.statSync(path.join(folderPath, newFile)).mtimeMs;
+          if (Date.now() - mtime > 3600000) stale = true;
+        } catch {}
+        if (stale) {
+          log.info(`[detect] session=${sessionId} archiving stale empty file=${newId}`);
         } else {
-          let stale = false;
-          try {
-            const mtime = fs.statSync(path.join(folderPath, newFile)).mtimeMs;
-            if (Date.now() - mtime > 3600000) stale = true;
-          } catch {}
-          if (stale) {
-            log.info(`[detect] session=${sessionId} archiving stale empty file=${newId}`);
-          } else {
-            emptyFiles.add(newFile);
-          }
-          continue;
+          emptyFiles.add(newFile);
         }
+        continue;
       }
 
-      if (session.forkFrom) {
-        log.info(`[detect] session=${sessionId} checking newFile=${newId} signals=${JSON.stringify({forkedFrom: signals.forkedFrom||null, parentSessionId: signals.parentSessionId||null, slug: signals.slug||null})} forkFrom=${session.forkFrom}`);
-      } else {
-        log.debug(`[detect] session=${sessionId} checking newFile=${newId} signals=${JSON.stringify({forkedFrom: signals.forkedFrom||null, parentSessionId: signals.parentSessionId||null, slug: signals.slug||null})} forkFrom=none`);
-      }
+      log.debug(`[detect] session=${sessionId} checking newFile=${newId} signals=${JSON.stringify({forkedFrom: signals.forkedFrom||null, parentSessionId: signals.parentSessionId||null, slug: signals.slug||null})}`);
 
-      let matched = false;
-
-      // Fork: forkedFrom.sessionId matches this active PTY or the session it was forked from
-      if (signals.forkedFrom === sessionId || (session.forkFrom && signals.forkedFrom === session.forkFrom)) {
-        matched = true;
-      }
-      // --fork-session: new file's parentSessionId matches the forkFrom source,
-      // and the new file's name (newId) differs from both our PTY id and the source
-      if (!matched && session.forkFrom && signals.parentSessionId === session.forkFrom && newId !== session.forkFrom) {
-        matched = true;
-      }
-      // Fork file with only snapshots — no user turn yet, but this session is waiting for a fork
-      if (!matched && signals.hasSnapshots && session.forkFrom && !session.realSessionId && !signals.clearHead && !validClearNote(noteOf(newId), newId)) {
-        matched = true;
-      }
-
-      if (session.forkFrom && !matched) {
-        log.info(`[detect] session=${sessionId} NO MATCH for newFile=${newId} forkFrom=${session.forkFrom} parentSessionId=${signals.parentSessionId||'null'} forkedFrom=${signals.forkedFrom||'null'}`);
-      }
+      // A fork made inside this session names it. A session started as a fork
+      // waits for no file: it was told its id (buildLaunchArgs in
+      // harnesses/claude.js), and what merely looks like its fork is not taken.
+      let matched = signals.forkedFrom === sessionId;
 
       // Plan-accept: shared slug + planContent + old session has ExitPlanMode
       if (!matched && signals.planContent && signals.slug) {
@@ -470,7 +421,7 @@ function detectSessionTransitions(folder) {
       }
 
       if (matched) {
-        const kind = signals.forkedFrom || session.forkFrom ? 'fork' : 'plan-accept';
+        const kind = signals.forkedFrom ? 'fork' : 'plan-accept';
         if (rekey(session, sessionId, newId, kind, { ...signals, currentFiles })) {
           break; // Only one transition per session per flush
         }
