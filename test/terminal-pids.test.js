@@ -49,6 +49,17 @@ test('Windows: a program is found that Git Bash started through a script, though
   assert.ok(!inside.has(process.pid));
 });
 
+test('Windows: the app runs the question as plain Node, not as a second app', async () => {
+  const calls = [];
+  const exec = async (...args) => { calls.push(args); return Buffer.from('[3,4]'); };
+  assert.deepEqual([...await pidsInTerminal(3, { platform: 'win32', exec })], [3, 4]);
+  const [[file, args, { env, timeout }]] = calls;
+  assert.equal(file, process.execPath);
+  assert.deepEqual([path.basename(args[0]), args[1]], ['console-pids.js', '3']);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
+  assert.ok(timeout > 0);
+});
+
 test('Windows: a terminal that has ended is an error, not an empty one', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
   await assert.rejects(pidsInTerminal(4_000_000_000));
 });

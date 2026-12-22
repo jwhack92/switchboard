@@ -16,6 +16,12 @@ test('exec-off-main: gives the output as a Buffer, arguments unchanged', async (
   assert.equal(out.toString('utf8'), 'a "b" …\\');
 });
 
+test('exec-off-main: the program gets the environment it is given, or else the one of the app', async () => {
+  const show = ['-e', 'process.stdout.write(String(process.env.SMALL_THING))'];
+  assert.equal(String(await execOffMain(process.execPath, show, { env: { ...process.env, SMALL_THING: 'here' } })), 'here');
+  assert.equal(String(await execOffMain(process.execPath, show)), 'undefined');
+});
+
 test('exec-off-main: rejects for a program that is not there, one that fails, and one that runs out of time', async () => {
   await assert.rejects(execOffMain('no-such-program-here'), /ENOENT/);
   await assert.rejects(execOffMain(process.execPath, ['-e', 'process.exit(3)']), /Command failed/);

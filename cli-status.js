@@ -27,6 +27,7 @@ const OWN_MENU = 'dialog open';
 const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
 const TREE_TRIES = 3; // the list of processes cannot be read on some computers, and the question costs
+const TREE_AGAIN_MS = 1000;
 const LOCKED_TRIES = 10; // a virus scanner lets go of a file within some hundred ms
 
 /** Busy, waiting, idle, or null when the file does not say so in a word this app knows. */
@@ -166,20 +167,31 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     if (!waiting.length) return;
     const look = { startedAt: data.startedAt, tries: (last?.tries || 0) + 1, done: true };
     asked.set(pid, look);
+    let unread = false;
     for (const record of waiting) {
       let inside;
       try { inside = await pidsInTerminal(record.pty.pid); } catch (err) {
         log.warn(`[cli-status] pid=${pid} the processes of a terminal could not be read: ${err.message}`);
-        look.done = look.tries >= TREE_TRIES; // else the next word in its file asks again
-        return;
+        unread = true;
+        continue;
       }
-      const now = files.get(pid); // it may have ended or gone on meanwhile
-      if (now?.startedAt !== data.startedAt || owners.has(pid)) return;
-      if (!inside.has(pid) || !canBeIn(record, now)) continue;
-      own(pid, record, now);
-      follow(pid, now);
+      if (files.get(pid)?.startedAt !== data.startedAt || owners.has(pid)) return; // it ended meanwhile, or was found
+      if (!inside.has(pid)) continue;
+      // Claude can start another one in its terminal: the first of them is the one that was taken over.
+      const [first] = [...files].filter(([one, file]) => inside.has(one) && !owners.has(one) && !inBackground(file) && canBeIn(record, file))
+        .sort((a, b) => a[1].startedAt - b[1].startedAt);
+      if (!first) continue;
+      own(first[0], record, first[1]);
+      follow(...first);
       return;
     }
+    if (!unread || look.tries >= TREE_TRIES) return;
+    later(() => {
+      if (asked.get(pid) !== look) return;
+      look.done = false;
+      const now = files.get(pid);
+      if (now && !owners.has(pid)) takenOver(pid, now);
+    }, TREE_AGAIN_MS);
   }
 
   function recordOf(pid, { sessionId, startedAt }) {
