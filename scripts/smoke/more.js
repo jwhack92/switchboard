@@ -346,6 +346,73 @@ async function runChecks(run, out, results) {
     await onScreen('the box again', 'menu got y');
   });
 
+  await check('a picture and files go into a session, and into no question', async () => {
+    const { id } = SESSIONS.words; // it has its input box since the check before
+    const waitText = (what, text, on = id) => page.waitFor(what, `${screenOf(on)}.replace(/\\n/g, '').includes(${JSON.stringify(text)})`);
+    const copyPicture = () => page.send('Runtime.evaluate', {
+      awaitPromise: true, userGesture: true, expression: `(async () => {
+        const canvas = new OffscreenCanvas(40, 30);
+        canvas.getContext('2d').fillRect(0, 0, 40, 30);
+        const picture = await canvas.convertToBlob({ type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]);
+      })()`,
+    }).then((answer) => { if (answer.exceptionDetails) throw new Error(`no picture on the clipboard: ${answer.exceptionDetails.exception?.description}`); });
+    // The keys of the debugger do not reach the menu, so its command goes along.
+    const paste = () => page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2, commands: ['paste'] });
+    const note = (text) => page.waitFor(`the note "${text}"`, `document.querySelector('.copy-note')?.textContent.includes(${JSON.stringify(text)})`);
+    const key = process.platform === 'win32' ? '\\u001bv' : '\\u0016';
+
+    await hasKeyboard(page, id);
+    await copyPicture();
+    await paste();
+    await sleep(500); // the key goes after a look at the screen, and shows nothing there
+    await page.enter();
+    await waitText('the key for a picture', `heard: "${key}"`);
+
+    await page.typeLine('menu');
+    await waitText('a question', 'Enter to confirm');
+    await paste();
+    await note('asking you something');
+    await picture();
+    if (!await page.eval(`${screenOf(id)}.includes('Enter to confirm')`)) throw new Error('the picture answered the question');
+    await page.typeLine('y');
+    await page.waitFor('the box again', `!${screenOf(id)}.includes('Enter to confirm')`);
+
+    const files = ['the pier.txt', "harbor's $gate.txt"].map((name) => path.join(run.harbor, name));
+    for (const file of files) fs.writeFileSync(file, '');
+    const box = await page.eval(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(window._openSessions.get(${JSON.stringify(id)}).element.getBoundingClientRect())`);
+    const drop = (type) => page.send('Input.dispatchDragEvent', { type, ...box, data: { items: [], files, dragOperationsMask: 1 } });
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await drop(type);
+    await waitText('the paths of the dropped files', 'the pier.txt');
+    if (process.platform === 'linux') {
+      const copies = outside().filter((o) => o.what === 'copied').length;
+      fs.writeFileSync(path.join(outsideDir, 'copied.part'), JSON.stringify(files));
+      fs.renameSync(path.join(outsideDir, 'copied.part'), path.join(outsideDir, 'copied'));
+      await waitFor('the files on the clipboard', () => outside().filter((o) => o.what === 'copied').length > copies);
+      await page.eval(`window._openSessions.get(${JSON.stringify(id)}).terminal.focus()`);
+      await paste();
+      await page.waitFor('the paths of the copied files', `${screenOf(id)}.split('the pier.txt').length === 3`);
+    }
+
+    // In a plain terminal the picture becomes a file.
+    await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
+    await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("Terminal")).id = "smoke-terminal"');
+    await page.click('#smoke-terminal', 'Terminal');
+    const plain = await page.waitFor('the plain terminal', `activeSessionId !== ${JSON.stringify(id)} && window._openSessions.get(activeSessionId)?.session.type === 'terminal' && activeSessionId`);
+    await hasKeyboard(page, plain);
+    await page.waitFor('its prompt', `${screenOf(plain)}.trim() !== ''`);
+    await copyPicture();
+    await paste();
+    await note('Picture saved as a file');
+    await waitText('its path', 'pasted-pictures', plain);
+    await picture();
+    const saved = fs.readdirSync(path.join(run.data, 'electron', 'pasted-pictures'));
+    if (saved.length !== 1 || !/^picture-.*\.png$/.test(saved[0])) throw new Error(`the folder has: ${saved}`);
+    await page.key('c', { code: 'KeyC', keyCode: 67, modifiers: 2 });
+    await page.typeLine('exit 0');
+    await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
+  });
+
   await check('a new session starts with a saved prompt', async () => {
     await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
     await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("saved prompt")).id = "smoke-prompt"');
