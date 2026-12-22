@@ -101,6 +101,17 @@ test('a branch in a folder of the name that is wanted is in the way too', async 
   assert.deepEqual(task.attempts.map((one) => one.branch), ['fix-round2-1', 'fix-round2-2']);
 });
 
+test('a worktree that went is gone, also when that cannot be written down', async (t) => {
+  let full = false;
+  const { repo, attempts } = setUp(t, { save: (value) => { if (full) throw new Error('database is locked'); kept = structuredClone(value); }, load: () => structuredClone(kept) });
+  let kept;
+  const { id, attempts: [, other] } = await attempts.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: TWO });
+  const { safe: [seen] } = await attempts.others(id, 1, 7);
+  full = true;
+  await attempts.removeOne(id, 1, 7, other.tree, seen);
+  assert.ok(!fs.existsSync(other.tree));
+});
+
 test('what is asked for is looked at first', async (t) => {
   const { repo, attempts, branches } = setUp(t);
   const spec = { name: 'Fix', from: 'refs/heads/main', attempts: TWO };

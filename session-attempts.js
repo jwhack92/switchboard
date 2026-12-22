@@ -243,7 +243,10 @@ function createSessionAttempts({
     const key = samePathKey(tree);
     const tasks = list();
     if (!tasks.some((task) => task.attempts.some((one) => samePathKey(one.tree) === key))) return;
-    store(tasks.map((task) => ({ ...task, attempts: task.attempts.filter((one) => samePathKey(one.tree) !== key) })).filter((task) => task.attempts.length));
+    // It is gone all the same, and whoever removed it is not told otherwise.
+    try {
+      store(tasks.map((task) => ({ ...task, attempts: task.attempts.filter((one) => samePathKey(one.tree) !== key) })).filter((task) => task.attempts.length));
+    } catch (err) { log.warn(`[attempts] ${tree} is gone, but still written down: ${err.message}`); }
   }
 
   return { list, plan, make, look, diff, others, removeOne, forget, removed };
