@@ -3268,7 +3268,7 @@ ipcMain.handle('restore-after-crash', (event) => {
     return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true,
       ...(kept && { cols: session.pty.cols, rows: session.pty.rows }) }]; // its text has lines of that width
   });
-  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId), ...(kept?.ended.length && { ended: kept.ended }) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : keptReturn.idNow(sessionRestore.activeIn(windowId)), ...(kept?.ended.length && { ended: kept.ended }) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
@@ -3474,6 +3474,7 @@ const { detectSessionTransitions } = sessionTransitions;
 keptReturn = require('./kept-return').createKeptReturn({
   kept: keptSessions, sessions: activeSessions, makeRecord: terminalRecord, listenTo,
   handover: sessionHandover, signals: sessionSignals, cliStatus, runs: scheduleRuns, registry, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
   projectsDir: PROJECTS_DIR, home: os.homedir(), maxBuffer: MAX_BUFFER_SIZE,
   isUnreached: (id) => sessionRestore.unreached().includes(id),
   takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },

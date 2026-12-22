@@ -90,7 +90,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     taskbar: { noteWindow() {} },
     consoleLimitReason: () => null,
     keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
-    keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null },
+    keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');

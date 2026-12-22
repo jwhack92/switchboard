@@ -47,6 +47,7 @@ async function transcriptsIn(dir) {
  *   sessions        activeSessions
  *   makeRecord, listenTo   main.js: what a running terminal needs
  *   handover, signals, cliStatus, runs (schedule-runs.js), registry
+ *   idOf(session)       the id it has now, or null: a /clear or a fork while the app was away gives it another
  *   takeBackIde(id, session, { port, authToken })   the server its Claude Code is connected to
  *   projectsDir, home, maxBuffer
  *   onTaken(id, session, note)  a session is there again, and nothing of it has been read yet
@@ -54,11 +55,11 @@ async function transcriptsIn(dir) {
  *   onRead({ finished })        all have been read; finished: the ids of those that ended a turn meanwhile
  */
 function createKeptReturn({
-  kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, takeBackIde, projectsDir, home, maxBuffer, log,
+  kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, idOf, takeBackIde, projectsDir, home, maxBuffer, log,
   isUnreached = () => false, onTaken = () => {}, onRead = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, readFolder = transcriptsIn,
 }) {
   const returning = new Map(); // id -> a promise, until its old output is read
-  const ids = new Set();       // all that came back, also those that have ended
+  const cameBack = new Map();  // id at the return -> its session, also of those that have ended
   const ended = new Map();     // id -> what a window shows of one that has ended
   const windows = new Map();   // window id -> the ids it had, until its page asks
   let busy = null;
@@ -127,9 +128,9 @@ function createKeptReturn({
       if (info.note?.secret?.mcp && !info.exit) servers.push(takeBackIde(id, session, info.note.secret.mcp));
     }));
     await Promise.all([...returning.values(), ...servers]);
-    log.info(`[terminals] ${ids.size} sessions are back in ${now() - began} ms, ${ended.size} have ended`);
+    log.info(`[terminals] ${cameBack.size} sessions are back in ${now() - began} ms, ${ended.size} have ended`);
     await cliStatus.whenRead();
-    const finished = [...ids].filter((id) => correctTurn(sessions.get(id), began));
+    const finished = [...cameBack.keys()].filter((id) => correctTurn(sessions.get(id), began));
     onRead({ finished });
   }
 
@@ -146,7 +147,7 @@ function createKeptReturn({
     const id = sessions.has(note.id) ? info.key : note.id;
     const session = makeRecord(terminal, { rendererAttached: false, mcpServer: null, knownJsonlFiles, ...record });
     sessions.set(id, session);
-    ids.add(id);
+    cameBack.set(id, session);
     if (screen) for (let i = 0; i < screen.data.length; i += PIECE) keepOutput(session, screen.data.slice(i, i + PIECE), maxBuffer);
     if (note.run) runs.resume(session, note.run);
     signals.noteSpawn(id);
@@ -220,10 +221,13 @@ function createKeptReturn({
 
   // --- The windows ---
 
+  /** The id that a session of the last run has now. */
+  const idNow = (id) => (cameBack.has(id) && idOf(cameBack.get(id))) || id;
+
   /** This window had these sessions. The running ones are its own again, before its page asks. */
   function show(windowId, list) {
     windows.set(windowId, list);
-    for (const id of list) if (sessions.has(id)) registry.setOwner(id, windowId);
+    for (const id of list.map(idNow)) if (sessions.has(id)) registry.setOwner(id, windowId);
   }
 
   /** What a window's page has to show besides the running ones: { ended }, once. Null for every other window. */
@@ -237,8 +241,9 @@ function createKeptReturn({
   }
 
   return {
-    start, show, take,
-    ids: () => [...ids],
+    start, show, take, idNow,
+    /** By the ids they had, which the record of the last run knows. */
+    ids: () => [...cameBack.keys()],
     isBusy: () => !!busy,
     /** To be waited for before this session is opened, or null: it may be one of those that come back. */
     waitFor: (id) => {

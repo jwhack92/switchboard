@@ -37,6 +37,7 @@ function parts({ left = true } = {}) {
     kept: p.kept, sessions: p.sessions, handover, listenTo: p.listenTo, home: '/home', projectsDir: '/projects', maxBuffer: 256 * 1024, log: quiet,
     makeRecord: (pty, fields) => ({ pty, exited: false, outputBuffer: [], outputBufferSize: 0, ...fields }),
     signals: { noteSpawn() {} }, cliStatus: { whenRead: async () => p.cli() }, runs: { resume: (_session, run) => p.resumed.push(run.id) },
+    idOf: (session) => [...p.sessions].find(([, one]) => one === session)?.[0] ?? null,
     registry: { setOwner: (id, windowId) => p.owners.set(id, windowId) },
     takeBackIde: async (id, _session, known) => { p.servers.push([id, known.port]); },
     onRead: ({ finished }) => p.read.push(finished), isUnreached: (id) => p.unreached.includes(id),
@@ -131,6 +132,19 @@ test('coming back: one that ended meanwhile takes the way of every end, and its 
   assert.deepEqual(ended.map((e) => [e.sessionId, e.history, e.exitCode, e.at, e.cols]), [['gone', 'a b', 3, 4000, 100]]);
   assert.equal(p.back.take(7), null);
   assert.equal(p.back.take(8), null);
+});
+
+test('coming back: one that got a new id meanwhile is in the window it was in, and on screen there', async () => {
+  const p = parts();
+  p.leave('old', { before: 'a' });
+  await come(p);
+  const session = p.sessions.get('old');
+  p.sessions.delete('old'); // session-transitions.js has read its transcripts
+  p.sessions.set('new', session);
+  assert.deepEqual(p.back.ids(), ['old'], 'the record knows it by this one');
+  p.back.show(7, ['old']);
+  assert.deepEqual([...p.owners], [['new', 7]]);
+  assert.deepEqual(['old', 'other', null].map(p.back.idNow), ['new', 'other', null]);
 });
 
 test('coming back: one the user had stopped is not shown as ended', async () => {
