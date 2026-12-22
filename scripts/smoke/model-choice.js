@@ -23,8 +23,20 @@ async function checkModelChoice({ page, session, sleep, picture }) {
 
   await hasKeyboard(page, id);
   await page.waitFor('the button', shown('#model-btn'));
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+  await sleep(500);
   await menu();
   await picture();
+  const outside = await page.eval(`[...document.querySelectorAll('#model-btn, .ctx-menu')].filter((el) => {
+    const box = el.getBoundingClientRect();
+    return box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight;
+  }).map((el) => el.id || el.className).join()`);
+  if (outside) throw new Error(`outside of a window of 800 pixels: ${outside}`);
+  await page.escape();
+  await page.send('Emulation.clearDeviceMetricsOverride');
+  await sleep(500);
+  await hasKeyboard(page, id, 'after the menu was closed');
+  await menu();
   await choose(page, 'Opus');
   await onScreen('the answer to /model', 'Set model to Opus 5.5');
   await button('the new model in the button', "text.startsWith('Opus 5.5')");
@@ -75,6 +87,20 @@ async function checkModelChoice({ page, session, sleep, picture }) {
   await note("Not changed: Model 'nowhere-1' not found");
   await button('the model that stays', "text.startsWith('Sonnet 5.5')");
   await hasKeyboard(page, id, 'after the field');
+
+  // A card of the grid has the menu of its session.
+  await page.eval('toggleGridView()');
+  const card = `.grid-card[data-session-id="${id}"]`;
+  await page.waitFor('its card', shown(card));
+  await page.eval(`document.querySelector(${JSON.stringify(card)}).scrollIntoView(); document.querySelector(${JSON.stringify(`${card} .grid-card-menu-btn`)}).focus()`);
+  await page.enter();
+  await page.waitFor('the menu of the card', '!!document.querySelector(".ctx-menu")');
+  await choose(page, 'Model and effort');
+  await page.waitFor('the menu of models', '[...document.querySelectorAll(".ctx-label")].some((el) => el.textContent === "Exact name")');
+  await page.escape();
+  await page.eval('toggleGridView()');
+  await page.click(`${row(session)} .session-summary`, 'the row of the session');
+  await hasKeyboard(page, id, 'after the grid');
 }
 
 module.exports = { checkModelChoice };
