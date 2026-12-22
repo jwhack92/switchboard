@@ -4,9 +4,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { Element } = require('../test-support/fake-page');
 
 global.samePathKey = require('../public/worktree-groups').samePathKey;
-const { verdictOf, promptFor, sessionsIn } = require('../public/git-land');
+const { verdictOf, promptFor, sessionsIn, troubleOf } = require('../public/git-land');
 
 const source = (more) => ({ branch: 'fix', fits: true, already: false, why: '', conflicts: [], clashes: [], commitCount: 1, fileCount: 2, ...more });
 
@@ -33,4 +37,85 @@ test('the session of the folder is asked: one that runs first, then the one used
     session('other', '/w/fix-2', '2026-05-01'), session('gone', '/w/fix', '2026-05-01', { archived: 1 }), session('shell', '/w/fix', '2026-05-01', { type: 'terminal' }), session('none', undefined, '2026-05-01'),
   ];
   assert.deepEqual(sessionsIn('/w/fix', all, ({ sessionId }) => Number(sessionId === 'runs')).map((one) => one.sessionId), ['runs', 'new', 'old']);
+});
+
+test('a session in a worktree that lies in the folder is on another branch, and is not asked', () => {
+  const session = (sessionId, projectPath) => ({ sessionId, projectPath, modified: '2026-01-01' });
+  const all = [session('nested', '/r/.claude/worktrees/fix'), session('own', '/r/src')];
+  const found = (folder) => sessionsIn(folder, all, ({ sessionId }) => Number(sessionId === 'nested'), ['/r', '/r/.claude/worktrees/fix', '/w/two']).map((one) => one.sessionId);
+  assert.deepEqual([found('/r'), found('/r/.claude/worktrees/fix'), found('/w/two')], [['own'], ['nested'], []]);
+});
+
+test('after a refusal the branches that were not tried are named', () => {
+  const failed = { branch: 'two', why: 'This is what Git and the hooks said:' };
+  assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two', 'three', 'four']), '“two” was not merged, and “three”, “four” were not tried. This is what Git and the hooks said:');
+  assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two']), '“two” was not merged. This is what Git and the hooks said:');
+  assert.equal(troubleOf({ done: ['one'], hookFailed: { why: 'It is merged, but' } }, ['one', 'two']), '“two” was not tried. It is merged, but');
+  assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'Nothing was merged.' } }, ['two', 'three']), 'Nothing was merged.');
+  assert.equal(troubleOf({ done: ['one'] }, ['one']), '');
+});
+
+/** The dialog on a faked page, where a button that is disabled loses the keyboard as in Chromium. answers: action → what main says. */
+function openDialog(answers) {
+  const document = { activeElement: null };
+  class Part extends Element {
+    append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? Object.assign(new Part('text'), { textContent: node }) : node); }
+    prepend(node) { this.insertBefore(node, this.children[0]); }
+    after(node) { const { children } = this.parentElement; this.parentElement.insertBefore(node, children[children.indexOf(this) + 1]); }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    get previousElementSibling() { const { children } = this.parentElement; return children[children.indexOf(this) - 1]; }
+    all() { return this.children.flatMap((child) => [child, ...child.all()]); }
+    contains(one) { return one === this || this.all().includes(one); }
+    querySelectorAll(list) {
+      return this.all().filter((one) => list.split(', ').some((name) => (name.startsWith('.') ? one.classList.contains(name.split(' ')[0].slice(1)) : one.tagName === name.toUpperCase())));
+    }
+    querySelector(list) { return this.querySelectorAll(list)[0] || null; }
+    get disabled() { return !!this.off; }
+    set disabled(off) { this.off = off; if (off && document.activeElement === this) document.activeElement = null; }
+    focus() { if (!this.off) document.activeElement = this; }
+  }
+  const makeEl = (tag, className = '', text) => Object.assign(new Part(tag), { className }, text === undefined ? {} : { textContent: text });
+  const [dialog, actions] = [new Part(), new Part()];
+  dialog.append(makeEl('h3'));
+  const context = vm.createContext({
+    console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', samePathKey: (name) => name, pathBasename: (name) => name,
+    window: {
+      api: { gitLand: async (action) => answers[action]() },
+      WorktreeDialogs: { openDialog: () => ({ dialog, actions, closed: false, close() {} }), field: (host, label, input) => { const wrap = new Part(); wrap.append(input); host.append(makeEl('label', '', label), wrap); return input; } },
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-land.js'), 'utf8'), context);
+  context.window.GitLand.open({ place: {}, branch: 'fix' });
+  const button = (text) => dialog.all().find((one) => one.tagName === 'BUTTON' && one.textContent === text);
+  return { document, dialog, button, press: (text) => { const one = button(text); one.focus(); one.onclick(); }, settle: async () => { for (let i = 0; i < 5; i += 1) await new Promise(setImmediate); } };
+}
+const looked = () => ({
+  ok: true, targets: ['main', 'other'], main: 'main', programs: [], places: ['/r'], target: { branch: 'main', head: '1', place: '/r', why: [] },
+  sources: [{ branch: 'fix', head: '2', fits: true, already: false, why: '', place: '', notes: [], conflicts: [], clashes: [], commits: [], commitCount: 1, files: [], fileCount: 0, canForward: false, message: 'm' }],
+});
+
+test('the keyboard stays in the dialog after Stop and after an Undo that is refused, and old output goes', async () => {
+  let end;
+  const { document, dialog, button, press, settle } = openDialog({
+    look: looked, stop: () => ({ ok: true }), merge: () => new Promise((resolve) => { end = resolve; }), undo: () => ({ ok: false, error: 'Something is not committed.' }),
+  });
+  await settle();
+  press('Merge');
+  await settle();
+  press('Stop');
+  end({ ok: true, done: [], failed: { branch: 'fix', why: 'It was stopped, and nothing was merged.', output: 'half' }, undo: null });
+  await settle();
+  assert.ok(dialog.contains(document.activeElement), 'after Stop');
+  assert.equal(dialog.querySelectorAll('.gl-output').length, 1);
+  dialog.querySelector('select').onchange();
+  await settle();
+  assert.equal(dialog.querySelectorAll('.gl-output').length, 0);
+  press('Merge');
+  await settle();
+  end({ ok: true, done: ['fix'], undo: 3 });
+  await settle();
+  press('Undo');
+  await settle();
+  assert.equal(document.activeElement, button('Undo'));
 });

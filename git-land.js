@@ -345,7 +345,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /**
    * { targets, main, target, sources, programs }. target: null when none is
    * chosen and none stands out. target.why: why it cannot be merged into now.
-   * programs: merge programs that only the repository names, and that did not run.
+   * places: the folders of all worktrees. programs: merge programs that only the repository names, and that did not run.
    */
   async function look(folder, { into = '', branches } = {}) {
     let all = await gather(folder, { into, branches });
@@ -374,7 +374,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
               : 'The two branches have no commit in common.',
         message: messageFor(one.branch, target.branch),
       })));
-      return { targets, main, programs, target: { branch: target.branch, head: target.head, place: entry?.path || '', why }, sources: told };
+      return { targets, main, programs, places: all.entries.map((one) => one.path), target: { branch: target.branch, head: target.head, place: entry?.path || '', why }, sources: told };
     });
   }
 

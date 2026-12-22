@@ -35,6 +35,15 @@
     return [`Does not fit with ${quoted(source.clashes.length ? source.clashes : [into])}.${where}`, 'no'];
   }
 
+  /** What did not go well, or ''. asked: the branches in their order. */
+  function troubleOf({ done = [], failed, hookFailed }, asked) {
+    if (!done.length) return failed?.why || '';
+    const rest = asked.filter((name) => name !== failed?.branch && !done.includes(name));
+    const untried = rest.length ? `${quoted(rest)} ${rest.length === 1 ? 'was' : 'were'} not tried` : '';
+    if (!failed) return [untried && `${untried}.`, hookFailed?.why].filter(Boolean).join(' ');
+    return `“${failed.branch}” was not merged${untried && `, and ${untried}`}. ${failed.why}`;
+  }
+
   const canGo = (source) => source.fits && !source.why;
 
   /** The names of files are from the repository: one line each, and nothing that a terminal would act on. */
@@ -51,20 +60,28 @@
 
   // --- Ask a session ---
 
-  /** Those of a folder, the one to ask first: one that runs, then the one used last. */
-  function sessionsIn(folder, sessions, runs) {
-    const key = samePathKey(folder).replace(/[\\/]+$/, '');
-    const isIn = (path) => { const other = samePathKey(path || ''); return other === key || (other.startsWith(key) && /[\\/]/.test(other[key.length])); };
+  const isInside = (path, folder) => {
+    const [other, key] = [samePathKey(path || ''), samePathKey(folder).replace(/[\\/]+$/, '')];
+    return other === key || (other.startsWith(key) && /[\\/]/.test(other[key.length]));
+  };
+
+  /**
+   * Those of a folder, the one to ask first: one that runs, then the one used last.
+   * places: all worktrees. One that lies in this folder is on another branch.
+   */
+  function sessionsIn(folder, sessions, runs, places = []) {
+    const others = places.filter((place) => isInside(place, folder) && !isInside(folder, place));
+    const isIn = (path) => isInside(path, folder) && !others.some((place) => isInside(path, place));
     return [...sessions].filter((session) => session.type !== 'terminal' && !session.archived && !session.onlyCopy && isIn(session.projectPath))
       .sort((a, b) => runs(b) - runs(a) || String(b.modified).localeCompare(String(a.modified)));
   }
 
   /** Puts the text at the prompt of the session of this folder, or of a new one. It is never sent. */
-  async function askSession(folder, text) {
+  async function askSession(folder, text, places) {
     let why = '';
     try {
       const runs = (session) => Number(activePtyIds.has(session.sessionId));
-      const [session] = sessionsIn(folder, sessionMap.values(), runs);
+      const [session] = sessionsIn(folder, sessionMap.values(), runs, places);
       const isOpen = !!session && openSessions.has(session.sessionId);
       if (session) await openSessionHere(session);
       else {
@@ -72,7 +89,7 @@
         await launchNewSession(project, { ...await resolveDefaultSessionOptions(project), worktree: false });
       }
       const target = root.PromptTyping.targetOnScreen();
-      const isIt = target && samePathKey(target.entry.session.projectPath || '').startsWith(samePathKey(folder));
+      const isIt = target && sessionsIn(folder, [target.entry.session], runs, places).length;
       if (!isIt) why = 'The session did not open.';
       // One that is open already says at once why not. Another one takes a while until it shows its prompt.
       else ({ why } = await (isOpen ? root.PromptTyping.typeText(target, text, { atEmpty: true }) : root.PromptTyping.typeWhenReady(target, text)));
@@ -123,6 +140,7 @@
       const mine = ++request;
       status.textContent = 'Looking whether it fits…';
       go.disabled = true;
+      dialog.querySelector('.gl-output')?.remove(); // of a merge before this look
       const answer = await ask('look', { into, branches: chosen });
       if (mine !== request || box.closed) return;
       problem.textContent = note;
@@ -130,6 +148,7 @@
         status.textContent = '';
         problem.textContent = [note, answer.error].filter(Boolean).join('\n');
         body.replaceChildren();
+        target.disabled = !seen?.targets.length; // another one can be chosen
         return;
       }
       seen = answer;
@@ -220,7 +239,7 @@
       for (const note of source.notes) part.append(el('div', 'gl-note', note));
       if (!source.fits && !source.why && !source.already) {
         if (source.place) {
-          const button = small('Ask a session', `Ask a session to make ${name} fit`, () => { box.close(); askSession(source.place, promptFor(source, into)); });
+          const button = small('Ask a session', `Ask a session to make ${name} fit`, () => { box.close(); askSession(source.place, promptFor(source, into), seen.places); });
           const hint = el('span', 'gl-note', 'Puts a message at the prompt of the session in its folder. You send it.');
           hint.id = `gl-hint-${++ids}`;
           button.setAttribute('aria-describedby', hint.id);
@@ -331,10 +350,12 @@
       busy = false;
       cancel.disabled = false;
       cancel.textContent = 'Cancel';
+      if (!dialog.contains(document.activeElement)) cancel.focus(); // Stop had the keyboard until it was pressed
       if (result.ok && result.done.length) done();
       if (box.closed) {
         // Closed with Escape meanwhile: somebody has to hear how it ended.
-        const failed = !result.ok ? result.error : result.failed ? `${result.failed.why}\n${result.failed.output}` : '';
+        const failed = !result.ok ? result.error
+          : [troubleOf(result, those.map((source) => source.branch)), (result.failed || result.hookFailed)?.output].filter(Boolean).join('\n');
         if (failed) await alertDialog(failed, { title: `Merge into “${name}”` });
         return;
       }
@@ -364,7 +385,7 @@
       for (const part of [target.parentElement, target.parentElement.previousElementSibling]) part.remove();
       status.textContent = `${quoted(merged)} ${merged.length === 1 ? 'is' : 'are'} merged into “${name}”. Nothing was pushed.`;
       body.replaceChildren();
-      problem.textContent = [failed && `“${failed.branch}” was not merged. ${failed.why}`, hookFailed?.why].filter(Boolean).join('\n');
+      problem.textContent = troubleOf(result, those.map((source) => source.branch));
       paintOutput(failed?.output || hookFailed?.output);
       const places = those.filter((source) => source.place && merged.includes(source.branch));
       if (remove) {
@@ -379,13 +400,14 @@
         const back = el('button', 'add-project-cancel-btn', 'Undo');
         back.setAttribute('aria-label', `Undo the merge into ${name}`);
         back.onclick = async () => {
+          cancel.focus(); // a button that is disabled loses the keyboard
           back.disabled = true;
           const undone = await ask('undo', undo);
           if (undone.ok) done();
           if (box.closed) return;
           problem.textContent = undone.ok ? '' : undone.error;
           back.disabled = false;
-          if (!undone.ok) return;
+          if (!undone.ok) { back.focus(); return; }
           title.textContent = 'Undone';
           status.textContent = `“${name}” is where it was before the merge.`;
           body.replaceChildren();
@@ -401,7 +423,7 @@
     look();
   }
 
-  const api = { open, askSession, verdictOf, promptFor, sessionsIn };
+  const api = { open, askSession, verdictOf, promptFor, sessionsIn, troubleOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GitLand = api;
 })(typeof window !== 'undefined' ? window : globalThis);
