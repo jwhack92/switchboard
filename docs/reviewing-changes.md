@@ -77,7 +77,7 @@ Nothing is removed unless you ask for it.
 
 The sessions stand at the top of the list under the name of the task, with what each does now, until you decide. **Compare** opens a page with a column for each: its state, how long it worked, tokens, commits, files, and its last answer. Below are the files, those that several of them changed first. Choose one to see its diffs beside each other. They count from the commit the attempts began at, committed or not. The page is read when it opens, when a session of it has finished a turn, and with **Read again**.
 
-**Keep this one…** asks, stops the others, and then offers to remove their worktrees, with the checks of the Worktrees view: one with files that are not committed stays, and the dialog names them. Branches always stay. The one you keep is an ordinary session from then on. Merge its branch when you want to; the app does not.
+**Keep this one…** asks, stops the others, and then offers to remove their worktrees, with the checks of the Worktrees view: one with files that are not committed stays. When none of them can go, a line says why instead. Then the one you keep is on screen. Branches always stay. The one you keep is an ordinary session from then on. Merge its branch when you want to; the app does not.
 
 **Take the group apart** in the menu of the group ends it without stopping anything.
 

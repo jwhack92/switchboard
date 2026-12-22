@@ -16,7 +16,7 @@
 // stopSessionPlain, pollActiveSessions (app.js), buildSessionItem, isSessionRunning (sidebar.js),
 // buildRollup (sidebar-layout.js), stateForId, stateForSession (signals-client.js),
 // SessionState, SidebarMotion, PICONS, showContextMenu (projects-view.js),
-// confirmDialog, alertDialog (dialogs.js), showStatusNote (status-note.js),
+// confirmDialog, alertDialog (dialogs.js), showStatusNote, clearStatusNote (status-note.js),
 // handoffNameStore (ctx-handoff.js), WorktreeDialogs (git-worktrees-dialogs.js), GitWorktrees (git-worktrees-view.js),
 // AttemptsCompare (attempts-compare.js), makeEl (utils.js).
 const Attempts = (() => {
@@ -177,6 +177,12 @@ const Attempts = (() => {
 
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+  /** The line after one was kept, when no worktree of the others can go. The reason first: a narrow window cuts the line. */
+  function stayText(staying) {
+    if (staying.length !== 1) return 'The other worktrees stay, for something in each would be lost. “Remove worktree…” in the menu of one says what.';
+    return `${staying[0].stays.join(' ')} So the worktree “${staying[0].path.split(/[\\/]/).pop()}” stays.`;
+  }
+
   /** The question, the stop of the others, and what becomes of their worktrees. Answers whether it was kept. */
   async function keep(id, n) {
     const task = byId(id);
@@ -188,7 +194,7 @@ const Attempts = (() => {
     const text = [
       now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped.${busy ? ` ${busy} of them ${busy === 1 ? 'is' : 'are'} working right now, and that ends unfinished.` : ''}` : '',
       `Attempt ${n} goes on as an ordinary session, on the branch “${task.attempts.find((attempt) => attempt.n === n).branch}”. Nothing is merged or pushed.`,
-      rest.length ? 'Next you can choose which worktrees of the others are removed.' : '',
+      rest.length ? 'Next you can choose which worktrees of the others are removed, where nothing would be lost.' : '',
     ].filter(Boolean).join('\n\n');
     const title = `Keep attempt ${n} of “${task.name}”?`;
     if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;
@@ -210,14 +216,18 @@ const Attempts = (() => {
     pollActiveSessions();
     refreshSidebar();
     if (failed.length) await alertDialog(`${plural(failed.length, 'session')} did not stop. ${failed.length === 1 ? 'It stays' : 'They stay'} in the list, and so ${failed.length === 1 ? 'does its worktree' : 'do their worktrees'}.`, { title: 'Not stopped' });
-    if (rest.length) {
+    // Looked at first: a box in which nothing can be chosen would only be one to close.
+    if (rest.length) showStatusNote({ key: 'attempts-kept', text: 'Looking whether anything would be lost with the worktrees of the others…' });
+    const found = rest.length ? await ask('others', id, n) : null;
+    if (found) clearStatusNote('attempts-kept');
+    if (found?.ok && !found.safe.length) showStatusNote({ key: 'attempts-kept', text: stayText(found.staying), ms: 20000 });
+    else if (found) {
       const gone = await WorktreeDialogs.cleanUp({
         title: task.name,
-        ask: (action, ...args) => (action === 'merged' ? ask('others', id, n) : action === 'stop' ? ask('stop') : ask('remove', id, n, ...args)),
+        ask: (action, ...args) => (action === 'merged' ? Promise.resolve(found) : action === 'stop' ? ask('stop') : ask('remove', id, n, ...args)),
         words: {
           title: 'The worktrees of the others',
-          looking: 'Looking whether anything would be lost with them…',
-          found: ({ safe }) => (safe.length ? 'All files in these are committed. The folders of those you choose are deleted, the branches stay.' : 'None of them can go now. You find them again in the Worktrees view of the Git tab.'),
+          found: () => 'All files in these are committed. The folders of those you choose are deleted, the branches stay.',
           staying: 'These stay',
           cancel: 'Leave them',
         },
