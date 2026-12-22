@@ -1293,7 +1293,12 @@ function bootRenameBox(session, sync) {
       replaceWith: (other) => { row.shows = other; },
       focus() {}, select() {},
       blur() { this.leave(); },
-      press: (key) => heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key })),
+      /** Answers whether the key was held back: it would be typed into what has the keyboard next. */
+      press: (key) => {
+        let held = false;
+        heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key, preventDefault() { held = true; } }));
+        return held;
+      },
       leave: () => Promise.all(heard.filter((l) => l.type === 'blur').map((l) => l.fn({}))),
     };
   };
@@ -1341,7 +1346,8 @@ test('header-and-status: a rename updates the header', async () => {
 test('header-and-status: Enter and Escape in the rename box give the keyboard back, a click elsewhere keeps it there', async () => {
   for (const key of ['Enter', 'Escape']) {
     const box = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
-    box.input.press(key);
+    assert.equal(box.input.press(key), true, `${key} is held back, or the terminal gets it`);
+    assert.equal(box.input.press('a'), false);
     assert.deepEqual(box.order, ['held key ignored', ['keyboard back', null]], key);
   }
   const left = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });

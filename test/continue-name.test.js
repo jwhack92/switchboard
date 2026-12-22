@@ -918,7 +918,7 @@ test('rename box: left unchanged, nothing is saved and the row goes back as it w
   }
   // Enter is the same as leaving.
   const enter = bootRename({ sessionId: 's1', name: null, aiTitle: 'Auto title' });
-  await enter.input.fire('keydown', { key: 'Enter' });
+  await enter.input.fire('keydown', { key: 'Enter', preventDefault() {} });
   await settle();
   assert.deepEqual(enter.calls.renames, []);
   assert.equal(enter.row.shows, enter.summaryEl);
@@ -972,7 +972,7 @@ test('rename box: Escape puts the title back and saves nothing, whatever was typ
   const session = { sessionId: 's1', name: 'Typed by Jason', aiTitle: 'Auto title' };
   const box = bootRename(session);
   box.input.value = 'Half an idea';
-  await box.input.fire('keydown', { key: 'Escape' });
+  await box.input.fire('keydown', { key: 'Escape', preventDefault() {} });
   assert.deepEqual(box.calls.renames, []);
   assert.equal(session.name, 'Typed by Jason');
   assert.equal(box.row.shows.textContent, 'Typed by Jason');
