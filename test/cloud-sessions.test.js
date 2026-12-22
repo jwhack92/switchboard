@@ -137,6 +137,17 @@ test('only one of the list is opened, and a failure tells nobody the address', a
   assert.ok(h.cloud.list()[0].lookedAt);
 });
 
+test('one removed while the browser opens stays removed', async () => {
+  const h = store();
+  h.cloud.add(ID, '', null);
+  h.slow = new Promise((resolve) => { h.browserOpens = resolve; });
+  const opening = h.cloud.open(ID);
+  h.cloud.remove(ID);
+  h.browserOpens();
+  assert.equal(await opening, true);
+  assert.deepEqual(h.ids(), []);
+});
+
 test('a name cannot turn the text around it, and is not cut in the middle of a character', () => {
   const h = store();
   h.cloud.add(ID, `\u202egpj.exe\u2066 \u200fdoor ${'\u{1f600}'.repeat(200)}`, null);

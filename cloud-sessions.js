@@ -141,7 +141,7 @@ function createCloudSessions({ db, openExternal, changed, terminalOf = () => nul
     if (!one) return false;
     // The reason of a failure can have the address in it.
     try { await openExternal(one.address); } catch { return false; }
-    note(id, { looked: true });
+    if (list().some((other) => other.id === id)) note(id, { looked: true }); // removed meanwhile, it stays so
     return true;
   }
 
