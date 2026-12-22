@@ -207,12 +207,30 @@ const TERMINAL_IDENTITY_ENV = Object.freeze({
 // Claude and by every hook it starts, and the wide switch would stop path
 // conversion for all of them. A shell that is not MSYS ignores the variable.
 function statsPtyEnv(baseEnv) {
-  const held = baseEnv.MSYS2_ARG_CONV_EXCL;
   return {
     ...baseEnv,
     ...TERMINAL_IDENTITY_ENV,
-    MSYS2_ARG_CONV_EXCL: typeof held === 'string' && held !== '' ? held + ';/stats' : '/stats',
+    MSYS2_ARG_CONV_EXCL: exemptAlso(baseEnv, '/stats'),
   };
 }
 
-module.exports = { buildPtyEnv, CLAUDE_SESSION_VARS, TERMINAL_IDENTITY_ENV, statsPtyEnv, langFromLocaleTag };
+function exemptAlso(env, prefix) {
+  const held = env.MSYS2_ARG_CONV_EXCL;
+  return typeof held === 'string' && held !== '' ? held + ';' + prefix : prefix;
+}
+
+// The same for a session whose first prompt starts with a slash, when it is
+// started through Git Bash (launch-plan.js): "/daily-report now" reached Claude
+// as "C:/Program Files/Git/daily-report now".
+//
+// The entry is the text of the prompt, up to a ; (which ends an entry), a line
+// break or 200 characters, and not its first word alone: Claude's own Bash tool
+// inherits it, and for the prompt "/c fix it" the word would stop the
+// conversion of every /c/... path there. A lone "/" would stop it for all paths.
+function slashPromptEnv(baseEnv, prompt) {
+  const start = /^\/[^;\x00-\x1f]+/.exec(typeof prompt === 'string' ? prompt : '');
+  if (!start) return baseEnv;
+  return { ...baseEnv, MSYS2_ARG_CONV_EXCL: exemptAlso(baseEnv, [...start[0]].slice(0, 200).join('')) };
+}
+
+module.exports = { buildPtyEnv, CLAUDE_SESSION_VARS, TERMINAL_IDENTITY_ENV, statsPtyEnv, slashPromptEnv, langFromLocaleTag };

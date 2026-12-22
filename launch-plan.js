@@ -2,6 +2,7 @@
 const path = require('path');
 const { exeExists, isCmdShell, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, shellArgs } = require('./shell-profiles');
 const { windowsCommandLine, cmdCommandLine } = require('./windows-quote');
+const { slashPromptEnv } = require('./pty-env');
 
 const DIRECT_EXTS = ['.com', '.exe'];
 const SEARCH_EXTS = ['.com', '.exe', '.bat', '.cmd'];
@@ -68,6 +69,11 @@ function isPowerShell(shellPath) {
   return base.includes('powershell') || base.includes('pwsh');
 }
 
+/** Git Bash and MSYS2: they rewrite an argument that starts with a slash. */
+function isMsysShell(shellPath) {
+  return /^(?:bash|zsh|sh)\.exe$/i.test(path.win32.basename(String(shellPath)));
+}
+
 function commandForShell(shellPath, executable, args, { afterPreLaunch = false } = {}) {
   const quotedArgs = args.length ? ` ${quoteArgvForShell(shellPath, args)}` : '';
   if (isPowerShell(shellPath)) {
@@ -112,7 +118,11 @@ function launchLogLine({ kind, id, name, plan }, fs) {
   return line;
 }
 
-function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand }) {
+/**
+ * prompt: the first prompt, when args may end with one. A plan that needs a
+ * changed environment for it carries that as env; without one, env is as given.
+ */
+function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand, prompt }) {
   const flagText = flags.map((f) => ' ' + f).join('');
   const todayCommand = (shellPath, { batch = false } = {}) => shellCommand
     || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args, { batch }) + flagText;
@@ -125,7 +135,10 @@ function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunch
     }
     const argv = shellArgs(shellPath, command, extraArgs, platform);
     const asString = platform === 'win32' && target === 'pty' && isPowerShell(shellPath);
-    return { how: 'shell', reason, file: shellPath, args: asString ? windowsCommandLine(argv) : argv, shell: shellPath, error: null };
+    const plan = { how: 'shell', reason, file: shellPath, args: asString ? windowsCommandLine(argv) : argv, shell: shellPath, error: null };
+    if (platform !== 'win32' || !isMsysShell(shellPath) || args[args.length - 1] !== prompt) return plan;
+    const promptEnv = slashPromptEnv(env, prompt);
+    return promptEnv === env ? plan : { ...plan, env: promptEnv };
   };
   const profileArgs = profile.args || [];
 

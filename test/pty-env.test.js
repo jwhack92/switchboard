@@ -357,3 +357,17 @@ test('pty-env: with facts off win32 nothing is filled', () => {
   }
   assert.deepEqual(buildPtyEnv({ PATH: '/usr/bin' }, 'linux', FACTS), { PATH: '/usr/bin' });
 });
+
+test('pty-env: slashPromptEnv exempts the text of a slash prompt from the path conversion, and leaves every other prompt alone', () => {
+  const { slashPromptEnv } = require('../pty-env');
+  const base = Object.freeze({ PATH: 'x' });
+  const excl = (prompt, env = base) => slashPromptEnv(env, prompt).MSYS2_ARG_CONV_EXCL;
+  assert.equal(excl('/daily-report now'), '/daily-report now');
+  assert.equal(excl('/daily-report now', { MSYS2_ARG_CONV_EXCL: '/foo' }), '/foo;/daily-report now', 'what is held stays');
+  assert.equal(excl('/go a;b'), '/go a', 'a ; ends an entry');
+  assert.equal(excl('/go a\nb'), '/go a');
+  assert.equal(excl('/' + 'x'.repeat(5000)).length, 200);
+  for (const prompt of ['do the thing', '', undefined, null, '/', '/;x', ' /x']) {
+    assert.equal(slashPromptEnv(base, prompt), base, JSON.stringify(prompt));
+  }
+});

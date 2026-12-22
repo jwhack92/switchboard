@@ -52,11 +52,11 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   const shells = realShells();
 
   /** Plans and runs one launch; answers what claude got. */
-  async function arrive({ profile, gitBash = null, args, pre = '', dir, target = 'pty' }) {
+  async function arrive({ profile, gitBash = null, args, prompt, pre = '', dir, target = 'pty' }) {
     const env = fixture.env(dir || (pre ? fixture.exeDir : fixture.shimDir));
-    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, flags: ['--ide'], preLaunchCmd: pre, profile, env, target });
+    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, prompt, flags: ['--ide'], preLaunchCmd: pre, profile, env, target });
     assert.equal(plan.how, 'shell');
-    const got = await fixture.run({ ...plan, env, target });
+    const got = await fixture.run({ ...plan, env: plan.env || env, target });
     assert.ok(got, `${plan.file} ran the program`);
     // Behind a pre-launch the word claude is the program's first argument.
     return fixture.preLaunch === pre || pre.startsWith('& ') ? got.slice(1) : got;
@@ -80,6 +80,14 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
     for (const pre of ['', fixture.preLaunch]) {
       assert.deepEqual(await arrive({ profile: shells.gitBash, gitBash: shells.git, args: HARD, pre }), [...HARD, '--ide'], pre || 'npm');
     }
+  });
+
+  await t.test('Git Bash, a first prompt that starts with a slash; a path beside it is still converted', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
+    const arriveWith = (prompt, pre) => arrive({ profile: shells.gitBash, gitBash: shells.git, args: ['--add-dir', '/c/Users', prompt], prompt, pre });
+    for (const prompt of ['/daily-report now', '/daily-report "a;b" & 100% ^x \\', '/c fix it', '//double', '/\u00fcberblick \u00df', '/plan\nsecond /line']) {
+      assert.deepEqual(await arriveWith(prompt, ''), ['--add-dir', 'C:/Users', prompt, '--ide'], prompt);
+    }
+    assert.deepEqual(await arriveWith('/daily-report now', fixture.preLaunch), ['--add-dir', 'C:/Users', '/daily-report now', '--ide']);
   });
 
   // PowerShell gets the same text as before. 5.1 hands a quote, a trailing \

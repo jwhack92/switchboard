@@ -2566,7 +2566,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty' });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', prompt: sessionOptions?.initialPrompt });
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2577,7 +2577,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
-        env: ptyEnv,
+        env: plan.env || ptyEnv,
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
