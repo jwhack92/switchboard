@@ -62,10 +62,11 @@ test('shortLabels: the last part of a folder, and all of it where two end the sa
   assert.deepEqual([...V.shortLabels(labels).values()], ['shop', 'tools/site', 'work/site', 'Scratch']);
 });
 
-test('withShown: a session the order does not hold comes first, one with a new id takes its old place', () => {
+test('withShown: a session the order does not hold comes first, one with a new id goes to its old place', () => {
   assert.deepEqual(H.withShown([], ['a', 'b']), ['a', 'b']);
   assert.deepEqual(H.withShown(['a', 'x', 'b'], ['n', 'b', 'a']), ['n', 'a', 'x', 'b'], 'x is not on screen, and keeps its place');
-  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'b'], (id) => (id === 'new' ? ['older', 'old'] : [])), ['a', 'new', 'b']);
+  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'b'], (id) => (id === 'new' ? ['older', 'old'] : [])), ['a', 'new', 'old', 'b']);
+  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'old', 'b'], (id) => (id === 'new' ? ['old'] : [])), ['a', 'new', 'old', 'b'], 'both on screen, as in Today');
 });
 
 test('moved: before or after another one; nothing happens for one that is not there', () => {

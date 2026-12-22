@@ -17,19 +17,20 @@
 
   /**
    * The order with what is on screen in it. A session it does not hold yet stands on top of the
-   * list, so it comes first. priorIds(id): the ids it had before a /clear; it takes their place.
+   * list, so it comes first. priorIds(id): the ids it had before a /clear; it goes right before the
+   * last of them, which keeps its place too: that session can be opened again, or be on screen as well.
    */
   function withShown(order, shownIds, priorIds = () => []) {
     const held = new Set(order);
-    const renamed = new Map();
+    const now = new Map();    // an earlier id -> the one that goes on
     const fresh = [];
     for (const id of shownIds) {
       if (held.has(id)) continue;
-      const prior = priorIds(id).findLast((old) => held.has(old) && !renamed.has(old));
-      if (prior) renamed.set(prior, id);
+      const prior = priorIds(id).findLast((old) => held.has(old) && !now.has(old));
+      if (prior) now.set(prior, id);
       else fresh.push(id);
     }
-    return [...fresh, ...order.map((id) => renamed.get(id) || id)];
+    return [...fresh, ...order.flatMap((id) => (now.has(id) ? [now.get(id), id] : [id]))];
   }
 
   /** `id` right before or after `overId`. Both have to be in the order. */
@@ -168,6 +169,11 @@
     }
     const next = canPlace(row) && neighbour(row, down, ROW);
     if (next) put(row.dataset.sessionId, next.dataset.sessionId, down);
+  });
+
+  // After a /clear the terminal goes on under another id. Kept now: after a restart nobody knows the old one.
+  window.api?.onSessionForked?.((oldId, newId) => {
+    if (take(read()).includes(oldId)) save(withShown(order, [newId], () => [oldId]));
   });
 
   // Another window has moved one.

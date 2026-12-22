@@ -771,6 +771,9 @@
         ...[['state', 17, 1, 'above'], ['none', 17, 2, 'above'], ['state', 17, 2, 'below']].map(([group, from, to, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: DRAGS + BY(group) + BY(group, 'hand') }, { action: 'hover', selector: `#si-${sid(from)}` },
             { action: 'drag', selector: `#si-${sid(from)} .session-drag-handle`, to: `#si-${sid(to)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: IS_ABOVE(from, to) }] })),
+        // One that is cleared stays where it was, also after a restart, when no signal knows its old id.
+        after(BY('none') + BY('none', 'hand') + `const old = '${sid(9)}'; __standin.listeners.onSessionForked.forEach((f) => f(old, 'cleared', 'clear', {}));`
+          + say("(() => { const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); return String(ids.indexOf('cleared') > 0 && ids.indexOf('cleared') + 1 === ids.indexOf(old)); })()"), text('#said', 'true')),
         // What another window has moved and this one was not told yet stays.
         after(BY('none') + BY('none', 'hand') + `const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); const last = ids.pop(); localStorage.setItem('sessionHandOrder', JSON.stringify([last, ...ids]));`
           + ALT('ArrowUp', 6) + say("String(document.querySelector('#list-all .session-item').dataset.sessionId === last && JSON.parse(localStorage.getItem('sessionHandOrder'))[0] === last)"), text('#said', 'true')),
