@@ -2813,6 +2813,22 @@ test('main-pty-wiring: stop-session with { wait: true } answers ended true once 
   assert.deepEqual(late, { ok: true, ended: false });
 });
 
+test('main-pty-wiring: a session is started anew at once after the answer of a stop that waits', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });
+  const a = h.window();
+  const { proc } = await start(h, env, a, 's1');
+  let answer = 'no answer yet';
+  const stop = h.invoke('stop-session', a, 's1', { wait: true }).then((given) => { answer = plain(given); });
+  h.timers.advance(5000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answer, 'no answer yet', 'one that needs long is not called stopped before it is');
+  proc.emitExit({ exitCode: 0 });
+  await stop;
+  assert.deepEqual(answer, { ok: true, ended: true });
+  await start(h, env, a, 's1', { isNew: false });
+});
+
 test('main-pty-wiring: a stop that has not ended the terminal after 8 s is reported once as stop-stalled, under the id the record lives under at that moment', async () => {
   const env = spawnFakes();
   const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });

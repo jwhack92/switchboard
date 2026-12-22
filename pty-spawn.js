@@ -12,6 +12,12 @@
 // function that keeps its arguments, and the real one then runs on a worker
 // thread (workers/pty-connect.js). Until it has answered, the terminal's pid is
 // 0; node-pty itself holds typing, sizes and a kill back until the first output.
+// A close holds its thread too: until the program has ended, 0.3 s for claude and
+// 5 s for one that does not react. So each close has a worker thread of its own
+// (workers/pty-close.js) and all of a quit run side by side. That is safe only
+// with a copy of node-pty's native part per terminal (pty-natives.js); a terminal
+// without one is closed on the main thread, as node-pty does it.
+//
 // The one visible difference: a program Windows refuses to start (a bad folder,
 // not a program) is no throw any more, but a reason in the terminal and an exit.
 // Who has to know which of the two it became asks onStarted().
@@ -23,27 +29,32 @@
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { newLock, take, release } = require('./native-lock');
+const { createNativePool } = require('./pty-natives');
 
 const WORKER_FILE = path.join(__dirname, 'workers', 'pty-connect.js');
+const CLOSE_FILE = path.join(__dirname, 'workers', 'pty-close.js');
 /** From here on a start is an info line in the log, below it a debug line. */
 const SLOW_START_MS = 500;
 /** A worker holds the lock for microseconds. Should one ever keep it, the main thread goes on without. */
 const LOCK_WAIT_MS = 1000;
 
 /**
- * createPtySpawner({ pty, log, mode, max })
+ * createPtySpawner({ pty, log, mode, copiesDir, max })
  *   pty    node-pty
  *   mode   'main': plain pty.spawn, as off Windows
+ *   copiesDir  a folder for the copies of pty-natives.js; without one every close
+ *          is made on the main thread
  *   max    how many programs are created at the same time; the rest wait in order
  * The others are for the tests.
  */
 function createPtySpawner({
-  pty, log, mode, max = 4, platform = process.platform,
-  native = null, utilsPath = null, WorkerClass = Worker, now = () => performance.now(),
+  pty, log, mode, copiesDir = null, max = 4, platform = process.platform,
+  native = null, utilsPath = null, pool = null, WorkerClass = Worker, now = () => performance.now(),
   processKill = (pid) => process.kill(pid),
 }) {
   let onMain = platform !== 'win32' || mode === 'main';
-  const jobs = new Map(); // terminal id → job, from the spawn until its program has ended
+  const jobs = new Map(); // id → job, from the spawn until its program has ended and no close is under way
+  let lastId = 0;
   const jobOf = new WeakMap(); // terminal → its job, also after the end
   const queue = [];       // jobs no worker has taken yet
   const workers = [];     // { worker, job }: job is the one it creates now
@@ -58,8 +69,11 @@ function createPtySpawner({
     log.error('[pty-spawn] programs are started on the main thread from now on: ' + reason);
   }
 
-  function forget(job) {
+  function forgetIfOver(job) {
+    if (!job.ended || job.close === 'under way') return;
     jobs.delete(job.id);
+    if (job.copy) pool.give(job.copy);
+    job.copy = null;
     if (jobs.size) return;
     for (const done of waiters.splice(0)) done(true);
   }
@@ -81,8 +95,73 @@ function createPtySpawner({
   }
 
   function ended(job, exitCode) {
-    forget(job);
+    if (job.ended) return;
+    job.ended = true;
+    forgetIfOver(job);
     job.onExit(exitCode);
+    if (job.exitHeld) job.term.emit('exit', exitCode);
+  }
+
+  /**
+   * node-pty tells the end of a terminal when its output closes, with the exit
+   * code it has by then. In a close that can be before the worker has reported the
+   * code, so it is told after that.
+   */
+  function holdExitForCode(job) {
+    const { emit } = job.term;
+    job.term.emit = (name, ...args) => {
+      if (name !== 'exit' || job.ended) return emit.call(job.term, name, ...args);
+      job.exitHeld = true;
+      return true;
+    };
+  }
+
+  /**
+   * node-pty's kill of a console, for a terminal with its own copy: at most once,
+   * and on a thread of its own. There are never more of these threads than
+   * terminals, and node-pty has a thread for each terminal anyway.
+   */
+  function closeOffMain(job) {
+    if (job.ended || job.close !== 'none') return;
+    job.close = 'under way';
+    const agent = job.term._agent;
+    agent._closing = true;
+    // node-pty lets its reader go as soon as kill() is back. The console waits
+    // for ever when nobody reads what is still printed, so it goes after the close.
+    const reader = agent._conoutSocketWorker;
+    const { dispose } = reader;
+    reader.dispose = () => {};
+    const { file, native: own } = job.copy;
+    const id = job.args[0];
+    const claim = new Int32Array(new SharedArrayBuffer(4));
+    let reason = 'its worker has ended';
+    const done = () => {
+      if (Atomics.compareExchange(claim, 0, 0, 1) === 0) {
+        log.error(`[pty-spawn] id=${job.id} closed on the main thread: ${reason}`);
+        try { own.kill(id, false); } catch (error) { log.error(`[pty-spawn] id=${job.id} not closed: ${error.message}`); }
+      }
+      job.close = 'done';
+      agent._closing = false;
+      reader.dispose = dispose;
+      reader.dispose();
+      forgetIfOver(job);
+    };
+    try {
+      const worker = new WorkerClass(CLOSE_FILE, { workerData: { file, id, claim } });
+      worker.on('error', (error) => { reason = String((error && error.message) || error); });
+      worker.once('exit', done);
+      worker.unref();
+    } catch (error) {
+      reason = error.message;
+      done();
+    }
+  }
+
+  /** What the terminal's agent calls from now on. Once the close was asked for, the console may be gone at any moment. */
+  function useCopy(job) {
+    const { native: own } = job.copy;
+    const whileOpen = (name) => (...args) => { if (job.close === 'none') own[name](...args); };
+    job.term._agent._ptyNative = { resize: whileOpen('resize'), clear: whileOpen('clear'), kill: () => closeOffMain(job) };
   }
 
   /** No program came. The terminal says why and ends the way it would have with one. */
@@ -93,14 +172,17 @@ function createPtySpawner({
     log.warn(`[pty-spawn] id=${job.id} not started: ${message}`);
     settle(job, false, message);
     const end = () => {
-      forget(job);
-      term.emit('data', `\r\x1b[KThe program could not be started. ${message}\r\n`);
-      agent._exitCode = Number((/error code: (\d+)/.exec(message) || [])[1] || 1);
+      if (job.copy) closeOffMain(job);
       // A Stop has closed the console already, and closing it twice is not safe.
-      if (!agent._conoutSocketWorker._isDisposed) {
-        native.kill(job.id, job.args[4]);
+      else if (!agent._conoutSocketWorker._isDisposed) {
+        native.kill(job.args[0], job.args[4]);
         agent._conoutSocketWorker.dispose();
       }
+      job.ended = true;
+      forgetIfOver(job);
+      term.emit('data', `\r\x1b[KThe program could not be started. ${message}\r\n`);
+      agent._exitCode = Number((/error code: (\d+)/.exec(message) || [])[1] || 1);
+      if (job.exitHeld) term.emit('exit', agent._exitCode);
       agent._inSocket.destroy();
       out.destroy();
     };
@@ -114,7 +196,7 @@ function createPtySpawner({
     if (job.takenAt === null) job.takenAt = started;
     let pid;
     try {
-      ({ pid } = native.connect(...job.args, (exitCode) => ended(job, exitCode)));
+      ({ pid } = (job.copy ? job.copy.native : native).connect(...job.args, (exitCode) => ended(job, exitCode)));
     } catch (error) {
       failed(job, String((error && error.message) || error));
       return;
@@ -183,7 +265,7 @@ function createPtySpawner({
       job.takenAt = now();
       job.slot = slot;
       slot.job = job;
-      slot.worker.postMessage({ id: job.id, args: job.args });
+      slot.worker.postMessage({ id: job.id, args: job.args, ...(job.copy && { file: job.copy.file }) });
     }
   }
 
@@ -191,19 +273,29 @@ function createPtySpawner({
     if (native) return;
     try {
       utilsPath = require.resolve('node-pty/lib/utils');
-      native = require(utilsPath).loadNativeModule('conpty').module;
+      const loaded = require(utilsPath).loadNativeModule('conpty');
+      native = loaded.module;
+      if (copiesDir) pool = createNativePool({ source: path.join(path.dirname(utilsPath), loaded.dir, 'conpty.node'), dir: copiesDir, log });
     } catch (error) {
       giveUp(error.message);
     }
   }
 
+  /** Once, at the start of the app: the first terminals then find their copies on disk. */
+  function prepare() {
+    if (!onMain) loadNative();
+    if (!onMain && pool) pool.writeAhead();
+  }
+
   function spawn(file, args, options) {
     if (!onMain) loadNative();
     if (onMain) return pty.spawn(file, args, options);
-    const connect = native.connect;
+    const { connect, startProcess } = native;
+    const copy = pool && pool.take();
     let kept = null;
     let term;
     native.connect = (...given) => { kept = given; return { pid: 0 }; };
+    if (copy) native.startProcess = copy.native.startProcess;
     const began = now();
     const locked = take(lock, LOCK_WAIT_MS);
     try {
@@ -211,14 +303,18 @@ function createPtySpawner({
     } finally {
       if (locked) release(lock);
       native.connect = connect;
+      if (copy) native.startProcess = startProcess;
+      if (copy && !kept) pool.give(copy);
     }
     if (!kept) return term; // Windows before ConPTY: nothing was put off
     const onExit = kept.pop();
     const queuedAt = now();
     const job = {
-      id: kept[0], args: kept, term, onExit, consoleMs: queuedAt - began, queuedAt, takenAt: null, slot: null,
-      started: null, onStarted: [],
+      id: ++lastId, args: kept, copy, term, onExit, consoleMs: queuedAt - began, queuedAt, takenAt: null, slot: null,
+      started: null, onStarted: [], ended: false, exitHeld: false, close: 'none', // 'none' | 'under way' | 'done'
     };
+    if (copy) useCopy(job);
+    holdExitForCode(job);
     jobs.set(job.id, job);
     jobOf.set(term, job);
     queue.push(job);
@@ -226,11 +322,14 @@ function createPtySpawner({
     return term;
   }
 
-  /** How many terminals have a program, or will have one. Counts nothing in the mode 'main'. */
+  /** How many terminals have a program, will have one, or are being closed. Counts nothing in the mode 'main'. */
   const liveCount = () => jobs.size;
 
   /** How many programs Windows is creating at this moment. Nothing can break that off, not even the exit of the app. */
   const creatingCount = () => workers.filter((w) => w.job).length;
+
+  /** How many consoles Windows is closing at this moment, on threads the exit of the app waits for. */
+  const closingCount = () => [...jobs.values()].filter((job) => job.close === 'under way').length;
 
   /** Calls tell(true) once the terminal has its program, tell(false, reason) when it gets none: at once when that is known. */
   function onStarted(term, tell) {
@@ -242,7 +341,7 @@ function createPtySpawner({
   /** node-pty holds a close back until the first output, which may never come. */
   function endSilent(job) {
     const { _isReady: ready, _pid: pid } = job.term;
-    if (ready || !(pid > 0)) return;
+    if (job.ended || ready || !(pid > 0)) return;
     try { processKill(pid); } catch {}
   }
 
@@ -257,7 +356,16 @@ function createPtySpawner({
     for (const job of jobs.values()) endSilent(job);
   }
 
-  /** true as soon as every program has ended, false after ms. */
+  /** For a quit: ends the programs that are still there, by their pid. */
+  function endLeft() {
+    for (const { ended: over, term: { _pid: pid } } of jobs.values()) {
+      if (over || !(pid > 0)) continue;
+      log.warn(`[quit] pid ${pid} has not ended since its terminal was closed, so it was ended.`);
+      try { processKill(pid); } catch {}
+    }
+  }
+
+  /** true as soon as every program has ended and every close is over, false after ms. */
   function whenAllEnded(ms) {
     if (!jobs.size) return Promise.resolve(true);
     return new Promise((resolve) => {
@@ -267,7 +375,7 @@ function createPtySpawner({
     });
   }
 
-  return { spawn, onStarted, liveCount, creatingCount, endStarting, whenAllEnded };
+  return { spawn, prepare, onStarted, liveCount, creatingCount, closingCount, endStarting, endLeft, whenAllEnded };
 }
 
 module.exports = { createPtySpawner, SLOW_START_MS };

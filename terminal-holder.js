@@ -22,8 +22,8 @@ const { createRing } = require('./terminal-holder-ring');
 
 /** So long after its last terminal the holder waits for an app before it ends. */
 const END_AFTER_MS = 60 * 1000;
-/** What a program that ignores its end gets, when all are to end. As QUIT_WAIT_MS of pty-quit.js, and a little. */
-const FORCE_MS = 5500;
+/** What a program gets when all are to end and it goes on. As long as at a quit of the app, for the reason at END_LEFT_MS in quit-wait.js. */
+const FORCE_MS = 20000;
 /** Output of one frame. */
 const PIECE_BYTES = 64 * 1024;
 /** So much is given to the connection ahead of the app. The rest waits in the rings. */
@@ -36,6 +36,8 @@ const MAX_STRANGERS = 8;
 /** Of a terminal that ended without an app: what goes on disk when the holder ends too. */
 const LEFT_BYTES = 256 * 1024;
 const MAX_LEFT = 100;
+/** Windows still closes a console, on a thread the exit would wait for: the holder looks again after this. */
+const CLOSING_MS = 500;
 
 const isKey = (key) => typeof key === 'string' && /^[\w-]{1,64}$/.test(key);
 const isSize = (n) => Number.isInteger(n) && n >= 1 && n <= 32767;
@@ -48,12 +50,13 @@ const whereOf = (error) => [error?.name, error?.code, ...String(error?.stack || 
  * createHolder({ spawn, onStarted, secret, version, log, onEnd })
  *   spawn      as node-pty's; onStarted as pty-spawn.js has it
  *   log        (text) => void
+ *   busy       () => boolean: a terminal that has ended is still being closed
  *   onEnd      (left) => void: nothing is left to do. left: the terminals whose
  *              end no app has taken, as terminal-holder-talk.js writeEnded wants them
  * accept(socket) takes a connection. The others are for the tests.
  */
 function createHolder({
-  spawn, onStarted, secret, version, log, onEnd, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, keep,
+  spawn, onStarted, secret, version, log, onEnd, busy = () => false, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, keep,
 }) {
   const terminals = new Map(); // key -> terminal
   let app = null;              // the connection of the app
@@ -329,7 +332,11 @@ function createHolder({
     const idle = !app && ![...terminals.values()].some((term) => !term.exit);
     if (!idle && endTimer !== null) { clearTimer(endTimer); endTimer = null; }
     if (!idle || endTimer !== null) return;
-    endTimer = later(() => onEnd([...terminals.values()].filter((term) => term.wanted).map(leftOf)), endSoon ? 0 : END_AFTER_MS);
+    const end = () => {
+      if (busy()) endTimer = later(end, CLOSING_MS);
+      else onEnd([...terminals.values()].filter((term) => term.wanted).map(leftOf));
+    };
+    endTimer = later(end, endSoon ? 0 : END_AFTER_MS);
   }
 
   function leftOf(term) {
@@ -361,13 +368,15 @@ function runHolder([dir, version]) {
   const { closePty, releasePty } = require('./pty-close');
   const log = createLog(path.join(dir, 'holder.log'));
   const levels = { debug() {}, info: log, warn: log, error: log };
-  const launches = createPtySpawner({ pty: require('node-pty'), log: levels });
+  // Its own copies of node-pty's native part, as in the app (pty-natives.js): programs that end
+  // together end the process otherwise. In the folder of this version, and gone with it.
+  const launches = createPtySpawner({ pty: require('node-pty'), log: levels, copiesDir: path.join(dir, version, 'native') });
   const keeper = createPtyKeeper({ pty: launches, closePty, releasePty, log: levels });
   const secret = talk.newSecret();
   const pipe = talk.newAddress();
 
   const holder = createHolder({
-    spawn: keeper.spawn, onStarted: launches.onStarted, secret, version, log,
+    spawn: keeper.spawn, onStarted: launches.onStarted, busy: () => launches.liveCount() > 0, secret, version, log,
     onEnd(left) {
       try { if (left.length) talk.writeEnded(dir, [...talk.readEnded(dir), ...left].slice(-MAX_LEFT)); } catch (error) { log(`the ended terminals were not written: ${whereOf(error)}`); }
       log('no terminal is left');
@@ -396,7 +405,9 @@ function runHolder([dir, version]) {
 function startHolder(args) {
   const { spawn } = require('child_process');
   const child = spawn(process.execPath, [__filename, ...args], {
-    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true, cwd: args[0],
+    // Not in the data folder: the console processes have the folder of the holder, and one that
+    // Windows leaves behind when the holder is killed would keep it from being removed.
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true, cwd: path.parse(args[0]).root,
   });
   const fail = (reason) => process.stderr.write(reason, () => process.exit(1));
   child.on('error', (error) => fail(error.message));

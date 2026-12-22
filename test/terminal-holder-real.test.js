@@ -17,7 +17,7 @@ const { tempFolder, until, quiet } = require('../test-support/holder-parts');
 
 const ROOT = path.join(__dirname, '..');
 const ELECTRON = path.join(fs.realpathSync(path.join(ROOT, 'node_modules')), 'electron', 'dist', 'electron.exe');
-const onWindows = { skip: (process.platform !== 'win32' && 'Windows only') || (!fs.existsSync(ELECTRON) && 'no Electron here'), timeout: 120000 };
+const onWindows = { skip: (process.platform !== 'win32' && 'Windows only') || (!fs.existsSync(ELECTRON) && 'no Electron here'), timeout: 120000 + 10000 * (Number(process.env.SWITCHBOARD_TEST_ROUNDS) || 0) };
 const electronVersion = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'electron', 'package.json'), 'utf8')).version;
 
 /** Plain node with the files where they are: what the runtime is makes no difference to these tests. */
@@ -186,7 +186,26 @@ test('real: to end all ends the programs and the holder, and leaves no file but 
   await app.endAll();
   await app.leave();
   await until(() => !talk.isAlive(pid) && terms.every((term) => !talk.isAlive(term.pid)));
-  assert.deepEqual(fs.readdirSync(dir), ['holder.log']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['here', 'holder.log'], 'and the folder of its version, which the next holder uses');
+});
+
+// node-pty ends its process now and then when several of its programs end together (pty-natives.js).
+test('real: ten programs that end at the same moment, again and again, and the holder goes on', onWindows, async (t) => {
+  const dir = dataFolder(t);
+  const app = client(t, dir);
+  const rounds = Number(process.env.SWITCHBOARD_TEST_ROUNDS) || 3;
+  let pid = null;
+  for (let round = 0; round < rounds; round++) {
+    const sign = path.join(path.dirname(dir), `now-${round}`);
+    const terms = Array.from({ length: 10 }, () => app.spawn(process.execPath, ['-e', `console.log('ready');
+      setInterval(() => { if (require('fs').existsSync(${JSON.stringify(sign)})) process.exit(3); }, 2);`]));
+    const heard = terms.map(listen);
+    await until(() => heard.every((h) => h.text.includes('ready')));
+    fs.writeFileSync(sign, '');
+    for (const exit of await Promise.all(heard.map((h) => h.ended))) assert.deepEqual(exit, { exitCode: 3, signal: undefined }, `round ${round}`);
+    pid ??= talk.readState(dir).pid;
+    assert.equal(talk.readState(dir).pid, pid, 'the same holder');
+  }
 });
 
 test('real: a holder that cannot start says why', onWindows, async (t) => {

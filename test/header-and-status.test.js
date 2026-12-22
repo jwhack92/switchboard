@@ -911,6 +911,19 @@ test('header-and-status: the header reads "Did not stop" for a live session whos
   assert.deepEqual(draw([], []), HEADER_STOPPED);
 });
 
+test('header-and-status: while a Stop waits for the end of the session the header reads "Stopping…" and has no Stop button', () => {
+  const header = fakeHeader();
+  const ctx = load(HEADER_STATUS, { file: APP, globals: {
+    activeSessionId: 'sess1', activePtyIds: new Set(['sess1']), openSessions: new Map(), didNotStopIds: new Set(['sess1']), isStopping: (id) => id === 'sess1',
+    terminalHeaderStatus: header.status, terminalStopBtn: header.stop, updatePtyTitle: () => {},
+  } });
+  ctx.updateTerminalHeader();
+  assert.deepEqual(headerState(header), { cls: 'running', text: 'Stopping\u2026', stop: 'none' });
+  ctx.activePtyIds = new Set();
+  ctx.updateTerminalHeader();
+  assert.deepEqual(headerState(header), HEADER_STOPPED);
+});
+
 test('header-and-status: the running check asks which sessions did not stop, replaces the set and redraws the header; a page or a main process without that call changes nothing', async (t) => {
   const withStops = (opts) => {
     const page = bootRunningCheck(opts);

@@ -24,7 +24,8 @@ const { isAlive, makeFolder, readState } = require('./terminal-holder-talk');
 /** The holder's files. test/terminal-holder-place.test.js checks that they are all. */
 const OWN_FILES = [
   'terminal-holder.js', 'terminal-holder-ring.js', 'terminal-holder-talk.js', 'write-whole.js',
-  'pty-spawn.js', 'pty-quit.js', 'pty-close.js', 'native-lock.js', 'workers/pty-connect.js',
+  'pty-spawn.js', 'pty-quit.js', 'pty-close.js', 'pty-natives.js', 'native-lock.js',
+  'workers/pty-connect.js', 'workers/pty-close.js',
 ];
 const SNAPSHOT = ['icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin'];
 const RUNTIME = { win32: ['ffmpeg.dll', ...SNAPSHOT], linux: ['libffmpeg.so', ...SNAPSHOT] };

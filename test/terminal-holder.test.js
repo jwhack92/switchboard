@@ -376,6 +376,23 @@ test('it ends 60 s after its last terminal when no app is there, and not before'
   assert.deepEqual(left.map(({ key, note, output, from, next, exit }) => [key, note, output, from, next, exit.exitCode]), [['one', { a: 1 }, 'bye \u4e16', 0, 7, 0], ['two', null, '', 0, 0, 4]]);
 });
 
+test('it does not end while Windows still closes a console, and an app that comes in that time has it', LIMIT, async (t) => {
+  const timers = handTimers();
+  let ends = 0;
+  let closing = true;
+  const s = await startHolder(t, { ...timers, busy: () => closing, onEnd: () => { ends++; } });
+  timers.run(END_AFTER_MS);
+  timers.run(500);
+  assert.equal(ends, 0);
+  const peer = await connectApp(t, s);
+  assert.equal(timers.waiting(500).length, 0);
+  peer.socket.end();
+  await until(() => s.log.includes('the app has gone'));
+  closing = false;
+  timers.run(END_AFTER_MS);
+  assert.equal(ends, 1);
+});
+
 test('to end all: each terminal is closed, one that stays is ended, none is kept for an app, and the holder ends at once', LIMIT, async (t) => {
   const timers = handTimers();
   let left = null;

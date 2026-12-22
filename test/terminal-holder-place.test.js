@@ -52,7 +52,7 @@ const COPY = [
 test('place: the list of the holder\'s own files is what it loads', () => {
   const { used, unclear } = usedFiles(['terminal-holder.js']);
   assert.deepEqual([...used.keys()].filter((file) => !file.startsWith('node_modules/')).sort(), [...OWN_FILES].sort());
-  assert.deepEqual([...new Set(unclear.map((place) => place.replace(/:\d+$/, '')))].sort(), ['pty-spawn.js', 'workers/pty-connect.js'], 'only the path of node-pty, which is copied');
+  assert.deepEqual([...new Set(unclear.map((place) => place.replace(/:\d+$/, '')))].sort(), ['pty-spawn.js', 'workers/pty-close.js', 'workers/pty-connect.js'], 'only the path of node-pty, which is copied, and of the copies of its native part');
 });
 
 test('place: a whole copy with a name of its own, made once', async (t) => {
