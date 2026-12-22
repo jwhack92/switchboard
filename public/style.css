@@ -131,6 +131,8 @@ body { display: flex; flex-direction: column; }
 
 #status-bar-activity {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #8ccbff;
 }
 
@@ -140,6 +142,8 @@ body { display: flex; flex-direction: column; }
 
 #status-bar-updater {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #c2c2c2;
   font-style: italic;
 }
@@ -190,6 +194,7 @@ body { display: flex; flex-direction: column; }
 
 .stop-btn {
   font: inherit;
+  white-space: nowrap; /* the bar has one line: its texts are cut before a button breaks */
   font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
