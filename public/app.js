@@ -648,7 +648,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
-        if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
+        if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }

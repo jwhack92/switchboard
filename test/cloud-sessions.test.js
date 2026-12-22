@@ -87,12 +87,12 @@ test('what is started: a text, an id, a copy; and nothing for any other word', (
   }
 });
 
-function store({ reports = [], stored = null, names = {} } = {}) {
+function store({ reports = [], stored = null, names = {}, terminals = {} } = {}) {
   const h = { stored, reports, opened: [], changes: 0, clock: 1000, followed: [], there: new Set() };
   h.cloud = createCloudSessions({
     db: { getSetting: () => (h.stored ? structuredClone(h.stored) : null), setSetting: (_key, value) => { h.stored = structuredClone(value); }, listCloudReports: () => h.reports, getMeta: (id) => names[id] },
-    openExternal: async (address) => { if (h.broken) throw new Error(address); h.opened.push(address); },
-    changed: () => { h.changes++; }, now: () => ++h.clock,
+    openExternal: async (address) => { if (h.broken) throw new Error(address); await h.slow; h.opened.push(address); },
+    changed: () => { h.changes++; }, now: () => ++h.clock, terminalOf: (id) => terminals[id] || null,
     hasTranscript: (id) => h.there.has(id), follow: (_session, from, to) => h.followed.push([from, to]),
   });
   h.ids = () => h.cloud.list().map((one) => one.id);
@@ -118,6 +118,12 @@ test('the list has the added ones and those of the transcripts; a removed one st
   assert.ok(h.changes >= 6);
 });
 
+test('the list says which terminal is attached to one', () => {
+  const h = store({ terminals: { [ID]: UUID } });
+  for (const id of [ID, OTHER]) h.cloud.add(id, '', null);
+  assert.deepEqual(h.cloud.list().map((one) => [one.id, one.terminal]), [[OTHER, undefined], [ID, UUID]]);
+});
+
 test('only one of the list is opened, and a failure tells nobody the address', async () => {
   const h = store();
   assert.equal(await h.cloud.open(ID), false);
@@ -131,9 +137,44 @@ test('only one of the list is opened, and a failure tells nobody the address', a
   assert.ok(h.cloud.list()[0].lookedAt);
 });
 
+test('one removed while the browser opens stays removed', async () => {
+  const h = store();
+  h.cloud.add(ID, '', null);
+  h.slow = new Promise((resolve) => { h.browserOpens = resolve; });
+  const opening = h.cloud.open(ID);
+  h.cloud.remove(ID);
+  h.browserOpens();
+  assert.equal(await opening, true);
+  assert.deepEqual(h.ids(), []);
+});
+
+test('one that was added again is not overwritten by the Undo of another window', () => {
+  const h = store();
+  h.cloud.add(ID, 'Old', '/old');
+  h.cloud.remove(ID);
+  h.cloud.add(ID, 'New', '/new');
+  assert.equal(h.cloud.putBack(ID), false);
+  assert.deepEqual(h.cloud.list().map((one) => [one.name, one.folder]), [['New', '/new']]);
+});
+
+test('a name cannot turn the text around it, and is not cut in the middle of a character', () => {
+  const h = store();
+  h.cloud.add(ID, `\u202egpj.exe\u2066 \u200fdoor ${'\u{1f600}'.repeat(200)}`, null);
+  const [{ name }] = h.cloud.list();
+  assert.match(name, /^gpj\.exe door \u{1f600}+$/u);
+  assert.ok(name.isWellFormed() && name.length <= 120);
+  h.cloud.add(OTHER, 'x'.repeat(10000), null);
+  assert.equal(h.cloud.list()[0].name.length, 120);
+  const title = CloudLink.titleOf({ start: `\u202eab\u0007c ${'\u{1f600}'.repeat(200)}\nmore` });
+  assert.match(title, /^Cloud: ab c \u{1f600}+$/u);
+  assert.ok(title.isWellFormed());
+  assert.equal(CloudLink.titleOf({ start: '\u202e' }), 'Cloud session');
+});
+
 test('what is stored is read whatever it is', () => {
   for (const stored of [undefined, 'x', { v: 2, list: [{ id: ID }] }, { v: 1, list: 'x' }, { v: 1, list: [null, { id: '../x' }] }]) assert.deepEqual(store({ stored }).cloud.list(), []);
-  const [one] = store({ stored: { v: 1, list: [{ id: ID, name: 7, folder: 7, from: 'x', lookedAt: 'x' }, { id: ID }] } }).cloud.list();
+  const [one, other] = store({ stored: { v: 1, list: [{ id: ID, name: 7, folder: 7, from: 'x', lookedAt: 'x' }, { id: ID }, { id: OTHER, lookedAt: 9e15 }] } }).cloud.list();
+  assert.equal(other.lookedAt, null, 'no date: the page could not show it, nor any of the others');
   assert.deepEqual(one, { id: ID, name: '', folder: null, from: 'added', addedAt: null, lookedAt: null, address: at(ID) });
 });
 
