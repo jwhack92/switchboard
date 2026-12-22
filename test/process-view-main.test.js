@@ -13,6 +13,7 @@ const ROOT = path.join(__dirname, '..');
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 function setup({ sessions = [['s1', { pty: { pid: 10 }, projectPath: 'C:\\work\\shop' }]] } = {}) {
+  const live = new Map(sessions);
   const timers = [];
   const sent = [];
   const asked = [];
@@ -23,7 +24,7 @@ function setup({ sessions = [['s1', { pty: { pid: 10 }, projectPath: 'C:\\work\\
       windowIdOf: (e) => e.windowId,
       sendTo: (id, channel, payload) => { sent.push([id, channel, payload]); return true; },
     },
-    sessions: new Map(sessions),
+    sessions: live,
     stopState: (s) => s.stop || 'none',
     cores: 1,
     log: { warn() {}, info() {} },
@@ -45,7 +46,7 @@ function setup({ sessions = [['s1', { pty: { pid: 10 }, projectPath: 'C:\\work\\
   };
   let atMs = 0;
   return {
-    view, timers, sent, asked, look, pages,
+    view, live, timers, sent, asked, look, pages,
     stops: () => stops,
     helperEnded: (text) => onHelperEnded(new Error(text)),
     /** The sampler answers the last question. */
@@ -126,6 +127,8 @@ test('hidden while a question is out: its answer is not sent and starts no timer
   assert.equal(t.timers.length, 0);
   t.look(1, 'visible');
   assert.equal(t.asked.length, 2);
+  await t.answer(900);
+  assert.equal(t.sent.at(-1)[2].sessions[0].cpu, null, 'the answer nobody saw is no start for CPU');
 });
 
 test('hidden and back while a question is out: one question, one timer', async () => {
@@ -151,6 +154,33 @@ test('closed and opened again while a question is out: the old answer counts for
   await t.answer();
   assert.equal(t.sent.length, 1);
   assert.equal(t.timers.length, 1);
+});
+
+test('closed and opened again later: nothing old is shown, and CPU starts afresh', async () => {
+  const t = setup();
+  t.look(1, 'visible');
+  await t.answer(0);
+  t.look(1, 'closed');
+  t.live.clear();
+  t.live.set('s2', { pty: { pid: 10 }, projectPath: 'p' });
+  const first = t.look(1, 'visible');
+  assert.equal(first.state, 'starting');
+  assert.deepEqual(first.sessions.map((s) => [s.sessionId, s.memoryBytes]), [['s2', null]]);
+  await t.answer(900);
+  assert.equal(t.sent.at(-1)[2].sessions[0].memoryBytes, 7);
+  assert.equal(t.sent.at(-1)[2].sessions[0].cpu, null, 'no average over the time the view was closed');
+});
+
+test('after a failure CPU starts afresh: no average over the wait', async () => {
+  const t = setup();
+  t.look(1, 'visible');
+  await t.answer(0);
+  t.tick();
+  await t.fail('gone');
+  t.tick();
+  await t.answer(900);
+  assert.equal(t.sent.at(-1)[2].state, 'ok');
+  assert.equal(t.sent.at(-1)[2].sessions[0].cpu, null);
 });
 
 for (const [event, what] of [['destroyed', 'closes'], ['render-process-gone', 'crashes'], ['did-navigate', 'reloads']]) {
