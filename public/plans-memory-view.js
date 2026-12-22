@@ -94,6 +94,7 @@ async function openPlan(plan) {
   planViewer.style.display = 'flex';
 
   planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
+  window.PlanSession?.show(plan.filename); // plan-session.js
 }
 
 function hideAllViewers() {

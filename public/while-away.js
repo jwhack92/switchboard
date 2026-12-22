@@ -66,6 +66,7 @@
     const took = row.workedMs >= 1000 ? `worked ${lasted(row.workedMs)}` : '';
     if (row.state === 'waits') return { state: `Waits for your answer since ${at}`, took };
     if (row.state === 'works') return { state: 'Still working', took: `for ${lasted(nowMs - row.at)}` };
+    if (row.state === 'failed' && !row.exit) return { state: `Stopped by an error ${at}`, took }; // what Claude Code said of it stands below
     if (row.state === 'failed') return { state: `Failed ${at}, ${row.exit.signal ? `signal ${row.exit.signal}` : `exit code ${row.exit.code}`}`, took };
     return { state: `${row.state === 'ended' ? 'Ended' : 'Done'} ${at}`, took };
   }
@@ -315,7 +316,7 @@
       window.api.awaySeen([id], Date.now());
       ignoreHeldKey(); // the Enter may still be down, and the session's terminal is next
       panel.close({ focus: false });
-      if (row.state !== 'failed' && row.state !== 'ended') { await goToSession({ session, running: true }); return; }
+      if (!row.exit && row.state !== 'ended') { await goToSession({ session, running: true }); return; }
       // Nothing is started again from here: what is left of it on screen, or its messages.
       if (openSessions.get(id)?.closed) await viewHistory.during(() => { showTerminalArea(id); showSession(id); });
       else await showJsonlViewer(session);

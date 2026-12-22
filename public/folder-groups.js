@@ -15,7 +15,7 @@ const FolderGroups = (() => {
   let inGroup = new Map();    // samePathKey of a folder -> its group
 
   /** The group of a folder, or null. A worktree is where its repository is. */
-  const groupOf = (path) => (inGroup.size && path && inGroup.get(samePathKey(repositoryOf(path)))) || null;
+  const groupOf = (path) => (inGroup.size && path && (inGroup.get(samePathKey(repositoryOf(path))) || inGroup.get(samePathKey(path)))) || null;
   const nameOf = (path) => groupOf(path)?.name || '';
   const byId = (id) => groups.find((group) => group.id === id) || null;
 

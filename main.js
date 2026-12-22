@@ -693,6 +693,7 @@ planUse = require('./plan-use').createPlanUse({
   activeSessions, registry, log, findSession: resolveLiveSession, turns: typingTurns,
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
+  noteFailed: (session, id, text) => sessionSignals.noteFailed(session, id, text),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
   isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
