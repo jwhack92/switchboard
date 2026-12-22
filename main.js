@@ -1128,6 +1128,8 @@ projects.init({
   onScheduleSkipped: (id, at) => scheduleRuns.skipped(id, at),
   onScheduleHeldBack: (id, at) => scheduleRuns.heldBack(id, at),
   isScheduleStarting: (id) => scheduleRuns.isStarting(id),
+  readyToGo: (dir) => gitWorktrees.worktrees.readyToGo(dir), // both made below
+  withoutWatches: (top, act) => withoutWatches(top, act),
 });
 // What became of each run of a schedule.
 scheduleRuns = require('./schedule-runs-wiring').wireScheduleRuns({
@@ -1212,7 +1214,7 @@ const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
   schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
-  withoutWatches: (top, act) => fileWatchers.without(top, act),
+  withoutWatches: (top, act) => withoutWatches(top, act), // made below
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
 });
@@ -1871,6 +1873,8 @@ ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, 
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change), answers: folderAccess.answers });
 folderAccess.onAnswer(fileWatchers.again);
+// Everything here that watches a folder below `top` lets go of it while act() renames or deletes it.
+const withoutWatches = (top, act) => fileWatchers.without(top, () => taskManager.without(top, () => projects.withoutPlanWatches(top, act)));
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
@@ -1881,7 +1885,7 @@ function releaseFileWatchers(windowId) {
 
 // Files and folders of a project, by hand in its Files tab.
 require('./file-by-hand').registerFilesByHand({
-  ipcMain, shell, log, registry, withoutWatches: fileWatchers.without, mustAnswer: folderAccess.mustAnswer, told: folderTold.tell,
+  ipcMain, shell, log, registry, withoutWatches, mustAnswer: folderAccess.mustAnswer, told: folderTold.tell,
   moved: (from, to) => { for (const guard of [panelPaths, memoryPaths]) guard.moved(from, to); moveDiffFiles(from, to); },
 });
 
