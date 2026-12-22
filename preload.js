@@ -81,6 +81,10 @@ contextBridge.exposeInMainWorld('api', {
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  // Groups of folders (folder-groups.js, which lists the actions). A change answers { groups, order }.
+  getFolderGroups: () => ipcRenderer.invoke('get-folder-groups'),
+  changeFolderGroups: (action) => ipcRenderer.invoke('change-folder-groups', action),
+  onFolderGroups: (callback) => { ipcRenderer.on('folder-groups', (_event, groups) => callback(groups)); },
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
   // { ok: true, path } or { ok: false, error }
   ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
