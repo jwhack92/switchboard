@@ -19,7 +19,8 @@ async function checkSettings({ page, project, picture }) {
   const mark = (id) => `(() => { const el = document.getElementById(${JSON.stringify(id)}).closest('.settings-field').querySelector('.settings-mark'); return el.hidden ? '' : el.firstChild.textContent; })()`;
   const open = async () => {
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the settings', `(${isOpen}) && !!document.querySelector('.settings-group-btn')`);
+    // They get the keyboard when they are there. Until then the ones from before are in the page.
+    await page.waitFor('the settings', `(${isOpen}) && !!document.querySelector('.settings-group-btn') && ${has('settings-viewer-body')}`);
   };
   const stored = `window.api.getSetting('global').then((all) => 'terminalFontSize' in (all || {}) ? all.terminalFontSize : 'none')`;
 
