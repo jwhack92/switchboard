@@ -145,7 +145,9 @@ test('page: one row, called after the work, with the number of its parts', () =>
   names.remember('c', 'Lamp 3');
   assert.deepEqual(rows(), ['c']);
   assert.equal(chains.titleOf(sessions[2]), 'Lamp');
-  assert.equal(chains.buildMark(sessions[2]).textContent, '3');
+  const mark = chains.buildMark(sessions[2]);
+  assert.equal(mark.textContent, '3');
+  assert.deepEqual([mark.attributes.role, mark.attributes['aria-label']], ['img', '3 parts'], 'a number alone says nothing to a screen reader');
   sessions[2].name = 'Ship';
   assert.equal(chains.titleOf(sessions[2]), 'Ship', 'a new name shows at once');
   chains.openMenu(sessions[2], 'here');
@@ -161,6 +163,7 @@ test('page: an earlier part that runs, is open, on screen or was used later keep
     assert.deepEqual(page.rows(), ['a', 'c'], JSON.stringify(state));
     assert.equal(page.chains.titleOf(sessions[0]), 'Lamp');
     assert.equal(page.chains.buildMark(sessions[0]).textContent, '1 of 3');
+    assert.equal(page.chains.buildMark(sessions[0]).attributes['aria-label'], 'part 1 of 3');
     assert.equal(page.chains.buildMark(sessions[2]).textContent, '3');
   }
   assert.deepEqual(bootPage(three({ a: { modified: '2026-12-20T00:00:00.000Z' } })).rows(), ['a', 'c']);

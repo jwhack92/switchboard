@@ -219,6 +219,8 @@
     mark.textContent = last ? String(parts.length) : `${at} of ${parts.length}`;
     mark.title = last ? `This work went on in ${parts.length} sessions. Click to see them`
       : 'An earlier part: the work went on in a new session. Click to see all parts';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', last ? `${parts.length} parts` : `part ${at} of ${parts.length}`);
     return mark;
   };
 
