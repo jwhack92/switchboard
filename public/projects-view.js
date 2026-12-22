@@ -1088,14 +1088,15 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 }
 
 /**
- * True while the user is typing a todo on the page. Neither input carries an
- * id, so the focus restore above cannot bring them back; nothing may rebuild
- * the page under them.
+ * True while the user is typing a todo on the page, or in the Files tab's
+ * editor. None of them carries an id, so the focus restore above cannot bring
+ * them back; nothing may rebuild the page under them.
  */
 function editingInPage() {
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
-  return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit');
+  return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
+    || !!active.closest('.viewer-panel-editor');
 }
 
 /** The session ids and states a track card is currently showing. */
@@ -2014,7 +2015,7 @@ const FILES_LIST_TTL_MS = 10 * 1000;
 // Files the brief names and the agent creates on demand; opening one from a
 // card creates it so there is something to edit.
 const PROJECT_OWN_FILES = ['plan.md', 'plan-tracker.md', 'todos.md', 'memory.md'];
-let projectEditor = null; // { host, panel, projectId, rel }
+let projectEditor = null; // { host, panel, projectId, rel, requestedPath }
 
 function filesState(project) {
   if (!projectsUi.filesByProject) projectsUi.filesByProject = {};
@@ -2074,7 +2075,9 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   const ed = ensureProjectEditor();
   const filePath = project.root + '/' + rel;
   // Same file already open: keep the editor and whatever is typed in it.
-  if (ed.projectId === project.id && ed.rel === rel && ed.panel.filePath === filePath) {
+  // Compared with the path that was asked for: panel.filePath is main's answer,
+  // a real path, which on Windows has backslashes and so never equals this one.
+  if (ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
     return;
   }
@@ -2103,6 +2106,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   }
   ed.projectId = project.id;
   ed.rel = rel;
+  ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
   ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, result);
 }
