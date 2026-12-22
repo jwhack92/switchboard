@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { shown, hasKeyboard } = require('./checks');
+const { shown, hasKeyboard, openOlder } = require('./checks');
 
 const FILES = {
   'src/tide.js': 'const tide = 3;\n// The lantern is lit.\nmodule.exports = { tide };\n',
@@ -62,6 +62,7 @@ async function checkFind({ page, harbor, session, open, tab, picture }) {
     await page.escape();
     await page.waitFor('the list to go', `!(${shown('.ff-list')}) && (${shown('#file-panel-viewer')})`);
     await page.click('.fp-files-btn', 'Files, to close');
+    await openOlder(page);
     await page.click(`.session-item[data-session-id="${session.id}"] .session-time`, 'the row of the session');
     await hasKeyboard(page, session.id, 'after the search');
 

@@ -664,7 +664,8 @@ async function runChecks(run, out, results) {
     if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
     const other = await new Page(next, () => {}).open();
     try {
-      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+      await openOlder(other);
+      await other.waitFor('its session in the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
     } finally {
       other.send('Page.close').catch(() => {});
       await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);
