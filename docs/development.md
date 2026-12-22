@@ -17,6 +17,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run random-user -- --seed 1 --steps 300` clicks and types at random in the real app and checks after each step what must always hold: the keyboard, the session on screen, the windows. The same seed does the same again. `--shortest` looks for the shortest list of steps that still fails. `--all` of the smoke check has 150 steps of it, on Linux.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`.
+- `node scripts/upgrade/run.js <folder of an older version>` goes from that version to this one and back on an invented data folder, and says what is lost or different. Not part of CI. How to make the folder stands at its top.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
