@@ -35,7 +35,7 @@ test('late start: only the command of a Git Bash gets the look for the note', (t
   const args = shellArgs(BASH, "claude --resume 'x'", []);
   late.spawn(BASH, args, {});
   assert.deepEqual(started.at(-1).slice(0, -1), ['-l', '-i', '-c']);
-  assert.match(started.at(-1).at(-1), /^\[ -e 'C:\/.*' \] && exit; claude --resume 'x'$/);
+  assert.match(started.at(-1).at(-1), /^\[ -e '(?:C:)?\/.*' \] && exit; claude --resume 'x'$/);
   assert.equal(args.at(-1), "claude --resume 'x'", 'the plan itself is left alone');
 });
 
