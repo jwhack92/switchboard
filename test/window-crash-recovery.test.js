@@ -321,6 +321,11 @@ test('a session that ended while the page was down is not started again, and is 
   assert.deepEqual(late.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], 'active null'], 'one that ends just before the attach does not stop the rest');
 });
 
+test('a session without a transcript that ends just before the attach leaves no row that says it runs', async () => {
+  const h = await page({ crashed: { sessions: [running('new')], activeSessionId: null }, ended: ['new'] });
+  assert.equal(h.ctx.pendingSessions.get('new').exited, true);
+});
+
 test('an ordinary reload is as it was: the remembered session comes back', async () => {
   const h = await page({ crashed: null, remembered: 'a' });
   assert.deepEqual(h.calls, [['open', 'a', { resumes: true }], 'show a']);

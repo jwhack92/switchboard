@@ -1766,7 +1766,12 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
-  if (refused) throw new Error(refused.error);
+  if (refused) {
+    // It has just ended: its row must not go on saying that it runs.
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    throw new Error(refused.error);
+  }
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
