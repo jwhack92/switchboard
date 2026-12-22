@@ -315,6 +315,18 @@ test('a time that passed while the schedule was off, or had another time, was no
   assert.deepEqual(missedAfter([row()], { name: 'b', every: 'day', atHour: 0, atMinute: 0, weekday: null, cron: null, enabled: true, catchUp: true }), ['sched']);
 });
 
+test('a run recorded while the clock was a year ahead does not stop the schedule for a year', () => {
+  const day = 24 * 60 * MIN;
+  const ahead = (ms) => new Date(HALF_PAST + ms).toISOString();
+  const row = (lastRunAt) => ({ ...catchUpRow(), lastRunAt });
+  withRows([row(ahead(365 * day))]);
+  assert.deepEqual(projects.dueSchedules(new Date(HALF_PAST)), ['catch-me']);
+  withRows([row(ahead(365 * day))]);
+  assert.deepEqual(projects.missedSchedules(new Date(HALF_PAST)), ['catch-me']);
+  withRows([row(ahead(60 * MIN))]);
+  assert.deepEqual(projects.dueSchedules(new Date(HALF_PAST)), [], 'a clock put back by an hour starts nothing twice');
+});
+
 test('a schedule whose folder is gone is refused with its name', () => {
   withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
   const launch = projects.resolveScheduleLaunch('sched');

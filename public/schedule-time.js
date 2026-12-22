@@ -345,13 +345,23 @@
   }
 
   /**
+   * The recorded last run, or null when it lies more than a day ahead: the
+   * clock was wrong then. Taken as it is, it kept the schedule from running
+   * until that day, a year for a clock that was a year off. A smaller step is
+   * left alone, so that a corrected clock starts nothing twice.
+   */
+  function lastRunOf(schedule, nowMs) {
+    return Date.parse(schedule.lastRunAt || '') > nowMs + 24 * 60 * MINUTE_MS ? null : schedule.lastRunAt;
+  }
+
+  /**
    * A run that should have happened while the app was closed: there is a due
    * minute after the last run (or the schedule's creation) and before now, and
    * after it was last turned on or given its time.
    */
   function missedRun(schedule, nowMs) {
     if (!schedule || !schedule.catchUp) return false;
-    const last = Date.parse(schedule.lastRunAt || schedule.created || '');
+    const last = Date.parse(lastRunOf(schedule, nowMs) || schedule.created || '');
     if (!Number.isFinite(last)) return false;
     const since = Math.max(last, Date.parse(schedule.armedAt || '') || 0);
     const due = nextDueAt(schedule, since);
@@ -440,7 +450,7 @@
   const api = {
     PRESETS, EVERY_VALUES, WEEKDAYS, CALENDAR_KINDS, INTERVAL_KINDS,
     MAX_TICK_CATCHUP_MINUTES, MEMO_RETENTION_MS,
-    cronMatches, dueThisMinute, nextDueAt, missedRun, describeTiming, presetFromCron,
+    cronMatches, dueThisMinute, nextDueAt, missedRun, lastRunOf, describeTiming, presetFromCron,
     describeNextRun, timeOfDay,
     localSlotKey, utcSlotKey, fireSlotKey, dueSince, createFireGate,
   };
