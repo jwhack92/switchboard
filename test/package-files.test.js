@@ -36,6 +36,7 @@ const DEVELOPMENT = /^(?:test|test-support|scripts|docs|build|\.github|\.claude)
 const READ_BY_HAND = {
   'page-bundles.js': [], // esbuild, and only when it runs from source
   'main.js': ['public/index.html', 'public/window-down.html'], // show(page) of a window that crashed
+  'taskbar.js': [1, 2, 3, 4, 5, 6, 7, 8, 9, '9plus'].map((count) => `public/taskbar-count/${count}.png`), // the pictures of a count
   'pty-spawn.js': ['node_modules/node-pty/lib/utils.js'],
   'workers/pty-connect.js': ['node_modules/node-pty/lib/utils.js'],
 };

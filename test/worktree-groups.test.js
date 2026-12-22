@@ -61,7 +61,7 @@ test('the project list: the worktrees of a hidden project do not come up as proj
 // --- renderProjects itself, on a page that only remembers its elements ---
 
 class El {
-  constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; }
+  constructor() { this.className = ''; this.children = []; this.style = {}; this.dataset = {}; this.html = ''; }
   get classList() { return { add: (c) => { this.className += ' ' + c; }, contains: (c) => this.className.split(' ').includes(c) }; }
   appendChild(el) { this.children.push(el); return el; }
   append(...els) { this.children.push(...els); }
@@ -81,7 +81,7 @@ function render(projects, globals = {}) {
     globals: {
       document: { createElement: () => new El(), activeElement: null },
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showArchived: false,
-      activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
+      activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(), projectOrder: [], isScratchFolder: () => false,
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
