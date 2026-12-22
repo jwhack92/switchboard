@@ -2,6 +2,7 @@
 // have the letters and the lines that have the words. The Files panel next to a
 // terminal (file-panel.js) and the Files tab of a project (projects-view.js)
 // each show one. The search runs in a thread (find-in-files.js in the root).
+// With the field for a replace (replace-in-files.js) the list is of single matches.
 //
 // Names and lines come from files, so every text goes in through textContent.
 (function (root) {
@@ -60,7 +61,7 @@
     listen(api);
     const id = `find-in-files-${++views}`;
     let folder = '';
-    let regex = false;
+    const how = { matchCase: false, whole: false, regex: false }; // the switches
     let typing = null;
     let search = 0;       // the one that runs, or 0
     let wanted = false;   // hidden before it had ended
@@ -73,8 +74,9 @@
     let nameRows = 0;     // so many of them are names
     let lines = 0;
     let selected = null;
-    let hadFocus = false;
+    let hadFocus = null;  // the field that has the keyboard
     let scrolled = 0;
+    let told = '';        // what was done before this search: said in front of what it found
 
     const make = (tag, className, parent, text) => {
       const el = document.createElement(tag);
@@ -106,10 +108,34 @@
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-expanded', 'false');
     input.setAttribute('aria-controls', id);
-    const regexBtn = button('ff-btn ff-regex', bar, 'Regular expression', '.*');
-    regexBtn.setAttribute('aria-pressed', 'false');
+    const words = () => input.value;
+    const active = () => !!words().trim();
+    const switches = [['matchCase', 'ff-case', 'Match case', 'Aa'], ['whole', 'ff-whole', 'Whole words', 'ab'], ['regex', 'ff-regex', 'Regular expression', '.*']];
+    for (const [name, className, label, text] of switches) {
+      const el = button(`ff-btn ff-switch ${className}`, bar, label, text);
+      el.setAttribute('aria-pressed', 'false');
+      el.addEventListener('click', () => {
+        if (replace?.working) return;
+        how[name] = !how[name];
+        el.setAttribute('aria-pressed', String(how[name]));
+        input.focus();
+        if (active()) changed();
+      });
+    }
     const clearBtn = button('ff-btn ff-clear', bar, 'Clear the search');
     clearBtn.innerHTML = root.ICONS?.close(13) || '';
+    const replace = root.ReplaceInFiles?.attach({ api, finder: {
+      bar, input, make, button, select, draw, listKey, say, modeChanged,
+      request: () => ({ root: folder, words: words(), ...how }),
+      isSettled: () => !stale && !typing && !search && !wanted,
+      busy: (on) => el.classList.toggle('ff-working', on),
+      rows: () => rows, selected: () => selected,
+      search: (options) => start(options), searchNow: () => { if (typing) start(); },
+    } });
+    if (replace) {
+      bar.insertBefore(clearBtn, null);
+      el.appendChild(replace.el);
+    }
     const status = make('div', 'ff-status', el);
     status.setAttribute('role', 'status');
     const listEl = make('div', 'ff-list', el);
@@ -119,9 +145,6 @@
     const namesEl = make('div', 'ff-group', listEl);
     const linesEl = make('div', 'ff-lines', listEl);
 
-    const words = () => input.value;
-    const active = () => !!words().trim();
-
     // ── The list ──────────────────────────────────────────────────────────
 
     function select(row, { reveal = true } = {}) {
@@ -129,6 +152,7 @@
       selected?.el.setAttribute('aria-selected', 'false');
       selected = row || null;
       input.setAttribute('aria-activedescendant', row ? row.el.id : '');
+      replace?.onSelect(row ? row.el.id : '');
       if (!row) return;
       row.el.classList.add('selected');
       row.el.setAttribute('aria-selected', 'true');
@@ -177,32 +201,73 @@
       if (chosen) select(made.find((row) => row.path && row.path === chosen.path) || made[0], { reveal: false });
     }
 
-    function groupOf(path) {
+    function groupOf(path, entry) {
       let group = groups.at(-1);
-      if (group?.path === path) return group;
+      if (!entry && group?.path === path) return group;
       const box = make('div', 'ff-group', linesEl);
       box.setAttribute('role', 'group');
       box.setAttribute('aria-label', path);
       const head = make('div', 'ff-head', box);
       head.setAttribute('role', 'presentation');
       pathInto(head, path, []);
-      group = { path, el: box, number: make('span', 'ff-count', head), count: 0 };
+      group = { path, el: box, number: make('span', 'ff-count', head), count: 0, rows: [] };
+      if (entry) replace.drawHead(head, entry);
       groups.push(group);
       return group;
     }
 
-    function addLines({ path, lines: more, cut }) {
-      const group = groupOf(path);
-      for (const { line, column, length, text, marks } of more) {
-        const row = rowOf('ff-line', group.el, { path, place: { line, column, length } });
+    function addLines(entry) {
+      const { path, lines: more, cut } = entry;
+      if (replace?.open) {
+        replace.note(entry);
+        if (!more.length) return;
+      }
+      const group = groupOf(path, replace?.open && entry);
+      for (const found of more) {
+        const { line, column, length, text, marks } = found;
+        const row = rowOf('ff-line', group.el, { path, place: { line, column, length }, nth: found.nth });
         make('span', 'ff-number', row.el, String(line));
-        markedText(document, make('span', 'ff-text', row.el), text, marks);
+        const textEl = make('span', 'ff-text', row.el);
+        if (replace?.open) replace.drawRow(row, textEl, found);
+        else markedText(document, textEl, text, marks);
         rows.push(row);
+        group.rows.push(row);
         group.count += 1;
         lines += 1;
       }
-      group.number.textContent = String(group.count) + (cut ? '+' : '');
-      if (cut) make('div', 'ff-cut', group.el, `Only the first ${group.count} lines of this file are listed.`);
+      group.number.textContent = entry.matches ?? String(group.count) + (cut ? '+' : '');
+      if (cut) make('div', 'ff-cut', group.el, `Only the first ${group.count} ${replace?.open ? 'matches' : 'lines'} of this file are listed.`);
+    }
+
+    /** A file of the list has other matches now, or none. */
+    function draw(entry) {
+      const at = groups.findIndex((group) => group.path === entry.path);
+      if (at < 0) return;
+      const old = groups[at];
+      if (old.rows.includes(selected)) select(null);
+      const kept = groups;
+      if (entry.lines.length) {
+        addLines(entry); // at the end; then it goes to its place
+        const group = groups.pop();
+        linesEl.insertBefore(group.el, old.el);
+        kept[at] = group;
+      } else kept.splice(at, 1);
+      old.el.remove();
+      rows = groups.flatMap((group) => group.rows);
+    }
+
+    /** `title`: all of it, when `text` is only a part. */
+    function say(text, { title = '', failed = false } = {}) {
+      el.classList.add('ff-says');
+      status.classList.toggle('ff-failed', failed);
+      status.textContent = text;
+      status.title = title === text ? '' : title;
+    }
+
+    /** The field for a replace was opened or closed: the list is made another way. */
+    function modeChanged() {
+      if (active()) changed();
+      else { el.classList.remove('ff-says'); status.textContent = ''; }
     }
 
     function empty() {
@@ -214,6 +279,7 @@
       rows = [];
       nameRows = lines = 0;
       allNames = stale = false;
+      replace?.empty();
       listEl.scrollTop = scrolled = 0;
     }
 
@@ -240,26 +306,39 @@
         searches.delete(search);
         search = 0;
         status.classList.toggle('ff-failed', !!message.error);
-        status.textContent = summary(message, { names: names.total, lines, files: groups.length });
+        const found = replace?.open ? replace.ended(message) : summary(message, { names: names.total, lines, files: groups.length });
+        status.textContent = told ? `${told} ${found}` : found;
+        replace?.drawButtons();
       }
     }
 
-    function start({ fresh = false } = {}) {
+    function start({ fresh = false, told: before = '' } = {}) {
+      if (replace?.working) return;
       halt();
       wanted = false;
+      told = before;
       if (!active() || !folder) return;
       if (!visible || document.hidden) { wanted = true; return; }
       search = ++lastSearch;
       searches.set(search, hear);
       stale = true;
-      status.classList.remove('ff-failed');
-      status.textContent = 'Searching...';
-      api.findInFiles({ id: search, root: folder, words: words(), regex, fresh });
+      if (!told) {
+        status.classList.remove('ff-failed');
+        status.title = '';
+        status.textContent = 'Searching...';
+      }
+      replace?.drawButtons();
+      const { regex, matchCase, whole } = how;
+      api.findInFiles({ id: search, root: folder, words: words(), regex, fresh,
+        ...(matchCase ? { matchCase } : {}), ...(whole ? { whole } : {}), ...(replace?.open ? { replace: true } : {}) });
     }
 
     /** The words are others now. */
     function changed() {
       halt();
+      told = '';
+      status.title = '';
+      el.classList.remove('ff-says');
       el.classList.toggle('finding', active());
       input.setAttribute('aria-expanded', String(active()));
       if (active()) {
@@ -271,6 +350,7 @@
         empty();
         status.textContent = '';
       }
+      replace?.drawButtons();
     }
 
     /** Nothing runs while nobody can see it; what had not ended is searched for again. */
@@ -298,24 +378,36 @@
     }
 
     input.addEventListener('input', changed);
-    input.addEventListener('focus', () => { hadFocus = true; });
-    // Also sent just before the page around it is drawn anew. Then mount() comes first.
-    input.addEventListener('blur', () => { Promise.resolve().then(() => { hadFocus = document.activeElement === input; }); });
-    input.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const fields = [input, ...(replace ? [replace.field] : [])];
+    for (const field of fields) {
+      field.addEventListener('focus', () => { hadFocus = field; });
+      // Also sent just before the page around it is drawn anew. Then mount() comes first.
+      field.addEventListener('blur', () => { Promise.resolve().then(() => { hadFocus = fields.find((one) => one === document.activeElement) || null; }); });
+    }
+    /** The keys that both fields have for the list. */
+    function listKey(e) {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
       const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -PAGE_ROWS, PageDown: PAGE_ROWS }[e.key];
       if (step) {
         const at = rows.indexOf(selected);
         if (rows.length) select(rows[Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + step))]);
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'F5') {
+        start({ fresh: true });
+      } else return false;
+      e.preventDefault();
+      e.stopPropagation();
+      return true;
+    }
+
+    input.addEventListener('keydown', (e) => {
+      if (replace?.working || listKey(e) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key === 'Enter') {
         // Results of older words are not what Enter is for.
         if (typing) start();
         else if (!stale && !e.repeat && (selected || rows[0])) {
           if (!selected) select(rows[0]);
           run(selected);
         }
-      } else if (e.key === 'F5') {
-        start({ fresh: true });
       } else if (e.key === 'Escape') {
         if (e.repeat) { /* held: the terminal must not get it */ }
         else if (words()) clear();
@@ -324,19 +416,15 @@
       e.preventDefault();
       e.stopPropagation();
     });
-    regexBtn.addEventListener('click', () => {
-      regex = !regex;
-      regexBtn.setAttribute('aria-pressed', String(regex));
-      input.focus();
-      if (active()) changed();
-    });
     clearBtn.addEventListener('click', () => {
       input.focus();
+      if (replace?.working) return;
       clear();
     });
     listEl.addEventListener('scroll', () => { if (listEl.clientHeight) scrolled = listEl.scrollTop; });
     // A press on a row leaves the keyboard in the field, where the arrows are.
     listEl.addEventListener('mousedown', (e) => { if (e.target !== listEl) e.preventDefault(); });
+    if (replace) onReplaceKey(el, replace.toField);
     document.addEventListener('visibilitychange', look);
     const observer = root.IntersectionObserver && new root.IntersectionObserver((entries) => setVisible(entries.at(-1).isIntersecting));
     observer?.observe(el);
@@ -353,6 +441,7 @@
       get active() { return active(); },
       get folder() { return folder; },
       focus() { input.focus(); input.select?.(); },
+      replace() { replace?.toField(); },
       setVisible,
       clear,
 
@@ -360,6 +449,7 @@
       setFolder(path) {
         if (path === folder) return;
         folder = path;
+        replace?.drawButtons();
         input.title = `Searches all of ${path}`;
         if (active()) changed();
       },
@@ -370,22 +460,22 @@
         const focused = hadFocus;
         // The place of a moment ago: the event that tells of it can still be on its way.
         const at = listEl.clientHeight ? listEl.scrollTop : scrolled;
-        const [from, to] = [input.selectionStart, input.selectionEnd];
+        const [from, to] = focused ? [focused.selectionStart, focused.selectionEnd] : [];
         parent.insertBefore(el, next);
         listEl.scrollTop = scrolled = at;
         // The list can be lower here.
         if (focused) selected?.el.scrollIntoView?.({ block: 'nearest' });
         const now = document.activeElement;
-        if (!focused || (now && now !== document.body && now !== input)) return;
-        input.focus({ preventScroll: true });
-        input.setSelectionRange?.(from, to);
+        if (!focused || (now && now !== document.body && now !== focused)) return;
+        focused.focus({ preventScroll: true });
+        focused.setSelectionRange?.(from, to);
       },
 
       /** Off the page. The words and what they found stay, a search does not run on. */
       unmount() {
         setVisible(false);
         el.remove();
-        hadFocus = false;
+        hadFocus = null;
       },
 
       dispose() {
@@ -407,7 +497,17 @@
     });
   }
 
-  const api = { create, onFindKey, summary };
+  /** The key for a replace in `el`, unless something in it had a use for it. */
+  function onReplaceKey(el, open) {
+    el.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || !root.ReplaceInFiles.isReplaceKey(e, root.api?.platform === 'darwin')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      open();
+    });
+  }
+
+  const api = { create, onFindKey, onReplaceKey, summary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FindInFiles = api;
 })(typeof window !== 'undefined' ? window : globalThis);

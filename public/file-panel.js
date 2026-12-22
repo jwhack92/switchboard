@@ -177,6 +177,7 @@ function initFilePanel() {
   });
   browserToolbar.refreshBtn.addEventListener('click', () => folderList.refresh());
   window.FindInFiles.onFindKey(browserContainer, () => shownFinder?.focus());
+  window.FindInFiles.onReplaceKey(browserContainer, () => shownFinder?.replace());
 
   // ── Diff-specific UI ──
   const diffContainer = document.createElement('div');
