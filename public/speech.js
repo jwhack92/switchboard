@@ -219,8 +219,15 @@
     return !!item && item.kind === 'reply' && item.id === sessionId;
   }
 
+  /** A turn begins, on screen or not. A reply to the one before that was not begun is old now. */
+  function turnStarts(sessionId) {
+    queue.drop((item) => item.kind === 'reply' && item.id === sessionId);
+    if (turnToken.has(sessionId)) turnToken.set(sessionId, turnToken.get(sessionId) + 1);
+    noteTurn(sessionId);
+  }
+
   /**
-   * Called when a turn begins, on screen or not: its reply is what comes after
+   * Notes where the turn of this session begins: its reply is what comes after
    * this place. Without a mark the first reply of every session would be taken
    * for history. A session that has one keeps it.
    */
@@ -327,6 +334,7 @@
     trouble: () => trouble,
     onTrouble: null,   // the page's: called when that changes
     speakReply,
+    turnStarts,
     noteTurn,
     isReadingReply,
     warmUp,

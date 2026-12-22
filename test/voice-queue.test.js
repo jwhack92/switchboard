@@ -236,3 +236,15 @@ test('while the voice fails it says why, and no summary is paid for', async () =
   await settle();
   assert.equal(asked, 1);
 });
+
+test('a reply that still waits is dropped when its session begins the next turn', async () => {
+  const pc = computer();
+  const [a, b] = [await openWindow(pc, { api: replies('Answer one.') }), await openWindow(pc, { api: replies('Answer two.') })];
+  await readReply(a, 'a');
+  await readReply(b, 'b');
+  b.speech.turnStarts('b');
+  a.speech.turnStarts('a');
+  assert.deepEqual(pc.cut, [], 'one that is being read is read to its end');
+  await pc.finish();
+  assert.deepEqual(pc.said, ['Answer one.']);
+});

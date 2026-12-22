@@ -289,7 +289,7 @@ function setActivity(sessionId, active) {
     if (pinned) sessionEventTimes.set(sessionId, sessionEventTime(pinned));
   }
 
-  if (!wasActive && active) window.speech?.noteTurn?.(sessionId);
+  if (!wasActive && active) window.speech?.turnStarts?.(sessionId);
 
   // Idle → busy on the focused session: start the summarizer now so its ~4s
   // startup overlaps the work rather than delaying the spoken reply.
