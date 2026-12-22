@@ -184,6 +184,12 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('status-update', (_event, text, type) => callback(text, type));
   },
 
+  // The process view: 'visible', 'hidden' or 'closed', then a list every few seconds.
+  watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
+  onProcessView: (callback) => {
+    ipcRenderer.on('process-view', (_event, list) => callback(list));
+  },
+
   // ── Multi-window + session tear-off ──────────────────────────────────
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),

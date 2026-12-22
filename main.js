@@ -2077,6 +2077,10 @@ ipcMain.handle('get-stop-states', () => {
   return ids;
 });
 
+// --- The process view: which session uses how much (process-view.js) ---
+const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
+ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
+
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
 ipcMain.handle('get-session-owners', () => {
   const out = {};
@@ -3452,6 +3456,9 @@ app.on('before-quit', () => {
   try { taskManager.shutdown(); } catch (err) {
     log.error('[task] shutdown failed:', err.message);
   }
+
+  // Ends its helper process, if a view is open.
+  processView.shutdown();
 
   // The drag ghost is a BrowserWindow with closable:false; it must be destroyed
   // explicitly or the app will not exit.
