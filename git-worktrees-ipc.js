@@ -3,24 +3,31 @@
 // knows of its sessions and projects for git-worktrees.js.
 //
 // The page names a project, a folder attached to it, and a worktree of the list
-// it was given; main looks each of them up. Without a project the folder is one that a
-// session was in, for the menu of a worktree in the list of sessions: that menu can only
+// it was given; main looks each of them up. Without a project the folder is one of the
+// list of sessions, for the menu of a worktree in the list of sessions: that menu can only
 // look and remove. Every answer is an object:
 // { ok: true, ... } or { ok: false, error }.
 
+const fsp = require('fs/promises');
 const { fileKey, fullPath } = require('./file-identity');
 const { withoutFolders } = require('./log-detail');
+
+/** Without this git says that it is not installed: a program cannot start in a folder that is not there. */
+const isGone = (folder) => fsp.stat(folder).then(() => false, (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR');
 
 /**
  * allSessions()     [{ sessionId, projectPath, modified }]: where each transcript was written
  * liveSessions()    [{ id, folder, working }]: every terminal that runs, and where it was started
  * elsewhereIds()    the sessions that run in another program
+ * schedules()       [{ label, projectPath }] of the scheduled tasks that are on
+ * unsaved()         a promise of the files with text that is typed and not saved
+ * listedFolders()   the folders of the list of sessions, also those without a session
  * gone(path)        a worktree was removed
  * told(event, folder, { wide })   the other windows read it again (folder-told.js)
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
  */
 function registerGitWorktreesIpc({
-  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, schedules, withoutWatches, gone = () => {}, told = () => {},
+  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, schedules, unsaved, withoutWatches, listedFolders = () => [], gone = () => {}, told = () => {},
   create = require('./git-worktrees').createGitWorktrees,
 }) {
   function uses() {
@@ -31,9 +38,9 @@ function registerGitWorktreesIpc({
     const known = allSessions();
     const written = new Map(known.map(({ sessionId, projectPath }) => [sessionId, projectPath]));
     return [
-      ...known.map(({ sessionId, projectPath, modified }) => ({ folder: projectPath, running: running.has(sessionId), working: working.has(sessionId), at: Date.parse(modified) || 0 })),
+      ...known.map(({ sessionId, projectPath, modified }) => ({ id: sessionId, folder: projectPath, running: running.has(sessionId), working: working.has(sessionId), at: Date.parse(modified) || 0 })),
       // Claude can have gone on into a worktree: then it holds both folders.
-      ...live.filter(({ id, folder }) => written.get(id) !== folder).map(({ folder, working: works }) => ({ folder, running: true, working: !!works, at: Date.now() })),
+      ...live.filter(({ id, folder }) => written.get(id) !== folder).map(({ id, folder, working: works }) => ({ id, folder, running: true, working: !!works, at: Date.now() })),
     ];
   }
 
@@ -46,7 +53,7 @@ function registerGitWorktreesIpc({
 
   const attached = new Map(); // worktree → attachedIn(), from before it went: afterwards a link in its path leads nowhere
   const worktrees = create({
-    log, uses, tasks, schedules, withoutWatches,
+    log, uses, tasks, schedules, unsaved, withoutWatches,
     async onRemoved(place) {
       for (const { projectId, path } of attached.get(place) || []) await projects.detachFolder(projectId, path);
       gone(place);
@@ -57,8 +64,8 @@ function registerGitWorktreesIpc({
     list: async (folder) => ({ entries: await worktrees.list(folder) }),
     details: (folder, _by, target) => worktrees.details(folder, target),
     size: (folder, by, target) => worktrees.size(folder, target, by),
-    async check(folder, by, target, { atRest } = {}) {
-      return { ...await worktrees.check(folder, target, by, { atRest }), attached: [...new Set(attachedIn(target).map(({ projectId }) => projectName(projectId)))] };
+    async check(folder, by, target, { atRest, seen } = {}) {
+      return { ...await worktrees.check(folder, target, by, { atRest, seen }), attached: [...new Set(attachedIn(target).map(({ projectId }) => projectName(projectId)))] };
     },
     merged: (folder, by) => worktrees.mergedOnes(folder, by),
     async remove(folder, _by, target, seen) {
@@ -75,7 +82,7 @@ function registerGitWorktreesIpc({
 
   function folderFor(action, projectId, folderPath) {
     if (projectId !== null) return projects.attachedFolder(projectId, folderPath).path;
-    const isKnown = typeof folderPath === 'string' && uses().some(({ folder }) => folder === folderPath);
+    const isKnown = typeof folderPath === 'string' && (uses().some(({ folder }) => folder === folderPath) || listedFolders().includes(folderPath));
     if (!isKnown || !OF_SESSIONS.has(action)) throw new Error('This folder is not known.');
     return folderPath;
   }
@@ -85,7 +92,9 @@ function registerGitWorktreesIpc({
     try {
       if (action === 'stop') { worktrees.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      const answer = await actions[action](folderFor(action, projectId, folderPath), by, ...args);
+      const folder = folderFor(action, projectId, folderPath);
+      if (projectId === null && await isGone(folder)) throw new Error('Its folder is gone already, so there is nothing to remove. Its sessions stay in the list: you can read them, and archive them.');
+      const answer = await actions[action](folder, by, ...args);
       if (CHANGES.has(action)) told(event, folderPath, { wide: true });
       return { ok: true, ...answer };
     } catch (err) {

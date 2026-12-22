@@ -1297,9 +1297,11 @@ const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
-  schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
+  schedules: () => dbModule.listSchedules().filter((one) => one.enabled).map(({ id, name }) => ({ label: name, projectPath: projects.scheduleFolder(id) })), // one of a project starts in the folder of that
+  unsaved: async () => (await replaceInFiles.unsavedTexts()).map(({ filePath }) => filePath), // made below
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => withoutWatches(top, act), // made below
+  listedFolders: () => [...getAllFolderMeta().values()].flatMap(({ projectPath, emptyPaths }) => [projectPath, ...emptyPaths]),
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
 });
