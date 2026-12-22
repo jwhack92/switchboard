@@ -1288,12 +1288,6 @@ body { display: flex; flex-direction: column; }
   background: var(--c-running-fill-75);
 }
 
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-
 /* ---- Session info ---- */
 .session-info {
   flex: 1;
@@ -2080,12 +2074,6 @@ body { display: flex; flex-direction: column; }
   flex-shrink: 0;
 }
 
-#stats-viewer-title {
-  font-size: 13px;
-  color: var(--c-text-86);
-  font-weight: 500;
-}
-
 #stats-viewer-body {
   flex: 1;
   overflow-y: auto;
@@ -2338,9 +2326,9 @@ body { display: flex; flex-direction: column; }
   border: 2px solid rgb(var(--c-accent-tint6) / 0.3);
   border-top-color: var(--c-accent-82);
   border-radius: 50%;
-  animation: stats-spin 0.8s linear infinite;
+  animation: spin 0.8s linear infinite;
 }
-@keyframes stats-spin {
+@keyframes spin {
   to { transform: rotate(360deg); }
 }
 
@@ -2440,13 +2428,8 @@ body { display: flex; flex-direction: column; }
   opacity: 0.4;
 }
 .usage-refresh-spinning {
-  animation: usage-spin 0.6s linear infinite;
+  animation: spin 0.6s linear infinite;
 }
-@keyframes usage-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 /* Stat summary cards */
 .stats-summary {
   display: grid;
@@ -2780,18 +2763,10 @@ body { display: flex; flex-direction: column; }
   color: var(--c-violet-86);
 }
 
-.jsonl-tool-call,
 .jsonl-tool-result {
   margin: 1px 0;
   border-radius: 4px;
   overflow: hidden;
-}
-
-.jsonl-tool-call {
-  border: 1px solid rgb(var(--c-violet-tint2) / 0.15);
-}
-
-.jsonl-tool-result {
   border: 1px solid rgb(var(--c-accent-tint2) / 0.12);
 }
 
@@ -2967,15 +2942,6 @@ body { display: flex; flex-direction: column; }
 
 .jsonl-toggle.expanded::before {
   transform: rotate(90deg);
-}
-
-.jsonl-tool-call .jsonl-toggle {
-  background: rgb(var(--c-violet-tint2) / 0.08);
-  color: var(--c-violet-86);
-}
-
-.jsonl-tool-call .jsonl-toggle:hover {
-  background: rgb(var(--c-violet-tint2) / 0.14);
 }
 
 .jsonl-tool-result .jsonl-toggle {
@@ -3162,7 +3128,7 @@ body { display: flex; flex-direction: column; }
 }
 
 .schedule-play-btn.running svg {
-  animation: spin-schedule 1s linear infinite;
+  animation: spin 1s linear infinite;
 }
 
 .schedule-play-btn.done {
@@ -3172,11 +3138,6 @@ body { display: flex; flex-direction: column; }
   background: rgb(var(--c-running-tint5) / 0.1);
 }
 
-@keyframes spin-schedule {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 .memory-file-count {
   font-size: 11px;
   color: var(--c-text-80c);
@@ -3184,29 +3145,6 @@ body { display: flex; flex-direction: column; }
   padding: 1px 6px;
   border-radius: 8px;
   margin-left: 4px;
-}
-
-.memory-source-badge {
-  display: inline-block;
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 4px;
-  line-height: 1;
-  vertical-align: middle;
-  margin-right: 6px;
-}
-
-.memory-source-badge.source-claude-home {
-  background: rgb(var(--c-accent-tint6) / 0.15);
-  color: var(--c-accent-82);
-}
-
-.memory-source-badge.source-project {
-  background: rgb(var(--c-running-tint4) / 0.12);
-  color: var(--c-running-84);
 }
 
 /* Collapse/expand for memory groups */
@@ -3561,13 +3499,6 @@ body { display: flex; flex-direction: column; }
 }
 
 /* --- Hint (below control area, full-width) --- */
-.settings-hint {
-  font-size: 11px;
-  color: var(--c-quiet-79);
-  margin: -2px 0 6px;
-  padding-left: 18px;
-}
-
 /* --- Use-global checkbox --- */
 .settings-use-global {
   font-size: 11px;
@@ -3789,14 +3720,6 @@ body { display: flex; flex-direction: column; }
   color: var(--c-failed-83);
 }
 
-.settings-current-version {
-  color: var(--c-text-80c);
-  font-size: 12.5px;
-}
-.settings-update-status {
-  color: var(--c-quiet-78b);
-  font-size: 12.5px;
-}
 .settings-check-updates-btn {
   background: rgb(var(--c-veil) / 0.06);
   border: 1px solid rgb(var(--c-veil) / 0.1);
@@ -5227,13 +5150,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 /* ========== PROJECTS TAB (shared dialogs and Sessions-tab bits) ========== */
 /* A project header carries a name and a muted line under it, where a folder
    header only has a path. Same sticky header, same buttons. */
-.project-header--project .project-name {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  white-space: normal;
-}
-
 .project-done-chip {
   font-size: 9px;
   font-weight: 600;
@@ -5268,25 +5184,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 /* Move action on a session row */
-.session-move-btn {
-  cursor: pointer;
-  background: none;
-  border: none;
-  padding: 4px;
-  line-height: 1;
-  transition: all 0.15s;
-  border-radius: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--c-quiet-67);
-}
-
-.session-move-btn:hover {
-  color: var(--c-accent-68b);
-  background: rgb(var(--c-accent-tint2) / 0.1);
-}
-
 .new-project-label {
   display: block;
   margin: 12px 0 6px;
@@ -5656,8 +5553,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-btn--icon { width: 30px; padding: 0; justify-content: center; }
 .ws-btn--sm { height: 26px; padding: 0 10px; font-size: 11.5px; }
 .ws-btn--sm.ws-btn--icon { width: 26px; }
-.ws-btn--danger { color: var(--c-failed-63); border-color: rgb(var(--c-failed-tint4) / 0.3); }
-.ws-btn--danger:hover { background: rgb(var(--c-failed-tint4) / 0.1); color: var(--c-failed-71); }
 .ws-btn.project-task-btn { min-width: 0; }
 .ws-btn.project-task-btn.running { color: var(--c-running-78c); border-color: rgb(var(--c-running-tint4) / 0.34); background: rgb(var(--c-running-tint4) / 0.09); }
 .ws-btn.project-task-btn.error { color: var(--c-failed-67); border-color: rgb(var(--c-failed-tint7) / 0.35); }
@@ -6052,13 +5947,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   max-width: 760px;
 }
 
-.ws-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 14px 10px;
-}
-
 .ws-label {
   font-size: 11px;
   font-weight: 600;
@@ -6067,14 +5955,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   color: var(--c-quiet-67);
 }
 
-.ws-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ws-inline .ws-input { flex: 1; }
 .ws-path { font-size: 11.5px; color: var(--c-quiet-66b); font-family: 'SF Mono', 'Fira Code', Menlo, monospace; }
 .ws-help { font-size: 11px; color: var(--c-quiet-66); line-height: 1.45; }
 
@@ -6374,22 +6254,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 .git-diff-empty { display: flex; align-items: center; justify-content: center; min-height: 180px; text-align: center; }
 
-.git-commits { display: flex; flex-direction: column; }
-
-.git-commit-row {
-  display: grid;
-  grid-template-columns: 66px minmax(0, 1fr);
-  gap: 10px;
-  align-items: baseline;
-  padding: 8px 14px;
-}
-
-.git-commit-row + .git-commit-row { border-top: 1px solid rgb(var(--c-veil) / 0.04); }
-.git-commit-hash { color: var(--c-accent-64); font-size: 10.5px; }
-.git-commit-text { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.git-commit-subject { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-80b); font-size: 11.5px; }
-.git-commit-meta { flex-shrink: 0; color: var(--c-quiet-66); font-size: 10px; }
-
 .git-loading,
 .git-empty-state {
   min-height: 220px;
@@ -6411,7 +6275,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 @container (max-width: 720px) {
   .git-latest { grid-template-columns: 1fr; gap: 4px; }
   .git-latest-meta { white-space: normal; }
-  .git-commit-text { align-items: flex-start; flex-direction: column; gap: 2px; }
 }
 
 /* ---- Working mode: strip + pane beside the terminal ---- */
@@ -7220,22 +7083,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .np-form .new-project-label { margin: 20px 0 6px; }
 .np-form > .new-project-label[for="np-name"] { margin-top: 6px; }
 
-.np-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-
-.np-chip {
-  font-size: 12px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid rgb(var(--c-veil) / 0.1);
-  background: transparent;
-  color: var(--c-quiet-66b);
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.15s;
-}
-.np-chip:hover { color: var(--c-quiet-76); }
-.np-chip.on { border-color: rgb(var(--c-accent-tint2) / 0.45); background: rgb(var(--c-accent-tint2) / 0.12); color: var(--c-accent-77b); font-weight: 600; }
-
 .np-help { font-size: 11.5px; color: var(--c-quiet-66); line-height: 1.4; margin-top: 8px; min-height: 16px; }
 
 .np-row-head { display: flex; align-items: baseline; justify-content: space-between; }
@@ -7343,7 +7190,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .np-preview-row { font-size: 11px; color: var(--c-quiet-66b); display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .np-preview-row svg { color: var(--c-quiet-59); flex-shrink: 0; }
 .np-preview-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.np-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .np-preview-foot { margin-top: auto; padding-top: 10px; font-size: 11px; line-height: 1.45; color: var(--c-quiet-66); }
 
 /* Todo rows: only the box ticks; the text edits on double-click. */

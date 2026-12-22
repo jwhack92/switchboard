@@ -41,7 +41,7 @@ button, input, select, textarea { font-family: inherit; }
 #sidebar-content, #plans-content, #memory-content, .ws-body { scrollbar-gutter: stable; }
 
 /* ---- Layers over the window ---- */
-.new-session-overlay, .add-project-overlay, .task-confirm-overlay, .process-view-overlay, .keys-overlay, .gg-overlay {
+.new-session-overlay, .add-project-overlay, .task-confirm-overlay, .process-view-overlay, .gg-overlay {
   background: var(--overlay);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -62,7 +62,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 .add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-cancel-btn, .settings-check-updates-btn,
 .first-start-btn:not(.first-start-btn--main), .open-failure-actions button:not(.open-failure-retry),
-.gg-btn, .sp-btn, .keys-close, .process-view-close, .process-view-end,
+.gg-btn, .sp-btn, .process-view-close, .process-view-end,
 #history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
   background: var(--plain-bg);
   border: 1px solid var(--plain-line);
@@ -70,7 +70,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 .add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-cancel-btn:hover, .settings-check-updates-btn:hover,
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
-.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .keys-close:hover, .process-view-close:hover {
+.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .process-view-close:hover {
   background: var(--plain-bg-hover);
   border-color: rgb(var(--c-veil) / 0.2);
   color: var(--c-text-92b);
@@ -84,7 +84,7 @@ button, input, select, textarea { font-family: inherit; }
   font-weight: 500;
 }
 /* Close, at the top right of a layer. */
-.keys-close, .process-view-close, .gg-panel-top > .gg-btn {
+.process-view-close, .gg-panel-top > .gg-btn {
   padding: 4px 12px;
   border-radius: var(--button-radius);
   font-size: 12px;
