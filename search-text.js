@@ -1,4 +1,5 @@
 'use strict';
+const { unmarked } = require('./public/search-rank');
 
 /**
  * What a search box means, for the main process (db.js, conversation-search.js) and the search
@@ -16,8 +17,16 @@ const SECOND_FORMS = { ſ: 's', ẛ: 'ṡ', ς: 'σ', ϐ: 'β', ϑ: 'θ', ϕ: '�
 
 /** Text as it is compared, and as the index keeps it: one way to write an accent and a letter, no capitals. Length and places stay.
  *  Half an emoji and U+FFFE and U+FFFF are U+FFFD, as SQLite writes them in the index. */
-const fold = (text) => String(text).toWellFormed().normalize('NFC').replace(/\0/g, ' ').replace(/[\ufffe\uffff]/g, '\ufffd').toLowerCase()
-  .replace(/[ſẛςϐϑϕϖϰϱϵ\u0345\u00b5]/g, (c) => SECOND_FORMS[c]);
+function fold(text) {
+  const all = String(text);
+  if (isPlain(all)) return all.toLowerCase(); // most of all text: nothing of what follows can be in it
+  return all.toWellFormed().normalize('NFC').replace(/\0/g, ' ').replace(/[\ufffe\uffff]/g, '\ufffd').toLowerCase()
+    .replace(/[ſẛςϐϑϕϖϰϱϵ\u0345\u00b5]/g, (c) => SECOND_FORMS[c]);
+}
+const isPlain = (text) => !/[^\x01-\x7f]/.test(text);
+
+/** The same without accents, for the index of the conversations and for titles. Length and places stay as in fold(). */
+const foldPlain = (text) => { const folded = fold(text); return isPlain(folded) ? folded : unmarked(folded); };
 
 /** The words of a query, folded, each once. What stands "in quotes" is one word, spaces included. */
 function wordsOf(query) {
@@ -35,20 +44,25 @@ const quoted = (text) => '"' + text.replace(/"/g, '""') + '"';
 
 /**
  * Where the words stand in a text, and what to look for there: all of them in a row if they are,
- * else the longest that is in it. Null: none of them is.
+ * else the longest that is in it. Null: none of them is. The words may be typed without the accents
+ * of the text: then `find` has them, for the page looks for it letter by letter.
  */
 function bestMatch(text, words) {
+  const folded = fold(text), plain = unmarked(folded);
   if (words.length > 1) {
-    const inARow = words.map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+');
-    const m = new RegExp(inARow, 'iu').exec(text);
-    if (m) return { find: words.join(' '), at: m.index };
+    const m = inARow(words).exec(plain);
+    if (m) return { find: folded.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '), at: m.index };
   }
-  const folded = fold(text);
   for (const word of [...words].sort((a, b) => b.length - a.length)) {
-    const at = folded.indexOf(word);
-    if (at !== -1) return { find: word, at };
+    const at = plain.indexOf(unmarked(word));
+    if (at !== -1) return { find: folded.slice(at, at + word.length), at };
   }
   return null;
+}
+
+/** An expression for these words one after the other, for a text that is foldPlain(). */
+function inARow(words) {
+  return new RegExp(words.map((w) => unmarked(w).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+'), 'u');
 }
 
 /**
@@ -71,4 +85,4 @@ function snippetAt(text, at) {
   return (from > 0 ? '\u2026' : '') + line + (to < text.length ? '\u2026' : '');
 }
 
-module.exports = { fold, wordsOf, isShort, quoted, bestMatch, numberedAt, snippetAt };
+module.exports = { fold, foldPlain, wordsOf, isShort, quoted, bestMatch, inARow, numberedAt, snippetAt };
