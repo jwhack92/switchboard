@@ -107,6 +107,7 @@ const HELP_NEWS = [
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'The side buttons of the mouse, or More in the View menu', key: 'back', also: 'previous history navigate' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys', also: 'shortcuts hotkeys keyboard' },
     { id: 'own-keys', group: 'keyboard', text: 'Give the actions of the app the keys you want, or none.', where: 'Settings: Keys of the app', show: 'setting:sv-keys', also: 'shortcuts hotkeys remap bindings customize' },
+    { id: 'answer-box', group: 'keyboard', text: 'Answer what waits in a small window over any program, one session after the other, without leaving your work.', where: 'Settings: Key for a small answer window. It is off at first. Also in the menu of the icon beside the clock', show: 'setting:sv-answerKey', also: 'global hotkey reply question popup' },
     { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey', also: 'global hotkey tray shortcut background' },
 
     { id: 'light', group: 'look', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look', also: 'theme dark mode white colours appearance' },

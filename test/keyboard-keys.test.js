@@ -28,12 +28,14 @@ const NOT_LISTED = {
     forceReload: 'its key is the one kept back above',
     about: 'has no key', unhide: 'has no key',
   },
+  'answer-box': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key', AltGraph: 'a held key' },
   'editor-load': { Space: 'a letter that is kept, unless it presses a button' },
   'focus-watch': { Process: 'an input method', Dead: 'an accent that waits for its letter' },
   'quick-switcher': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key' },
 };
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
+  'answer-box': [/now\.key !== e\.key/], // the key that is let go
   'complete-paths': [/\bheld\b/], // the key that has just done its work there, until it is up
   'jsonl-viewer': [/typedInTerminals\+\+/], // that somebody types, not what
   'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way

@@ -40,7 +40,7 @@ function createSessionAnswer({
 }) {
   let lastRequest = 0;
   const requests = new Map(); // number -> { windowId, done }
-  // The windows whose list is open. Each is told once that it is old, and asks again if it still wants to know.
+  // The windows whose list is open, by id, and answer-box.js, which gives a function. Each is told once that it is old, and asks again if it still wants to know.
   const listening = new Set();
   let changeTimer = null;
 
@@ -82,9 +82,8 @@ function createSessionAnswer({
   const isBehind = ({ sig, outputMark }) => !!sig?.answers && sig.answers.mark === outputMark && now() - sig.answers.atMs < KEY_MS;
 
   /** [{ sessionId, asked, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
-  async function list(event) {
-    const windowId = registry.windowIdOf(event);
-    if (windowId != null) listening.add(windowId); // first: what changes while the screens are read counts
+  async function list(listener) {
+    if (listener != null) listening.add(listener); // first: what changes while the screens are read counts
     const rows = await Promise.all(signals.waitingIds().map(async (sessionId) => {
       const { session } = findSession(sessionId);
       if (!session) return null;
@@ -153,7 +152,7 @@ function createSessionAnswer({
       changeTimer = null;
       const windows = [...listening];
       listening.clear();
-      for (const id of windows) registry.sendTo(id, 'questions-changed');
+      for (const one of windows) if (typeof one === 'function') one(); else registry.sendTo(one, 'questions-changed');
     }, CHANGED_MS);
   }
 
@@ -171,12 +170,12 @@ function createSessionAnswer({
   }
 
   ipcMain.on('unknown-question', formUnknown);
-  ipcMain.handle('waiting-questions', list);
+  ipcMain.handle('waiting-questions', (event) => list(registry.windowIdOf(event)));
   ipcMain.handle('answer-question', (_event, wanted) => answer(wanted || undefined));
   ipcMain.on('question-read', told);
 
   return {
-    changed,
+    changed, list, answer,
     /** A session printed something. */
     output(session) { if (listening.size && session.sig?.needsYou) changed(); },
   };
