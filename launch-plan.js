@@ -292,6 +292,7 @@ function planTerminal({ platform, profile }) {
 
 module.exports = {
   findExecutable,
+  isMsysShell,
   cmdStartsBatch,
   windowsCommandLine,
   EXIT_SUFFIX,

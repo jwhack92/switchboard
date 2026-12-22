@@ -172,6 +172,7 @@ test('how it was stopped, and what a program that ended by itself had done', asy
     [{ exitCode: 3 }, 'open', 'stopped', 'Claude ended with code 3.'],
     [{ exitCode: 0, signal: 9 }, 'open', 'stopped', 'Claude was ended from outside.'],
     [{ exitCode: 1 }, 'none', 'failed', 'Claude ended with code 1 before it began.'],
+    [{ exitCode: 256, notStarted: 'Git Bash has no console left.' }, 'none', 'failed', 'Git Bash has no console left.'],
   ];
   for (const [exit, end, state, reason] of cases) {
     const h = boot();

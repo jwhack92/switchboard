@@ -231,7 +231,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     sessionPaste: require('../session-paste'),
-    consoleLimitReason: require('../console-limit').consoleLimitReason,
+    ...require('../console-limit'),
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -1457,6 +1457,55 @@ test('main pty wiring: when the first start is refused, the one that waited for 
   ready[1]();
   assert.equal((await second).ok, true);
   assert.deepEqual([env.mcpStarted, env.mcpShutdowns], [['s1', 's1'], ['s1']]);
+});
+
+test('main pty wiring: Git Bash without a free console is a start that failed', async (t) => {
+  const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const SAID = `      0 [main] bash 19312 ${BASH}: *** fatal error - console device allocation failure - too many consoles in use, max consoles is 32\r\n`;
+  const boots = (more = {}) => {
+    const env = spawnFakes();
+    const undone = [];
+    Object.assign(env.globals, {
+      LAUNCH_HOST: { platform: 'win32', fs: null, gitBash: { bash: BASH } },
+      resolveShell: () => ({ id: 'git-bash', path: BASH, args: [] }),
+      sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: (id) => () => { undone.push(id); } },
+      ...more,
+    });
+    const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
+    return { env, h, win: h.window(), undone };
+  };
+
+  await t.test('a terminal: also when its output came while a resize kept it out of the buffer', async () => {
+    const { env, h, win, undone } = boots();
+    const { proc, session } = await start(h, env, win, 't1', { options: { type: 'terminal' } });
+    h.emit('terminal-resize', win, 't1', 100, 30);
+    assert.equal(session._suppressBuffer, true);
+    proc.emitData(SAID);
+    proc.emitExit({ exitCode: 256 });
+    const [report] = got(win, 'process-exited');
+    assert.match(report[5], /^Git Bash has no console left\. .* choose PowerShell as the shell in the settings/);
+    assert.deepEqual(undone, ['t1'], 'it goes back to those that wait for a restore');
+  });
+
+  await t.test('a session: the advice is for what sent it through Git Bash, and its schedule gets the reason', async () => {
+    const { env, h, win } = boots({ planLaunch: () => ({ how: 'shell', reason: 'pre-launch', file: BASH, args: [], shell: BASH, error: null }), launchLogLine: () => '' });
+    const { proc } = await start(h, env, win, 's1');
+    proc.emitData(SAID);
+    proc.emitExit({ exitCode: 256 });
+    const [report] = got(win, 'process-exited');
+    assert.match(report[5], /pre-launch command.*PowerShell 7 or Command Prompt/);
+    const [, , how] = h.globals.scheduleRuns.calls.find(([name]) => name === 'ended');
+    assert.equal(how.notStarted, report[5]);
+  });
+
+  await t.test('a terminal that ends for another reason stays opened, and has none', async () => {
+    const { env, h, win, undone } = boots();
+    const { proc } = await start(h, env, win, 't1', { options: { type: 'terminal' } });
+    proc.emitData('$ exit 3\r\n');
+    proc.emitExit({ exitCode: 3 });
+    assert.deepEqual(got(win, 'process-exited'), [['process-exited', 't1', 3, undefined, false]]);
+    assert.deepEqual(undone, []);
+  });
 });
 
 // --- Pin 6: the exit report ---

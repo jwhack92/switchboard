@@ -294,7 +294,7 @@ function createScheduleRuns({
   }
 
   /** The program of its session has ended. */
-  async function ended(session, { exitCode, signal, stopRequested }) {
+  async function ended(session, { exitCode, signal, stopRequested, notStarted: why = null }) {
     const track = leave(session);
     if (!track || isOver(track.state)) return;
     if (stopRequested) { setState(track, 'stopped', { reason: REASONS.stopped }); return; }
@@ -302,7 +302,7 @@ function createScheduleRuns({
     if (over) return;
     if (end.state === 'done') setState(track, 'finished', { reply: end.reply });
     else if (end.state === 'interrupted') setState(track, 'stopped', { reason: REASONS.interrupted });
-    else if (end.state === 'none' && exitCode) setState(track, 'failed', { reason: `Claude ended with code ${exitCode} before it began.` });
+    else if (end.state === 'none' && exitCode) setState(track, 'failed', { reason: why || `Claude ended with code ${exitCode} before it began.` });
     else setState(track, 'stopped', { reason: exitCode ? `Claude ended with code ${exitCode}.` : signal ? 'Claude was ended from outside.' : REASONS.ended });
   }
 
