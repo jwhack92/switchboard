@@ -1,0 +1,21 @@
+/* A suggested command (run-command.js): the second line of its tooltip, and the button in the message history. */
+.terminal-link-hint {
+  margin-top: 5px;
+  color: #a5a5b4;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+}
+
+.jsonl-run {
+  margin: 0 4px 0 auto; /* beside Copy */
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 4px;
+  background: #26262f;
+  color: #ceceda;
+  font: 11px system-ui, sans-serif;
+  cursor: pointer;
+}
+.jsonl-run:hover { background: #33333e; }
+.jsonl-run:focus-visible { outline: 1px solid #8ccbff; outline-offset: 1px; }

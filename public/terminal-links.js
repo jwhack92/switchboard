@@ -251,7 +251,8 @@
   // A tooltip showing the full destination. It is positioned in viewport
   // coordinates, so it needs `.terminal-link-tooltip { position: fixed }` from
   // the stylesheet; without that rule it would lay itself out inside the
-  // terminal instead of floating over it.
+  // terminal instead of floating over it. `hint` says what a click does, apart
+  // from the text, which is the program's.
   function createTooltip(container) {
     const doc = container.ownerDocument;
     const view = doc.defaultView;
@@ -259,13 +260,19 @@
     let disposed = false;
     const hide = () => { element?.remove(); element = null; };
     return {
-      show(event, text) {
+      show(event, text, hint = '') {
         hide();
         if (disposed || !container.isConnected) return;
         element = doc.createElement('div');
         element.className = 'xterm-hover terminal-link-tooltip';
         element.setAttribute('role', 'tooltip');
         element.textContent = text;
+        if (hint) {
+          const line = doc.createElement('div');
+          line.className = 'terminal-link-hint';
+          line.textContent = hint;
+          element.appendChild(line);
+        }
         element.style.left = '0px';
         element.style.top = '0px';
         (container.querySelector('.xterm') || container).appendChild(element);
