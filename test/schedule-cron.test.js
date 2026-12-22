@@ -1,0 +1,37 @@
+// What a cron line from a schedule-*.md file means: when it is due, what the
+// page says about the next run, and which missed run is caught up.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { nextDueAt, cronMatches } = require('../public/schedule-time');
+
+const NOON = new Date(2026, 11, 2, 12, 0).getTime(); // a Wednesday
+const cron = (line, more = {}) => ({ every: 'cron', cron: line, ...more });
+const next = (line, from = NOON) => {
+  const due = nextDueAt(cron(line), from);
+  if (due === null) return null;
+  const d = new Date(due);
+  return [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
+};
+
+test('Sunday is 0 and 7, and days and months have names', () => {
+  assert.deepEqual(next('0 9 * * 7'), [12, 6, 9, 0]);
+  assert.ok(cronMatches('0 9 * * 5-7', new Date(2026, 11, 6, 9, 0)), 'Friday to Sunday has a Sunday');
+  assert.deepEqual(next('0 9 * * MON-FRI'), [12, 3, 9, 0]);
+  assert.deepEqual(next('0 9 * * sun'), [12, 6, 9, 0]);
+  assert.deepEqual(next('0 9 4 DEC *'), [12, 4, 9, 0]);
+});
+
+test('a range can have a step, and a list can hold one', () => {
+  assert.deepEqual(next('5-35/10 * * * *'), [12, 2, 12, 5]);
+  assert.deepEqual(next('5-35/10 * * * *', NOON + 5 * 60000), [12, 2, 12, 15]);
+  assert.deepEqual(next('7,*/20 * * * *'), [12, 2, 12, 7]);
+  assert.ok(cronMatches('*/20,7 * * * *', new Date(2026, 11, 2, 12, 7)));
+});
+
+test('a field that is not understood is never due, not due at the number it starts with', () => {
+  for (const line of ['0 9 * * 1#1', '0 9 15W * *', '0 9 * * 5L', '61 9 * * *', '0 25 * * *', '0 9 31 2 *', '*/0 * * * *']) {
+    assert.equal(next(line), null, line);
+  }
+});

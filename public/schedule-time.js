@@ -85,33 +85,44 @@
    */
   const MEMO_RETENTION_MS = 3 * 60 * 60 * 1000;
 
+  // The names a cron line may use, at the index that is their number.
+  const CRON_MONTHS = ['', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const CRON_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
   // Check if a cron field matches a value. Supports *, ranges (1-5), lists
-  // (1,3,5) and steps (*/5). Kept from the old schedule-runner so imported
-  // crons keep firing exactly as they did.
-  function cronFieldMatches(field, value) {
-    if (field === '*') return true;
-    if (field.startsWith('*/')) {
-      const step = parseInt(field.slice(2), 10);
-      return step > 0 && value % step === 0;
-    }
-    if (field.includes(',')) return field.split(',').some(f => cronFieldMatches(f.trim(), value));
-    if (field.includes('-')) {
-      const [lo, hi] = field.split('-').map(Number);
-      return value >= lo && value <= hi;
-    }
-    return parseInt(field, 10) === value;
+  // (1,3,5), steps (*/5, 1-30/5) and names. A step over * counts from 0, as in
+  // the old schedule-runner, so imported crons keep the days they had. Anything
+  // else (1#1, 5L) never matches: read by the number it starts with, "the first
+  // Monday" ran every Monday.
+  function cronFieldMatches(field, value, names = []) {
+    if (field.includes(',')) return field.split(',').some(f => cronFieldMatches(f, value, names));
+    const match = /^(\*|\w+)(?:-(\w+))?(?:\/(\d+))?$/.exec(field);
+    if (!match) return false;
+    const [, from, to, by] = match;
+    const step = by === undefined ? 1 : Number(by);
+    if (!(step > 0)) return false;
+    if (from === '*') return to === undefined && value % step === 0;
+    const number = (text) => (/^\d+$/.test(text) ? Number(text) : names.indexOf(text.toLowerCase()));
+    const lo = number(from);
+    const hi = to === undefined ? lo : number(to);
+    return lo >= 0 && value >= lo && value <= hi && (value - lo) % step === 0;
+  }
+
+  /** The day half of a cron line. Sunday is 0 and 7. */
+  function cronDayMatches([, , dom, month, dow], date) {
+    const day = date.getDay();
+    return cronFieldMatches(dom, date.getDate()) &&
+      cronFieldMatches(month, date.getMonth() + 1, CRON_MONTHS) &&
+      (cronFieldMatches(dow, day, CRON_DAYS) || (day === 0 && cronFieldMatches(dow, 7, CRON_DAYS)));
   }
 
   /** Whether a 5-field cron expression matches the given local time. */
   function cronMatches(cronExpr, date) {
     const parts = String(cronExpr || '').trim().split(/\s+/);
     if (parts.length !== 5) return false;
-    const [minute, hour, dom, month, dow] = parts;
-    return cronFieldMatches(minute, date.getMinutes()) &&
-      cronFieldMatches(hour, date.getHours()) &&
-      cronFieldMatches(dom, date.getDate()) &&
-      cronFieldMatches(month, date.getMonth() + 1) &&
-      cronFieldMatches(dow, date.getDay());
+    return cronFieldMatches(parts[0], date.getMinutes()) &&
+      cronFieldMatches(parts[1], date.getHours()) &&
+      cronDayMatches(parts, date);
   }
 
   function num(v, fallback) {
