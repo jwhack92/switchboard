@@ -684,3 +684,12 @@ test('an argument of a shell task is shell text, unless it needs quotes', () => 
   assert.equal(shown(['dist\\*']), "run 'dist\\*'", 'a backslash is a path on Windows, and an escape in bash');
   assert.equal(shown(['*.js'], { type: 'process' }), "run '*.js'");
 });
+
+test('(b) a project opened through a link or a junction reads its own envFile, and no other', () => {
+  const [link, real] = [path.resolve('/w/link'), path.resolve('/real/app')];
+  const read = (elsewhere) => require('../task-config').resolveEnvFile('.env', {
+    workspaceFolder: link, readFile: () => 'A=1',
+    realpath: (p) => (elsewhere && p !== link ? path.resolve('/home/me/.env') : p.replace(link, real)),
+  });
+  assert.deepEqual([read(false).status, read(true).status], ['loaded', 'rejected']);
+});
