@@ -1001,6 +1001,14 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- Branches with work that is not merged, for a project's page ---
+require('./project-branches').registerProjectBranches({
+  ipcMain, log, foldersOf: (id) => {
+    if (!dbModule.getProject(id)) throw new Error('Project not found');
+    return dbModule.listProjectFolders(id).map((folder) => folder.path);
+  },
+});
+
 // --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
 require('./session-branch').registerSessionBranch({
   ipcMain, log, branchOf: require('./git').folderBranch,

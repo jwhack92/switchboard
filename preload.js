@@ -147,6 +147,10 @@ contextBridge.exposeInMainWorld('api', {
   deleteTrack: (id, options) => ipcRenderer.invoke('delete-track', id, options),
   getProjectsRoot: () => ipcRenderer.invoke('get-projects-root'),
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
+  // { repositories: [{ path, base, branches: [{ name, hash, ms, subject, ahead }], more }] }, or { error }.
+  getProjectBranches: (id) => ipcRenderer.invoke('project-branches', id),
+  // Who made these commits [{ hash, ms }], where a transcript tells: { ok, by: [[hash, sessionId]] }.
+  getCommittedBy: (id, folderPath, commits) => ipcRenderer.invoke('committed-by', id, folderPath, commits),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
   getProjectGitPictures: (id, folderPath, filePath, oldPath) => ipcRenderer.invoke('get-project-git-pictures', id, folderPath, filePath, oldPath),

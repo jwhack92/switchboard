@@ -1170,6 +1170,7 @@ function refreshSideData(project) {
   const side = projectViewer.querySelector('#ws-side');
   if (!side) return;
   bindRecentFilesCard(project, side);
+  showProjectBranches(project, side);
   loadProjectFiles(project).then(() => {
     if (side.isConnected && shown() && !editingInPage() && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
   });
@@ -2567,6 +2568,7 @@ function renderSideCards(project, side) {
       <div class="ws-card-h"><span class="ws-card-title">Recent files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-recent-files-all" title="Every file in the project folder">All files</button></div>
       <div class="ws-recent-list" id="ws-recent-files">${recentFilesHtml(project)}</div>
     </div>
+    <div class="ws-card pb-card" id="ws-branches" hidden></div>
     <div class="ws-card">
       <div class="ws-card-h"><span class="ws-card-title">Attached folders</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-folders-add">${PICONS.plus(11)}<span>Attach</span></button></div>
       ${(project.folders || []).length ? (project.folders || []).map(f => `
@@ -2594,6 +2596,7 @@ function renderSideCards(project, side) {
   side.querySelector('#ws-folders-add').onclick = () => attachFolderAsk(project);
   bindAddedFilesCard(project, side);
   bindRecentFilesCard(project, side);
+  showProjectBranches(project, side);
   // The item is looked up now: an edit in place can give it another line later.
   side.querySelectorAll('.ws-todo input').forEach(box => {
     const item = open.find(t => t.line === Number(box.dataset.line));
