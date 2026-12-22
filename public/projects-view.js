@@ -3747,9 +3747,10 @@ async function stopRunningWork(running) {
  * Warn before stopping a project's running work, either on its own ("Stop
  * all") or as part of marking the project done. Mid-turn sessions are called
  * out, since stopping those interrupts work in progress. Resolves true to go
- * ahead, false to leave everything as it is.
+ * ahead, false to leave everything as it is. goesOn: a sentence about what is
+ * not stopped by it.
  */
-function confirmStopWork(project, running, { schedules = [], markDone = false } = {}) {
+function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
   const parts = [];
   if (running.sessions.length) parts.push(`${running.sessions.length} running session${running.sessions.length === 1 ? '' : 's'}`);
   if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
@@ -3784,7 +3785,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
     dialog.setAttribute('aria-labelledby', 'done-running-title');
     dialog.innerHTML = `
       <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml(lead + busyNote + scheduleNote)}</div>
+      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${scheduleNote} ${goesOn}`.trim())}</div>
       <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>

@@ -266,7 +266,7 @@ function goToNextNeedingYou() {
   const elsewhere = (item) => item.session.sessionId !== here;
   const others = waiting.filter(elsewhere);
   const unread = longestWaitFirst(items, 'ready').filter(elsewhere);
-  if (!others.length && !unread.length) { showQuickSwitchNote('No session needs you, and none is unread'); return; }
+  if (!others.length && !unread.length) { showQuickSwitchNote('No session needs you, and none is unread in this window'); return; }
   let next = others.find(i => attentionSessions.has(i.session.sessionId))   // not looked at yet
     || others.find(i => !jumpedTo.has(i.session.sessionId))
     || unread[0];
