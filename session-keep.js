@@ -116,7 +116,8 @@ function createSessionKeep({
     for (const id of ids === 'all' ? new Set([...wanted, ...kept.keys()]) : ids) {
       const row = isId(id) && db.getCachedSession(id), has = kept.get(id);
       if (!row) continue; // gone, or never written: what there is stays
-      if (!wanted.has(id)) { if (has) drops.push({ does: 'drop', id, folder: row.folder, bytes: has.bytes }); }
+      // Only where the user took the pin or the choice away: a database that was repaired can have lost it.
+      if (!wanted.has(id)) { if (has && db.getMeta(id)) drops.push({ does: 'drop', id, folder: row.folder, bytes: has.bytes }); }
       else if (limitGb() > 0) copies.push({ does: 'copy', id, folder: row.folder, stamp: has?.folder === row.folder ? has.stamp : null, bytes: has?.bytes || 0, at: row.fileMtime || '' });
     }
     // The oldest first: it goes first too.

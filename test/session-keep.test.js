@@ -29,7 +29,7 @@ function setup(t, { limitGb = 1, ids = ['a', 'b'] } = {}) {
   s.db = {
     listKept: () => [...kept.values()], putKept: (one) => kept.set(one.sessionId, one), deleteKept: (id) => kept.delete(id),
     setKeepCopy: (id, on) => { if (on) wanted.add(id); else wanted.delete(id); }, keepIds: () => [...wanted],
-    getCachedFolder: (id) => cached.get(id)?.folder || null,
+    getMeta: () => ({}), getCachedFolder: (id) => cached.get(id)?.folder || null,
     getCachedSession: (id) => cached.get(id) || null,
   };
   s.make = () => createSessionKeep({
@@ -164,6 +164,19 @@ test('a /clear takes the choice along, and what cannot be noted any more is made
   assert.equal(s.kept.has('a'), false);
   await s.make().start();
   assert.equal(s.kept.has('a'), true);
+});
+
+test('pins that a repaired database lost are no reason to delete the copies', async (t) => {
+  const s = setup(t);
+  s.keep.choose('a', true);
+  await s.keep.start();
+  s.wanted.clear();
+  s.db.getMeta = () => null;
+  await s.make().start();
+  assert.equal(fs.readFileSync(path.join(s.dir, 'a', 'a.jsonl'), 'utf8'), 'hello a\n');
+  s.db.getMeta = () => ({ starred: 0 });
+  await s.make().start();
+  assert.deepEqual(fs.readdirSync(s.dir), []);
 });
 
 test('when the copying fails as a whole it is said, and tried again with the next one', async (t) => {
