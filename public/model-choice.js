@@ -139,11 +139,11 @@
     button.setAttribute('aria-label', button.title);
   }
 
-  /** The session on screen, or null. Called often: it is read only when it is another one, or its turn has begun or ended. */
+  /** The session on screen, or null. Called often: it is read only when it is another one, its turn has begun or ended, or a question was answered. */
   async function showInHeader(id, { again = false } = {}) {
     const signals = id ? sessionSignals.get(id) : null;
     const isClaude = !!signals?.live && !signals.isTerminal;
-    const key = isClaude ? `${id} ${signals.busy}` : '';
+    const key = isClaude ? `${id} ${signals.busy} ${!!signals.needsYou}` : '';
     if (key === shown.key && !again) return;
     if (!isClaude || shown.id !== id) shown = { id, key, use: null };
     shown.key = key;
