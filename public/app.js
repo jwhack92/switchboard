@@ -111,7 +111,8 @@ function saveExpandedSlugs() {
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
-let showTodayOnly = false;
+let showTodayOnly = false;    // these are true, false, or 'not': turned round (view-menu.js)
+let showScheduledOnly = false;
 let cachedProjects = [];
 let cachedAllProjects = [];
 // Projects tab (projects-view.js): project → tracks → sessions, from
@@ -1079,7 +1080,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 
 // --- The filters this window had before a reload (list-place.js) ---
 if (typeof ListPlace !== 'undefined') {
-  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showArchived = false } = ListPlace.filters());
+  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showScheduledOnly = false, showArchived = false } = ListPlace.filters());
 }
 
 // --- Runs of claude -p are listed only on request (View menu) ---
@@ -1127,7 +1128,7 @@ function showSearchStatus(text) {
 }
 
 function sidebarFiltered() {
-  return showStarredOnly || showRunningOnly || showTodayOnly;
+  return showStarredOnly || showRunningOnly || showTodayOnly || showScheduledOnly;
 }
 
 let filterLine = ''; // what the line says because the filter buttons left nothing
@@ -1140,8 +1141,8 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
-  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');
+  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly, scheduled: showScheduledOnly }) : '';
   showSearchStatus(filterLine);
 }
 
@@ -2096,6 +2097,8 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
+  // It is in no list on disk: main lists it, with its name, from now on.
+  if (isTerminal) loadProjects();
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */

@@ -1,8 +1,10 @@
-/* The line over the session grid, with the buttons for all of its cards (grid-all.js). */
+/* The line over the session grid, with the buttons for all of its cards (grid-all.js).
+   One line at any width: the title gives way. */
 #grid-viewer-header {
   justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 8px;
   padding: 4px 16px;
 }
+#grid-viewer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#grid-viewer-count, #grid-viewer-header .ws-btn { flex-shrink: 0; white-space: nowrap; }
 #grid-read-btn { margin-left: auto; }

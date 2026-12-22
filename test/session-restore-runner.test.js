@@ -355,10 +355,13 @@ test('openRestoredSession resumes from the recorded directory, and shows and foc
 
 test('openRestoredSession starts a new shell for a terminal, under the id its name is kept by', async () => {
   const h = bootOpen();
+  let read = 0;
+  h.ctx.loadProjects = () => { read += 1; };
   await h.ctx.openRestoredSession({ ...entry('t'), projectFolder: null, type: 'terminal' });
   assert.deepEqual(h.calls[0], ['open', 't', '/work/t', false, { type: 'terminal' }]);
   const { type, summary } = h.sessionMap.get('t');
   assert.deepEqual([type, summary], ['terminal', 'Terminal']);
+  assert.equal(read, 1, 'or it would run without a row');
 });
 
 test('openRestoredSession opens a session the lists do not have', async () => {

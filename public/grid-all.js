@@ -30,8 +30,8 @@
   function undoRead(read) {
     for (const { entry, byHand } of read) {
       const id = idOf(entry);
-      // It has gone on since, and says so itself.
-      if (entry.closed || attentionSessions.has(id) || (!byHand && sessionBusyState.get(id))) continue;
+      // It has gone on since, and says so itself. A mark by hand stays through that.
+      if (entry.closed || (!byHand && (attentionSessions.has(id) || sessionBusyState.get(id)))) continue;
       markUnread(id);
       if (!byHand) unreadByHand.delete(id);
     }
