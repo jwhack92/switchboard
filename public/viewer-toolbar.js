@@ -198,6 +198,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.folder       - Make a button for the file's folder
  * @param {boolean} opts.find         - Show a find button
  * @param {boolean} opts.refresh      - Show a refresh button
+ * @param {boolean} opts.more         - Show a "..." button for a menu
  *
  * @returns {Object} toolbar API:
  *   .el           - The toolbar DOM element
@@ -215,6 +216,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .folderBtn    - Folder button (or null)
  *   .findBtn      - Find button (or null)
  *   .refreshBtn   - Refresh button (or null)
+ *   .moreBtn      - Menu button (or null)
  *   .setNav({ back, forward, folder })
  *   .setTitle(text)
  *   .setPath(text)
@@ -342,6 +344,16 @@ function createViewerToolbar(opts = {}) {
     endEl.appendChild(saveBtn);
   }
 
+  let moreBtn = null;
+  if (opts.more) {
+    moreBtn = document.createElement('button');
+    moreBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-more-btn';
+    moreBtn.title = 'More actions';
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.innerHTML = window.ICONS.more(14);
+    endEl.appendChild(moreBtn);
+  }
+
   let closeBtn = null;
   if (opts.close) {
     closeBtn = document.createElement('button');
@@ -371,6 +383,7 @@ function createViewerToolbar(opts = {}) {
     folderBtn,
     findBtn,
     refreshBtn,
+    moreBtn,
 
     /** For an owner with a history: what can be done now. */
     setNav({ back, forward, folder }) {

@@ -760,6 +760,29 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('what has scrolled out of view is kept packed, and reads as before', async () => {
+    const { id } = SESSIONS.words;
+    await page.eval(`showSession(${JSON.stringify(id)})`);
+    const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
+    const before = await page.eval(screenOf(id));
+    await sleep(500); // for a few frames a session that is shown is held at its last line
+    await page.eval(`${terminal}.scrollToTop()`);
+    await sleep(300); // drawn
+    if (await page.eval(`${terminal}.buffer.active.viewportY`) !== 0) throw new Error('it does not stay at its first line');
+    await picture();
+    await page.eval(`${terminal}.scrollToBottom()`);
+    if (await page.eval(screenOf(id)) !== before) throw new Error('another text than before it was scrolled');
+    // Rows that are the same are not looked into when the list is drawn anew (morph-same.js).
+    const asked = await page.eval(`(() => {
+      const list = () => Object.assign(document.createElement('div'), { innerHTML: '<div class="session-item"><b title="x">same</b></div>' });
+      const seen = [];
+      morphdom(list(), list(), { childrenOnly: true, onBeforeElUpdated: (el) => { seen.push(el.localName); return true; } });
+      return seen.join();
+    })()`);
+    if (asked !== 'div') throw new Error(`the list looks into rows that are the same: ${asked}`);
+  });
+
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
     const first = page;
@@ -914,6 +937,13 @@ async function runChecks(run, out, results) {
     await page.waitFor('the changed files', `!!document.querySelector('.sf-view') && !(${isOpen})`);
     await page.escape();
     await hasKeyboard(page, dashed.id, 'after the changed files');
+    // A list that keeps the keyboard is not covered.
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the recent files', shown('.quick-switch'));
+    await f1();
+    if (await page.eval(isOpen)) throw new Error('Help opened over the recent files');
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after the recent files');
     await showMe('Look through the folder');
     await page.waitFor('the folder with the keyboard', `!(${isOpen}) && !!document.activeElement.closest('#file-panel')`);
     await page.escape();

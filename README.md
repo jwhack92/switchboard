@@ -109,6 +109,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
@@ -153,11 +154,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, menus, My messages |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, files last opened, menus, My messages |
 | `Home`, `End` | same | First, last row | Menus, My messages |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
-| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; files last opened; dialogs; name fields |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |

@@ -137,12 +137,12 @@ test('a preview drawn again after a change on disk is drawn as a file too', () =
 
 // ── style.css ───────────────────────────────────────────────────────
 
-const css = (source('style.css') + source('viewer-notice.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+const css = (source('style.css') + source('viewer-notice.css') + source('viewer-more.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]).join('\n');
 const hasRule = name => new RegExp(`\\.${name}(?![\\w-])`).test(selectors);
 
 const VIEWER_SCRIPTS = ['viewer-panel.js', 'viewer-notice.js', 'viewer-toolbar.js', 'file-browser.js', 'file-panel.js',
-  'find-in-view.js', 'file-refs.js', 'json-reader.js'];
+  'find-in-view.js', 'file-refs.js', 'json-reader.js', 'file-menu.js', 'viewer-follow.js'];
 
 // How a class name is written in those files. Each pattern's group is searched
 // for quoted strings.
@@ -180,6 +180,7 @@ const NO_RULE = new Map(Object.entries({
   'viewer-folder-btn': 'looks like any .fp-icon-btn; the class is for finding it',
   'viewer-find-btn': 'looks like any .fp-icon-btn; the class is for finding it',
   'viewer-refresh-btn': 'looks like any .fp-icon-btn; the class is for finding it',
+  'viewer-more-btn': 'looks like any .fp-icon-btn; the class is for finding it',
   'crumb-more': 'looks like any .crumb; the class is for finding it',
   'json-reader-value': 'the type class beside it carries the color',
 }));

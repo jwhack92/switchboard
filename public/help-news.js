@@ -36,7 +36,7 @@ const HELP_NEWS = [
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, also with the keyboard only.', where: 'Files in the terminal header', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
-    { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
+    { id: 'recent-files', group: 'files', text: 'Go back to one of the last 30 files you opened in a session.', where: 'With its key, next to the terminal', key: 'recent-files' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
     { id: 'changed-by', group: 'git', text: 'See which session changed each file, and group the changes by session.', where: 'Git tab of a project, Changes', show: 'git-changes' },

@@ -320,6 +320,8 @@ function helpKey(e, mac) {
     // F1 closes it wherever it is, Ctrl+Shift+H when it is at the keys.
     if (isOpen() && (at === 'news' || view.at() === 'keys')) { panel.close(); return; }
     if (quickSwitcher) quickSwitcher.close();
+    // The list of recent files takes the keyboard back from whatever opens over it.
+    else if (document.querySelector('.quick-switch-overlay')) return;
     open(at);
   }, true);
   // Another window has shown it.

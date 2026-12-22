@@ -15,6 +15,7 @@ const MAX_FOLDERS = 8;
 const MAX_ROOTS = 32;
 const MAX_INDEX_ROOTS = 4;
 const MAX_GIT_LEVELS = 40;
+const MAX_WORKTREES = 24;
 const RECENT_PROJECTS = 12;
 const CACHED_TRANSCRIPTS = 64;
 // Together, for everything one call asks the disk: a mapped drive that is gone
@@ -151,6 +152,41 @@ function createSessionFolders({
     return null;
   }
 
+  /**
+   * The other worktrees of the repository `root` belongs to, as `[{ path, label }]`,
+   * the last used first. Read from the files git keeps; git itself is not started.
+   */
+  async function otherWorktrees(root) {
+    if (!root) return [];
+    const read = async file => (await fsp.readFile(file, 'utf8')).trim();
+    let shared = paths.join(root, '.git');
+    try {
+      const link = (await fsp.stat(shared)).isFile() ? /^gitdir: (.+)$/m.exec(await read(shared))?.[1] : null;
+      // <repository>/.git/worktrees/<name>. A submodule's points elsewhere.
+      if (link) {
+        const own = paths.resolve(root, link);
+        if (paths.basename(paths.dirname(own)) !== 'worktrees') return [];
+        shared = paths.dirname(paths.dirname(own));
+      }
+    } catch { return []; }
+    const names = await fsp.readdir(paths.join(shared, 'worktrees')).catch(() => []);
+    const found = await Promise.all(names.slice(0, 200).map(async name => {
+      const own = paths.join(shared, 'worktrees', name);
+      try {
+        // `gitdir` names the .git file in the worktree; `index` changes with every use.
+        const tree = local(paths.dirname(paths.resolve(own, await read(paths.join(own, 'gitdir')))));
+        const used = await fsp.stat(paths.join(own, 'index')).then(stat => stat.mtimeMs, () => 0);
+        return tree && { path: tree, label: `Worktree ${name}`, used };
+      } catch { return null; }
+    }));
+    const main = paths.basename(shared) === '.git' ? local(paths.dirname(shared)) : null;
+    const same = folder => (platform === 'win32' ? folder.toLowerCase() : folder);
+    return [...(main ? [{ path: main, label: 'Main worktree', used: Infinity }] : []),
+      ...found.filter(Boolean).sort((a, b) => b.used - a.used)]
+      .filter(tree => same(tree.path) !== same(paths.resolve(root)))
+      .slice(0, MAX_WORKTREES).map(({ path: tree, label }) => ({ path: tree, label }));
+  }
+
   async function sessionParts(found, hint, limit) {
     const launch = found
       ? local(found.session?.projectPath) || local(safe(() => getCachedSession(found.id))?.projectPath)
@@ -210,7 +246,7 @@ function createSessionFolders({
     return kept.slice(0, MAX_INDEX_ROOTS);
   }
 
-  /** `{ bases, guesses, indexRoots, fromDir, rootDir, mode, incomplete? }` for resolveFileReferences. */
+  /** `{ bases, guesses, indexRoots, worktrees, fromDir, rootDir, mode, incomplete? }` for resolveFileReferences. */
   const forContext = context => limited(limit => foldersFor(context, limit));
 
   async function foldersFor(context, limit) {
@@ -261,9 +297,10 @@ function createSessionFolders({
       for (const folder of safe(() => getRecentProjectPaths(), [])) guesses.add(folder, 'Recent project');
     }
 
+    const worktrees = await limit.within(() => otherWorktrees(root || fromRoot)) || [];
     const rootDir = (stored ? null : fromRoot) || ownerRoot || owners[0] || root || current || launch || fromDir;
 
-    return { bases: bases.list, guesses: guesses.list, indexRoots: indexRootsOf(trees), fromDir, rootDir: rootDir || undefined,
+    return { bases: bases.list, guesses: guesses.list, indexRoots: indexRootsOf(trees), ...(worktrees.length ? { worktrees } : {}), fromDir, rootDir: rootDir || undefined,
       mode: source.mode === 'link' ? 'link' : undefined, ...(limit.late ? { incomplete: true } : {}) };
   }
 

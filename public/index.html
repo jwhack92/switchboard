@@ -66,6 +66,7 @@
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="viewer-notice.css">
   <link rel="stylesheet" href="program-notice.css">
+  <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="notify-settings.css">
   <link rel="stylesheet" href="session-files.css">
@@ -218,6 +219,7 @@
        window keeps its scrollback; main's replay buffer is only a 256KB tail. -->
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
+  <script src="morph-same.js"></script>
   <script src="codemirror-bundle.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
   <script src="quit-question.js"></script>
@@ -258,6 +260,8 @@
   <script src="json-reader.js"></script>
   <script src="text-base.js"></script>
   <script src="viewer-notice.js"></script>
+  <script src="text-changes.js"></script>
+  <script src="viewer-follow.js"></script>
   <script src="find-matches.js"></script>
   <script src="find-in-view.js"></script>
   <script src="viewer-panel.js"></script>
@@ -275,6 +279,8 @@
   <script src="file-renames.js"></script>
   <script src="panel-tabs.js"></script>
   <script src="file-browser.js"></script>
+  <script src="file-menu.js"></script>
+  <script src="recent-files.js"></script>
   <script src="file-panel.js"></script>
   <script src="view-return.js"></script>
   <script src="notify-settings.js"></script>
@@ -295,6 +301,7 @@
        own data and key paths, so window.TermDiag must already exist. The same
        goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
        its pool and its font at load. -->
+  <script src="scrollback-pack.js"></script>
   <script src="webgl-pool.js"></script>
   <script src="terminal-font.js"></script>
   <script src="terminal-diagnostics.js"></script>
