@@ -18,6 +18,7 @@ const { checkMeetings } = require('./meetings');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { smallGets } = require('./small-gets-3');
+const { checkWorkPage } = require('./work-page');
 const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
@@ -518,6 +519,7 @@ async function runChecks(run, out, results) {
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
 
   for (const [name, body] of smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
+  await check('the work of a session is on one page, follows it, is copied as text and leads to its diffs', () => checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git: (...args) => String(inHarbor(run, ...args)).trim() }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

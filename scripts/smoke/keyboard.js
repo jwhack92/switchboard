@@ -11,6 +11,7 @@ const layersOf = (folder) => [
   ['the place to edit them', 'SavedPrompts.openEditor(null)', '.sp-editor-box'],
   ['the changed files', 'openSessionFiles(activeSessionId)', '.gg-panel'],
   ['the Git history', 'openSessionHistory(activeSessionId)', '.gg-panel'],
+  ['the work of the session', 'openSessionWork(activeSessionId)', '.gg-panel'],
   ['the process view', 'openProcessView()', '.process-view'],
   ['the New Session dialog', `showNewSessionDialog({ projectPath: ${JSON.stringify(folder)} })`, '.new-session-dialog'],
 ];
