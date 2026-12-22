@@ -26,6 +26,12 @@ function withoutContent(text) {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 
+/** A line of the console of a page. The browser names every address it did not load, and those stand in files and answers: only where one leads is kept. */
+function fromPage(text) {
+  return String(text).replace(/\bdata:[^\s'"]+/gi, 'data:[text]')
+    .replace(/\b(https?:\/\/)(?:[^\s'"/?#@]*@)?([^\s'"/?#]+)[^\s'"]*/gi, '$1$2/[address]');
+}
+
 // What an error may say beside its message. Others hold what a program was started with
 // (spawnargs, cmd: a prompt), what it printed (stdout, stderr) or was given (input).
 const ERROR_FIELDS = ['code', 'errno', 'syscall', 'signal', 'killed'];
@@ -139,4 +145,4 @@ function createLogDetail({ log, now = () => performance.now() }) {
   return { isOn: () => on, set, trace, wrapIpc, watch, state, register };
 }
 
-module.exports = { createLogDetail, withoutContent, cleanMessage, LINES_IN_A_SECOND };
+module.exports = { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND };

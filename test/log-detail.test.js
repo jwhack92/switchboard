@@ -11,7 +11,7 @@ const path = require('path');
 const util = require('util');
 const acorn = require('acorn');
 const EventEmitter = require('events');
-const { createLogDetail, withoutContent, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
+const { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
 const { sizeText } = require('../public/log-settings');
 const { ROOT } = require('../test-support/source-cut');
 
@@ -117,6 +117,12 @@ test('an error is logged without what a program was started with, printed or was
   const [both] = cleanMessage({ level: 'error', data: [outer] }).data;
   assert.doesNotMatch(util.inspect(both), /secret/);
   assert.match(both, /not started[^]*\[cause\]: Error: spawn claude ENOENT/);
+});
+
+test('of an address the browser names only where it leads is kept', () => {
+  assert.equal(fromPage("Loading the image 'https://me:pw@pictures.example/secret.png?x=secret' violates the following directive: \"img-src 'self' data:\"."),
+    "Loading the image 'https://pictures.example/[address]' violates the following directive: \"img-src 'self' data:\".");
+  assert.equal(fromPage("Failed to load 'data:text/html,secret'"), "Failed to load 'data:[text]'");
 });
 
 test('the size is that of both files, and is said with its limit', async (t) => {
