@@ -1,0 +1,412 @@
+// git-graph-service.js: what the History view shows, read from git.
+//
+// Ported from doctly/switchboard fedffd5 (git-graph-service.js and the graph
+// functions of its git.js), and changed on the way:
+//
+//  - READ ONLY, and it stays that way: every git child takes no lock
+//    (GIT_OPTIONAL_LOCKS=0 keeps "status" from rewriting the index, and "diff",
+//    which does not ask it, is told by diff.autoRefreshIndex), fetches nothing
+//    (GIT_NO_LAZY_FETCH), and runs no program a repository's config names
+//    (core.fsmonitor, diff.external, textconv).
+//  - What the page sends is checked before any git runs: a commit is a full
+//    hash, a ref is a full refs/... name, a path stays in the repository and
+//    goes after "--" as a name, not a pattern. The FOLDER is not checked here:
+//    git-graph-ipc.js turns a project or a session into one.
+//  - BOUNDED. Every child has a time limit and an output limit, and only a few
+//    run at once. Too much output is cut, not refused. No synchronous file
+//    call: upstream read files and walked folders on the main thread.
+//  - Upstream works in the attached folder; here every command runs at the top
+//    of the repository, so a session in a subfolder gets right paths.
+//  - A folder that has no history answers with a `state` the page has words
+//    for: no-folder, no-git, not-a-repo.
+
+const fsp = require('fs/promises');
+const path = require('path');
+const { parsePorcelain } = require('./git');
+
+const LIMITS = {
+  commitsPerPage: 5000,
+  refs: 5000,
+  stashes: 50,
+  files: 1000,
+  bodyChars: 20_000,
+  diffLines: 4000,
+  lineChars: 1000,
+  processes: 6,
+};
+const MB = 1024 * 1024;
+const DEFAULT_PAGE = 300;
+
+// Before the command: nothing in a repository's config may name a program to
+// run or change the shape of what is parsed below.
+const GLOBAL_ARGS = [
+  '--no-pager', '--literal-pathspecs',
+  '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
+];
+// LC_ALL: one message ("not a git repository") is recognised by its text.
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' };
+const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
+
+// git's name for "no files at all", for SHA-1 and SHA-256 repositories.
+const EMPTY_TREE = {
+  40: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+  64: '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+};
+
+// --- What the page may send ---
+
+function assertHash(value) {
+  if (typeof value !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)) throw new Error('This is not a commit hash');
+  return value;
+}
+
+/** The revisions "git log" starts from. Every entry is HEAD, a fixed flag or a full ref name. */
+function revspecFor({ ref = null, remotes = true, tags = true } = {}) {
+  // HEAD too: detached, it can be on no branch at all.
+  if (ref == null) return ['HEAD', '--branches', ...(remotes ? ['--remotes'] : []), ...(tags ? ['--tags'] : [])];
+  if (ref === 'HEAD') return ['HEAD'];
+  const ok = typeof ref === 'string' && ref.length <= 1024
+    && /^refs\/(?:heads|remotes|tags)\/[^\x00-\x20\x7f~^:?*[\\]+$/.test(ref) && !/\.\.|@\{/.test(ref);
+  if (!ok) throw new Error('This is not a branch or tag name');
+  return [ref];
+}
+
+/** A path inside the repository, the way git writes it ("/" on every system). */
+function safeRelative(root, filePath) {
+  if (typeof filePath !== 'string' || !filePath || filePath.length > 4096 || filePath.includes('\0')) throw new Error('This is not a file path');
+  const relative = path.relative(root, path.resolve(root, filePath));
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new Error('The path is outside the repository');
+  }
+  return relative.split(path.sep).join('/');
+}
+
+const whole = (value, fallback, min, max) => {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
+// --- Reading git's output ---
+
+/**
+ * Records of a fixed number of NUL-ended fields. A commit's text cannot hold a
+ * NUL, so no subject or name can pass itself off as another field. A record
+ * cut short by the output limit is left out.
+ */
+function records(output, size) {
+  const fields = output.split('\0');
+  const out = [];
+  for (let i = 0; i + size < fields.length; i += size) out.push(fields.slice(i, i + size));
+  return out;
+}
+
+// %<(n,trunc) cuts a field to n columns and pads a short one with spaces.
+const LOG_FIELDS = ['%H', '%P', '%<(120,trunc)%an', '%aI', '%cI', '%<(400,trunc)%s'];
+
+function parseLog(output) {
+  return records(output, LOG_FIELDS.length).map(([hash, parents, authorName, authorDate, commitDate, subject]) => ({
+    hash,
+    parents: parents.split(' ').filter(Boolean),
+    authorName: authorName.trimEnd(),
+    authorDate,
+    commitDate,
+    subject: subject.trimEnd(),
+  }));
+}
+
+const REF_TYPES = { heads: 'head', remotes: 'remote', tags: 'tag' };
+
+function parseRefs(output) {
+  const refs = [];
+  for (const line of output.split('\n')) {
+    const [headMark, ref, object, peeled] = line.split('\0');
+    const m = /^refs\/(heads|remotes|tags)\/(.+)$/.exec(ref || '');
+    // origin/HEAD only says which branch is the remote's own first choice.
+    if (!m || peeled === undefined || (m[1] === 'remotes' && /^[^/]+\/HEAD$/.test(m[2]))) continue;
+    refs.push({ type: REF_TYPES[m[1]], name: m[2], ref, hash: peeled || object, ...(headMark === '*' ? { isHead: true } : {}) });
+  }
+  return refs;
+}
+
+const STATUS_NAMES = { A: 'added', D: 'deleted', R: 'renamed', C: 'added', U: 'conflicted' };
+
+/** The changed files, from "diff --raw -z" and "diff --numstat -z" (null: the numbers are not known). */
+function parseChanges(raw, numstat) {
+  const byPath = new Map();
+  const names = raw.split('\0');
+  names.pop(); // what follows the last NUL: nothing, or a name cut short
+  for (let i = 0; i < names.length;) {
+    const m = /^:(\d+) (\d+) \S+ (\S+) ([A-Z])\d*$/.exec(names[i++]);
+    if (!m) break;
+    const [, oldMode, newMode, newHash, code] = m;
+    const oldPath = code === 'R' || code === 'C' ? names[i++] : null;
+    const filePath = names[i++];
+    if (filePath === undefined) break;
+    byPath.set(filePath, {
+      file: { path: filePath, oldPath, status: STATUS_NAMES[code] || 'modified', insertions: 0, deletions: 0 },
+      // A file on disk whose time changed: git has not looked inside it yet.
+      unsure: code === 'M' && oldMode === newMode && /^0+$/.test(newHash),
+    });
+  }
+  const numbers = (numstat || '').split('\0');
+  numbers.pop();
+  for (let i = 0; i < numbers.length;) {
+    const m = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(numbers[i++]);
+    if (!m) break;
+    // A rename has an empty name here and two names after it.
+    const filePath = m[3] || numbers[i + 1];
+    if (!m[3]) i += 2;
+    const entry = byPath.get(filePath);
+    if (!entry) continue;
+    if (m[1] === '-') entry.file.binary = true;
+    else Object.assign(entry.file, { insertions: Number(m[1]), deletions: Number(m[2]) });
+    if (entry.file.binary || entry.file.insertions || entry.file.deletions) entry.unsure = false;
+  }
+  // No changed line in it after all: only its time is new.
+  const known = [...byPath.values()].filter(entry => numstat === null || !entry.unsure);
+  return known.map(entry => entry.file);
+}
+
+/** A diff the page can draw: not too many lines, and no line too long. */
+function clipDiff(text, truncated) {
+  let lines = text.split('\n');
+  if (lines.length > LIMITS.diffLines) { lines = lines.slice(0, LIMITS.diffLines); truncated = true; }
+  const diff = lines.map((line) => {
+    if (line.length <= LIMITS.lineChars) return line;
+    truncated = true;
+    return `${line.slice(0, LIMITS.lineChars)} … ${line.length - LIMITS.lineChars} more characters`;
+  }).join('\n');
+  return { diff, truncated };
+}
+
+// --- The service ---
+
+function createGitGraphService({ git = require('./git') } = {}) {
+  // Clicking down a list starts several children per commit: hold the rest back.
+  let running = 0;
+  const waiting = [];
+  async function read(args, cwd, { timeout = 15_000, maxBytes = 4 * MB, allowExitCodes } = {}) {
+    if (running >= LIMITS.processes) await new Promise(resolve => waiting.push(resolve));
+    else running += 1;
+    try {
+      return await git.runBounded([...GLOBAL_ARGS, ...args], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV });
+    } finally {
+      const next = waiting.shift();
+      if (next) next(); // it takes over this place
+      else running -= 1;
+    }
+  }
+  const text = async (args, cwd, options) => (await read(args, cwd, options)).stdout.trim();
+  const textOr = (args, cwd, fallback) => text(args, cwd).catch(() => fallback);
+
+  /** Where the repository of a folder is, or { state } when there is none. */
+  async function locate(folder) {
+    const stat = await fsp.stat(folder).catch(() => null);
+    if (!stat || !stat.isDirectory()) return { state: 'no-folder' };
+    const top = textOr(['rev-parse', '--show-toplevel'], folder, '');
+    let out;
+    try {
+      out = await text(['rev-parse', '--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir'], folder);
+    } catch (err) {
+      await top;
+      if (err.code === 'ENOENT') return { state: 'no-git' };
+      if (/not a git repository/i.test(err.message)) return { state: 'not-a-repo' };
+      throw err;
+    }
+    const [bare, inside, gitDir, commonDir] = out.split(/\r?\n/);
+    const root = inside === 'true' ? await top : '';
+    return {
+      state: 'ok',
+      bare: bare === 'true',
+      worktree: !!root,
+      root: path.resolve(root || gitDir),
+      gitDir: path.resolve(folder, gitDir),
+      commonDir: path.resolve(folder, commonDir),
+    };
+  }
+
+  /** As locate, for the calls that only make sense in a repository. */
+  async function repository(folder) {
+    const repo = await locate(folder);
+    if (repo.state !== 'ok') throw new Error('This folder is not a Git repository');
+    return repo;
+  }
+
+  // Repositories whose history was too large to sort by date in time.
+  const plainOrder = new Set();
+
+  async function commitsOf(root, revspec, skip, limit) {
+    const run = (order, timeout) => read(['log', ...order, '-z', '--no-color', '--no-show-signature', '--no-notes',
+      ...(skip ? [`--skip=${skip}`] : []), `--max-count=${limit + 1}`,
+      `--pretty=tformat:${LOG_FIELDS.join('%x00')}`, ...revspec, '--'], root, { timeout, maxBytes: 8 * MB });
+    let out;
+    if (!plainOrder.has(root)) {
+      try {
+        // Children before parents, whatever the clocks said. git has to walk
+        // the whole history for this first (unless it has a commit-graph file).
+        out = await run(['--date-order'], 8_000);
+      } catch (err) {
+        if (!err.timedOut) throw err;
+        plainOrder.add(root);
+      }
+    }
+    if (!out) out = await run([], 20_000);
+    const commits = parseLog(out.stdout);
+    return { commits: commits.slice(0, limit), hasMore: out.truncated || commits.length > limit };
+  }
+
+  async function stashesOf(root) {
+    // Not "stash list": its stash@{n} becomes a date under log.date. The list
+    // is a reflog, newest first, so the place in it is the number.
+    const out = await read(['log', '-g', '-z', '--no-color', '--no-show-signature', `--max-count=${LIMITS.stashes}`,
+      '--pretty=tformat:%H%x00%P%x00%aI%x00%<(400,trunc)%gs', 'refs/stash', '--'], root).catch(() => ({ stdout: '' })); // no stash, no ref
+    return records(out.stdout, 4).map(([hash, parents, date, message], index) => ({
+      hash, index, date, baseHash: parents.split(' ')[0] || null, message: message.trimEnd(),
+    }));
+  }
+
+  const statusArgs = (untracked, ...rest) => ['status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`, '--ignore-submodules=dirty', '--', ...rest];
+
+  /**
+   * One page of the list. opts, all optional and all from the page:
+   *   ref      a full ref name or 'HEAD'; everything when absent
+   *   remotes, tags   false leaves those refs out of "everything"
+   *   limit, skip     the page
+   *   more     a further page: commits only
+   */
+  async function log(folder, opts) {
+    const { ref = null, remotes, tags, more = false } = opts || {};
+    const wanted = { ref, remotes: remotes !== false, tags: tags !== false };
+    revspecFor(wanted); // refuse a bad ref before any git runs
+    const limit = whole(opts && opts.limit, DEFAULT_PAGE, 1, LIMITS.commitsPerPage);
+    const skip = whole(opts && opts.skip, 0, 0, 10_000_000);
+
+    const repo = await locate(folder);
+    if (repo.state !== 'ok') return { ok: true, state: repo.state };
+    const { root } = repo;
+
+    const [head, branch, refsOut, refFound] = await Promise.all([
+      textOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root, ''),
+      textOr(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, ''),
+      more ? null : read(['for-each-ref', `--count=${LIMITS.refs}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
+        'refs/heads', 'refs/remotes', 'refs/tags'], root),
+      ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
+    ]);
+    const refs = refsOut && parseRefs(refsOut.stdout);
+    const refMissing = ref != null && !refFound;
+    if (refMissing) wanted.ref = null;
+    const revspec = revspecFor(wanted).filter(entry => entry !== 'HEAD' || head);
+    // No commit at all: asked for nothing, "git log" would fail over HEAD.
+    const nothing = !revspec.length || (!head && refs && !refs.length);
+
+    let statusUnknown = false;
+    const [page, stashes, uncommitted] = await Promise.all([
+      nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
+      more ? [] : stashesOf(root),
+      more || !repo.worktree ? null : read(statusArgs('normal'), root, { timeout: 6_000, maxBytes: MB })
+        .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
+        .catch(() => { statusUnknown = true; return null; }),
+    ]);
+    return {
+      ok: true,
+      state: 'ok',
+      repo: { root, bare: repo.bare, branch, detached: !branch },
+      head: head || null,
+      commits: page.commits,
+      hasMore: page.hasMore,
+      refs,
+      stashes,
+      uncommitted,
+      statusUnknown,
+      refMissing,
+    };
+  }
+
+  /** The two sides of a diff: a hash, or null for nothing (from) and for the files on disk (to). */
+  function sides(from, to) {
+    if (from != null) assertHash(from);
+    if (to != null) assertHash(to);
+    return [from || EMPTY_TREE[(to || '').length] || EMPTY_TREE[40], ...(to ? [to] : [])];
+  }
+
+  /** Files git does not know. All of them, or per folder where that is too many. */
+  async function untracked(root) {
+    for (const mode of ['all', 'normal']) {
+      const out = await read(statusArgs(mode), root, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
+      if (!out || (out.truncated && mode === 'all')) continue;
+      return parsePorcelain(out.stdout).filter(change => change.status === 'untracked')
+        .map(change => ({ path: change.path, oldPath: null, status: 'untracked', insertions: 0, deletions: 0 }));
+    }
+    return [];
+  }
+
+  async function changes(root, from, to) {
+    const revs = sides(from, to);
+    const [names, numbers, extra] = await Promise.all([
+      read([...DIFF_ARGS, '--raw', '-z', ...revs, '--'], root),
+      read([...DIFF_ARGS, '--numstat', '-z', ...revs, '--'], root).catch(() => null), // only the numbers
+      to == null ? untracked(root) : [],
+    ]);
+    const files = [...parseChanges(names.stdout, numbers && !numbers.truncated ? numbers.stdout : null), ...extra];
+    return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated };
+  }
+
+  /** One commit: its message and its files against its first parent. */
+  async function commit(folder, hash) {
+    assertHash(hash);
+    const { root } = await repository(folder);
+    const fields = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%<(2000,trunc)%s', '%b'];
+    const out = await read(['log', '--max-count=1', '--no-color', '--no-show-signature', '--no-notes',
+      `--pretty=tformat:${fields.join('%x00')}`, hash, '--'], root, { maxBytes: MB });
+    const [full, parentList, authorName, authorEmail, authorDate, committerName, committerEmail, commitDate, subject = '', body = ''] = out.stdout.split('\0');
+    const parents = (parentList || '').split(' ').filter(Boolean);
+    const message = body.trimEnd();
+    return {
+      ok: true,
+      commit: {
+        hash: full, parents, authorName, authorEmail, authorDate, committerName, committerEmail, commitDate,
+        subject: subject.trimEnd(),
+        body: message.slice(0, LIMITS.bodyChars),
+        bodyCut: message.length > LIMITS.bodyChars,
+      },
+      ...(await changes(root, parents[0] || null, full)),
+    };
+  }
+
+  /** The files that differ between two commits, or a commit and the files on disk (to = null). */
+  async function compare(folder, from, to) {
+    sides(from, to);
+    const { root } = await repository(folder);
+    return { ok: true, ...(await changes(root, from, to)) };
+  }
+
+  /** One file's diff. from and to as in compare; oldPath is where a renamed file was. */
+  async function fileDiff(folder, spec) {
+    const { from = null, to = null, path: filePath, oldPath = null } = spec || {};
+    const revs = sides(from, to);
+    const { root } = await repository(folder);
+    const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
+    let out = await read([...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB });
+    if (to == null && !out.stdout) {
+      // A file git does not know has no diff. It is read from disk only when
+      // git itself lists it, so this cannot be used to read an ignored file.
+      const name = names[names.length - 1];
+      const listed = await read(statusArgs('all', name), root);
+      if (parsePorcelain(listed.stdout).some(change => change.status === 'untracked' && change.path === name)) {
+        const nothing = process.platform === 'win32' ? 'NUL' : '/dev/null';
+        out = await read([...DIFF_ARGS, '--no-index', '--unified=3', '--', nothing, name], root, { maxBytes: MB, allowExitCodes: [1] });
+      }
+    }
+    return { ok: true, ...clipDiff(out.stdout, out.truncated) };
+  }
+
+  /** The folders whose files say that something changed, for git-graph-watch.js. Null without a repository. */
+  async function repoDirs(folder) {
+    const repo = await locate(folder);
+    return repo.state === 'ok' ? { gitDir: repo.gitDir, commonDir: repo.commonDir } : null;
+  }
+
+  return { log, commit, compare, fileDiff, repoDirs };
+}
+
+module.exports = { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS };
