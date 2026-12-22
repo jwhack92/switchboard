@@ -17,6 +17,11 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const sessionHandover = require('./session-handover').createSessionHandover();
 
+// Each part of the app listens for the quit and for the end of a page by itself, and by now
+// they are more than the 10 at which Node says that something leaks. A leak still passes 30.
+app.setMaxListeners(30);
+app.on('web-contents-created', (_event, contents) => contents.setMaxListeners(30));
+
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
 // instance its own single-instance lock (requestSingleInstanceLock keys on
@@ -465,7 +470,7 @@ nextMessages = require('./next-messages').createNextMessages({
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
   app, ipcMain, registry, log, sessions: activeSessions,
   signals: () => sessionSignals.snapshot(),
-  tasks: () => taskManager.running(),
+  tasks: () => [...taskManager.running(), ...gitLand.running()],
   custody,
   titleOf,
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
@@ -563,6 +568,7 @@ const messageAll = require('./message-all').createMessageAll({
     scheduleRuns.typed(session, '\r');
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
+  onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
   turns: typingTurns, log,
 });
 // The model and the effort of a session, shown and changed with a click.
@@ -571,6 +577,7 @@ const sessionModel = require('./session-model').createSessionModel({
   idOf: (session) => sessionTransitions.keyOf(session),
   usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
   choose: (choice, ids) => messageAll.choose(choice, ids),
+  tell: (id) => registry.sendToOwner(id, 'session-model-changed', id),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -616,7 +623,7 @@ planUse = require('./plan-use').createPlanUse({
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }) || !!getMeta(id)?.archived, // put away for good
   autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),
@@ -1207,7 +1214,7 @@ const sessionAttempts = require('./session-attempts').registerSessionAttempts({
 });
 
 // --- A branch is merged into another one (git-land.js) ---
-require('./git-land-ipc').registerGitLandIpc({
+const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
 });
@@ -1451,8 +1458,7 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
-const readGitInfo = require('./shared-read').createSharedRead((id) => projects.projectGitInfo(id));
-ipcMain.handle('get-project-git-info', guarded(readGitInfo));
+ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
@@ -3794,6 +3800,7 @@ function startProjectsWatcher() {
       sessionKeep.noteTranscript(filename);
       sessionTasks.noteTranscript(filename);
       agentsPage.noteTranscript(filename);
+      sessionModel.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
@@ -3845,6 +3852,7 @@ require('./session-delete').registerSessionDelete({
 const { planCloud, createCloudSessions, registerCloudSessions } = require('./cloud-sessions');
 const cloudSessions = createCloudSessions({
   db: dbModule, openExternal: (address) => shell.openExternal(address), changed: () => registry.broadcast('cloud-sessions-changed'),
+  terminalOf: (id) => [...activeSessions].find(([, session]) => session.cloud?.attach === id && !session.exited)?.[0] || null,
   hasTranscript: (id) => sessionRelaunch.hasTranscript(id, PROJECTS_DIR), follow: sessionTransitions.followTeleport,
 });
 registerCloudSessions({ ipcMain, cloudSessions });

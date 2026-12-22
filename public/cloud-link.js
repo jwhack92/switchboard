@@ -77,13 +77,34 @@
     } catch { return []; }
   }
 
+  const TEXT_MAX = 20000;
+
+  /** Why a new one cannot be started with this text, or null. The dialog asks it before it closes, and main again. */
+  function whyNotStart(text) {
+    if (!text) return 'Write what the cloud session is to do.';
+    if (text.length > TEXT_MAX) return `The text is too long: ${text.length} characters, and ${TEXT_MAX} at most.`;
+    // Claude Code would attach to it, or send it a message.
+    if (/^(?:(?:https?:\/\/)?claude\.ai\/|session_|cse_)\S*$/i.test(text)) return 'This is the link of a session. Add it on the page Cloud sessions instead.';
+    return null;
+  }
+
+  const NAME_MAX = 120;
+  const TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g; // the text after it too
+
+  /** The first line of a text from outside, as a name: short, and it changes nothing beside it. */
+  function nameOf(text) {
+    if (typeof text !== 'string') return '';
+    const line = text.trim().split(/[\r\n]/)[0].replace(TURNS, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+    return line.slice(0, NAME_MAX).replace(/[\ud800-\udbff]$/, ''); // no half of a character
+  }
+
   /** What the terminal of one is called in the lists. cloud: { start: text } or { attach: id, name } */
   const titleOf = ({ start, name }) => {
-    const words = (start || name || '').trim().split(/[\r\n]/)[0].slice(0, 120);
+    const words = nameOf(start || name);
     return words ? `Cloud: ${words}` : 'Cloud session';
   };
 
-  const api = { titleOf, isId, addressFor, idIn, idTyped, idPrinted, idReported, withLine, idsOf };
+  const api = { whyNotStart, nameOf, titleOf, isId, addressFor, idIn, idTyped, idPrinted, idReported, withLine, idsOf };
   if (typeof window !== 'undefined') window.CloudLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -19,6 +19,9 @@ const { plainParagraph } = require('./session-away-read');
 
 const BYTES_MAX = 4 * 1024 * 1024;
 const WORDS = /\bhit your\b[^.\n]{0,40}\blimit\b|\blimit reached\b[^\n]{0,20}\bresets?\b|\busage limit reached\b|\bout of (?:extra )?usage\b/i;
+// One for a single model: the sessions on another one can go on.
+const MODEL = '(?:opus|sonnet|haiku|fable)';
+const OF_MODEL = new RegExp(`\\bhit your\\b[^.\\n]{0,30}\\b${MODEL}\\b[^.\\n]{0,20}\\blimit\\b|\\b${MODEL}\\b[^.\\n]{0,20}\\blimit reached\\b|\\blimit for (?:claude )?${MODEL}\\b`, 'i');
 const EPOCH = /limit reached\|(\d{10})(?!\d)/;
 const RESETS = /\bresets?\s+(?:at\s+|on\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)\n]{1,60})\))?/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -77,7 +80,7 @@ function resetsAt(text, atMs) {
 const textOf = (body) => (typeof body === 'string' ? body
   : Array.isArray(body) ? body.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n') : '');
 
-/** { which, atMs, untilMs } when this line of a transcript says that a limit was met, else null. which: 'five', 'week' or 'other'. */
+/** { which, atMs, untilMs, isOfModel? } when this line of a transcript says that a limit was met, else null. which: 'five', 'week' or 'other'. */
 function limitOf(entry) {
   if (entry?.type !== 'assistant' || entry.isApiErrorMessage !== true) return null;
   const text = textOf(entry.message?.content).slice(0, 1000);
@@ -86,10 +89,16 @@ function limitOf(entry) {
   const untilMs = resetsAt(text, atMs);
   if (!WORDS.test(text) && !(entry.error === 'rate_limit' && untilMs !== null)) return null;
   const which = /\bweekly limit\b/i.test(text) ? 'week' : /\b(?:session|5-hour) limit\b/i.test(text) ? 'five' : 'other';
-  return { which, atMs, untilMs };
+  return { which, atMs, untilMs, ...(OF_MODEL.test(text) && { isOfModel: true }) };
 }
 
-/** What a transcript ends with: { limit, atMs }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. */
+/** Whether more has to come after this line: a prompt, a tool in use, or its result. */
+const isOpenTurn = ({ type, message }) => {
+  const has = (kind) => Array.isArray(message?.content) && message.content.some((block) => block?.type === kind);
+  return type === 'user' ? !/^\[Request interrupted/.test(textOf(message?.content)) : has('tool_use');
+};
+
+/** What a transcript ends with: { limit, atMs, isOpen? }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. isOpen: its turn has no end yet. */
 async function limitAtEnd(file) {
   let left = BYTES_MAX;
   for await (const { line } of linesFromEnd(file)) {
@@ -100,7 +109,7 @@ async function limitAtEnd(file) {
     try { entry = JSON.parse(line); } catch { continue; } // it is being written
     if ((entry?.type !== 'assistant' && entry?.type !== 'user') || entry.isSidechain === true || entry.isMeta === true) continue;
     if (entry.type === 'user' && NO_TURN.test(textOf(entry.message?.content))) continue;
-    return { limit: limitOf(entry), atMs: Date.parse(entry.timestamp) || 0 };
+    return { limit: limitOf(entry), atMs: Date.parse(entry.timestamp) || 0, ...(isOpenTurn(entry) && { isOpen: true }) };
   }
   return { limit: null, atMs: 0 };
 }

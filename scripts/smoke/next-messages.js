@@ -117,7 +117,7 @@ async function checkNextMessages({ page, second, open, picture, session }) {
   await says(page, id, 'heard: "the last step"', 15000);
   await second.waitFor('the empty list', state('No message waits'));
   await second.escape();
-  await page.waitFor('no number', badge(''));
+  await page.waitFor('no number, and no button for nothing', `${badge('')} && document.getElementById('next-messages-btn').hidden`);
   await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
   await page.typeLine('plain'); // for the checks that come
 }

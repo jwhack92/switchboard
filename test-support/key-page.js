@@ -74,6 +74,7 @@ function keyPage() {
       };
     }
     get isConnected() { return document.body.contains(this); }
+    get childNodes() { return [...this.children]; }
     get firstElementChild() { return this.children[0] || null; }
     get textContent() { return this.text + this.children.map((c) => c.textContent).join(''); }
     set textContent(text) { this.children = []; this.text = String(text); }

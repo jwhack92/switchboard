@@ -6,7 +6,7 @@
 // A new global setting (SETTING_DEFAULTS in main.js) goes into SETTINGS, LOOKS or STAYS;
 // test/settings-carry.test.js fails for one that is in none.
 
-const { PERMISSION_MODES } = require('./public/session-config');
+const { PERMISSION_MODES, fieldsFor } = require('./public/session-config');
 const { hasSecret } = require('./hide-secrets');
 
 const VERSION = 1;
@@ -26,6 +26,7 @@ const NEVER = [
   'Values of environment variables',
   'Sessions and their transcripts, start sets, and what waits to be sent to a session',
   'Places that belong to this computer: where new folders are looked for, hidden folders, windows',
+  'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];
 
@@ -80,6 +81,7 @@ const SETTINGS = {
   questionSound: onOff('Sound when a session needs you'),
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
+  pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
   everywhereKey: line('Key that works everywhere', 60, {
     ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
   }),
@@ -91,6 +93,7 @@ const SETTINGS = {
   speechWindowSec: number('Longest spoken reply (seconds)', 5, 300),
   restoreOnStartup: oneOf('Reopen last sessions at startup', { ask: 'Ask', auto: 'Automatically', off: 'Off' }),
   askBeforeQuit: { ...onOff('Ask before quitting'), risk: (on) => (on ? null : 'Quitting stops running work without a question.') },
+  goOnAfterLimit: { ...onOff('Go on by itself after a usage limit'), risk: (on) => (on ? 'Sessions that a usage limit stopped go on without you.' : null) },
   keepAwake: onOff('Keep the computer awake while a session works'),
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
   sessionMaxAgeDays: number('Days a session is shown', 1, 365),
@@ -102,7 +105,11 @@ const LOOKS = {
   look: oneOf('Look', { dark: 'Dark', light: 'Light', system: 'As the system says' }),
   uiScale: number('Text size', 0.5, 3, false),
   readingSize: number('Text size in files and messages', 60, 250),
-  terminalTheme: line('Terminal theme', 60, { ok: (value) => typeof value === 'string' && /^[A-Za-z]\w{0,59}$/.test(value) }),
+  // The list of public/terminal-themes.js. The page ignores any other, and a restart shows a third one.
+  terminalTheme: oneOf('Terminal theme', {
+    switchboard: 'Switchboard', switchboardNeutral: 'Switchboard Neutral', switchboardLight: 'Switchboard Light', ghostty: 'Ghostty', tokyoNight: 'Tokyo Night',
+    catppuccinMocha: 'Catppuccin Mocha', dracula: 'Dracula', nord: 'Nord', solarizedDark: 'Solarized Dark',
+  }),
   terminalFontSize: number('Terminal font size', 8, 32),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
@@ -120,8 +127,9 @@ function valueIn(rules, name, row) {
 /** What is written for it: { name in the row: value }. */
 const written = (rules, name, value) => (rules[name].to ? rules[name].to(value) : { [name]: value });
 
-// NAME=value before a command, "set NAME=", "$env:NAME =". --profile=x is none.
-const ENVIRONMENT = /(?:^|[\s;&|("'])(?:\$env:\w+\s*=|[A-Za-z_]\w*=)/i;
+// NAME=value before a command or after "--env=", "$env:NAME =", "${env:NAME} =". --profile=x is none.
+// And those that set one without "=": setx, setenv, "set -x" of fish, Set-Item Env:NAME, SetEnvironmentVariable().
+const ENVIRONMENT = /(?:^|[\s;&|("'=])(?:\$(?:env:\w+|\{env:[^}]*\})\s*=|[A-Za-z_]\w*=|(?:setx|setenv|set\s+-\w*x\w*)\s|env:\w+\s)|SetEnvironmentVariable/i;
 
 /** Why a text stays on this computer, or null. command: it can set variables. */
 function whyKept(text, { command = false } = {}) {
@@ -142,4 +150,16 @@ function taskRisks(options) {
   return risks.filter(Boolean);
 }
 
-module.exports = { VERSION, PARTS, NEVER, UNSEEN, FOLDER, SETTINGS, LOOKS, STAYS, isLine, listOf, valueIn, written, whyKept, taskRisks };
+/** The options of a scheduled task in words, a line for each that is set. */
+function taskOptions(options) {
+  return Object.values(options).filter((own) => own && typeof own === 'object').flatMap((own) => {
+    const mode = permission.from(own);
+    return [
+      ...(mode ? [`${permission.label}: ${permission.say(mode)}`] : []),
+      ...fieldsFor().filter(({ key }) => !permission.names.includes(key) && own[key] !== undefined && own[key] !== '')
+        .map(({ key, label }) => `${label || 'IDE emulation'}: ${typeof own[key] === 'boolean' ? (own[key] ? 'On' : 'Off') : own[key]}`),
+    ];
+  });
+}
+
+module.exports = { VERSION, PARTS, NEVER, UNSEEN, FOLDER, SETTINGS, LOOKS, STAYS, isLine, listOf, valueIn, written, whyKept, taskRisks, taskOptions };

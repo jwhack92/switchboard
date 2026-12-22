@@ -94,8 +94,14 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     const changes = listed();
     const staged = changes.filter(gitCanUnstage).length;
     count.textContent = `${staged} of ${changes.length} staged`;
-    enable(all, !busy && changes.some(gitCanStage));
-    enable(none, !busy && staged > 0);
+    const can = [[all, changes.some(gitCanStage)], [none, staged > 0]];
+    for (const [one, on] of can) enable(one, !busy && on);
+    // One that has nothing to do is not there. While git works both stay: the keyboard may be on one.
+    if (!busy) {
+      const at = [all, none].find((one) => one === document.activeElement);
+      for (const [one, on] of can) one.hidden = !on;
+      if (at?.hidden) (at === all ? none : all).focus({ preventScroll: true });
+    }
     for (const one of shown) paintOne(one);
   }
 

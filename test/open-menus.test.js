@@ -42,7 +42,7 @@ test('the menu of a + button is gone through with the arrows, and one key moves 
   assert.equal(at(), 1);
   press('ArrowUp');
   press('ArrowUp');
-  assert.equal(at(), 4);
+  assert.equal(at(), menu().children.length - 1, 'from the first one up to the last');
   press('Enter');
   assert.deepEqual(calls, ['terminal']);
   assert.equal(menu(), null);

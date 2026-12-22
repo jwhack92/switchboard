@@ -214,7 +214,7 @@ const historyJump = (() => {
   });
 
   for (const type of ['wheel', 'pointerdown']) body.addEventListener(type, () => { landed = null; }, { passive: true });
-  body.addEventListener('keydown', (e) => { if (!e.altKey && !['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) landed = null; });
+  body.addEventListener('keydown', (e) => { if (!e.altKey && ![1, 2].includes(e.location)) landed = null; }); // 1 and 2: Shift and the like, held for a jump
 
   // --- The newest ---
 

@@ -164,13 +164,19 @@ function readFile(text, { tasks, mac = process.platform === 'darwin' }) {
     if (value.length > MOST) throw new Refusal(`This file has ${value.length} entries in “${NAME_OF[id]}”. ${MOST} is the most. Nothing was changed.`);
     return value;
   };
-  const object = (id, value) => { if (!isObject(value)) throw wrong(id); return value; };
+  const object = (id, value) => {
+    if (!isObject(value)) throw wrong(id);
+    if (Object.keys(value).length > MOST) throw new Refusal(`This file has more than ${MOST} names in “${NAME_OF[id]}”. Nothing was changed.`);
+    return value;
+  };
   const each = (id) => list(id, whole[id]).map((one) => object(id, one));
   const byRules = (part, rules, values, of = '') => Object.fromEntries(Object.entries(values).flatMap(([name, value]) => {
     if (!Object.hasOwn(rules, name)) return cannot(part, of + name, 'this Switchboard does not know it');
     return rules[name].ok(value) ? [[name, value]] : cannot(part, of + rules[name].label, 'its value cannot be used');
   }));
+  let named = 0; // in all lists together: each of a thousand groups can have thousands
   const folders = (part, values) => list(part, values).flatMap((folder) => {
+    if (++named > MOST * 2) throw new Refusal(`This file names more than ${MOST * 2} folders in its lists. Nothing was changed.`);
     const own = folderPath(folder, platform);
     return own ? [own] : cannot(part, folder, 'it is not the full path of a folder');
   });

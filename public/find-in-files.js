@@ -128,7 +128,7 @@
       bar, input, make, button, select, draw, listKey, say, modeChanged,
       request: () => ({ root: folder, words: words(), ...how }),
       isSettled: () => !stale && !typing && !search && !wanted,
-      busy: (on) => el.classList.toggle('ff-working', on),
+      busy: (on) => { el.classList.toggle('ff-working', on); if (!on) look(); },
       rows: () => rows, selected: () => selected,
       search: (options) => start(options), searchNow: () => { if (typing) start(); },
     } });
@@ -313,7 +313,8 @@
     }
 
     function start({ fresh = false, told: before = '' } = {}) {
-      if (replace?.working) return;
+      // Other words, or another folder: after the replace.
+      if (replace?.working) { wanted ||= stale; return; }
       halt();
       wanted = false;
       told = before;

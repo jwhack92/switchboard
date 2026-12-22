@@ -48,6 +48,26 @@ test('lines come last one first, with the byte each starts at, across chunk edge
   assert.deepEqual(await backwards(fileOf('\n\r\n\n')), []);
 });
 
+test('for the last line of a long transcript little is read, and all of it for the first', async (t) => {
+  const file = path.join(dir, 'long.jsonl');
+  fs.writeFileSync(file, Array.from({ length: 20000 }, (_, i) => JSON.stringify({ i, text: 'a boat came in' })).join('\n') + '\n');
+  let bytes = 0;
+  const { open } = fs.promises;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const handle = await open(...args);
+    const { read } = handle;
+    handle.read = async (...what) => { const answer = await read.apply(handle, what); bytes += answer.bytesRead; return answer; };
+    return handle;
+  });
+  for await (const { line } of linesFromEnd(file)) { assert.equal(JSON.parse(line).i, 19999); break; }
+  assert.ok(bytes <= 16 * 1024, `${bytes} bytes for one line`);
+  bytes = 0;
+  let next = 19999;
+  for await (const { line } of linesFromEnd(file)) assert.equal(JSON.parse(line).i, next--);
+  assert.equal(next, -1);
+  assert.equal(bytes, fs.statSync(file).size, 'each byte once');
+});
+
 test('pages put together are the whole transcript, and the last one is at the start', async () => {
   const entries = Array.from({ length: 500 }, (_, i) => ({ i, text: 'é'.repeat(i % 97) }));
   const file = fileOf(jsonl(entries.slice(0, 200)) + 'not json\n' + jsonl(entries.slice(200)) + '{"half":');

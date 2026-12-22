@@ -429,22 +429,8 @@
     .observe(jsonlViewer_(), { attributes: true, attributeFilter: ['style'] });
   window.api.onAgentsPageNews?.(onNews);
 
-  // --- The terminal header ---
-
-  const headerButton = makeEl('button', 'fp-toolbar-btn header-icon-btn');
-  headerButton.id = 'agents-page-btn';
-  headerButton.title = 'What the agents of this session do';
-  headerButton.setAttribute('aria-label', 'Agents');
-  headerButton.append(makeEl('span', 'header-btn-label', 'Agents'));
-  headerButton.hidden = true;
-  headerButton.addEventListener('click', () => { if (activeSessionId) open(activeSessionId); });
-  document.getElementById('terminal-header-controls')?.append(headerButton);
-
-  /** The header is about this session now. A terminal has no agents, and a task's log belongs to no session. */
-  function showButton(id) { headerButton.hidden = !id || sessionOf(id).type === 'terminal'; }
-
   window.AgentsPage = {
-    open, toggle, leave, isOpen, shown, showButton,
+    open, toggle, leave, isOpen, shown,
     /** Where the conversation ends now, so that it can grow from there; nothing when the page is closed. */
     endOf: async (key) => (on ? (await window.api.agentsPageMore(key, null)).end : undefined),
   };
