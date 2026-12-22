@@ -157,7 +157,7 @@ function historyDay(ms) {
 
 // --- A selection ---
 
-const HISTORY_NOT_COPIED = new Set(['jsonl-ts', 'jsonl-copy', 'jsonl-fold-btn', 'jsonl-toggle', 'jsonl-tool-bullet', 'jsonl-agent-links', 'jsonl-meta-icon']);
+const HISTORY_NOT_COPIED = new Set(['jsonl-ts', 'jsonl-copy', 'jsonl-run', 'jsonl-fold-btn', 'jsonl-toggle', 'jsonl-tool-bullet', 'jsonl-agent-links', 'jsonl-meta-icon']);
 const HISTORY_APART = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE', 'TABLE', 'BLOCKQUOTE', 'HR']);
 
 /**

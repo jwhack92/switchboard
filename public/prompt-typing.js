@@ -1,4 +1,4 @@
-// --- Typing a saved prompt into a session --------------------------------------
+// --- Typing a saved prompt or a command into a session --------------------------------------
 //
 // The one place that does it. The worst fault here is text in the wrong
 // session, or in a question that takes it for the answer. So:
@@ -63,7 +63,7 @@
   }
 
   /** Why nothing can be typed into the session now, as a sentence, or ''. */
-  function whyNot(target, { onScreen = true } = {}) {
+  function whyNot(target, { onScreen = true, box = boxOf } = {}) {
     const id = liveIdOf(target);
     if (isOwnedElsewhere(id || target.id)) return 'The session is in another window now.';
     if (!id) return 'The session is no longer open in this window.';
@@ -79,11 +79,12 @@
     if (request && request.phase === 'requested' && Date.now() - request.atMs < OTHER_LINE_MS) {
       return 'Switchboard is typing another line into it.';
     }
-    if (boxOf(id) === null) return 'The session does not show its prompt.';
+    if (box(id) === null) return 'The session does not show its prompt.';
     return '';
   }
 
   const boxOf = (id) => window.PromptScreen.promptBox(handoffScreenRead(id));
+  const shellBoxOf = (id) => window.PromptScreen.shellBox(handoffScreenRead(id));
 
   /** For the list when it opens: why it could not type now, or ''. */
   async function check(target) {
@@ -126,7 +127,39 @@
     return false;
   }
 
-  const api = { settled, targetOnScreen, whyNot, check, typeText, send };
+  /**
+   * Types "!" and pastes the command after it, as by hand: Claude Code takes the
+   * "!" for its shell mode when it is typed. Only at an empty prompt, for after
+   * other text it would be part of a message. The session need not be the one on
+   * screen: it is that of the terminal or the history the command stands in.
+   * → { typed, why }
+   */
+  async function typeCommand(target, command) {
+    const still = await settled(target);
+    const why = still ? whyNot(target, { onScreen: false, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.';
+    if (why) return { typed: false, why };
+    const id = liveIdOf(target);
+    if (boxOf(id) !== '') return { typed: false, why: 'There is text at the prompt already. Send it or delete it first.' };
+    const text = window.PromptText.cleanPromptText(command);
+    if (text !== command || !text.trim() || text.includes('\n')) return { typed: false, why: 'This is not one line of text.' };
+    window.api.sendInput(id, '!' + window.PromptText.bracketedPaste(text));
+    return { typed: true, why: '' };
+  }
+
+  /** Presses Enter for typeCommand, once the box is one for the shell and shows the command itself, whole. */
+  async function sendCommand(target, command) {
+    for (const ms of LOOK_MS) {
+      await wait(ms);
+      if (!await settled(target) || whyNot(target, { onScreen: false, box: shellBoxOf })) continue;
+      const id = liveIdOf(target);
+      if (shellBoxOf(id) !== command.replace(/\s/g, '')) continue;
+      window.api.sendInput(id, '\r');
+      return true;
+    }
+    return false;
+  }
+
+  const api = { settled, targetOnScreen, whyNot, check, typeText, send, typeCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

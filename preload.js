@@ -214,8 +214,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped) =>
-      callback(sessionId, exitCode, signal, userStopped));
+    // `startError`: only when Windows refused to start the program.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
+      callback(sessionId, exitCode, signal, userStopped, startError));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
@@ -256,6 +257,13 @@ contextBridge.exposeInMainWorld('api', {
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
+  // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
+  changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
+  changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
+  onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
+  sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
+  sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
@@ -343,6 +351,11 @@ contextBridge.exposeInMainWorld('api', {
 
   // App version
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  // Which copy this is, and the notice that the one on disk is another (public/program-notice.js)
+  getProgramState: () => ipcRenderer.invoke('get-program-state'),
+  onProgramChanged: (callback) => { ipcRenderer.on('program-changed', () => callback()); },
+  dismissProgramNotice: () => ipcRenderer.invoke('dismiss-program-notice'),
+  restartProgram: () => ipcRenderer.invoke('restart-program'),
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),

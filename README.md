@@ -24,8 +24,9 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all projects or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New Session dialog and the scheduled task dialog offer the same list.
+- **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
-- **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. Files changed by a shell command are not seen.
+- **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. When a turn ends that changed files, the header says how many, also when it was interrupted; a click lists them, and **Review** opens them in the Changes view of the project their folder is attached to. Files changed by a shell command are not seen.
 
 ## Several Windows
 
@@ -71,7 +72,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Git
 
-- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do.
+- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do. Each file names the session that changed it last since its last commit, and how many more did; a click opens the session. The list can be grouped by session, and shows only one session's changes when you come from its **Changed files**. This is known from what the sessions reported, so a file changed by a shell command has no session.
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Schedules and Tasks
@@ -197,6 +198,7 @@ npm run smoke      # starts the real app and checks the main things
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
+- `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
@@ -216,6 +218,8 @@ npm run build:linux       # AppImage + deb + pacman (architecture of this comput
 ```
 
 Output goes to `dist/`.
+
+The app gets the files that `build.files` in `package.json` names, and no others. `test/package-files.test.js` fails when the code loads a file that is not among them.
 
 ### Building on Arch / Manjaro
 
@@ -260,6 +264,8 @@ The installed app uses `electron-updater` to check the GitHub Releases of the re
 1. The app downloads an update in the background
 2. A message appears when it is ready
 3. **Restart** installs it now, **Later** at the next quit
+
+When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global Settings** always says which copy is running.
 
 ## Code Signing
 

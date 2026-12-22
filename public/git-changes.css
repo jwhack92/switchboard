@@ -62,10 +62,16 @@
 .gd button:focus-visible, .gd input:focus-visible, .git-file-back:focus-visible, .git-file-row:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
 
 .gd-main { display: grid; grid-template-columns: minmax(200px, 26%) minmax(0, 1fr); align-items: start; }
-.gd .git-file-list {
+.gd-side {
   position: sticky;
   top: var(--gd-bar-px);
   max-height: calc(var(--gd-view-px) - var(--gd-bar-px));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gd .git-file-list {
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,0.14) transparent;
@@ -177,7 +183,8 @@ button.gd-no:hover { color: #dcdcf0; background: rgba(122,132,255,0.22); }
   .git-tab-body--changes { padding: 0 14px 20px; }
   .git-tab-body--changes .git-tab-shell { padding-top: 14px; }
   .gd-main { grid-template-columns: minmax(0, 1fr); }
-  .gd .git-file-list { position: static; max-height: 30vh; border-right: 0; border-bottom: 1px solid rgba(255,255,255,0.055); }
+  .gd-side { position: static; max-height: 30vh; }
+  .gd .git-file-list { border-right: 0; border-bottom: 1px solid rgba(255,255,255,0.055); }
   .gd-head { flex-wrap: wrap; gap: 2px 10px; }
   .gd-fold { flex-basis: 100%; }
   .gd-lines { margin-right: auto; padding-left: 22px; }

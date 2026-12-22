@@ -172,7 +172,10 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
 
   /** From before-quit on, unnamed time is the quit's; the last beat never comes, so 'exit' judges it. */
   function watchQuit(app, proc) {
-    app.on('before-quit', () => { base = 'quit'; });
+    app.on('before-quit', (event) => {
+      base = 'quit';
+      setImmediate(() => { if (event?.defaultPrevented) base = null; }); // a later handler held the quit
+    });
     proc.on('exit', () => {
       if (!timer) return;
       Atomics.store(slots, SLOT.STOP, 1);

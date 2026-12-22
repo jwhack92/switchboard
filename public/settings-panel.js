@@ -508,6 +508,7 @@
           <div class="settings-field-info">
             <span class="settings-label">Version</span>
             <div class="settings-description"><span id="sv-current-version"></span> <span id="sv-update-status"></span></div>
+            <div class="settings-description" id="sv-program"></div>
           </div>
           <div class="settings-field-control">
             <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
@@ -755,6 +756,7 @@
         const el = settingsViewerBody.querySelector('#sv-current-version');
         if (el) el.textContent = `v${v}`;
       });
+      window.showProgramPlace?.(settingsViewerBody.querySelector('#sv-program')); // program-notice.js
       listenForUpdates();
       checkUpdatesBtn.addEventListener('click', () => {
         window.api.updaterCheck();

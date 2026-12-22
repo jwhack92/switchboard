@@ -896,6 +896,15 @@ const pastedPictures = sessionPaste.registerSessionPasteIpc({
 });
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
+// --- Which session changed which file of a repository, and in its last turn (changed-by.js) ---
+require('./changed-by').createChangedBy({
+  projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
+  projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
+  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  projectOf: (id) => getMeta(id)?.projectId || null,
+  allFolders: () => dbModule.listAllProjectFolders(),
+}).registerIpc(ipcMain);
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
@@ -1492,7 +1501,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // `content` for text, which is all the existing callers read.
 ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
-    const result = readPreviewFile(filePath);
+    const result = readPreviewFile(filePath, undefined, { asText: options?.asText === true });
     // A view is read-only in the window, so it does not make the path savable.
     if (options?.view !== true) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
@@ -1538,6 +1547,7 @@ const projectLists = require('./project-lists').createProjectLists({
   indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
+  recheck: sessionCache.reconcileInBackground,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -1914,13 +1924,15 @@ try {
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
+// A pass is asynchronous: what of it holds this thread is named for the stall log here.
+const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
-  folderMeta: getAllFolderMeta,
-  deriveProjectPath,
-  surface: (filePath) => memoryPaths.surface(filePath),
+  folderMeta: inMemoryIndex(getAllFolderMeta),
+  deriveProjectPath: inMemoryIndex(deriveProjectPath),
+  surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
   keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
   writeRows: upsertSearchEntries,
   log,
@@ -2398,6 +2410,11 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
+    // The restore of the last run may have waited here (launch-gate.js) while the
+    // user opened this one in another window. It stays there.
+    if (sessionOptions?.unlessOpenElsewhere && ![null, win.id].includes(registry.ownerId(sessionId))) {
+      return { ok: false, openElsewhere: true, error: 'session is open in another window' };
+    }
     const session = activeSessions.get(sessionId);
     session.firstResize = !session.isPlainTerminal;
 
@@ -2736,7 +2753,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // output is delivered nowhere — the terminal opens and stays blank.
   if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
-  ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
+  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    if (started || session.stopRequested) return;
+    undoOpened();
+    // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
+    session.startError = `Error spawning PTY: ${reason}`;
+  });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
@@ -2915,7 +2937,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".
@@ -3241,6 +3263,21 @@ function startProjectsWatcher() {
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+// Which Switchboard this is, and whether the one on disk is another by now.
+const appBuild = require('./app-build').createAppBuild({
+  app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
+  loaded: () => Object.keys(require.cache),
+  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+});
+ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
+ipcMain.handle('dismiss-program-notice', () => appBuild.later());
+ipcMain.handle('restart-program', () => {
+  quitQuestion.run('restart', () => {
+    mainFaults.noteExitPath('restart-program');
+    appBuild.restart();
+  });
+});
+
 // --- IPC: auto-updater ---
 ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
@@ -3496,6 +3533,7 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
+    appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
@@ -3760,6 +3798,7 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionCache.close();
   searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run

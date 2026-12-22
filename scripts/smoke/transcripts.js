@@ -93,6 +93,10 @@ const READ_BLOCKS = [
   ['user', 'And **now**?'],
   ['assistant', [{ type: 'text', text: 'It is lit.' }]],
 ];
+// Commands Claude suggests, in the history of `words`.
+const WORDS_BLOCKS = [
+  ['assistant', [{ type: 'text', text: 'Sign in:\n\n```bash\nlamp auth login --port 8080\n```\n\nThen both:\n\n```bash\nlamp on\nlamp off\n```\n\nAnd in the code:\n\n```js\nlight(lamp);\n```' }]],
+];
 const RARE_WORD = 'zephyrine'; // once, in the text of one session
 
 function writeMoreTranscripts(home, projects, nowMs) {
@@ -102,7 +106,7 @@ function writeMoreTranscripts(home, projects, nowMs) {
     fs.mkdirSync(dir, { recursive: true });
     const text = makeTranscript({
       sessionId: session.id, cwd, title: session.title, startMs: nowMs - 6 * 3600 * 1000, minBytes: session === MORE_SESSIONS.words ? 1024 * 1024 : 0,
-      blocks: session === MORE_SESSIONS.read ? READ_BLOCKS : [],
+      blocks: { [MORE_SESSIONS.read.id]: READ_BLOCKS, [MORE_SESSIONS.words.id]: WORDS_BLOCKS }[session.id] || [],
     });
     fs.writeFileSync(path.join(dir, session.id + '.jsonl'), session === MORE_SESSIONS.words ? text.replace('Answer 1.', `Answer 1, ${RARE_WORD}.`) : text);
   }
@@ -119,4 +123,17 @@ function appendEdit(home, projects, session, file, id) {
     + line('user', { type: 'tool_result', tool_use_id: id, content: 'The file has been updated.' }));
 }
 
-module.exports = { appendEdit, MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, DEEP, LONG_BYTES, makeTranscript, writeTranscripts };
+/** Appends a whole turn in which a session has edited these files. how: 'done' or 'interrupted'. */
+function appendTurn(home, projects, session, files, id, how = 'done') {
+  const cwd = projects[session.project];
+  const file = path.join(home, '.claude', 'projects', encodeProjectPath(cwd), session.id + '.jsonl');
+  const say = (type, content) => fs.appendFileSync(file, JSON.stringify({
+    type, isSidechain: false, sessionId: session.id, cwd, timestamp: new Date().toISOString(), message: { role: type, content },
+  }) + '\n');
+  say('user', 'Paint the gate');
+  files.forEach((name, i) => appendEdit(home, projects, session, name, `${id}_${i}`));
+  if (how === 'interrupted') say('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+  else say('assistant', [{ type: 'text', text: 'It is painted.' }]);
+}
+
+module.exports = { appendTurn, appendEdit, MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, DEEP, LONG_BYTES, makeTranscript, writeTranscripts };

@@ -2,8 +2,8 @@
 
 // Stands in for claude in a bench: the stand-in of the smoke check, and some
 // sessions print without a pause, as a session does that works on something.
-// Such a session also goes on writing its transcript. printers.json in the run
-// folder says which ones.
+// Others only go on writing their transcript. printers.json in the run folder says
+// which ones do what: { <session>: { file, prints, writes } }.
 
 const fs = require('fs');
 const path = require('path');
@@ -16,9 +16,9 @@ const WRITE_EVERY_MS = 1000;
 
 const sessionId = args[args.indexOf('--resume') + 1];
 const printers = JSON.parse(fs.readFileSync(path.join(runDir, 'printers.json'), 'utf8'));
-const file = args.includes('--resume') && printers[sessionId];
-if (file) {
-  let n = 0;
+const { file, prints, writes } = (args.includes('--resume') && printers[sessionId]) || {};
+let n = 0;
+if (prints) {
   let full = false;
   process.stdout.on('drain', () => { full = false; });
   setInterval(() => {
@@ -27,10 +27,15 @@ if (file) {
     for (let i = 0; i < 12; i++) text += `\x1b[3${1 + (n % 6)}m${String(++n).padStart(8)}\x1b[0m the invented boat unloads \x1b[1mcrate ${n % 977}\x1b[0m and leaves again\r\n`;
     full = !process.stdout.write(text);
   }, PRINT_EVERY_MS);
+}
+if (writes) {
   setInterval(() => {
     fs.appendFile(file, JSON.stringify({
       type: 'assistant', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
-      message: { role: 'assistant', content: [{ type: 'text', text: `Line ${n} is done.` }] },
+      message: {
+        id: `msg_${sessionId}_live_${++n}`, role: 'assistant', model: 'claude-invented-1', content: [{ type: 'text', text: `Line ${n} is done.` }],
+        usage: { input_tokens: 5, output_tokens: 300, cache_read_input_tokens: 20000, cache_creation_input_tokens: 900 },
+      },
     }) + '\n', () => {});
   }, WRITE_EVERY_MS);
 }

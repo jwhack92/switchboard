@@ -7,7 +7,7 @@
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
 // wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
-// Depends on: SessionPaste (session-paste.js)
+// Depends on: SessionPaste (session-paste.js), focusSessionView (open-failure.js)
 
 // --- Terminal key bindings ---
 // Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
@@ -976,6 +976,10 @@ function createTerminalEntry(session) {
 
   const fitAddon = new FitAddon.FitAddon();
   terminal.loadAddon(fitAddon);
+  // Before the addresses and the paths: xterm drops a link that touches one of
+  // an earlier provider, and a command can have both in it.
+  const commandLinks = window.RunCommand?.createProvider(terminal, { getEntry: () => entry, tooltip: linkTooltip });
+  const commandLinkRegistration = commandLinks && terminal.registerLinkProvider(commandLinks);
   // Same handler as the OSC 8 path above, so a web link and a hyperlink the
   // program marked up itself are validated and opened identically, and both
   // get the destination tooltip.
@@ -1076,7 +1080,7 @@ function createTerminalEntry(session) {
   terminal.loadAddon({
     activate() {},
     dispose() {
-      fileLinks.dispose(); fileLinkRegistration.dispose(); folderReports?.dispose();
+      fileLinks.dispose(); fileLinkRegistration.dispose(); folderReports?.dispose(); commandLinkRegistration?.dispose();
       linkScroll.dispose(); linkResize.dispose();
       container.removeEventListener('mouseleave', linkHandler.leave);
       container.removeEventListener('wheel', linkHandler.leave);
@@ -1273,7 +1277,7 @@ function showSession(sessionId) {
     if (session) showTerminalHeader(session);
     if (entry) {
       entry.element.classList.add('visible');
-      entry.terminal.focus();
+      focusSessionView(entry);
       fitAndScroll(entry);
     }
   }

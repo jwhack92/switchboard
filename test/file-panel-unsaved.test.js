@@ -345,6 +345,15 @@ test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CR
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });
 
+test('a diff the user emptied is accepted empty, not as Claude wrote it', async () => {
+  const page = await diffPage();
+  const diff = page.eval("getSessionState('s1').tabs.active");
+  const { b } = diff.editorView;
+  b.dispatch({ changes: { from: 0, to: b.state.doc.length } });
+  page.eval('handleDiffAction')(diff, 'accept');
+  assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', '']]);
+});
+
 test('a rename in another window: the open file and the files under it keep their text and can be saved', async () => {
   const page = await panelPage();
   page.window.memoryPanel = page.panel();
@@ -407,6 +416,42 @@ function renameFile(page, from, to) {
   page.disk.delete(at(from));
   return page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: from, filePath: at(from), newRelativePath: to, newFilePath: at(to) });
 }
+
+test('a rename draws the panel again only when it shows something that moved', async () => {
+  const page = await diffPage();
+  let drawn = 0;
+  const render = page.window.renderPanel;
+  page.window.renderPanel = () => { drawn++; render(); };
+  page.disk.set('C:\\w\\other.txt', '');
+  await renameFile(page, 'other.txt', 'else.txt');
+  assert.equal(drawn, 0);
+  await page.openIn('s2', OTHER);
+  await renameFile(page, 'b.txt', 'c.txt');
+  assert.equal(drawn, 0, 'a tab of another session moved');
+  await renameFile(page, 'a.txt', 'd.txt');
+  assert.equal(drawn, 1);
+});
+
+test('a folder is renamed above the one in the list: the list and Back go to its new name', async () => {
+  const page = await panelPage();
+  const listed = [];
+  page.api.listProjectDirectory = async (root, folder) => { listed.push([root, folder]); return { ok: true, entries: [] }; };
+  page.window.sessionMap.set('s1', { projectPath: 'C:\\w' });
+  page.eval('openFileBrowser')('s1', 'old/sub');
+  await page.settle();
+  await page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: 'old', filePath: 'C:\\w\\old', newRelativePath: 'new', newFilePath: 'C:\\w\\new' });
+  await page.settle();
+  assert.deepEqual(listed, [['C:\\w', 'old/sub'], ['C:\\w', 'new/sub']]);
+  await page.openIn('s1', FILE);
+  page.eval("navigate('back')");
+  await page.settle();
+  assert.deepEqual(listed.at(-1), ['C:\\w', 'new/sub']);
+
+  // A file in the listed folder: no tab moved, but its row has the old name.
+  await page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: 'new\\sub\\x', filePath: 'C:\\w\\new\\sub\\x', newRelativePath: 'new\\sub\\y', newFilePath: 'C:\\w\\new\\sub\\y' });
+  await page.settle();
+  assert.equal(listed.length, 4);
+});
 
 test('a rename reaches the tabs that are not on screen, and Back goes to the new name', async () => {
   const page = await panelPage();

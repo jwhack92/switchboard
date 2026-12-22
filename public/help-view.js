@@ -315,7 +315,8 @@ function helpKey(e, mac) {
     if (!at) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.repeat || isDialogOpen()) return;
+    // dialog[open]: the question before a quit.
+    if (e.repeat || isDialogOpen() || document.querySelector('dialog[open]')) return;
     // F1 closes it wherever it is, Ctrl+Shift+H when it is at the keys.
     if (isOpen() && (at === 'news' || view.at() === 'keys')) { panel.close(); return; }
     if (quickSwitcher) quickSwitcher.close();

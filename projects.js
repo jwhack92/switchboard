@@ -51,6 +51,7 @@ const crypto = require('crypto');
 const git = require('./git');
 const gitReviewed = require('./git-reviewed');
 const planParser = require('./public/plan-parser');
+const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
 const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
@@ -1772,15 +1773,14 @@ function fileSessions(folders, byId, projectIdForCwd) {
     }
   }
 
-  const byModified = (a, b) => new Date(b.modified || 0) - new Date(a.modified || 0);
   const projects = [];
   for (const node of byId.values()) {
-    node.sessions.sort(byModified);
+    newestFirst(node.sessions);
     let latest = null;
     let count = node.sessions.length;
     for (const s of node.sessions) if (!latest || s.modified > latest) latest = s.modified;
     for (const track of node.tracks) {
-      track.sessions.sort(byModified);
+      newestFirst(track.sessions);
       count += track.sessions.length;
       for (const s of track.sessions) if (!latest || s.modified > latest) latest = s.modified;
     }

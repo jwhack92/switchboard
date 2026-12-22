@@ -134,6 +134,7 @@ test('askClaude: what it prints, or why not', async () => {
 function page(answers, found = null) {
   const calls = [];
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-elsewhere.js'), 'utf8')
+    + cut('public/open-failure.js', 'async function askForTerminal(', 'function openFailureReason(')
     + cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// --- The sessions of the last run ---'), {
     file: 'page',
     globals: {
@@ -147,7 +148,7 @@ function page(answers, found = null) {
       activeSessionId: null, activePtyIds: new Set(), setActiveSession: (id) => { ctx.activeSessionId = id; }, terminalHeader: { style: {} }, placeholder: { style: {} },
       createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
       destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },
-      resolveDefaultSessionOptions: async () => ({ model: 'm' }), RelaunchOptions: { again: async (_l, now, chosen) => chosen || now },
+      sessionStartOptions: async (_id, _path, chosen) => chosen || { model: 'm' },
       showSession: (id) => { calls.push(['show', id]); }, pollActiveSessions() {}, launchTerminalSession() {},
     },
   });

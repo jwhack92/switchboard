@@ -740,6 +740,7 @@ function dressHistorySlice(slice) {
   // Headings are found inside their own message; only its text has Markdown.
   for (const el of slice.children) window.FileRefs?.markHeadings(el);
   window.decorateRendered?.(slice);
+  for (const frame of slice.querySelectorAll?.('.jsonl-text .code-block') || []) window.RunCommand?.addButton(frame);
   watchJsonlReferences()?.add(slice);
 }
 

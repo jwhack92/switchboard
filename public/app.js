@@ -604,10 +604,18 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   pollActiveSessions();
 });
 
-window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
+window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
   if (entry) entry.closed = true;
+
+  if (entry && startError) {
+    sessionNotStarted(entry, startError);
+    if (gridViewActive) updateGridCount();
+    if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+    pollActiveSessions();
+    return;
+  }
 
   const intentional = wasIntentionalExit({ exitCode, signal, userStopped });
 
@@ -1858,13 +1866,6 @@ function onTaskLogShown() {
 
 // Terminal lifecycle (createTerminalEntry, destroySession, showSession, setupDragAndDrop) → terminal-manager.js
 
-/**
- * focus: false opens it behind whatever is on screen. projectPath: start it
- * there and not in the session's own directory.
- * restored: only for a session of the last run, what Retry tells main on top of
- * the settings of that moment (open-failure.js).
- * Resolves to main's refusal when the terminal could not be opened.
- */
 /** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
 function dropUnopened(sessionId) {
   destroySession(sessionId);
@@ -1875,6 +1876,13 @@ function dropUnopened(sessionId) {
   placeholder.style.display = '';
 }
 
+/**
+ * focus: false opens it behind whatever is on screen. projectPath: start it
+ * there and not in the session's own directory.
+ * restored: only for a session of the last run, what Retry tells main on top of
+ * the settings of that moment (open-failure.js).
+ * Resolves to main's refusal when the terminal could not be opened.
+ */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
 
@@ -1898,8 +1906,14 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
+  entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
-  const result = await askForTerminal(sessionId, projectPath, false, options);
+  let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
+  if (result.openElsewhere) {
+    if (activeSessionId !== sessionId) { releaseSessionView(sessionId); return; }
+    // Clicked here as well while it was opening: that moves it here.
+    result = await askForTerminal(sessionId, projectPath, false, options);
+  }
   if (result.elsewhere) {
     dropUnopened(sessionId);
     // Opened by the app and not by a click: nobody is asked, it just stays closed.
@@ -1907,7 +1921,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
   }
   if (!result.ok) {
-    sessionOpenFailed(entry, result.error, { projectPath, focus, ...(restored ? { known: restored } : { options: customOptions }) });
+    sessionOpenFailed(entry, result.error, { ...entry.startedWith, focus });
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1938,8 +1952,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
 /**
  * Opens one of them behind whatever is on screen. Throws when it does not open.
  * running: it never stopped, only this window's page did (after a crash).
+ * notStarted(error): called when it opened and its program then did not start.
  */
-async function openRestoredSession({ sessionId, projectPath, type, running }) {
+async function openRestoredSession({ sessionId, projectPath, type, running }, notStarted = null) {
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
@@ -1960,6 +1975,8 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
   if (refused) throw new Error(refused.error);
+  const opened = openSessions.get(sessionId);
+  if (opened) opened.onNotStarted = notStarted;
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */

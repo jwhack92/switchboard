@@ -257,9 +257,11 @@ class ViewerPanel {
    *                                       be previewed (PREVIEW_UNAVAILABLE)
    * @param {Object} [options.target]      { line, column, endLine } to go to,
    *                                       { anchor } for a heading of the preview,
-   *                                       or { text, endText } to select
+   *                                       or { text, endText } to select; with
+   *                                       focus: false the keyboard stays where it is
    * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
    * @param {boolean} [options.readOnly]   the same, for a file that is only looked at
+   * @param {boolean} [options.asText]     it was read as its source; so is each later read
    * @param {boolean} [options.preview]    overrides the stored preview preference
    */
   open(title, filePath, content, options = {}) {
@@ -425,7 +427,7 @@ class ViewerPanel {
       const end = endText ? content.indexOf(endText, from) : -1;
       if (end >= 0) head = Math.max(head, end + endText.length);
       if (this.previewMode) this._setPreview(false);
-      this._select({ anchor: from, head });
+      this._select({ anchor: from, head }, target.focus);
     }
   }
 
@@ -544,11 +546,13 @@ class ViewerPanel {
     this._select(selection);
   }
 
-  _select(selection) {
+  _select(selection, focus = true) {
     const centered = window.CMEditorView?.scrollIntoView;
-    this.editorView.dispatch({ selection,
+    // Not under the hands of someone who types here: the next key would replace it.
+    const typing = !focus && this.editorView.hasFocus;
+    this.editorView.dispatch({ ...(typing ? {} : { selection }),
       ...(centered ? { effects: centered(selection.anchor, { y: 'center' }) } : { scrollIntoView: true }) });
-    this.editorView.focus();
+    if (focus) this.editorView.focus();
   }
 
   // ── Following a link and coming back ───────────────────────────────
@@ -658,6 +662,11 @@ class ViewerPanel {
     if (target?.text) return read.then(() => { if (shown === this._shown) this.reveal(target); });
     this.reveal(target);
     return read;
+  }
+
+  /** False for a picture, a page or a placeholder. */
+  showsText() {
+    return !this._mediaMode && !!this.editorView;
   }
 
   /** True when the editor holds text that is not in the file. */
@@ -1051,7 +1060,7 @@ class ViewerPanel {
   async _reloadFromDisk({ announce = false } = {}) {
     const { filePath, _shown: shown } = this;
     if (!filePath || !window.api.readFileForPanel) return;
-    const view = this._options.readOnly ? { view: true } : undefined;
+    const how = { view: !!this._options.readOnly, asText: !!this._options.asText };
     let saves;
     let result;
     do {
@@ -1059,7 +1068,7 @@ class ViewerPanel {
       // than the base, and the text before the save would come back.
       await this._saving;
       saves = this._saves;
-      result = await window.api.readFileForPanel(filePath, view);
+      result = await window.api.readFileForPanel(filePath, how);
     } while (saves !== this._saves && shown === this._shown);
 
     if (shown !== this._shown || filePath !== this.filePath) return;
