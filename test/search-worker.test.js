@@ -124,8 +124,8 @@ test('a damage found by a search is repaired too', async () => {
   assert.ok(!posted.some((m) => m.type === 'failed'));
 });
 
-test('the thread, the file and the store together', () => {
-  const out = inSearchIndex(`
+test('the thread, the file and the store together', async () => {
+  const out = await inSearchIndex(`
     index.close();
     put('f/a', say('user', 'red apple')); put('f/b', say('user', 'yellow banana'));
     const { createSearchStore } = require('./search-store');

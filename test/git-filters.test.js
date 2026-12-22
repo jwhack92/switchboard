@@ -128,18 +128,19 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
     fs.writeFileSync(path.join(folder, 'a.bin'), 'a changed file, and longer\n');
     fs.utimesSync(path.join(folder, 'b.bin'), past, past);
     // What the commit above has left there.
-    fs.rmSync(path.join(folder, '.git', 'hooks'), { recursive: true, force: true });
+    fs.rmSync(path.join(folder, '.git', 'hooks'), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
   const lookAtAll = async () => {
-    assert.deepEqual((await git.snapshot(repo)).changes.map(change => change.path), ['a.bin', 'lib']);
-    await git.status(repo);
     const head = gitIn(repo, 'rev-parse', 'HEAD');
-    assert.equal((await service.log(repo)).uncommitted.count, 1);
-    await service.compare(repo, head, null);
-    for (const { diff } of [await git.fileDiff(repo, 'a.bin'), await service.fileDiff(repo, { from: head, to: null, path: 'a.bin' })]) {
+    const [snapshot, log, ...diffs] = await Promise.all([
+      git.snapshot(repo), service.log(repo), git.fileDiff(repo, 'a.bin'), service.fileDiff(repo, { from: head, to: null, path: 'a.bin' }),
+      git.status(repo), service.compare(repo, head, null), git.fileDiff(repo, 'lib'),
+    ]);
+    assert.deepEqual(snapshot.changes.map(change => change.path), ['a.bin', 'lib']);
+    assert.equal(log.uncommitted.count, 1);
+    for (const { diff } of diffs.slice(0, 2)) {
       assert.deepEqual(changed(diff).map(line => line.split(' ')[0]), ['-oid', '-size', '+oid', '+size']);
     }
-    await git.fileDiff(repo, 'lib');
   };
   for (const hooks of [null, '.husky']) {
     if (hooks) for (const folder of [repo, inner]) configure(folder, { 'core.hooksPath': hooks });
@@ -332,13 +333,12 @@ test('looking never writes the index and never takes its lock, with a filter run
   const before = indexes();
   fs.rmSync(marker('looked'), { force: true });
 
-  await git.status(repo);
-  const { changes } = await git.snapshot(repo);
+  const [{ changes }] = await Promise.all([
+    git.snapshot(repo), git.status(repo), service.log(repo), service.compare(repo, head, null),
+    ...['b.nb', 'lib', 'new.nb'].map(name => git.fileDiff(repo, name)),
+    ...['b.nb', 'new.nb'].map(name => service.fileDiff(repo, { from: head, to: null, path: name })),
+  ]);
   assert.deepEqual(changes.map(change => change.path), ['b.nb', 'lib', 'new.nb']);
-  for (const name of ['b.nb', 'lib', 'new.nb']) await git.fileDiff(repo, name);
-  await service.log(repo);
-  await service.compare(repo, head, null);
-  for (const name of ['b.nb', 'new.nb']) await service.fileDiff(repo, { from: head, to: null, path: name });
   assert.equal(ran('looked'), true, 'the filter ran');
   await quiet();
   assert.deepEqual(indexes(), before);

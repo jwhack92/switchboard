@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const os = require('node:os');
 
 const {
@@ -178,16 +178,22 @@ function findPwsh() {
 // Runs `pwsh -NoLogo -NoProfile -Command <text>`: the pwsh path as a quoted
 // argv0, the rest as ONE windowsCommandLine element.
 function runPwsh(pwsh, text) {
-  return spawnSync(pwsh, [windowsCommandLine(['-NoLogo', '-NoProfile', '-Command', text])], {
+  const child = spawn(pwsh, [windowsCommandLine(['-NoLogo', '-NoProfile', '-Command', text])], {
     windowsVerbatimArguments: true,
     argv0: '"' + pwsh + '"',
     cwd: os.tmpdir(),
-    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
     timeout: 120000,
+  });
+  return new Promise((resolve) => {
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (more) => { stderr += more; });
+    child.on('error', (error) => resolve({ status: null, stderr, error }));
+    child.on('close', (status) => resolve({ status, stderr }));
   });
 }
 
-test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a missing program or a failed statement never exits 0', (t) => {
+test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a missing program or a failed statement never exits 0', async (t) => {
   const pwsh = findPwsh();
   if (!pwsh) {
     t.skip('pwsh 7 not found');
@@ -195,20 +201,23 @@ test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a 
   }
   const node = shellProfiles.quoteArgForShell(pwsh, process.execPath);
 
-  const child3 = runPwsh(pwsh, withExitSuffix(`& ${node} -e 'process.exit(3)'`));
+  // Each start of pwsh takes a second or more: all five at the same time.
+  const [child3, missing, failed, ok, raw] = await Promise.all([
+    withExitSuffix(`& ${node} -e 'process.exit(3)'`),
+    withExitSuffix('cmd /c exit 0; switchboard-no-such-program-x7'),
+    withExitSuffix('Get-Item nope'),
+    withExitSuffix('cmd /c exit 0'),
+    withExitSuffix(`& ${node} -e 'process.exit(4)' # note`, { raw: true }),
+  ].map((text) => runPwsh(pwsh, text)));
   assert.equal(child3.status, 3, `child exiting 3: ${child3.stderr}`);
 
-  const missing = runPwsh(pwsh, withExitSuffix('cmd /c exit 0; switchboard-no-such-program-x7'));
   assert.notEqual(missing.status, 0, 'a missing program after a successful native command');
   assert.notEqual(missing.status, null, `pwsh did not end: ${missing.error}`);
 
-  const failed = runPwsh(pwsh, withExitSuffix('Get-Item nope'));
   assert.equal(failed.status, 1, `a failing statement: ${failed.stderr}`);
 
-  const ok = runPwsh(pwsh, withExitSuffix('cmd /c exit 0'));
   assert.equal(ok.status, 0, `success: ${ok.stderr}`);
 
-  const raw = runPwsh(pwsh, withExitSuffix(`& ${node} -e 'process.exit(4)' # note`, { raw: true }));
   assert.equal(raw.status, 4, `raw text ending in a comment: ${raw.stderr}`);
 });
 
