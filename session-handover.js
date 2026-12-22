@@ -18,6 +18,7 @@
 // new window loads slowly, reloads, or is closed before it was ready.
 
 const { unfinishedEscape } = require('./escape-tail');
+const { beginsOnAlternate } = require('./screen-switch');
 
 // Output kept while a session is shown: it has to reach back to the last piece
 // the page has got, which is a moment behind.
@@ -36,6 +37,9 @@ const HIDE_CURSOR = '\x1b[?25l';
 
 // A program puts text on the clipboard with OSC 52.
 const COPY = /\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
+// What a program asks the terminal: where the cursor is, what kind of terminal this
+// is, a mode, a setting, a colour (as ASKS in public/terminal-manager.js).
+const QUESTION = /\x1b(?:\[\??[0-9;]*n|\[[>=]?[0-9]*c|\[\??[0-9;]*\$p|\[>[0-9]*q|P[$+]q[^\x07\x1b]*\x1b\\|\](?:1[0-9]|4;[0-9]+);\?(?:;[^\x07\x1b]*)?(?:\x07|\x1b\\))/g;
 
 /** Numbers and keeps one piece of output. Returns the number. */
 function note(session, data) {
@@ -79,9 +83,10 @@ function movedText(session) {
 }
 
 /**
- * Main's buffer, for a page that gets no snapshot, without the copies that were
- * made when they were printed: again, an old text would replace what is on the
- * clipboard now. Joined, as one can be spread over chunks. What was printed
+ * Main's buffer, for a page that gets no snapshot, without what was done when it
+ * was printed. A copy made again would replace what is on the clipboard now, and
+ * a question answered again types the answer into the program as if the user had.
+ * Joined, as one can be spread over chunks. What was printed
  * since the move began reached no page and stays as it is, and so does a
  * sequence that is only half there: what comes next completes it.
  */
@@ -89,7 +94,8 @@ function replayed(session) {
   const chunks = session.outputBuffer;
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
-  return seen.includes('\x1b]52;') ? [seen.replace(COPY, ''), ...chunks.slice(from)] : chunks;
+  const told = seen.replace(COPY, '').replace(QUESTION, '');
+  return told === seen ? chunks : [told, ...chunks.slice(from)];
 }
 
 function createSessionHandover() {
@@ -132,8 +138,9 @@ function createSessionHandover() {
     if (moved !== null) {
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
-      if (session.altScreen && !session.isPlainTerminal) chunks.push(ALT_SCREEN);
       chunks.push(...replayed(session));
+      // Main keeps the end of the output, and that can begin after the switch.
+      if (!session.isPlainTerminal && beginsOnAlternate(chunks.join(''), session.altScreen)) chunks.unshift(ALT_SCREEN);
     }
     // The live output or the resize nudge shows it again at the right place.
     // Before a sequence that is only half there: its other half comes next.

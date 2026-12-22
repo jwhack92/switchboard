@@ -575,7 +575,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   };
   vm.createContext(ctx);
   vm.runInContext(body + '\n  return handleKey;\n}', ctx);
-  const handleKey = ctx.setupTerminalKeyBindings({ hasSelection: () => false }, {}, () => 'a');
+  const handleKey = ctx.setupTerminalKeyBindings({ hasSelection: () => false }, {});
   assert.equal(handleKey(key('KeyP')), false);
   assert.equal(handleKey(key('KeyJ')), false);
   assert.equal(handleKey(key('KeyK')), true);

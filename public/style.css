@@ -1609,6 +1609,7 @@ body { display: flex; flex-direction: column; }
   font-size: 11px;
   color: rgba(255,255,255,0.45);
   min-width: 20px;
+  white-space: nowrap;
   text-align: center;
 }
 .terminal-search-bar button {

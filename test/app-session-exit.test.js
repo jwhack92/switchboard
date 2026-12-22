@@ -25,7 +25,8 @@ const EXIT_BLOCK = cut(APP, 'window.api.onProcessExited(', '// ── Session te
 const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {';
 
 /** The yellow line a dead session's terminal ends with. */
-const exitLine = (reason) => `\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+const MOUSE_OFF = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l'; // the text can be selected then
+const exitLine = (reason) => `${MOUSE_OFF}\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
 
 // How a process can end. `reason` is what the exit line says.
 const DIED = [
