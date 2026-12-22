@@ -69,12 +69,24 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
-      const header = await page.eval(`(() => {
-        const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
-        el.scrollIntoView({ block: 'center' });
-        const box = el.querySelector('.project-name').getBoundingClientRect();
+      const FOLDER = `[...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)})`;
+      const placeOf = () => page.eval(`(() => {
+        const box = ${FOLDER}.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
+      await page.eval(`${FOLDER}.scrollIntoView({ block: 'center' })`);
+      // The list still slides after the check before this one: a click where the header was
+      // opened the menu of another row, and the address was waited for in vain.
+      let header = null;
+      const since = Date.now();
+      for (let same = 0; same < 5;) {
+        if (Date.now() - since > 8000) throw new Error('the list of sessions does not come to rest');
+        const now = await placeOf();
+        same = header && now.x === header.x && now.y === header.y ? same + 1 : 0;
+        header = now;
+        await sleep(50);
+      }
+      if (!await page.eval(`${FOLDER}.contains(document.elementFromPoint(${header.x}, ${header.y}))`)) throw new Error('something covers the header of the folder');
       const press = async () => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
       await press();
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
