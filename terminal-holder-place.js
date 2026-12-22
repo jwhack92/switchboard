@@ -141,12 +141,36 @@ function createHolderPlace({
     log.info(`[terminals] copied to ${folder} in ${Date.now() - began} ms`);
   }
 
+  /**
+   * Whether a holder runs from this folder, or may. It loads some of its files only
+   * when it needs them, and Windows locks no more than the program: the rest could go.
+   */
+  async function isInUse(folder) {
+    let state;
+    try { state = readState(dir); } catch { return true; }
+    if (state?.version === path.basename(folder) && isAlive(state.pid)) return true;
+    // One that the state file does not name. No system opens a program that runs for writing.
+    try { await (await fsp.open(path.join(folder, program), 'r+')).close(); } catch (error) { return error.code !== 'ENOENT'; }
+    return false;
+  }
+
+  /** Puts back what is missing or cut in a folder that is in use. */
+  async function mend(folder) {
+    for (const [from, to] of await filesToCopy()) {
+      const place = path.join(folder, to);
+      const [right, there] = await Promise.all([from, place].map((file) => fsp.stat(file).then(({ size }) => size, () => null)));
+      if (right === there) continue;
+      log.warn(`[terminals] put back: ${to}`);
+      try { await copyFile(from, place); } catch (error) { log.warn(`[terminals] ${to} is missing: ${error.message}`); }
+    }
+  }
+
   async function prepareNow() {
     const version = await versionOf();
     if (!copies) return { file: execPath, script: path.join(appDir, 'terminal-holder.js'), version };
     makeFolder(dir);
     const folder = path.join(dir, version);
-    if (!await isWhole(folder)) await make(folder);
+    if (!await isWhole(folder)) await (await isInUse(folder) ? mend : make)(folder);
     return { file: path.join(folder, program), script: path.join(folder, 'app', 'terminal-holder.js'), version };
   }
 

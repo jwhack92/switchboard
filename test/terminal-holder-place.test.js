@@ -150,19 +150,63 @@ test('place: old copies and what was broken off are cleared; the one of a runnin
   assert.deepEqual(await createHolderPlace({ ...s.given, dir: path.join(s.root, 'none') }).clean(), []);
 });
 
-test('place: a copy whose program runs stays whole, whatever the state file says', { skip: process.platform !== 'win32' && 'Windows only', timeout: 60000 }, async (t) => {
+test('place: a copy that a holder runs from is not made anew: what is missing in it is put back, and nothing else touched', async (t) => {
   const s = setUp(t);
+  const { version, script } = await s.place.prepare();
+  const folder = path.join(s.dir, version);
+  talk.writeState(s.dir, { pipe: 'p', secret: talk.newSecret(), pid: process.pid, version });
+  const mark = path.join(folder, 'mark');
+  fs.writeFileSync(mark, '');
+  const worker = path.join(folder, 'app', 'workers', 'pty-close.js');
+  fs.rmSync(worker);
+  fs.writeFileSync(script, '');
+  const { readFile } = fsp;
+  const reads = t.mock.method(fsp, 'readFile', (file, ...rest) => (String(file).endsWith('files.json') ? Promise.reject(Object.assign(new Error('held'), { code: 'EBUSY' })) : readFile(file, ...rest)));
+  assert.equal((await s.place.prepare()).version, version);
+  assert.ok(fs.existsSync(mark), 'it is the folder of before');
+  assert.equal(fs.readFileSync(worker, 'utf8'), '// workers/pty-close.js');
+  assert.ok(fs.statSync(script).size > 0);
+  assert.deepEqual(filesOf(folder), [...COPY, 'mark'].sort());
+  reads.mock.restore();
+
+  // Which holder runs cannot be read: then this one may.
+  fs.writeFileSync(path.join(s.dir, 'holder.json'), '{');
+  fs.rmSync(worker);
+  await s.place.prepare();
+  assert.ok(fs.existsSync(mark) && fs.existsSync(worker));
+  fs.rmSync(path.join(s.dir, 'holder.json'));
+  fs.rmSync(worker);
+  await s.place.prepare();
+  assert.ok(!fs.existsSync(mark) && fs.existsSync(worker), 'with none it is made anew');
+});
+
+test('place: a copy whose program runs stays whole, whatever the state file says', { skip: process.platform !== 'win32' && 'Windows only', timeout: 60000 }, async (t) => {
+  const programs = [];
+  t.after(() => { for (const child of programs) child.kill(); }); // before the folder goes
+  const s = setUp(t);
+  const run = async (folder) => {
+    const program = path.join(folder, 'switchboard-terminals.exe');
+    fs.copyFileSync(process.execPath, program);
+    const child = spawn(program, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    programs.push(child);
+    await once(child.stdout, 'data');
+    return child;
+  };
   const old = path.join(s.dir, 'aaaaaaaaaaaa');
   write(old, { 'ffmpeg.dll': 'f', 'app/a.js': '' });
-  const program = path.join(old, 'switchboard-terminals.exe');
-  fs.copyFileSync(process.execPath, program);
-  const child = spawn(program, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  t.after(() => child.kill());
-  await once(child.stdout, 'data');
+  const child = await run(old);
   const before = filesOf(old);
   assert.deepEqual(await s.place.clean(), []);
   assert.deepEqual(filesOf(old), before);
   child.kill();
   await once(child, 'exit');
   assert.deepEqual(await s.place.clean(), ['aaaaaaaaaaaa']);
+
+  // The same for the copy of this version, when it looks broken.
+  const mine = path.join(s.dir, (await s.place.prepare()).version);
+  await run(mine);
+  fs.rmSync(path.join(mine, 'files.json'));
+  fs.writeFileSync(path.join(mine, 'mark'), '');
+  await s.place.prepare();
+  assert.ok(fs.existsSync(path.join(mine, 'mark')));
 });
