@@ -18,6 +18,7 @@
       messages: PICONS.messages(14),
       unread: unread ? ICONS.markRead(14) : ICONS.markUnread(14),
       files: PICONS.list(14),
+      work: ICONS.work(14),
       config: ICONS.launchConfig(14),
       pin: ICONS.pin(14),
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
@@ -66,6 +67,7 @@
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
+        claude && { label: 'Work of this session', icon: icon.work, onClick: act.work },
         ...asideItems(facts, act),
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.

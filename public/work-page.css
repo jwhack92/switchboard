@@ -1,0 +1,49 @@
+/* "Work of this session" (work-page.js): its button in the terminal header, and the page. */
+#session-files-btn[hidden], #session-work-btn:has(+ #session-files-btn[hidden]) { display: none !important; }
+#session-work-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-3'/%3E%3Crect x='9' y='2.5' width='6' height='4' rx='1'/%3E%3Cpath d='M8.5 14l2.5 2.5 4.5-5'/%3E%3C/svg%3E"); }
+
+.wp-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; color: var(--c-text-84b); font-size: 12px; color-scheme: var(--scheme); }
+.wp-top { display: flex; align-items: flex-start; gap: 12px; }
+.wp-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.wp-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 18px; line-height: 18px; }
+.wp-folder { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-91); font-weight: 600; }
+.wp-branch, .wp-time, .wp-note, .wp-when { color: var(--c-quiet-74); }
+.wp-only { min-height: 18px; line-height: 18px; color: var(--c-quiet-74); }
+.wp-only.wp-only.wp-none { color: var(--c-running-78); }
+.wp-top .wp-only:not(.wp-none, .wp-wait) { color: var(--c-waiting-78); }
+.wp-copy { flex: none; min-width: 96px; }
+.wp-bad { color: var(--c-waiting-78); }
+
+/* Each column scrolls by itself: what git says later moves nothing in the other one. */
+.wp-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 32%); gap: 14px; }
+.wp-left, .wp-right { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.wp-left > *, .wp-right > * { flex: none; }
+.wp-box { min-width: 0; padding: 8px 10px 10px; border: 1px solid rgb(var(--c-veil) / 0.08); border-radius: 7px; background: rgb(var(--c-veil) / 0.02); }
+.wp-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wp-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-91); font-size: 12.5px; font-weight: 650; }
+.wp-head .wp-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-history { margin-left: auto; flex: none; }
+.wp-sub { margin: 9px 0 2px; color: var(--c-text-84b); font-size: 12px; font-weight: 600; }
+.wp-hint { margin-top: 5px; color: var(--c-quiet-66b); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.wp-hint.wp-bad { color: var(--c-waiting-78); }
+.wp-left > .wp-hint { margin-top: 0; }
+.wp-list { margin: 3px 0 0; padding: 0; list-style: none; }
+.wp-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 0; line-height: 18px; }
+.wp-hash { flex: none; color: var(--c-quiet-74); font: 11.5px 'SF Mono', 'Fira Code', Menlo, Consolas, monospace; }
+.wp-name { flex: 0 1 auto; min-width: 0; color: var(--c-text-87); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-subject { flex: 1 1 50%; }
+.wp-row > .wp-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-row > .wp-here { color: var(--c-waiting-78); }
+.wp-when { flex: none; }
+.wp-file { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; border: 0; border-radius: 4px; padding: 2px 5px; margin: 0 -5px; background: transparent; color: inherit; font: inherit; line-height: 18px; text-align: left; }
+button.wp-file { cursor: pointer; }
+button.wp-file:hover { background: rgb(var(--c-veil) / 0.055); }
+.wp-in { flex: 0 1 auto; min-width: 0; color: var(--c-quiet-66b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-changed { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.wp-added { color: var(--c-added-76); }
+.wp-removed { color: var(--c-removed-75); }
+.wp-task { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wp-said { margin: 5px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.wp-link { border: 0; border-radius: 4px; padding: 0 2px; background: transparent; color: var(--c-accent-82); font: inherit; cursor: pointer; }
+.wp-link:hover { text-decoration: underline; }
+.wp-view button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; }

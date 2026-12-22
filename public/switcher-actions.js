@@ -143,6 +143,7 @@ function switcherActions(here) {
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
+    add(isClaude, 'work', 'Work of this session', () => openSessionWork(idNow()), { also: 'commits pushed committed branches tasks standup summary left' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });

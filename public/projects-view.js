@@ -3513,6 +3513,7 @@ function sessionMenuItems(session) {
     ...window.SetAside.menuItems(session),
     session.type !== 'terminal' ? { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) } : null,
     session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
+    session.type !== 'terminal' ? { label: 'Work of this session', icon: ICONS.work(14), onClick: () => openSessionWork(session.sessionId) } : null,
   ].filter(Boolean);
   const stateActions = [
     ...copyIdItems(session),

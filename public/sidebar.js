@@ -854,6 +854,7 @@ function openSessionMenu(session, position) {
     fork: () => forkRow(session),
     viewMessages: () => showJsonlViewer(session),
     changedFiles: () => openSessionFiles(session.sessionId),
+    work: () => openSessionWork(session.sessionId),    // work-page.js
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
     resumeWithConfig: () => showResumeSessionDialog(session),

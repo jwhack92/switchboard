@@ -371,8 +371,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside, or not be deleted, or not all of it.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor a session that could not be set aside, or not be deleted, or not all of it,
+  // nor a file on the page of a session's work whose repository is in no project.
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'set-aside.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
