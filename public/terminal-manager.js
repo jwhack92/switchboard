@@ -7,7 +7,7 @@
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
 // wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
-// Depends on: shellEscape (utils.js)
+// Depends on: SessionPaste (session-paste.js)
 
 // --- Terminal key bindings ---
 // Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
@@ -105,8 +105,9 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
 
     // On Windows/Linux, Ctrl+V is captured by xterm as a control character (0x16)
     // instead of triggering a paste. Return false to block xterm's key pipeline and
-    // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste.
-    if (!isMac && e.key === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste
+    // (session-paste.js looks at it first). 'V' is the same key with Caps Lock on.
+    if (!isMac && (e.key === 'v' || e.key === 'V') && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       return false;
     }
 
@@ -956,7 +957,8 @@ function createTerminalEntry(session) {
   setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, {
     onFind: openSearchBar, isPlainTerminal: () => entry.session.type === 'terminal',
   });
-  setupDragAndDrop(container, () => entry.session.sessionId);
+  setupDragAndDrop(container, entry);
+  window.SessionPaste.attach(entry);
   terminal.onResize(({ cols, rows }) => {
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
   });
@@ -1115,7 +1117,7 @@ function showSession(sessionId) {
   }
 }
 
-function setupDragAndDrop(container, getSessionId) {
+function setupDragAndDrop(container, entry) {
   let dragCounter = 0;
   container.addEventListener('dragenter', (e) => {
     e.preventDefault();
@@ -1138,9 +1140,7 @@ function setupDragAndDrop(container, getSessionId) {
     dragCounter = 0;
     container.classList.remove('drag-over');
     const files = e.dataTransfer.files;
-    if (!files.length) return;
-    const paths = Array.from(files).map(f => shellEscape(window.api.getPathForFile(f)));
-    window.api.sendInput(getSessionId(), paths.join(' '));
+    if (files.length) window.SessionPaste.dropFiles(entry, files);
   });
 }
 

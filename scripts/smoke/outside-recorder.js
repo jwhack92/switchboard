@@ -6,10 +6,12 @@
 // any. The folder in SMOKE_OUTSIDE gets one line in `log` for each, and a file
 // `click` there is a click on the newest notification, a file `close` one on the
 // close button of the window: the debugging port can only close a page, and the
-// app is never asked then.
+// app is never asked then. A file `copied` holds the paths of files (JSON) that a
+// file manager puts on the clipboard.
 
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const electron = require('electron');
 
 const dir = process.env.SMOKE_OUTSIDE;
@@ -32,12 +34,18 @@ electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count
 const requests = {
   click: () => newest?.emit('click', {}),
   close: () => electron.BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html'))?.close(),
+  copied: (text) => {
+    const uris = JSON.parse(text).map((file) => `${pathToFileURL(file)}\r\n`).join('');
+    electron.clipboard.writeBuffer('text/uri-list', Buffer.from(uris));
+    note('copied');
+  },
 };
 setInterval(() => {
   for (const [name, act] of Object.entries(requests)) {
     const file = path.join(dir, name);
     if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, 'utf8');
     fs.unlinkSync(file);
-    act();
+    act(text);
   }
 }, 100).unref();

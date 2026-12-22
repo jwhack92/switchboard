@@ -841,6 +841,13 @@ require('./saved-prompts').registerSavedPromptsIpc({
   ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
 
+// --- Pictures and files pasted into a session ---
+const sessionPaste = require('./session-paste');
+const pastedPictures = sessionPaste.registerSessionPasteIpc({
+  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session,
+});
+app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
@@ -2537,6 +2544,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal,
+    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,

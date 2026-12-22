@@ -325,6 +325,10 @@ contextBridge.exposeInMainWorld('api', {
 
   // File drag-and-drop
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  // Pictures and files for a terminal: see session-paste.js.
+  sessionPasteHow: (id) => ipcRenderer.invoke('session-paste-how', id),
+  sessionPastePaths: (id, paths) => ipcRenderer.invoke('session-paste-paths', id, paths),
+  sessionPastePicture: (id, bytes) => ipcRenderer.invoke('session-paste-picture', id, bytes),
 
   // Platform
   platform: process.platform,

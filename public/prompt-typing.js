@@ -126,7 +126,7 @@
     return false;
   }
 
-  const api = { targetOnScreen, whyNot, check, typeText, send };
+  const api = { settled, targetOnScreen, whyNot, check, typeText, send };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -45,7 +45,7 @@ const LIST_AND_HEADER_TITLE = cut(APP, '// Shared session map so all caches refe
 // What a click on a session does: public/terminal-manager.js showSession, the
 // only caller of showTerminalHeader.
 const SHOW_SESSION = cut('public/terminal-manager.js', 'function showSession(sessionId) {',
-  'function setupDragAndDrop(container, getSessionId) {');
+  'function setupDragAndDrop(container, entry) {');
 
 // encodeProjectPath and cleanDisplayName, the real ones.
 const NAME_HELPERS = cut('public/utils.js', 'function encodeProjectPath(projectPath) {', 'function formatDate(date) {');
