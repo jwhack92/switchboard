@@ -1,0 +1,66 @@
+'use strict';
+// The less common login shells of Linux and macOS: which switches they are
+// started with and how an argument is quoted for them. dash, ksh, tcsh and csh
+// were given cmd.exe's /C and took it for the name of a script.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const childProcess = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { findGitBash, quoteArgForShell, shellArgs } = require('../shell-profiles');
+const { planLaunch } = require('../launch-plan');
+
+test('unix-shell-args: dash and ksh are login shells like sh; tcsh, csh and a shell without a rule get a plain -c', () => {
+  for (const platform of ['linux', 'darwin']) {
+    for (const shell of ['/bin/dash', '/bin/ksh']) {
+      assert.deepEqual(shellArgs(shell, 'claude', [], platform), ['-l', '-i', '-c', 'claude'], shell);
+      assert.deepEqual(shellArgs(shell, undefined, [], platform), ['-l', '-i'], shell);
+    }
+    for (const shell of ['/bin/tcsh', '/bin/csh', '/usr/bin/elvish', '/usr/bin/mksh']) {
+      assert.deepEqual(shellArgs(shell, 'claude', [], platform), ['-c', 'claude'], shell);
+      assert.deepEqual(shellArgs(shell, undefined, [], platform), [], shell);
+    }
+  }
+});
+
+test('unix-shell-args: every one of them gets single quotes; csh and tcsh also a \\ before ! and before a line break', () => {
+  for (const shell of ['/bin/dash', '/bin/ksh', '/usr/bin/mksh']) {
+    assert.equal(quoteArgForShell(shell, "it's 100% & \"x\"!"), "'it'\\''s 100% & \"x\"!'", shell);
+  }
+  for (const shell of ['/bin/tcsh', '/bin/csh']) {
+    assert.equal(quoteArgForShell(shell, "it's & so!\nnext"), "'it'\\''s & so\\!\\\nnext'", shell);
+  }
+});
+
+// Off Windows: whichever of the shells this computer has. On Windows: the dash that Git brings.
+function shellsHere() {
+  if (process.platform !== 'win32') {
+    return ['dash', 'ksh', 'tcsh', 'csh'].map((name) => ({ name: '/bin/' + name, file: '/bin/' + name })).filter(({ file }) => fs.existsSync(file));
+  }
+  const git = findGitBash();
+  const dash = git && path.win32.join(git.root, 'usr', 'bin', 'dash.exe');
+  return dash && fs.existsSync(dash) ? [{ name: '/bin/dash', file: dash }] : [];
+}
+
+test('unix-shell-args: through the real shell the arguments arrive unchanged', { skip: !shellsHere().length && 'none of these shells here' }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-shell-args-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const slashed = (p) => p.replace(/\\/g, '/');
+  const out = path.join(dir, 'argv.json');
+  const printer = path.join(dir, 'print-argv.js');
+  fs.writeFileSync(printer, "require('fs').writeFileSync(process.env.ARGV_OUT, JSON.stringify(process.argv.slice(2)));\n");
+  const args = ['--session-id', 'two words', "it's", 'say "hi" & $HOME `x`', 'wow! !x', 'a\\', '', 'line 1\nline 2', '\u00fc'];
+  for (const { name, file } of shellsHere()) {
+    const plan = planLaunch({
+      platform: 'linux', fs, gitBash: null, binary: `"${slashed(process.execPath)}" "${slashed(printer)}"`, args,
+      flags: ['--ide'], profile: { id: 'x', path: name, args: [] }, env: {}, target: 'child',
+    });
+    fs.rmSync(out, { force: true });
+    const run = childProcess.spawnSync(file, plan.args, { cwd: dir, env: { ...process.env, ARGV_OUT: out }, encoding: 'utf8', timeout: 30000 });
+    assert.ok(fs.existsSync(out), `${name} ran the program: ${run.stderr}`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), [...args, '--ide'], name);
+  }
+});

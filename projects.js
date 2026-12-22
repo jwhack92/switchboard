@@ -1003,11 +1003,15 @@ function launchContext(projectId, cwd) {
   };
 }
 
-/** addDirs travels as a comma-separated string (see harnesses buildLaunchArgs). */
+/**
+ * The directories typed in the settings (one text, separated by commas) and the
+ * project's own, as a list. Joined into one text again, a folder with a comma
+ * in its name would come apart in buildLaunchArgs (harnesses/claude.js).
+ */
 function mergeAddDirs(existing, extra) {
-  const list = String(existing || '').split(',').map(s => s.trim()).filter(Boolean);
+  const list = Array.isArray(existing) ? [...existing] : String(existing || '').split(',').map(s => s.trim()).filter(Boolean);
   for (const dir of extra || []) if (!list.includes(dir)) list.push(dir);
-  return list.join(',');
+  return list;
 }
 
 // --- Tracks ---

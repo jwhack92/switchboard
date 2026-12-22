@@ -409,7 +409,11 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   // as one more --add-dir value, leaving an empty interactive session.
   if (options?.allowedTools) args.push('--allowedTools', String(options.allowedTools));
   if (options?.addDirs) {
-    const dirs = String(options.addDirs).split(',').map(d => d.trim()).filter(Boolean);
+    // Typed in the settings: one text with commas. A list is taken as it is,
+    // because a folder's name may hold a comma.
+    const dirs = Array.isArray(options.addDirs)
+      ? options.addDirs
+      : String(options.addDirs).split(',').map(d => d.trim()).filter(Boolean);
     for (const dir of dirs) args.push('--add-dir', dir);
   }
   // --worktree belongs up here with the other flags whose value is optional or
