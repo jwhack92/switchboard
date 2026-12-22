@@ -10,9 +10,10 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
 
    ```
    git checkout <version>
-   npm ci                        only for integ/features, which has more packages
-   npm run bundle:codemirror     builds the editor for the pages, which git does not keep
+   npm run bundle:codemirror
    ```
+
+   The second line builds the editor for the pages, which git does not keep. For `integ/features`, which has more packages, run `npm ci` between the two.
 4. Start it as always.
 
 Use the same source folder as before. A second folder made with `git worktree` gets an empty data folder of its own, and looks as if everything were gone. `b5bfedf` did not do that.
@@ -36,7 +37,7 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | `switchboard.db`, schedules | column `armedAt` | ignores it |
 | `switchboard.db`, settings | open sessions, project order, terminal font, and others | keeps them |
 | `search.db` | the text of all conversations | ignores it; it can be deleted, and is made again |
-| `backups` | names, settings, projects and schedules, once a day and before the first start changes anything | ignores it |
+| `backups` | names, settings, projects and schedules, once a day, and before the session list is made anew | ignores it |
 | `token-usage.db` | nothing | uses it |
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
