@@ -985,9 +985,10 @@ test('the worker stays alive until terminate()', async () => {
 
 test('requiring the worker file outside a worker thread starts nothing', () => {
   assert.strictEqual(typeof createScanner, 'function');
-  // No database, no file writes: the module needs only built-ins and the parser.
+  // No database, no file writes: the module needs only built-ins, the parser
+  // and the check whether a path is gone (which reads names, nothing else).
   const src = fs.readFileSync(WORKER, 'utf8');
   const required = Array.from(src.matchAll(/require\('([^']+)'\)/g)).map(m => m[1]).sort();
-  assert.deepStrictEqual(required, ['../token-usage-parse', 'fs', 'path', 'worker_threads']);
+  assert.deepStrictEqual(required, ['../token-usage-gone', '../token-usage-parse', 'fs', 'path', 'worker_threads']);
   assert.ok(!/writeFile|appendFile|createWriteStream|mkdir|unlink|rmSync|renameSync/.test(src), 'the worker never writes');
 });

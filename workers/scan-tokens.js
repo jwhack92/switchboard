@@ -2,6 +2,7 @@ const { parentPort, workerData, isMainThread, receiveMessageOnPort } = require('
 const fs = require('fs');
 const path = require('path');
 const { PARSE_VERSION, classifyPath, scanTranscript } = require('../token-usage-parse');
+const { isGone } = require('../token-usage-gone');
 
 /**
  * Token scan worker. The only scanner: it walks the projects dir, parses
@@ -395,8 +396,9 @@ function createScanner(opts) {
       .concat(files.filter(f => f.kind === 'workflow').sort(byPath));
   }
 
-  // "Gone" means: known to the store, not seen by this walk, AND stat says
-  // ENOENT. EACCES, EBUSY or a folder that could not be listed never count.
+  // "Gone" means: known to the store, not seen by this walk, AND no file has
+  // that name (isGone: ENOENT, or a rename that changed only the case). EACCES,
+  // EBUSY or a folder that could not be listed never count.
   // A row the store has already marked missing (`missing: true`) is not looked
   // at again: its rows are kept for good, so without this every walk would
   // stat and report every deleted file once more, and the store would check
@@ -407,11 +409,7 @@ function createScanner(opts) {
     for (const [rel, row] of known) {
       if (seen.has(rel) || row.missing === true || !transcriptRel(rel)) continue;
       if (st.failedDirs.some(d => rel.startsWith(d))) continue;
-      try {
-        io.statSync(abs(rel));
-      } catch (err) {
-        if (errCode(err) === 'ENOENT') missing.push(rel);
-      }
+      if (isGone(io, projectsDir, rel)) missing.push(rel);
     }
     return missing;
   }

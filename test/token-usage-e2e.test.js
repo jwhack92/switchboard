@@ -632,6 +632,7 @@ async function scenarioRename() {
   assert.ok(Number.isFinite(base), 'TU_E2E_BASE_MS must be set');
   const fx = fixture(base);
   const NEW = 'C--e2e-moved';
+  const NEW_CASE = 'C--E2E-Moved';
   const abs = (rel) => path.join(dirs.projectsDir, ...rel.split('/'));
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
@@ -656,20 +657,28 @@ async function scenarioRename() {
   assertInside(t._handle().name, dirs.dataDir);
   const opening = { from: t.localDay(base - 2 * 86400000), to: t.localDay(Date.now() + 86400000), opened: true };
   await t.summary(opening);
-  const first = await waitFor('the backfill', () => walkSettled(t));
+  await waitFor('the backfill', () => walkSettled(t));
   const facts = { before: snapshot(t._handle()) };
 
-  fs.renameSync(abs(SLUG), abs(NEW));
-  fs.appendFileSync(abs(REL_C.replace(SLUG, NEW)), fx.appendContinuation);
-  await sleep(5);
-  skew += 61 * 1000;
-  await t.summary(opening);
-  await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== first.lastCatchupMs ? s : null; });
-  await waitFor('the history to follow', () => t.status().filesMissing === 0, 5000).catch(() => {});
-  facts.after = snapshot(t._handle());
-  t.rescan();
-  await waitFor('the rebuild', () => walkSettled(t));
-  facts.rebuilt = snapshot(t._handle());
+  // Rename, go on working, let a walk find it; then a Rebuild to compare with.
+  const move = async (from, to, append) => {
+    const last = t.status().lastCatchupMs;
+    fs.renameSync(abs(from), abs(to));
+    append();
+    await sleep(5);
+    skew += 61 * 1000;
+    await t.summary(opening);
+    await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== last ? s : null; });
+    // Bounded: what is still wrong then is for the asserts to say.
+    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 4; }, 5000).catch(() => {});
+    const after = snapshot(t._handle());
+    t.rescan();
+    await waitFor('the rebuild', () => walkSettled(t));
+    return { after, rebuilt: snapshot(t._handle()) };
+  };
+  facts.renamed = await move(SLUG, NEW, () => fs.appendFileSync(abs(REL_C.replace(SLUG, NEW)), fx.appendContinuation));
+  // Only the case changes. On Windows and macOS the old path still opens then.
+  facts.recased = await move(NEW, NEW_CASE, () => fs.appendFileSync(abs(REL_S.replace(SLUG, NEW_CASE)), fx.appendSubagent));
   t.shutdown();
   t.close();
   facts.logs = logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
@@ -1094,12 +1103,14 @@ test('e2e catch-up walk across a cascade: a pass resumed from a row the cascade 
 test('e2e rename: after a transcript folder is renamed, the next walk leaves what a rebuild from nothing gives', () => {
   const f = runScenario('rename', { TU_E2E_BASE_MS: String(BASE) });
   assert.deepEqual(Array.from(new Set(f.before.rows.map((r) => r.slug))), [SLUG]);
-  assert.deepEqual(Array.from(new Set(f.after.rows.map((r) => r.slug))), ['C--e2e-moved'], 'one project, under its new name');
-  assert.equal(f.after.rows.length, f.before.rows.length + 1);
-  assert.equal(f.after.files.length, 4);
-  assert.deepEqual(f.after.files.map((x) => x.missing_since), [null, null, null, null]);
-  checkInvariants(f.after, 'after the rename');
-  assert.deepEqual(f.after, f.rebuilt);
+  const steps = [[f.renamed, 'C--e2e-moved'], [f.recased, 'C--E2E-Moved']];
+  steps.forEach(([{ after, rebuilt }, slug], i) => {
+    assert.deepEqual(Array.from(new Set(after.rows.map((r) => r.slug))), [slug], 'one project, under its new name');
+    assert.equal(after.rows.length, f.before.rows.length + 1 + i);
+    assert.deepEqual(after.files.map((x) => [x.slug, x.missing_since]), Array(4).fill([slug, null]));
+    checkInvariants(after, 'after the rename to ' + slug);
+    assert.deepEqual(after, rebuilt);
+  });
   assert.deepEqual(f.logs, []);
 });
 

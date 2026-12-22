@@ -34,6 +34,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { isGone } = require('./token-usage-gone');
 const { prepareMoved } = require('./token-usage-moved');   // SQL only: nothing is opened or loaded by it
 
 const SCHEMA_VERSION = 1;
@@ -1496,13 +1497,13 @@ function fileCount() {
 
 function onDone(msg) {
   const mode = walk ? walk.mode : (msg.mode === 'backfill' ? 'backfill' : 'catchup');
-  // "Gone" means ENOENT and nothing else: the worker's list is checked again
-  // here, so an EACCES or EBUSY can never mark a file missing.
+  // "Gone" means what isGone says and nothing else: the worker's list is checked
+  // again here, so an EACCES or EBUSY can never mark a file missing.
   const gone = [];
   if (Array.isArray(msg.missing)) {
     for (const raw of msg.missing) {
       const rel = normRel(raw);
-      if (rel && statCode(rel) === 'ENOENT') gone.push(rel);
+      if (rel && isGone(fs, ctx.projectsDir, rel)) gone.push(rel);
     }
   }
   if (gone.length > 0) S.missingTx(gone, clock.now());
@@ -1561,7 +1562,7 @@ function startMoves() {
     if (forGen !== gen || state !== 'ok' || !db || stopped) return;
     const pair = pairs[0];
     // A path that is on disk again, or is just being read, is not a path that was left.
-    const left = !passes.has(pair.oldRel) && statCode(pair.oldRel) === 'ENOENT';
+    const left = !passes.has(pair.oldRel) && isGone(fs, ctx.projectsDir, pair.oldRel);
     if (!left || S.moved.step(pair)) {
       pairs.shift();
       if (changedSessions.size < CHANGED_SESSIONS_MAX) changedSessions.add(pair.sessionId);
