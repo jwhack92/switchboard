@@ -10,7 +10,8 @@
 //   view-history.js: viewOnScreen, showStats, showGrid
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
-//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
+//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside;
+//   next-messages.js: NextMessages
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -142,6 +143,7 @@ function switcherActions(here) {
     add(isAside, 'take-back', 'Take this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'next', 'Next messages of this session', () => window.NextMessages.open(idNow()), { also: 'queue list after turn send later pause' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });

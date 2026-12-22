@@ -845,6 +845,7 @@ function openSessionMenu(session, position) {
     muted: !!(window.speech && window.speech.isMuted(id)),
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
+    nextMessages: window.NextMessages?.menuItems(session),
   };
   const items = SidebarMenu.sessionItems(session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),

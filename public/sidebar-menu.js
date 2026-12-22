@@ -41,6 +41,7 @@
 
   /**
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
+   * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, the same as on the Projects tab.
    */
@@ -60,6 +61,7 @@
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
         ...asideItems(facts, act),
+        ...(facts.nextMessages || []),
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },

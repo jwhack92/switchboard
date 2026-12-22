@@ -300,6 +300,10 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: 'View messages' })) return null;",
     "const answer = await confirmDialog(…, { title, confirm: 'View messages', other: 'Open here anyway' });",
   ],
+  'next-messages.js': [
+    "if (editing?.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",
+    "if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",
+  ],
   'settings-panel.js': [
     "if (isEdited && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",   // Escape, after something was changed
     "if (!await confirmDialog(…, { confirm: 'Hide' })) return;",
