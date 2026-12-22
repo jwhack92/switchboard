@@ -823,6 +823,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the dot at the button', 'document.querySelector("#help-btn").matches(".has-news")');
     await f1();
     if (await page.eval(isOpen)) throw new Error('F1 in a terminal opened Help');
+    await page.enter(); // the program got the key as text: a later check types into this line
     await page.click('#help-btn', 'the Help button');
     await page.waitFor('the search box to have the keyboard', 'document.activeElement.matches(".help-search")');
     if (await page.eval('document.querySelector("#help-btn").matches(".has-news")')) throw new Error('the dot stayed');
