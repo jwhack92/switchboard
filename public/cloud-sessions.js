@@ -287,9 +287,10 @@
     async function remove(one) {
       if (!await window.api.removeCloudSession(one.id).catch(() => false)) { note.textContent = 'It could not be removed.'; return; }
       const undo = button('Undo', `removing ${nameOf(one)}`, async () => {
-        const back = await window.api.putBackCloudSession(one.id).catch(() => false);
+        let problem = '';
+        try { await window.api.putBackCloudSession(one.id); } catch { problem = 'It could not be put back. Add it by its link.'; }
         if (gone) return;
-        note.textContent = back ? '' : 'It could not be put back. Add it by its link.';
+        note.textContent = problem;
         closestPanel().focus();
       });
       note.replaceChildren(`Removed from this list: ${nameOf(one)}. The session itself is still there. `, undo);

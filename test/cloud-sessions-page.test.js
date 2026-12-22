@@ -129,13 +129,14 @@ test('Cancel holds, also while the settings are read', async () => {
 });
 
 test('an Undo that did not work says so', async () => {
-  for (const putBackCloudSession of [async () => false, async () => { throw new Error('disk full'); }]) {
+  // false: another window has added it again, and it is there.
+  for (const [putBackCloudSession, says] of [[async () => false, ''], [async () => { throw new Error('disk full'); }, 'It could not be put back. Add it by its link.']]) {
     const h = page({ list: [ONE], api: { putBackCloudSession } });
     h.api.open();
     await settle();
     await h.press('Remove from this list');
     await h.press('Undo');
-    assert.equal(h.text('.cs-note'), 'It could not be put back. Add it by its link.');
+    assert.equal(h.text('.cs-note'), says);
   }
 });
 
