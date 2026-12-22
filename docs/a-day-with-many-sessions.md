@@ -30,7 +30,7 @@ Names help more than anything else here. Choose **Rename…** in the menu of a r
 
 After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
 
-Pinning and archiving the row is for the whole work. An earlier part that still runs has a row of its own, and so has a fork. To see every session, turn off **One row for work that goes on in a new session** in **View**.
+Pinning and archiving the row is for the whole work. An earlier part has a row of its own while it runs, asks, is not read or is set aside, or when it is pinned and the newest is not. Such a part is not archived with the row of the newest. A fork always has its own row. To see every session, turn off **One row for work that goes on in a new session** in **View**.
 
 ## Answer what waits
 
