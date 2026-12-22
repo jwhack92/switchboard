@@ -40,6 +40,20 @@
     };
   }
 
+  /**
+   * The paths of the folders that have a Claude worktree with a hit in `ids`.
+   * sidebar.js draws a worktree only inside its folder, by this same pattern, so
+   * such a folder has to stay in the list even when it has no hit of its own.
+   */
+  function worktreeParents(projects, ids) {
+    const parents = new Set();
+    for (const p of projects) {
+      const parent = /^(.+?)\/\.claude\/worktrees\/[^/]+\/?$/.exec(p.projectPath)?.[1];
+      if (parent && p.sessions.some(s => ids.has(s.sessionId))) parents.add(parent);
+    }
+    return parents;
+  }
+
   /** The line above the list. The id lets morphdom keep it apart from the folders. */
   function noteRow(note) {
     const row = document.createElement('div');
@@ -49,7 +63,7 @@
     return row;
   }
 
-  const api = { LIST_LIMIT, pick, noteRow };
+  const api = { LIST_LIMIT, pick, worktreeParents, noteRow };
   if (typeof window !== 'undefined') window.SearchHits = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
