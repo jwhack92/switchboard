@@ -11,30 +11,32 @@
 // items come from that scan); the Projects view's side cards read through
 // `read-project-side-file`, by project id.
 //
-// Pure: no Electron, no other module of the app, no side effect on load. The
-// guard is handed in, so main passes memoryPaths.allows and tests a stub.
+// Pure: no Electron, no side effect on load. The guard is handed in, so main
+// passes memoryPaths.allows and tests a stub.
 
-const fs = require('fs');
 const path = require('path');
+const { readTextFile } = require('./text-file');
 
 /**
- * readMemoryFile(filePath, { allows, readFile, log }) -> string
- *   The file's text, or '' when it is not a .md the guard allows, or cannot
- *   be read. A refusal writes one warn naming the resolved path. Never throws.
+ * readMemoryFile(filePath, { allows, readFile, log }) -> { content, notUtf8 }
+ *   What readTextFile answers, or an empty text when it is not a .md the guard
+ *   allows, or cannot be read. A refusal writes one warn naming the resolved
+ *   path. Never throws.
  */
-function readMemoryFile(filePath, { allows, readFile = (p) => fs.readFileSync(p, 'utf8'), log } = {}) {
-  if (typeof filePath !== 'string' || !filePath) return '';
+function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {}) {
+  const nothing = { content: '' };
+  if (typeof filePath !== 'string' || !filePath) return nothing;
   let resolved;
-  try { resolved = path.resolve(filePath); } catch { return ''; }
-  if (!resolved.endsWith('.md')) return '';
+  try { resolved = path.resolve(filePath); } catch { return nothing; }
+  if (!resolved.endsWith('.md')) return nothing;
   if (!allows(resolved)) {
     try { log.warn(`[memory] refused a read of a file the memory list does not hold: ${resolved}`); } catch { /* a log that fails must not fail the read */ }
-    return '';
+    return nothing;
   }
   try {
     return readFile(resolved);
   } catch {
-    return '';
+    return nothing;
   }
 }
 

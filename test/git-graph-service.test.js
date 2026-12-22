@@ -15,11 +15,25 @@ const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, p
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+// For the commands that build a repository, not for those of the service.
+// After a commit git starts two more programs to see whether the repository
+// needs tidying up, and it never does here. Whoever signs their own commits
+// would have a signing program started for each of these as well.
+const BUILD_CONFIG = { 'maintenance.auto': 'false', 'commit.gpgSign': 'false', 'tag.gpgSign': 'false' };
+const BUILD_ENV = { ...process.env, GIT_CONFIG_COUNT: String(Object.keys(BUILD_CONFIG).length) };
+Object.entries(BUILD_CONFIG).forEach(([key, value], i) => {
+  BUILD_ENV[`GIT_CONFIG_KEY_${i}`] = key;
+  BUILD_ENV[`GIT_CONFIG_VALUE_${i}`] = value;
+});
+
+/** Runs git on a repository of the test. `input` goes to its standard input. */
+function gitWith(input, repo, ...args) {
+  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: BUILD_ENV, input });
   if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
   return r.stdout.trim();
 }
+
+const gitIn = (repo, ...args) => gitWith(undefined, repo, ...args);
 
 function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -28,19 +42,38 @@ function tmp(prefix = 'switchboard-gg-') {
 function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 
 function initRepo(repo) {
-  gitIn(repo, 'init', '-q', '-b', 'main');
-  gitIn(repo, 'config', 'user.email', 'test@example.com');
-  gitIn(repo, 'config', 'user.name', 'Test');
-  gitIn(repo, 'config', 'core.autocrlf', 'false');
+  // No template: git would copy a dozen sample hooks into every repository.
+  gitIn(repo, 'init', '-q', '-b', 'main', '--template=');
+  fs.appendFileSync(path.join(repo, '.git', 'config'),
+    '[user]\n\temail = test@example.com\n\tname = Test\n[core]\n\tautocrlf = false\n');
   return repo;
 }
 
-/** A throwaway repository with one commit on main, removed when the test ends. */
+let shared = null;
+test.after(() => { if (shared) rm(shared); });
+
+/**
+ * The repository of the tests that change nothing in it: one commit on main.
+ * Built once for the file. A test that writes, commits or configures takes
+ * makeRepo instead.
+ */
+function sharedRepo() {
+  if (!shared) {
+    shared = initRepo(tmp());
+    write(shared, 'README.md', '# hello\n');
+    commit(shared, 'init');
+  }
+  return shared;
+}
+
+/** A copy of the shared repository for one test alone, removed when it ends. */
 function makeRepo(t) {
-  const repo = initRepo(tmp());
+  const source = sharedRepo();
+  const repo = tmp();
   t.after(() => rm(repo));
-  write(repo, 'README.md', '# hello\n');
-  commit(repo, 'init');
+  fs.cpSync(source, repo, { recursive: true });
+  // The index holds the times of the files it was made for, not of the copies.
+  gitIn(repo, 'update-index', '-q', '--refresh');
   return repo;
 }
 
@@ -52,7 +85,20 @@ function write(repo, name, text) {
 function commit(repo, message) {
   gitIn(repo, 'add', '-A');
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', message);
-  return gitIn(repo, 'rev-parse', 'HEAD');
+  return headOf(repo);
+}
+
+/** The commit HEAD is at, read from the files of .git: a commit has just written them. */
+function headOf(repo) {
+  const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8').trim();
+  let gitDir = path.join(repo, '.git');
+  let commonDir = gitDir;
+  if (fs.statSync(gitDir).isFile()) {      // a linked worktree
+    gitDir = path.resolve(repo, read(gitDir).replace(/^gitdir: /, ''));
+    commonDir = path.resolve(gitDir, read(gitDir, 'commondir'));
+  }
+  const head = read(gitDir, 'HEAD');
+  return assertHash(head.startsWith('ref: ') ? read(commonDir, head.slice('ref: '.length)) : head);
 }
 
 const same = (a, b) => path.relative(a, b) === '';
@@ -189,7 +235,7 @@ test('a partial clone: nothing is fetched, and a commit shows its files without 
 
 test('log: commits with their refs, HEAD marked, paged', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const first = gitIn(repo, 'rev-parse', 'HEAD');
+  const first = headOf(repo);
   write(repo, 'a.txt', 'a\n');
   const second = commit(repo, 'second');
   gitIn(repo, 'tag', '-a', 'v1', '-m', 'release');
@@ -243,7 +289,7 @@ test('log: a merge has both parents, and one ref shows only its own history', ne
 });
 
 test('log: a ref that is gone shows everything and says so', needsGit, async (t) => {
-  const repo = makeRepo(t);
+  const repo = sharedRepo();
   const result = await setup().service.log(repo, { ref: 'refs/heads/gone' });
   assert.equal(result.refMissing, true);
   assert.equal(result.commits.length, 1);
@@ -335,7 +381,7 @@ test('log: from a folder below the top, paths are those of the repository', need
 test('log: stashes come with the commit they were taken from, whatever log.date says', needsGit, async (t) => {
   const repo = makeRepo(t);
   gitIn(repo, 'config', 'log.date', 'iso');
-  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  const head = headOf(repo);
   for (const text of ['one', 'two']) {
     write(repo, 'README.md', text);
     gitIn(repo, 'stash', 'push', '-q', '-m', 'wip ' + text);
@@ -373,7 +419,7 @@ test('log: too much output gives the whole commits that came, and more to load',
 });
 
 test('log: a repository too large for date order is read in git\'s own order from then on', needsGit, async (t) => {
-  const repo = makeRepo(t);
+  const repo = sharedRepo();
   const orders = [];
   const { service } = setup({
     runBounded: (args, cwd, options) => {
@@ -390,7 +436,7 @@ test('log: a repository too large for date order is read in git\'s own order fro
 });
 
 test('log: a status that takes too long costs the uncommitted row, not the list', needsGit, async (t) => {
-  const repo = makeRepo(t);
+  const repo = sharedRepo();
   const { service } = setup({
     runBounded: (args, cwd, options) => (args.includes('status')
       ? Promise.reject(Object.assign(new Error('git status timed out'), { timedOut: true })) : realGit.runBounded(args, cwd, options)),
@@ -402,7 +448,7 @@ test('log: a status that takes too long costs the uncommitted row, not the list'
 });
 
 test('log: the size of a page is capped, and odd numbers do no harm', needsGit, async (t) => {
-  const repo = makeRepo(t);
+  const repo = sharedRepo();
   const { service, calls } = setup();
   await service.log(repo, { limit: 1e9, skip: -5 });
   await service.log(repo, { limit: 'x; rm', skip: 'y', more: true });
@@ -414,7 +460,7 @@ test('log: the size of a page is capped, and odd numbers do no harm', needsGit, 
 
 test('commit: message, people, and the files against the first parent', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const first = gitIn(repo, 'rev-parse', 'HEAD');
+  const first = headOf(repo);
   write(repo, 'README.md', '# changed\n');
   write(repo, 'Added file.txt', 'one\ntwo\n');
   const hash = commit(repo, 'second\n\nBody line\n\nand more');
@@ -461,7 +507,7 @@ test('compare: a file whose time alone changed is not a change, one whose mode c
 });
 
 test('commit: a bad or unknown hash is refused', needsGit, async (t) => {
-  const repo = makeRepo(t);
+  const repo = sharedRepo();
   const { service, calls } = setup();
   await assert.rejects(service.commit(repo, '--output=x'), /not a commit hash/);
   await assert.rejects(service.compare(repo, 'HEAD', null), /not a commit hash/);
@@ -473,15 +519,19 @@ test('commit: a bad or unknown hash is refused', needsGit, async (t) => {
 test('commit: a great many files are counted and the list is cut', needsGit, async (t) => {
   const repo = makeRepo(t);
   const total = LIMITS.files + 5;
-  for (let i = 0; i < total; i += 1) fs.writeFileSync(path.join(repo, `f${i}`), '');
-  const detail = await setup().service.commit(repo, commit(repo, 'many'));
+  // The commit is made in one go, by one program: only what is in it counts
+  // here, so the files are not written to the disk.
+  const files = Array.from({ length: total }, (_, i) => `M 100644 inline f${i}\ndata 0\n\n`).join('');
+  gitWith('commit refs/heads/main\ncommitter Test <test@example.com> now\ndata 4\nmany\nfrom refs/heads/main^0\n' + files,
+    repo, 'fast-import', '--quiet', '--date-format=now');
+  const detail = await setup().service.commit(repo, headOf(repo));
   assert.equal(detail.files.length, LIMITS.files);
   assert.equal(detail.fileCount, total);
 });
 
 test('fileDiff: commit to commit, against nothing, a rename, and nothing but the one path', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const first = gitIn(repo, 'rev-parse', 'HEAD');
+  const first = headOf(repo);
   write(repo, 'long.txt', 'a\nb\nc\nd\ne\nf\n');
   write(repo, '[l]ong.txt', 'star\n');
   const second = commit(repo, 'second');
@@ -503,7 +553,7 @@ test('fileDiff: commit to commit, against nothing, a rename, and nothing but the
 
 test('fileDiff: a file git does not know is read only when git lists it as untracked', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  const head = headOf(repo);
   write(repo, '.gitignore', 'secret.txt\n');
   write(repo, 'secret.txt', 'hidden\n');
   write(repo, 'deep/er/new.txt', 'shown\n');
@@ -515,7 +565,7 @@ test('fileDiff: a file git does not know is read only when git lists it as untra
 
 test('fileDiff: a repository\'s own diff program and color setting are not used', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const first = gitIn(repo, 'rev-parse', 'HEAD');
+  const first = headOf(repo);
   write(repo, '.gitattributes', '*.md diff=evil\n');
   write(repo, 'README.md', '# two\n');
   const second = commit(repo, 'second');
@@ -554,7 +604,7 @@ test('a repository\'s filters (Git LFS is one) do not run: not for the count, th
 
 test('a filter whose name cannot be switched off: the files on disk are not looked at', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  const head = headOf(repo);
   gitIn(repo, 'config', 'filter.a=b.clean', 'cat');
   write(repo, 'README.md', '# hallo\n');
   const { service, calls } = setup();
@@ -581,7 +631,7 @@ test('clipDiff: long lines and long diffs are cut and say so', () => {
 
 test('fileDiff: output over the limit is stopped, not refused', needsGit, async (t) => {
   const repo = makeRepo(t);
-  const first = gitIn(repo, 'rev-parse', 'HEAD');
+  const first = headOf(repo);
   write(repo, 'big.txt', 'line of text\n'.repeat(100_000));
   const second = commit(repo, 'big');
   const result = await setup().service.fileDiff(repo, { from: first, to: second, path: 'big.txt' });

@@ -1,0 +1,341 @@
+'use strict';
+// A window whose page crashes loads it again and attaches to the sessions it
+// showed. The pieces of main.js and public/app.js are cut out of the source
+// (test-support/source-cut.js) and run against fakes; the window registry and
+// the restore controller are the real ones.
+//
+// Not covered here: that Electron really reports a crash this way, and that a
+// page loads again in the same window. Those need the app.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { EventEmitter } = require('events');
+const { ROOT, cut, load, peek } = require('../test-support/source-cut');
+const { createRestoreController } = require('../session-restore');
+const { runRestore } = require('../public/session-restore-runner');
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const CRASH = { reason: 'crashed', exitCode: 5 };
+
+/** main.js with one or more windows; sessions are put in with h.session(). */
+function boot() {
+  const windows = [];
+  const lines = [];
+  const handlers = {};
+  const activeSessions = new Map();
+  const clock = { now: 1000000 };
+  const writes = [];
+  const log = { info() {}, warn: (...args) => lines.push(['warn', args.join(' ')]), error: (...args) => lines.push(['error', args.join(' ')]) };
+
+  const registryModule = { exports: {} };
+  load(cut('window-registry.js', "const { BrowserWindow } = require('electron');"), {
+    file: 'window-registry.js', globals: { module: registryModule },
+    modules: { electron: { BrowserWindow: {
+      getAllWindows: () => windows.filter((w) => !w.isDestroyed()),
+      fromId: (id) => windows.find((w) => w.id === id) || null,
+      fromWebContents: (contents) => windows.find((w) => w.webContents === contents) || null,
+    } } },
+  });
+  const registry = registryModule.exports;
+  registry.init({ log });
+
+  const sessionRestore = createRestoreController({
+    readSnapshot: () => null, writeSnapshot: (s) => writes.push(plain(s)), transcriptExists: () => true,
+    collect: () => ({
+      windows: registry.allWindows().map((w) => ({ id: w.id, bounds: null })),
+      sessions: [...activeSessions].map(([id, s]) => ({ id, ...s, projectFolder: 'f', ownerWindowId: registry.ownerId(id) })),
+    }),
+    setTimeout: () => 1, clearTimeout() {}, nowIso: () => 'now', onError: (err) => { throw err; },
+  });
+  sessionRestore.startup('off');
+
+  const context = load(cut('main.js', '// A window whose page crashed loads it again by itself.', '/**\n * Create an app window.\n')
+    + cut('main.js', '// What a page that replaces a crashed one attaches to', "ipcMain.on('restore-note-active'")
+    + cut('main.js', 'function scheduleHostWindow() {', 'function fireSchedules('), {
+    file: 'main.js',
+    globals: {
+      path, log, registry, activeSessions, sessionRestore, setImmediate, __dirname: ROOT,
+      Date: { now: () => clock.now },
+      ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+    },
+  });
+
+  return {
+    registry, sessionRestore, clock, lines, writes, activeSessions,
+    scheduleHost: () => context.scheduleHostWindow(),
+    window() {
+      const win = new EventEmitter();
+      let destroyed = false;
+      const id = windows.length + 1;
+      Object.defineProperty(win, 'id', { get() { if (destroyed) throw new Error('Object has been destroyed'); return id; } });
+      win.loaded = [];
+      win.isDestroyed = () => destroyed;
+      win.loadFile = async (file) => { win.loaded.push(path.basename(file)); };
+      win.webContents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), send() {}, isDestroyed: () => destroyed, isLoading: () => false });
+      win.crash = async (details = CRASH) => { win.webContents.emit('render-process-gone', {}, details); await settle(); };
+      win.destroy = () => { destroyed = true; };
+      windows.push(win);
+      registry.register(win);
+      context.recoverFromCrashes(win);
+      return win;
+    },
+    session(id, win, fields = {}) {
+      activeSessions.set(id, { projectPath: '/work/' + id, isPlainTerminal: false, exited: false, ...fields });
+      registry.setOwner(id, win.id);
+    },
+    take: (win) => plain(handlers['restore-after-crash']({ sender: win.webContents })),
+  };
+}
+
+test('createWindow watches every window for a crash', () => {
+  const block = cut('main.js', 'function createWindow(opts = {}) {', 'function buildMenu() {');
+  assert.equal(block.split('recoverFromCrashes(win);').length - 1, 1);
+});
+
+test('a crash loads the page again, once, and writes one line with the reason and the exit code', async () => {
+  const h = boot();
+  const win = h.window();
+  win.webContents.emit('render-process-gone', {}, CRASH);
+  assert.deepEqual(win.loaded, [], 'not from inside the event');
+  await settle();
+  assert.deepEqual(win.loaded, ['index.html']);
+  assert.deepEqual(h.lines, [['error', '[window] the page of window 1 crashed: reason=crashed exitCode=5, reloading']]);
+});
+
+test('the sessions keep their window, and the new page is told which it showed and which was in front', async () => {
+  const h = boot();
+  const win = h.window();
+  const other = h.window();
+  h.session('a', win);
+  h.session('b', win);
+  h.session('ended', win, { exited: true });
+  h.session('term', win, { isPlainTerminal: true });
+  h.session('elsewhere', other);
+  h.sessionRestore.noteActive(win.id, 'b');
+  assert.equal(h.take(win), null, 'an ordinary page load is not told anything');
+  await win.crash();
+  assert.deepEqual(['a', 'b', 'term'].map((id) => h.registry.ownerId(id)), [1, 1, 1]);
+  assert.equal(h.take(other), null, 'the other window did not crash');
+  assert.deepEqual(h.take(win), {
+    sessions: [
+      { sessionId: 'a', projectPath: '/work/a', running: true },
+      { sessionId: 'b', projectPath: '/work/b', running: true },
+      { sessionId: 'term', projectPath: '/work/term', type: 'terminal', running: true },
+    ],
+    activeSessionId: 'b',
+  });
+  assert.equal(h.take(win), null, 'a reload by hand later is an ordinary one');
+});
+
+test('the saved record keeps the sessions of a crashed window, also while it stays down', async () => {
+  const h = boot();
+  const win = h.window();
+  h.session('a', win);
+  h.session('b', win);
+  h.sessionRestore.noteActive(win.id, 'b');
+  for (let i = 0; i < 3; i++) await win.crash();
+  h.sessionRestore.flush();
+  const [saved] = h.writes.at(-1).windows;
+  assert.deepEqual([saved.sessions.map((s) => s.sessionId), saved.activeSessionId], [['a', 'b'], 'b']);
+});
+
+test('the third crash within 2 minutes shows the message, and a crash of the message loads nothing', async () => {
+  const h = boot();
+  const win = h.window();
+  h.session('a', win);
+  for (let i = 0; i < 3; i++) { await win.crash(); h.clock.now += 59000; }
+  assert.deepEqual(win.loaded, ['index.html', 'index.html', 'window-down.html']);
+  assert.match(h.lines[2][1], /reason=crashed exitCode=5, not reloaded, it crashes too often$/);
+  h.clock.now += 600000;
+  await win.crash();
+  assert.equal(win.loaded.length, 3);
+  assert.equal(h.lines.length, 4, 'logged all the same');
+  assert.equal(h.registry.ownerId('a'), 1);
+});
+
+test('no due schedule goes to a window that is down or has not come back yet', async () => {
+  const h = boot();
+  const first = h.window(), second = h.window();
+  assert.equal(h.scheduleHost(), first);
+  for (let i = 0; i < 3; i++) await first.crash();
+  assert.equal(h.scheduleHost(), second, 'the message page starts nothing');
+  await second.crash();
+  assert.equal(h.scheduleHost(), null, 'none is left: the run is tried again later');
+  h.take(second);
+  assert.equal(h.scheduleHost(), second, 'its new page is there');
+});
+
+test('crashes further apart, or of different windows, do not add up', async () => {
+  const h = boot();
+  const win = h.window();
+  for (let i = 0; i < 5; i++) { await win.crash(); h.clock.now += 60000; }
+  assert.deepEqual(win.loaded, Array(5).fill('index.html'), 'the third is 2 minutes after the first');
+  const [one, two] = [h.window(), h.window()];
+  for (const w of [one, two, one, two]) await w.crash();
+  assert.deepEqual([one.loaded, two.loaded], [['index.html', 'index.html'], ['index.html', 'index.html']]);
+});
+
+test('the Reload button loads the app with its sessions, and the count starts again', async () => {
+  const h = boot();
+  const win = h.window();
+  h.session('a', win);
+  win.webContents.ipc.emit('reload-after-crash', {});
+  assert.deepEqual(win.loaded, [], 'only the message can ask for it');
+  for (let i = 0; i < 3; i++) await win.crash();
+  win.webContents.ipc.emit('reload-after-crash', {});
+  assert.equal(win.loaded.at(-1), 'index.html');
+  assert.deepEqual(h.take(win).sessions.map((s) => s.sessionId), ['a']);
+  await win.crash();
+  assert.equal(win.loaded.at(-1), 'index.html');
+});
+
+test('nothing is loaded after a clean exit, during a quit, or in a window that closes', async () => {
+  const clean = boot();
+  const win = clean.window();
+  await win.crash({ reason: 'clean-exit', exitCode: 0 });
+  assert.deepEqual([win.loaded, clean.lines], [[], []]);
+
+  const quit = boot();
+  const quitting = quit.window();
+  quit.sessionRestore.freeze(); // before-quit does this first
+  await quitting.crash();
+  assert.deepEqual(quitting.loaded, []);
+  assert.deepEqual(quit.lines, [['error', '[window] the page of window 1 crashed: reason=crashed exitCode=5, left as it is']]);
+
+  const h = boot();
+  const closing = h.window();
+  closing.emit('close');
+  await closing.crash();
+  assert.deepEqual(closing.loaded, []);
+  const gone = h.window();
+  gone.webContents.emit('render-process-gone', {}, CRASH);
+  gone.destroy(); // between the crash and the reload
+  await settle();
+  assert.deepEqual(gone.loaded, []);
+});
+
+test('a window that does not respond is logged and left alone', async () => {
+  const h = boot();
+  const win = h.window();
+  win.emit('unresponsive');
+  await settle();
+  assert.deepEqual(win.loaded, []);
+  assert.deepEqual(h.lines, [['warn', '[window] window 1 does not respond']]);
+});
+
+test('activeIn: what the window shows, or showed last time while its restore is under way', () => {
+  const entry = (sessionId) => ({ sessionId, projectPath: '/p', projectFolder: 'f' });
+  const c = createRestoreController({
+    readSnapshot: () => ({ version: 1, windows: [{ bounds: null, activeSessionId: 'b', sessions: [entry('a'), entry('b')] }] }),
+    writeSnapshot() {}, transcriptExists: () => true, collect: () => ({ windows: [{ id: 7 }], sessions: [] }),
+    setTimeout() {}, clearTimeout() {}, nowIso: () => '', onError: (err) => { throw err; },
+  });
+  c.startup('auto');
+  c.accept(7);
+  assert.equal(c.activeIn(7), 'b');
+  assert.equal(c.activeIn(8), null);
+  c.noteActive(7, 'a');
+  assert.equal(c.activeIn(7), 'a');
+  c.noteActive(7, null);
+  assert.equal(c.activeIn(7), null);
+});
+
+// --- The page ---
+
+/** app.js after a load: the first view, with openSession's own main side faked. */
+async function page({ crashed, remembered = null, ended = [] }) {
+  const calls = [];
+  Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
+  const openSessions = new Map();
+  const ctx = load([
+    cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
+    cut('public/app.js', 'const crashedView = ', '// The bar, and the list of what this window reopens'),
+  ].join('\n'), {
+    file: 'public/app.js',
+    globals: {
+      console: { warn() {} }, openSessions, runRestore,
+      sessionMap: new Map(['a', 'b'].map((id) => [id, { sessionId: id, projectPath: '/work/' + id }])),
+      activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
+      gridCards: new Map(), pendingSessions: new Map(),
+      terminalArea: { style: { display: '' } }, document: { activeElement: null },
+      sessionStorage: { getItem: () => null },
+      encodeProjectPath: (p) => 'folder of ' + p,
+      loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
+      isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
+      createTerminalEntry: (session) => { const made = { session, closed: false, terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
+      showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
+      setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
+      fitUnseen() {}, pollActiveSessions() {},
+      window: { api: {
+        restoreAfterCrash: async () => crashed,
+        openTerminal: async (id, _path, _isNew, options) => {
+          calls.push(['open', id, { ...options }]);
+          return ended.includes(id) ? { ok: false, error: 'ended', exited: true } : { ok: true };
+        },
+      } },
+    },
+  });
+  await peek(ctx, 'initialViewReady');
+  return { calls, openSessions, ctx };
+}
+const running = (sessionId) => ({ sessionId, projectPath: '/work/' + sessionId, running: true });
+
+test('after a crash the page attaches to every session it showed, starts none, and shows the active one', async () => {
+  const h = await page({ crashed: { sessions: [running('a'), running('b'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' }, remembered: 'a' });
+  assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }], 'show a']);
+  assert.equal(h.openSessions.get('t').session.type, 'terminal');
+});
+
+test('a session without a transcript yet gets its row back', async () => {
+  // Started, nothing typed: only the page that crashed knew of it.
+  const h = await page({ crashed: { sessions: [running('a'), running('new'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' } });
+  const pending = [...h.ctx.pendingSessions];
+  assert.deepEqual(pending.map(([id, p]) => [id, p.session.sessionId, p.projectPath, p.folder]), [['new', 'new', '/work/new', 'folder of /work/new']]);
+  const usual = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a' } });
+  assert.equal(usual.ctx.pendingSessions.size, 0);
+  assert.equal(h.calls.loads, usual.calls.loads + 1, 'and the list is drawn with it');
+});
+
+test('a session that ended while the page was down is not started again, and is not remembered as the active one', async () => {
+  const h = await page({ crashed: { sessions: [running('b')], activeSessionId: 'a' }, remembered: 'a' });
+  assert.deepEqual(h.calls, [['open', 'b', { adopt: true }], 'active null']);
+  const late = await page({ crashed: { sessions: [running('a'), running('b')], activeSessionId: 'a' }, ended: ['a'] });
+  assert.deepEqual(late.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], 'active null'], 'one that ends just before the attach does not stop the rest');
+});
+
+test('an ordinary reload is as it was: the remembered session comes back', async () => {
+  const h = await page({ crashed: null, remembered: 'a' });
+  assert.deepEqual(h.calls, [['open', 'a', { resumes: true }], 'show a']);
+});
+
+test('the message says the sessions are running, and its button asks main for the reload', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'window-down.html'), 'utf8');
+  assert.match(html, /sessions are still running/);
+  assert.match(html, /<button type="button" id="reload">Reload<\/button>[^]*<script src="window-down\.js">/);
+  const asked = [];
+  let click = null;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public', 'window-down.js'), 'utf8'), {
+    document: { getElementById: (id) => ({ addEventListener: (type, fn) => { if (id === 'reload' && type === 'click') click = fn; } }) },
+    window: { api: { reloadAfterCrash: () => asked.push('reload') } },
+  });
+  click();
+  assert.deepEqual(asked, ['reload']);
+  // the two channels in preload.js
+  const calls = [];
+  let api = null;
+  load(cut('preload.js', 'const { contextBridge'), { file: 'preload.js', globals: {
+    process: { platform: 'win32' },
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } },
+      ipcRenderer: { invoke: (...args) => calls.push(args), send: (...args) => calls.push(args), on() {} },
+      webUtils: {}, webFrame: {},
+    }),
+  } });
+  api.restoreAfterCrash();
+  api.reloadAfterCrash();
+  assert.deepEqual(calls, [['restore-after-crash'], ['reload-after-crash']]);
+});

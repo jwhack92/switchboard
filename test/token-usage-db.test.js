@@ -2,9 +2,10 @@
 // The token store against a real database (design 7.3).
 //
 // better-sqlite3 is built for Electron's ABI, so every scenario runs in a child:
-// this same file, started with the Electron binary as Node and
-// TOKEN_USAGE_SCENARIO naming the scenario. The parent half (plain `node
-// --test`) only spawns children and reads their result.
+// this same file, in a thread of its own inside one Electron process started as
+// Node (test-support/thread-host.js), with TOKEN_USAGE_SCENARIO naming the
+// scenario. The parent half (plain `node --test`) only asks for scenarios and
+// reads their result. The zone scenarios get a process per zone.
 //
 // Contract rule 5: the real ~/.switchboard is never opened. Each child gets an
 // explicit temp dataDir AND SWITCHBOARD_DATA_DIR pointing at the same folder,
@@ -2020,7 +2021,7 @@ function childMain() {
     .then(() => fn(H))
     .then((out) => {
       const responses = invariantsAfter(H);
-      fs.writeSync(1, '\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out, responses }) + '\n');
+      process.stdout.write('\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out, responses }) + '\n');
       process.exit(0);
     })
     .catch((err) => {
@@ -2033,13 +2034,25 @@ function childMain() {
 
 function parentMain() {
   const test = require('node:test');
-  const { spawnSync } = require('child_process');
+  const { createThreadHost } = require('../test-support/thread-host');
   // Under plain node, require('electron') is the path to the binary.
   const electronBin = require('electron');
 
+  // One process for the zone the suite runs in, and one for each other zone a
+  // scenario asks for: TZ belongs to the process, not to the thread.
+  const hosts = new Map();
+  function hostFor(tz) {
+    if (!hosts.has(tz)) {
+      const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+      if (tz) env.TZ = tz;
+      hosts.set(tz, createThreadHost({ execPath: electronBin, cwd: APP_DIR, env }));
+    }
+    return hosts.get(tz);
+  }
+
   function freshRoot() { return fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-db-')); }
 
-  function run(name, opts) {
+  async function run(name, opts) {
     const o = opts || {};
     const root = o.root || freshRoot();
     const dataDir = path.join(root, 'data');
@@ -2049,7 +2062,7 @@ function parentMain() {
     if (o.tz) env.TZ = o.tz;
     if (o.arg) env.TOKEN_USAGE_ARG = o.arg;
     try {
-      const r = spawnSync(electronBin, [__filename], { cwd: APP_DIR, env, encoding: 'utf8' });
+      const r = await hostFor(o.tz).run({ file: __filename, env });
       assert.equal(r.status, 0, 'scenario ' + name + ' failed\n' + r.stderr + '\n' + r.stdout);
       const line = r.stdout.split('\n').filter((l) => l.startsWith('RESULT ')).pop();
       assert.ok(line, 'scenario ' + name + ' printed no result\n' + r.stdout + r.stderr);
@@ -2090,13 +2103,13 @@ function parentMain() {
     writeFailure: 'a write-path failure disables the store without throwing and without the kill-switch file',
   };
   for (const name of Object.keys(simple)) {
-    test(simple[name], () => { run(name); });
+    test(simple[name], async () => { await run(name); });
   }
 
-  test('zone: rows are stamped with the local day, and a changed zone recomputes every row in batches', () => {
+  test('zone: rows are stamped with the local day, and a changed zone recomputes every row in batches', async () => {
     const root = freshRoot();
     try {
-      const seeded = run('zoneSeed', { root, tz: 'Pacific/Auckland', keep: true }).out;
+      const seeded = (await run('zoneSeed', { root, tz: 'Pacific/Auckland', keep: true })).out;
       assert.equal(seeded.tz, 'Pacific/Auckland');
       assert.equal(seeded.r1, '2026-10-04');
       assert.equal(seeded.r2, '2026-10-05');
@@ -2106,7 +2119,7 @@ function parentMain() {
       const rootB = freshRoot();
       fs.cpSync(path.join(root, 'data'), path.join(rootB, 'data'), { recursive: true });
 
-      const re = run('zoneRecompute', { root, tz: 'UTC', keep: true }).out;
+      const re = (await run('zoneRecompute', { root, tz: 'UTC', keep: true })).out;
       assert.equal(re.zone, 'UTC');
       assert.deepEqual(re.steps[0], { tz: 'Pacific/Auckland', n05: 5201 }, 'init does not recompute inline');
       assert.deepEqual(re.steps[1], { tz: 'Pacific/Auckland', n05: 5201 }, 'nor before the deferred start');
@@ -2114,7 +2127,7 @@ function parentMain() {
       assert.deepEqual(re.final, { r1: '2026-10-04', r2: '2026-10-04', total: 5202, distinctDays: ['2026-10-04'] });
       assert.equal(re.late, '2026-10-04');
 
-      const steps = run('zoneBatches', { root: rootB, tz: 'UTC' }).out;
+      const steps = (await run('zoneBatches', { root: rootB, tz: 'UTC' })).out;
       assert.deepEqual(steps, [
         { tz: 'Pacific/Auckland', n05: 5201 },
         { tz: 'Pacific/Auckland', n05: 202 },     // 5,000 rows per batch; meta.tz not yet moved
@@ -2125,15 +2138,15 @@ function parentMain() {
     }
   });
 
-  test('zone: 2026-10-04T03:30Z lands on 2026-10-03 under America/Los_Angeles', () => {
-    assert.deepEqual(run('zoneLA', { tz: 'America/Los_Angeles' }).out, { zone: 'America/Los_Angeles', r1: '2026-10-03' });
+  test('zone: 2026-10-04T03:30Z lands on 2026-10-03 under America/Los_Angeles', async () => {
+    assert.deepEqual((await run('zoneLA', { tz: 'America/Los_Angeles' })).out, { zone: 'America/Los_Angeles', r1: '2026-10-03' });
   });
 
-  test('a second init on the same folder changes nothing', () => {
+  test('a second init on the same folder changes nothing', async () => {
     const root = freshRoot();
     try {
-      const first = run('snapshot', { root, keep: true });
-      const second = run('snapshot', { root, keep: true, arg: 'second' });
+      const first = await run('snapshot', { root, keep: true });
+      const second = await run('snapshot', { root, keep: true, arg: 'second' });
       assert.equal(first.out.indexes, 7);
       assert.deepEqual(second.out, first.out);
       assert.equal(second.responses, 2);

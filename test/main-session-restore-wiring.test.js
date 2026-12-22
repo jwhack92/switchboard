@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 const { SNAPSHOT_DEBOUNCE_MS } = require('../session-restore');
+const { createSessionHandover } = require('../session-handover');
 
 const BLOCKS = {
   registry: ['window-registry.js', "const { BrowserWindow } = require('electron');", null],
@@ -83,6 +84,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
+    sessionHandover: createSessionHandover(),
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');

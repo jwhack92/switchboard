@@ -309,10 +309,12 @@ const cmSaveDomHandler = ViewPlugin.fromClass(class {
   destroy() {}
 });
 
-function createPlanEditor(parent) {
+// The text is given here and not put in afterwards: an edit after this lands in
+// the undo history, and the first undo would then empty the file.
+function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
   const wrapCompartment = new Compartment();
   const state = EditorState.create({
-    doc: '',
+    doc: content,
     extensions: [
       lineNumbers(),
       highlightActiveLineGutter(),
@@ -338,6 +340,7 @@ function createPlanEditor(parent) {
       dracula,
       syntaxHighlighting(markdownExtras),
       appThemePatch,
+      EditorState.readOnly.of(readOnly),
       wrapCompartment.of(EditorView.lineWrapping),
     ],
   });
@@ -416,7 +419,7 @@ function createReadOnlyViewer(parent, content, filename) {
 
 // ── Editable File Viewer (for file panel) ───────────────────────────
 
-function createEditableViewer(parent, content, filename, { wrap = false } = {}) {
+function createEditableViewer(parent, content, filename, { wrap = false, readOnly = false } = {}) {
   const langExt = getLanguageExt(filename);
   const wrapCompartment = new Compartment();
 
@@ -447,6 +450,7 @@ function createEditableViewer(parent, content, filename, { wrap = false } = {}) 
       dracula,
       syntaxHighlighting(markdownExtras),
       appThemePatch,
+      EditorState.readOnly.of(readOnly),
       wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
     ],
   });
