@@ -310,7 +310,8 @@ function renderProjects(projects, resort) {
   const byFolder = groupBy === 'folder';
   const ordered = orderBy === 'name' ? ListViews.foldersByName(paths, byFolder ? FolderGroups.nameOf : undefined)
     : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
-  projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
+  projects = (window.SearchOrder?.isOn() ? window.SearchOrder.folders(ordered, (path) => byPath.get(path).sessions) : ProjectStars.first(ordered, (path) => path))
+    .map((path) => byPath.get(path));
 
   // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
   const anyFilterActive = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly].includes(true) || searchMatchIds !== null;

@@ -1056,11 +1056,12 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
   projects = folded.projects;
 
-  if (searchMatchIds !== null) {
+  if (searchMatchIds === null) window.SearchOrder?.set(null);
+  else {
     // A filter button narrows the list further on, so it must get every hit.
-    const { ids, shown, newestOnly } = pickSearchHits(projects, folded.hits,
-      { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
-    if (searchShown) Object.assign(searchShown, { shown, newestOnly, found: folded.hits.size });
+    window.SearchOrder?.set([...searchMatchIds], folded.rowOf);
+    const { ids, shown } = pickSearchHits(projects, folded.hits, { limit: sidebarFiltered() ? Infinity : searchLimit });
+    if (searchShown) Object.assign(searchShown, { shown, found: folded.hits.size });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -1233,16 +1234,16 @@ async function runSearch() {
   showSearchAnswer(tab, answer);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files, instead, some, lines }) {
   if (tab === 'plans') {
     const found = new Set(ids);
-    renderPlans(cachedPlans.filter(p => found.has(p.filename)));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan' }));
+    renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
     return;
   }
   if (tab === 'memory') {
-    renderMemories(new Set(ids));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file' }));
+    renderMemories(new Set(ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file', instead }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
@@ -1260,9 +1261,9 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
   }
   searchShown = tab === 'projects' ? null : {
-    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files,
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files, instead, some,
   };
-  if (!searchShown) showSearchStatus('');
+  if (!searchShown) showSearchStatus(looseText({ instead, some }));
   setSearchPassages(tab === 'sessions' ? passages : {}, words);
   refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
 }
