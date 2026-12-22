@@ -4,7 +4,7 @@
 // kept awake. Called by more.js, in its app. `session` shows an input box
 // (claude-standin.js), `other` answers line by line.
 
-const { row, shown, screenOf, says, hasKeyboard } = require('./checks');
+const { row, shown, screenOf, says, hasKeyboard, openOlder } = require('./checks');
 
 async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const mouse = (type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
@@ -44,6 +44,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   };
   const noMenu = async (why) => { await sleep(200); if (await page.eval('!!document.querySelector(".ctx-menu")')) throw new Error(`a menu ${why}`); };
 
+  await openOlder(page);
   await page.click(`${row(other)} .session-time`, 'the other session');
   await hasKeyboard(page, other.id);
   await page.typeLine('the pier at night');
@@ -138,6 +139,7 @@ async function checkKeepAwake({ page, session, waitFor, picture, last }) {
     await page.click('#sv-save-btn', 'Save');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
   };
+  await openOlder(page);
   await page.click(`${row(session)} .session-time`, 'the session');
   await hasKeyboard(page, session.id);
   await page.typeLine('work');

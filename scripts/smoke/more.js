@@ -21,6 +21,7 @@ const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
+const { checkStartBox } = require('./start-box');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -729,6 +730,10 @@ async function runChecks(run, out, results) {
     const started = await waitFor('its program', () => programs(run).find((p) => p.args.at(-1) === 'low tide'));
     await says(page, started.sessionId, 'heard: low tide');
   });
+
+  await check('a session starts from one field, behind the one on screen and on the empty page', () => checkStartBox({
+    page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
+  }));
 
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
