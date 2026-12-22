@@ -662,6 +662,7 @@ function createWindow(opts = {}) {
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
     sessionHandover.windowGone(win.id);
+    sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
