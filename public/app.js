@@ -596,7 +596,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
         // to keep readable is in it: it goes first.
         flushTerminalBuffer(sessionId);
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
-        entry.exitBanner = `\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        // First the mouse, which a program that dies does not give back: without it
+        // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
+        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }
@@ -650,7 +652,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
 // ── Session tear-off (see session-drag.js for the gesture) ──────────────
 
 /** The banner an adopt shows when the session it was carrying is already gone. */
-const ADOPT_EXIT_BANNER = '\r\n\x1b[33m── session exited during move ──\x1b[0m\r\n';
+const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited during move ──\x1b[0m\r\n';
 
 /**
  * Mount a session that died while it was being dragged between windows.
