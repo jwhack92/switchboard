@@ -1,0 +1,9 @@
+# claude/next-messages: a list of next messages for one session
+Start from origin/integ/features. "Message all sessions" (public/message-all*.js) can already send one text to many sessions, each when it can take it. What is missing is the other direction: several messages for ONE session, sent one after the other, each when the one before is done. Somebody plans five steps, goes to lunch, and the session works through them.
+- **Next messages** for the session on screen: a key-less button in the terminal header with the number that waits, an entry in the menu of the session and in the quick switcher. A small panel lists them: add, edit, move up and down, delete, **Send now**, and **Pause**. A saved prompt can be added.
+- A message goes when the turn before has ended and the prompt of the session is empty and on the screen: use the gate that is there (public/prompt-typing.js, message-all-delivery.js), do not write a second one. Never into an open question, a line half written, a session that ended, or one set aside. A turn that ended with an error, at a usage limit, or was stopped with Esc pauses the list and says why.
+- Claude Code itself queues what is typed while it works, and mixes it into the running turn. This list is for what has to come AFTER the turn. Say that in one short line of the panel.
+- The list survives a restart of the app and goes along when the session gets a new id (/clear, handoff, fork: only the row that goes on has it, a fork starts empty). It is then paused until the user goes on: nothing is ever sent by itself right after a start.
+- At most 50 messages for a session, 20,000 characters each. One window owns the sending, the others show the same list.
+- What was sent can be seen: the last three, with the time.
+Tests for each rule with the stand-in terminal, a smoke check, keyboard and screen reader names, README, Help news. New files where you can, few lines in the old ones: other branches touch them.
