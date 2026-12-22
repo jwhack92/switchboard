@@ -77,8 +77,10 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await countIs('0 of 4 staged');
     await page.click('.git-file-row[title="src/app/main/lamp.js"]', 'a changed file');
     await page.waitFor('its diff', `document.querySelector('.gd-file').getAttribute('aria-label') === 'src/app/main/lamp.js' && !!document.querySelector('.gd-row.add .gd-word')`);
+    await page.eval(`window.smokeRead = gitTabState(${id}).repositories; 1`);
     await letter('s');
     await countIs('1 of 4 staged');
+    await page.waitFor('the list to be read again', `gitTabState(${id}).repositories !== window.smokeRead`);
     if (staged() !== 'src/app/main/lamp.js') throw new Error(`staged: ${staged()}`);
     // A session writes one of the files between the look and the click.
     write('src/app/view.js', 'nobody has seen this\n');

@@ -68,8 +68,8 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     paintAll();
     let answer;
     const only = changes.filter(gitOnlyInIndex).map(change => change.path);
-    if (only.length && !await confirmDialog(`${gitNamesText(only)}\n${only.length === 1 ? 'This file is' : 'These files are'} deleted on disk. What was staged of ${only.length === 1 ? 'it' : 'them'} is the only copy, and it goes when you go on.`,
-      { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {
+    const lost = `${gitNamesText(only)}\n${only.length === 1 ? 'This file is' : 'These files are'} deleted on disk. What was staged of ${only.length === 1 ? 'it' : 'them'} is the only copy, and it goes when you go on.`;
+    if (only.length && !await confirmDialog(lost, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {
       busy = false;
       paintAll();
       return;
@@ -82,8 +82,8 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     if (answer?.changes) await done(answer.changes, count > 0 ? `${on ? 'Staged' : 'Unstaged'}: ${what}` : '');
     paintAll();
     const not = on ? 'Not staged' : 'Not unstaged';
-    if (!answer?.changes) await alertDialog(answer?.error || 'Git gave no answer.', { title: not });
-    else if (left.length) await alertDialog(gitLeftText(left), { title: left.length === 1 ? not : `${not}: ${left.length} files` });
+    const why = answer?.changes ? gitLeftText(left) : answer?.error || 'Git gave no answer.';
+    if (why) await alertDialog(why, { title: left.length > 1 ? `${not}: ${left.length} files` : not });
   }
 
   /** One file, whose diff is on screen: that is what was seen, also when the list is newer. */
