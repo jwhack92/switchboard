@@ -116,7 +116,7 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   await page.waitFor('the folder in the switcher', 'document.querySelector(".quick-switch-row.selected")?.textContent.includes("New session in")');
   await page.enter();
   await page.waitFor('the reason on screen', `activeSessionId !== ${JSON.stringify(spaced.id)} && document.getElementById('terminal-header').offsetParent
-    && Array.from({ length: 5 }, (_, i) => openSessions.get(activeSessionId)?.terminal.buffer.active.getLine(i)?.translateToString(true)).join('').includes('no longer exists')`);
+    && document.body.innerText.includes('does not exist any more')`);
 }
 
 module.exports = { checkTogether };

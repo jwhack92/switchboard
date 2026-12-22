@@ -181,10 +181,11 @@ function page(answers, found = null) {
       showJsonlViewer: async (s) => { calls.push(['messages', s.sessionId]); },
       cleanDisplayName: (n) => n, openSessions: new Map(), sessionMap: new Map(), gridCards: new Map(), pendingSessions: new Map(), gridViewActive: false,
       activeSessionId: null, activePtyIds: new Set(), setActiveSession: (id) => { ctx.activeSessionId = id; }, terminalHeader: { style: {} }, placeholder: { style: {} },
-      createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
+      createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { session: s, terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
       destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },
       sessionStartOptions: async (_id, _path, chosen) => chosen || { model: 'm' },
       showSession: (id) => { calls.push(['show', id]); ctx.activeSessionId = id; }, pollActiveSessions() {}, launchTerminalSession() {},
+      placeOpened() {}, takeViewTurn: () => () => true,
     },
   });
   return { calls, ctx, open: (...more) => ctx.openSession({ sessionId: 'S', summary: 'Pier', projectPath: '/p' }, ...more) };

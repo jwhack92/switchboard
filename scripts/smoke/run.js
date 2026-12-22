@@ -382,9 +382,8 @@ async function runChecks(run, out, results) {
     await page.key('ArrowRight', { keyCode: 39 });
     await page.waitFor('it to scroll', 'document.activeElement.scrollLeft > 0');
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
-    await page.waitFor('the list', shown('#file-panel-browser'));
-    await page.click('.fp-files-btn', 'Files, to close');
+    await page.click('.fp-files-btn', 'Files, to close the panel');
+    await page.waitFor('the panel to close', '!document.getElementById("file-panel").classList.contains("open")');
   });
 
   await check('hostile diagrams load nothing, run nothing and leave the window usable', async () => {

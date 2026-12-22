@@ -278,7 +278,7 @@ async function runChecks(run, out, results) {
     // Not over the clipboard: it is the one of whoever runs this.
     await page.eval('window.smokeCopy = copyText; copyText = async (text) => { window.smokeCopied = text; return true; }; 0');
     const copied = (what, text) => page.waitFor(`${what} to be copied`, `window.smokeCopied === ${JSON.stringify(text)}`);
-    await page.click('.jsonl-text .jsonl-code > .jsonl-copy', 'Copy code');
+    await page.click('.jsonl-text .code-block-copy', 'Copy code');
     await copied('the code without its prompt', 'mend lamp');
     await page.eval('[...document.querySelectorAll(".jsonl-mine > .jsonl-copy")].at(-1).id = "smoke-copy"');
     await page.click('#smoke-copy', 'Copy message');
@@ -799,7 +799,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('what has scrolled out of view is kept packed, and reads as before', async () => {
-    const { id } = SESSIONS.words;
+    const { id } = SESSIONS.read; // it printed in the check before
     await page.eval(`showSession(${JSON.stringify(id)})`);
     const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
     await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
