@@ -171,7 +171,7 @@ jobs:
           failed=0
           one 200 --second --out smoke-output/second > second.log 2>&1 || failed=1
           wait $first || failed=1
-          cat first.log second.log | tee smoke.log
+          cat first.log second.log
           exit $failed
 
       # One notice with all the lines, because a step may only make ten.
@@ -179,7 +179,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          c=$(grep -E '^(PASS|FAIL|NOTE) |checks passed' smoke.log | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          c=$(grep -hE '^(PASS|FAIL|NOTE) |checks passed' first.log second.log | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
           echo "::notice title=Smoke (${{ matrix.os }})::${c:-no result lines found}"
 
       - name: Keep the screenshots
