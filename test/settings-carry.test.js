@@ -12,7 +12,7 @@ const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
 const { ROOT, cut, load } = require('../test-support/source-cut');
 const { SETTINGS: FORM } = require('../public/settings-list');
-const { PARTS, SETTINGS, LOOKS, FOLDER, STAYS, whyKept, taskRisks } = require('../settings-carry-rules');
+const { PARTS, NEVER, SETTINGS, LOOKS, FOLDER, STAYS, whyKept, taskRisks } = require('../settings-carry-rules');
 const { buildFile, readFile, folderPath, Refusal, MAX_BYTES } = require('../settings-carry-file');
 const { foldersOf, compareFile, changesFor, arranged } = require('../settings-carry-compare');
 const { guessFolders } = require('../settings-carry-folders');
@@ -49,6 +49,28 @@ test('every global setting has a rule or is said to stay, its default fits, and 
     assert.ok(name in defaults, name);
     assert.ok(rule.ok(defaults[name]), `the default of ${name}`);
   }
+});
+
+test('every row of the settings that the app writes goes along or is said to stay', () => {
+  // name of the constant or the text -> what the dialog says of it; '' for what is no choice of the user
+  const ROWS = {
+    appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, global: null,
+    editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
+    sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
+  };
+  const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));
+  const found = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const [, text, constant] of source.matchAll(/\bsetSetting\((?:'([\w:]+)'|([A-Z_]+)),/g)) {
+      const name = text || new RegExp(`const ${constant} = '([^']+)'`).exec(source)?.[1];
+      assert.ok(name, `${constant} in ${path.basename(file)}`);
+      found.add(name);
+    }
+  }
+  assert.ok(found.size > 8, [...found].join());
+  assert.deepEqual([...found].filter((name) => !Object.hasOwn(ROWS, name)), []);
+  for (const [name, says] of Object.entries(ROWS)) if (says) assert.ok(NEVER.some((line) => says.test(line)), name);
 });
 
 test('a terminal theme is one that the settings offer, and is called as there', () => {

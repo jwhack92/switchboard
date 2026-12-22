@@ -26,6 +26,7 @@ const NEVER = [
   'Values of environment variables',
   'Sessions and their transcripts',
   'Places that belong to this computer: where new folders are looked for, hidden folders, windows',
+  'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];
 
