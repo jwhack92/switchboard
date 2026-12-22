@@ -60,6 +60,18 @@ test('the preview of a memory note has the links as links, also after a change o
   assert.match(panel.links.el.textContent, /1 link leads nowhere.*c/);
 });
 
+test('a very long file opens as text, however the last one was shown; the button still draws it', () => {
+  const { page, panel } = setup();
+  panel.open('a.md', A, page.disk.get(A));
+  panel._togglePreview();
+  panel.open('b.md', '/m/b.md', 'x');
+  assert.equal(panel.previewMode, true);
+  panel.open('c.md', '/m/c.md', 'x'.repeat(1024 * 1024 + 1));
+  assert.equal(panel.previewMode, false);
+  panel._togglePreview();
+  assert.equal(panel.previewMode, true);
+});
+
 test('typed text outlives a visit to a read-only note', async () => {
   const { page, panel, container, open } = setup();
   await open(memory(A));

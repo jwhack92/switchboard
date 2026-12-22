@@ -24,6 +24,9 @@
  *   codemirror-bundle.js, markdown-sanitize.js
  */
 
+/** Letters. A longer file opens as text: drawing the preview of 5 MB holds the window for four seconds. The button still draws it. */
+const MOST_PREVIEWED = 1024 * 1024;
+
 class ViewerPanel {
   /** Every panel of this window; they live as long as it does. */
   static all = new Set();
@@ -219,7 +222,7 @@ class ViewerPanel {
     this._restoreTextControls();
 
     // Save preview preference before resetting
-    const wantPreview = isMd && this.opts.storageKey && localStorage.getItem(this.opts.storageKey) === 'true';
+    const wantPreview = isMd && content.length <= MOST_PREVIEWED && this.opts.storageKey && localStorage.getItem(this.opts.storageKey) === 'true';
 
     // Reset to edit mode before updating content
     this._leavePreview();
