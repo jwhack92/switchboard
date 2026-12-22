@@ -1,0 +1,116 @@
+/* The Sessions list grouped by state or not at all (list-views.js), a session on
+   its way to another place (list-hand.js), and the strip of the closed sidebar
+   (sidebar-strip.js). Loaded after sidebar-marks.css. */
+
+/* The folder of a row, in small type. The name of the session has the first right to the room. */
+#sidebar-content .session-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 34%;
+  overflow: hidden;
+  color: var(--c-quiet-72c);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* With no room beside the name it stands under it. */
+@container sidebar (max-width: 300px) {
+  #sidebar-content .session-item.names-folder { height: calc(var(--row-h, 32px) + 12px); }
+  #sidebar-content .names-folder .session-row { padding-bottom: 13px; }
+  #sidebar-content .names-folder .session-folder {
+    position: absolute;
+    right: 6px;
+    bottom: 3px;
+    left: 30px;
+    max-width: none;
+    font-size: 11px;
+    line-height: 13px;
+  }
+  #sidebar-content .names-folder .pill-word { display: none; }
+}
+@container sidebar (max-width: 200px) {
+  #sidebar-content .names-folder .session-folder { left: 28px; }
+}
+/* A search has its own second line. */
+#sidebar-content .names-folder.has-passage { height: auto; }
+#sidebar-content .names-folder.has-passage .session-row { height: auto; min-height: var(--row-h, 32px); }
+
+/* The head and the sign of the row say it, and the room is the name's. */
+#list-calls .session-pill.attention { display: none; }
+
+.state-count { flex-shrink: 0; color: var(--c-quiet-72c); font-weight: 500; font-variant-numeric: tabular-nums; }
+#sidebar-content .state-header .project-name { flex: 0 1 auto; }
+#sidebar-content .state-header .project-rollup { margin-left: auto; }
+
+/* Where a dragged session would go. */
+#sidebar-content .session-item:is(.drop-before, .drop-after) { position: relative; }
+#sidebar-content .session-item:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  background: var(--c-accent-fill-82);
+  pointer-events: none;
+}
+#sidebar-content .session-item.drop-before::after { top: 0; }
+#sidebar-content .session-item.drop-after::after { bottom: 0; }
+
+/* ---- The strip ---- */
+#sidebar-strip { display: none; }
+#sidebar.collapsed.has-strip { width: 40px; min-width: 40px; max-width: 40px; }
+#sidebar.collapsed.has-strip > #sidebar-strip {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 4px;
+}
+.strip-sessions {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  padding: 2px 0 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.strip-new,
+.strip-session {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--c-text-80c);
+  cursor: pointer;
+}
+.strip-session { gap: 3px; }
+.strip-new:hover,
+.strip-session:hover { background: rgb(var(--c-veil) / 0.08); }
+.strip-session.active { background: rgb(var(--c-accent-tint2) / 0.2); }
+:is(.strip-new, .strip-session):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.strip-state { flex-shrink: 0; color: var(--c-quiet-53b); }
+.strip-state svg { display: block; width: 11px; height: 11px; }
+.strip-letters { min-width: 16px; font-size: 11px; font-weight: 600; text-align: left; }
+.strip-session[data-state="error"] .strip-state { color: var(--c-failed-63); }
+.strip-session:is([data-state="attention"], [data-state="long"]) .strip-state { color: var(--c-waiting-77); }
+.strip-session[data-state="running"] .strip-state { color: var(--c-busy-77); }
+.strip-session[data-state="ready"] .strip-state { color: var(--c-text-100); }
+.strip-session:is([data-state="idle"], [data-state="aside"]) .strip-letters { color: var(--c-quiet-72c); font-weight: 500; }
+
+@media (forced-colors: active) {
+  .strip-session.active { outline: 2px solid Highlight; outline-offset: -2px; }
+}

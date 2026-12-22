@@ -2264,6 +2264,7 @@ const SETTING_DEFAULTS = {
   visibleSessionCount: 10,
   sessionMaxAgeDays: 3,
   sidebarWidth: 340,
+  sidebarStrip: true,       // the closed sidebar shows a sign for each open session (sidebar-strip.js)
   look: 'dark',             // 'dark', 'light' or 'system' (app-look.js)
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js

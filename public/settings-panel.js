@@ -157,6 +157,7 @@
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
+    const sidebarStripValue = fieldValue('sidebarStrip', true);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
     const speakAlertsValue = fieldValue('speakAlerts', true);
     const speechVoiceValue = fieldValue('speechVoice', '');
@@ -454,6 +455,16 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label" id="sv-sidebar-strip-label">Open sessions in the closed sidebar</span>
+            <div class="settings-description" id="sv-sidebar-strip-text">When the sidebar is closed, a narrow strip shows a sign for each open session with its state. A click goes there.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-sidebar-strip" aria-labelledby="sv-sidebar-strip-label" aria-describedby="sv-sidebar-strip-text"${sidebarStripValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Reopen last sessions at startup</span>
             <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
           </div>
@@ -566,7 +577,7 @@
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys(notifyValues).map((key) => [key, 'sv-' + key])),
       }),
@@ -639,6 +650,7 @@
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
+      form.sidebarStrip = field('sv-sidebar-strip').checked;
       form.speakReplies = field('sv-speak-replies').value || 'off';
       form.speakAlerts = field('sv-speak-alerts').checked;
       form.speechVoice = field('sv-speech-voice').value || '';
