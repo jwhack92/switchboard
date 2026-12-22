@@ -48,12 +48,21 @@ async function readText(file, fsp = fs.promises) {
   } finally { await handle.close(); }
 }
 
+// On Windows a scanner or a sync program can hold the old file for a moment (write-whole.js).
+const RETRY_AFTER_MS = [10, 25, 60, 150];
+const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
 /** Whole or not at all: a file that was there stays until the new one is. */
 async function writeText(file, text, fsp = fs.promises) {
   const made = `${file}.${process.pid}.tmp`;
   try {
     await fsp.writeFile(made, text);
-    await fsp.rename(made, file);
+    for (let tries = 0; ; tries++) {
+      try { await fsp.rename(made, file); break; } catch (err) {
+        if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
+        await new Promise((resolve) => { setTimeout(resolve, RETRY_AFTER_MS[tries]); });
+      }
+    }
   } catch (err) {
     await fsp.unlink(made).catch(() => {});
     throw err;

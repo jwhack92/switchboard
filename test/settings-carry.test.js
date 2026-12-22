@@ -242,6 +242,13 @@ test('a file of 100 MB is refused before it is read, and a file is written whole
   const broken = { ...fs.promises, rename: async () => { throw new Error('held'); } };
   await assert.rejects(writeText(file, 'new', broken), /held/);
   assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readdirSync(dir)], ['old', ['big.json']]);
+  let tries = 0;
+  const held = { ...fs.promises, rename: async (...args) => { if (++tries < 3) throw Object.assign(new Error('in use'), { code: 'EPERM' }); return fs.promises.rename(...args); } };
+  await writeText(file, 'later', held);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), tries], ['later', 3], 'a scanner has the old file open for a moment');
+  const full = { ...fs.promises, writeFile: async (to) => { fs.writeFileSync(to, 'ha'); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); } };
+  await assert.rejects(writeText(file, 'half', full), /no space/);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readdirSync(dir)], ['later', ['big.json']], 'the disk is full');
   await writeText(file, 'new');
   assert.equal(await readText(file), 'new');
   assert.ok(MAX_BYTES < 100 * 1024 * 1024);
