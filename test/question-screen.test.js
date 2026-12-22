@@ -180,9 +180,9 @@ test('every cut of a box while it is drawn is either nothing or the whole of it'
 const REAL = require('../test-support/claude-questions-2.1.355.json');
 /** The box under some talk, on a screen as high as the terminal. */
 const real = (name, change = (rows) => rows) => {
-  const { cols, cursorY, rows } = REAL[name];
+  const { cols, cursorY, cursorX, rows } = REAL[name];
   const all = [...TALK, ...change([...rows])];
-  return { cols, cursorY: cursorY + TALK.length, rows: [...all, ...Array(8).fill('')] };
+  return { cols, cursorX, cursorY: cursorY + TALK.length, rows: [...all, ...Array(8).fill('')] };
 };
 
 test('2.1.355: permission questions are read with all of their choices', () => {
@@ -200,6 +200,24 @@ test('2.1.355: a question with choices, alone and as the first of several', () =
   assert.deepEqual(labels(real('one')), ['1 old\nOld boat', '2 new\nNew boat']);
   assert.deepEqual(labels(real('several')), ['1 red\nRed', '2 green\nGreen']);
   for (const name of ['one', 'several']) assert.equal(readQuestion(real(name)).rest, true);
+});
+
+test('2.1.355: the next one of several, and the page that sends them, while the cursor is parked at the right edge', () => {
+  assert.deepEqual(labels(real('second')), ['1 small\nSmall', '2 large\nLarge']);
+  assert.deepEqual(labels(real('submit')), ['1 Submit answers', '2 Cancel']);
+  assert.match(readQuestion(real('submit')).text, /Colour: +green\nSize: +small/);
+  const at = (cursorX) => ({ ...real('second'), cursorX });
+  for (const cursorX of [0, 12, 80, 158, null, undefined]) unsure(at(cursorX), `column ${cursorX}`);
+});
+
+test('2.1.355: somebody types into the first choice: only Open, wherever the cursor is in the text', () => {
+  for (const name of ['amend', 'amendTyped', 'amendHome', 'amendWrapped']) unsure(real(name), name);
+  // Text that reaches the right edge has the cursor there as well.
+  const full = real('amendWrapped');
+  const y = full.rows.findIndex((row) => row.includes('❯ 1. Yes, x'));
+  for (const text of ['x'.repeat(145), '海'.repeat(73)]) {
+    unsure({ ...full, cursorY: y, cursorX: 159, rows: full.rows.map((row, i) => (i === y ? ` ❯ 1. Yes, ${text}` : row)) }, text[0]);
+  }
 });
 
 test('2.1.355: boxes to tick, and whether a folder is trusted: only Open', () => {

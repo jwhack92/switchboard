@@ -18,7 +18,8 @@
    "   4. No",
    "",
    " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
-  ]
+  ],
+  "cursorX": 1
  },
  "edit": {
   "cols": 89,
@@ -34,7 +35,8 @@
    "   3. No",
    "",
    " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
-  ]
+  ],
+  "cursorX": 88
  },
  "fetch": {
   "cols": 160,
@@ -55,7 +57,8 @@
    "   3. No, and tell Claude what to do differently",
    "",
    " enter to confirm · esc to cancel"
-  ]
+  ],
+  "cursorX": 159
  },
  "one": {
   "cols": 160,
@@ -72,7 +75,8 @@
    "    3. Type something else",
    "",
    "  ↑/↓ to navigate · enter to select · esc to cancel"
-  ]
+  ],
+  "cursorX": 159
  },
  "ticks": {
   "cols": 160,
@@ -92,7 +96,8 @@
    "       Submit",
    "",
    "  ↑/↓ to navigate · space to toggle · esc to cancel"
-  ]
+  ],
+  "cursorX": 159
  },
  "several": {
   "cols": 160,
@@ -109,7 +114,8 @@
    "    3. Type something else",
    "",
    "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
-  ]
+  ],
+  "cursorX": 159
  },
  "trust": {
   "cols": 160,
@@ -126,6 +132,131 @@
    "   Yes, I trust this folder",
    "",
    " enter to confirm · esc to cancel"
+  ],
+  "cursorX": 159
+ },
+ "second": {
+  "cols": 160,
+  "cursorY": 7,
+  "cursorX": 159,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   "  Ask  Colour ✔   Size   Submit",
+   "",
+   "  Which size?",
+   "  ❯ 1. small",
+   "       Small",
+   "    2. large",
+   "       Large",
+   "    3. Type something else",
+   "",
+   "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
+  ]
+ },
+ "submit": {
+  "cols": 160,
+  "cursorY": 10,
+  "cursorX": 159,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   "  Ask  Colour ✔   Size ✔   Submit",
+   "",
+   "  Colour:  green",
+   "  Size:    small",
+   "",
+   "  ❯ 1. Submit answers",
+   "    2. Cancel",
+   "",
+   "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
+  ]
+ },
+ "amend": {
+  "cols": 160,
+  "cursorY": 9,
+  "cursorX": 11,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Run node one-liner printing 12*12",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " node -e \"console.log(12*12)\"",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to proceed?",
+   " ❯ 1. Yes, and tell Claude what to do next",
+   "   2. Yes, and don’t ask again for: node *",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   "",
+   " ctrl+x r to report unwanted prompt · esc to cancel"
+  ]
+ },
+ "amendTyped": {
+  "cols": 160,
+  "cursorY": 9,
+  "cursorX": 21,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Run node one-liner printing 12*12",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " node -e \"console.log(12*12)\"",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to proceed?",
+   " ❯ 1. Yes, and say hi",
+   "   2. Yes, and don’t ask again for: node *",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   "",
+   " ctrl+x r to report unwanted prompt · esc to cancel"
+  ]
+ },
+ "amendHome": {
+  "cols": 160,
+  "cursorY": 9,
+  "cursorX": 11,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Run node one-liner printing 12*12",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " node -e \"console.log(12*12)\"",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to proceed?",
+   " ❯ 1. Yes, and say hi",
+   "   2. Yes, and don’t ask again for: node *",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   "",
+   " ctrl+x r to report unwanted prompt · esc to cancel"
+  ]
+ },
+ "amendWrapped": {
+  "cols": 160,
+  "cursorY": 10,
+  "cursorX": 32,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Run node one-liner printing 12*12",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " node -e \"console.log(12*12)\"",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to proceed?",
+   " ❯ 1. Yes, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "           xxxxxxxxxxxxxxxxxxxxxand say hi",
+   "   2. Yes, and don’t ask again for: node *",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   "",
+   " ctrl+x r to report unwanted prompt · esc to cancel"
   ]
  }
 }

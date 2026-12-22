@@ -52,6 +52,16 @@
   // The lines around a command or a change. They go from edge to edge, and would wrap in a list.
   const DASHES = /^╌{25,}$/;
 
+  /**
+   * The cursor is at the right edge, with nothing before it: Claude Code has
+   * drawn that row again and left it there (the second of several questions).
+   * Where text is typed the cursor is in it, or right behind it.
+   */
+  function isParked(row, cursorX, cols) {
+    const cells = [...row].reduce((sum, ch) => sum + (ch.codePointAt(0) >= 0x1100 ? 2 : 1), 0); // at most
+    return Number.isInteger(cursorX) && cols >= 20 && cursorX >= cols - 1 && cells < cursorX - 2;
+  }
+
   const visible = (text) => text.replace(UNSEEN, (ch) => `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
   const indentOf = (row) => row.length - row.trimStart().length;
 
@@ -72,7 +82,7 @@
   }
 
   /**
-   * read: { rows, cursorY, cols }, the screen without its scrollback.
+   * read: { rows, cursorY, cursorX, cols }, the screen without its scrollback.
    * → { text, more, choices, rest, key }
    *   text     what is asked, or the end of the screen when no box is made out
    *   more     how many lines of it are left out
@@ -129,7 +139,7 @@
   }
 
   function readBox(read) {
-    const { cursorY } = read;
+    const { cursorY, cursorX, cols } = read;
     const { rows, end, isEdge } = partsOf(read);
 
     let first = end - 1;
@@ -162,7 +172,7 @@
     const choices = readChoices(rows.slice(first, last + 1), isEdge);
     if (!choices) return unsure();
     // Somebody types into a choice.
-    if (!Number.isInteger(cursorY) || (cursorY >= first && cursorY <= last)) return unsure();
+    if (!Number.isInteger(cursorY) || (cursorY >= first && cursorY <= last && !isParked(rows[cursorY], cursorX, cols))) return unsure();
 
     const box = rows.slice(top + 1, end).join('\n');
     if (visible(box) !== box) return unsure();
