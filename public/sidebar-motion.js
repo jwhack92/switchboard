@@ -65,7 +65,7 @@
   }
 
   // The elements whose children have places that can be held.
-  const BOXES = '.project-sessions, .worktree-sessions, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
+  const BOXES = '.folder-group-folders, .project-sessions, .worktree-sessions, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
   const keyed = (el) => [...el.children].filter((child) => child.id);
 
   /**
@@ -157,7 +157,7 @@
   // --- the slide ---
 
   let still = false;
-  const BLOCKS = '.project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
+  const BLOCKS = '.folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
 
   /**
    * Every block that can be seen, and its top inside the block around it. A

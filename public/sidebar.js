@@ -13,6 +13,7 @@
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
+// FolderGroupsView: folders under the name of their group (folder-groups-view.js),
 // stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
@@ -43,7 +44,8 @@ function isListedAbove(session) {
     // One in another program runs too, and nobody may have it in view.
     alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live || runsElsewhere(id),
     // What did not open is for the user to settle, as an alarm is.
-    alarm: stateForSession(session).alarm || didNotOpen(id),
+    // With no signals there is none, and thousands have none.
+    alarm: (sessionSignals.has(id) && stateForSession(session).alarm) || didNotOpen(id),
     starred: !!session.starred,
     unread: responseReadySessions.has(id),
     aside: isSessionSetAside(id),
@@ -184,7 +186,7 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     btn.className = className;
     btn.title = title;
     btn.setAttribute('aria-label', title);
-    btn.innerHTML = html;
+    stampHtml(btn, html);
     header.appendChild(btn);
   };
   button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
@@ -307,19 +309,20 @@ function renderProjects(projects, resort) {
     }
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
-    // Sort
+    // Sort. Each date is read once and not at every comparison.
+    const usedMs = new Map(filtered.map((s) => [s, new Date(s.modified).getTime()]));
     filtered = [...filtered].sort((a, b) => {
       const aRunning = isSessionRunning(a.sessionId);
       const bRunning = isSessionRunning(b.sessionId);
       const aPri = (a.starred && aRunning ? 3 : aRunning ? 2 : a.starred ? 1 : 0);
       const bPri = (b.starred && bRunning ? 3 : bRunning ? 2 : b.starred ? 1 : 0);
       if (aPri !== bPri) return bPri - aPri;
-      return new Date(b.modified) - new Date(a.modified);
+      return usedMs.get(b) - usedMs.get(a);
     });
 
     // One item per session, in the order just made.
     const allItems = filtered.map((session) => ({
-      session, id: 'si-' + session.sessionId, sortTime: new Date(session.modified).getTime(),
+      session, id: 'si-' + session.sessionId, sortTime: usedMs.get(session),
     }));
 
     // Between two re-sorts the rows stay where they are; a new one goes on top.
@@ -465,7 +468,7 @@ function renderProjects(projects, resort) {
     group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
-  newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
+  newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
 
   const fold = buildOlderFold(olderFolders);
   if (fold) newSidebar.append(fold);
@@ -495,6 +498,7 @@ function renderProjects(projects, resort) {
 
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
+  FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
@@ -521,8 +525,8 @@ function renderProjects(projects, resort) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.session-item, .sessions-more-toggle, .project-group')) {
-        for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
+      if (fromEl.matches('.session-item, .sessions-more-toggle, .project-group, .folder-group')) {
+        for (const cls of ['dragging', 'drop-before', 'drop-after', 'drop-into', 'jumped']) {
           if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
         }
       }
@@ -878,6 +882,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
     settings: () => openSettingsViewer('project', project.projectPath),
+    group: () => FolderGroupsView.choose(project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js

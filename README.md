@@ -19,6 +19,7 @@ More to read:
 ## Sessions
 
 - **The list** — Running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list, by folder. **View** above the list filters it, **+** starts a session in the Scratch folder, which belongs to no project. A right-click on a session or a folder, or **⋯**, has everything else. With the keyboard: `Tab` into the list, then `Up` and `Down`.
+- **Groups of folders** — **Group…** in the menu of a folder puts it into a group with a name of your own, and so does dragging its header onto another folder. The header of a group says how many sessions run or need you in it; a click folds it, and its menu renames or dissolves it. Drag folders and groups into the order you want, or press `Alt+Up` and `Alt+Down`. Groups are the same in every window, show in the Projects tab too, and the quick switcher finds folders by the name of their group. A worktree goes with its repository.
 - **Names** — Names given in Claude Code are picked up. **Rename…** in the menu of a session changes its name, and so does a double-click on it, which also opens the session.
 - **Search** — The box above the list finds words anywhere in your conversations, in any order, and shows the lines. **Tt** searches titles only. The start of a session ID, or a pull request such as `#123`, finds a session too.
 - **Launch options** — **+** on a folder starts Claude, Claude with options, or a plain terminal. **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings**, and for one folder in its **Project Settings**, behind the gear on the folder.
@@ -174,6 +175,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `F5` | same | Search again | Find field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
 | `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down | Sessions list |
 | `Enter` | same | Open the session; open or close the folder | Sessions list |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
 | `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |

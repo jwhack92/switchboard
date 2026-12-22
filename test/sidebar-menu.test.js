@@ -70,12 +70,12 @@ test('the buttons under the pointer: a live row stops, a dead one dismisses, a t
   assert.deepEqual(M.rowActions({ ...row, alive: true, isTerminal: true }), ['stop', 'more']);
 });
 
-test('header menu: Tasks…, Create scheduled task…, Project settings…, Archive all sessions…, each calling its action', () => {
+test('header menu: Tasks…, Create scheduled task…, Project settings…, Group…, Archive all sessions…, each calling its action', () => {
   const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
-  const names = ['tasks', 'schedule', 'settings', 'archiveAll'];
+  const names = ['tasks', 'schedule', 'settings', 'group', 'archiveAll'];
   const did = [];
   const items = M.headerItems(project, Object.fromEntries(names.map((name) => [name, () => did.push(name)])));
-  assert.deepEqual(labels(items), ['Tasks…', 'Create scheduled task…', 'Project settings…', 'Archive all sessions…']);
+  assert.deepEqual(labels(items), ['Tasks…', 'Create scheduled task…', 'Project settings…', 'Group…', 'Archive all sessions…']);
   for (const item of items) item.onClick?.();
   assert.deepEqual(did, names);
   // Nothing there to archive.

@@ -33,7 +33,7 @@ const ListPlace = (() => {
     if (!row) return;
     // In a folder that is closed: its header is as near as it gets. The user closed it.
     const seen = row.getClientRects().length ? row
-      : [...sidebarContent.querySelectorAll('.project-header, .worktree-header')].findLast((h) => h.getClientRects().length && h.nextElementSibling?.contains(row));
+      : [...sidebarContent.querySelectorAll('.folder-group-header, .project-header, .worktree-header')].findLast((h) => h.getClientRects().length && h.nextElementSibling?.contains(row));
     if (!seen) return;
     const box = sidebarContent.getBoundingClientRect();
     const by = shift(seen.getBoundingClientRect(), { top: box.top, bottom: box.bottom - MARGIN });
