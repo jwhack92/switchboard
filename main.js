@@ -3301,8 +3301,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       scheduleRuns.started({ runId: sessionOptions.scheduleRunId, scheduleId: sessionOptions.scheduleId, sessionId, session });
     });
   }
-  // A resumed project session is a project session too, for the plan watcher.
-  if (!isPlainTerminal && !session.projectId) {
+  // A resumed project session is a project session too, for the plan watcher. So is a
+  // terminal that comes back after a restart: the lists have its project from here.
+  if (!session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);
     if (meta?.projectId) { session.projectId = meta.projectId; session.trackId = meta.trackId || null; }
   }

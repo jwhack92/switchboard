@@ -15,13 +15,26 @@
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
+const gridCardName = (session) => cleanDisplayName(session.name || session.aiTitle || session.summary) || session.sessionId;
+
+/** The list was read again: a card says the name its session has by now. One that came back after a restart had none yet. */
+function nameGridCards() {
+  for (const [sessionId, card] of gridCards) {
+    const session = sessionMap.get(sessionId);
+    const name = card.querySelector('.grid-card-name');
+    if (!session || !name || name.textContent === gridCardName(session)) continue;
+    name.textContent = gridCardName(session);
+    card.querySelector('.grid-card-menu-btn')?.setAttribute('aria-label', `Menu of ${name.textContent}`);
+  }
+}
+
 /** together: one of all the cards of a grid that opens. What each would do for all of them, showGridView() does once. */
 function wrapInGridCard(sessionId, { together = false } = {}) {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId) || (entry && entry.session);
   if (!session || !entry) return;
 
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary) || sessionId;
+  const displayName = gridCardName(session);
   const shortProject = shortProjectPath(session.projectPath);
 
   // Create card wrapper

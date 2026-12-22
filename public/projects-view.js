@@ -3763,13 +3763,18 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
   if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
   const stopping = parts.length > 0;
   const busyIds = new Set((running.busy || []).map(s => s.sessionId));
+  // One that asks is in the middle of a turn too, though it does not work right now.
+  const askingIds = new Set(running.sessions.map(s => s.sessionId).filter(id => !busyIds.has(id) && sessionSignals.get(id)?.needsYou));
   const all = [
-    ...running.sessions.map(s => busyIds.has(s.sessionId) ? `${sessionTitle(s)}  · working` : sessionTitle(s)),
+    ...running.sessions.map(s => sessionTitle(s) + (busyIds.has(s.sessionId) ? '  · working' : askingIds.has(s.sessionId) ? '  · needs you' : '')),
     ...running.tasks.map(t => t.label),
     ...schedules.map(s => `${s.name} (scheduled, will pause)`),
   ];
   const busyNote = busyIds.size
     ? ` ${busyIds.size} session${busyIds.size === 1 ? ' is' : 's are'} working right now, and what ${busyIds.size === 1 ? 'it is' : 'they are'} doing ends unfinished.`
+    : '';
+  const askingNote = askingIds.size
+    ? ` ${askingIds.size} session${askingIds.size === 1 ? ' waits' : 's wait'} for your answer, and what ${askingIds.size === 1 ? 'it was' : 'they were'} doing ends unfinished.`
     : '';
   const scheduleNote = schedules.length
     ? ` ${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
@@ -3792,7 +3797,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
     dialog.setAttribute('aria-labelledby', 'done-running-title');
     dialog.innerHTML = `
       <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${scheduleNote} ${goesOn}`.trim())}</div>
+      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${askingNote}${scheduleNote} ${goesOn}`.trim())}</div>
       <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>

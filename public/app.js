@@ -1869,12 +1869,12 @@ async function showTerminalHeader(session) {
 // The only writer of the header title after the first draw. The first draw is
 // showTerminalHeader; the task log writes its own label (public/task-runner.js
 // showTaskLog). Called at the end of loadProjects and by the sidebar's rename.
-// Does nothing in grid view and while a task log has the pane, where the
+// In grid view the cards get their names. Does nothing while a task log has the pane, where the
 // header belongs to something else.
 function syncTerminalHeaderName() {
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  if (gridViewActive) { if (typeof nameGridCards === 'function') nameGridCards(); return; }
   if (!activeSessionId) return;
-  if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one

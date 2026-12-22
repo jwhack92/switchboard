@@ -1386,6 +1386,17 @@ function rekeyByHand(h, oldId, newId) {
   return session;
 }
 
+test('main pty wiring: a terminal that comes back under its id after a restart is in its project and track again', async () => {
+  const env = spawnFakes();
+  env.globals.getMeta = (id) => (id === 'filed' ? { name: 'Logs', projectId: 'p1', trackId: 'k1' } : null);
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const win = h.window();
+  const filed = await start(h, env, win, 'filed', { isNew: false, options: { type: 'terminal' } });
+  assert.deepEqual([filed.session.projectId, filed.session.trackId], ['p1', 'k1']);
+  const other = await start(h, env, win, 'other', { isNew: false, options: { type: 'terminal' } });
+  assert.equal(other.session.projectId, undefined);
+});
+
 test('main pty wiring: a terminal that cannot be started leaves no MCP server behind', async () => {
   const env = spawnFakes();
   env.globals.pty.spawn = () => { throw new Error('no such program'); };
