@@ -88,6 +88,7 @@ test('a rewritten transcript is read again', () => {
     write('one', 'aaa');
     const all = [seen()];
     write('two', 'aaa');
+    fs.utimesSync(fileOf('f/s'), 9e8, 9e8); // the clock may stand still between two writes
     all.push(seen());
     write('two', 'bbb');
     fs.utimesSync(fileOf('f/s'), 1e9, 1e9);

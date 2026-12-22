@@ -181,7 +181,7 @@ function createQuitQuestion({
   app.on('browser-window-created', (_event, win) => {
     win.on('close', (event) => {
       // Elsewhere the last window takes the app with it (window-all-closed). With others open the sessions go on.
-      if (platform === 'darwin' || !registry.isAppWindow(win) || registry.windowCount() > 1) return;
+      if (platform === 'darwin' || !registry.isAppWindow(win) || !registry.isLastOpen(win.id)) return;
       holdEvent(event, { first: win });
     });
   });

@@ -182,11 +182,12 @@ test('main-launch-wiring: a run that did not start or did not end well is said',
     assert.equal(bootScheduler({ host }).run(), null);
   });
 
-  await t.test('a program that cannot be started is an answer, not an uncaught error', () => {
+  await t.test('a program that cannot be started is an answer with the reason, not an uncaught error', async () => {
     const child = fakeChild(undefined);
     const s = bootScheduler({ host, child });
-    assert.match(s.run(), /could not be started/);
+    const answer = s.run();
     child.emit('error', new Error('spawn EACCES'));
+    assert.match(await answer, /claude\.exe could not be started: spawn EACCES/);
     assert.ok(s.log.lines.some((line) => line.includes('spawn EACCES')));
     assert.equal(s.done(), 1);
   });

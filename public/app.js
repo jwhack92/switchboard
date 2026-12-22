@@ -851,8 +851,10 @@ window.api.onReleaseSession((sessionId) => {
 
 window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
   const wasElsewhere = isOwnedElsewhere(sessionId);
-  if (windowId == null) sessionOwners.delete(sessionId);
-  else sessionOwners.set(sessionId, windowId);
+  if (windowId == null) {
+    sessionOwners.delete(sessionId);
+    listReleasedSession(sessionId);
+  } else sessionOwners.set(sessionId, windowId);
   // Opened there, so read and answered there: nothing would take the marks away here.
   if (isOwnedElsewhere(sessionId)) clearNotifications(sessionId);
   // The row's "open in another window" mark. A window that closes changes many at once.

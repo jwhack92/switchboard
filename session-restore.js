@@ -8,6 +8,8 @@
 // kill runs no quit handler, and then the last such write is all there is.
 // When quitting starts, the caller flushes once and freezes: from then on the
 // windows and sessions go away one by one, and none of that may be recorded.
+// hold() is the same for windows that are only closing: letGo() ends it when
+// one of them stays after all, or a new one is made.
 //
 // The start of a launch, in order:
 //   startup(mode)       reads the last run's record. Nothing is written before
@@ -37,15 +39,16 @@ const SNAPSHOT_DEBOUNCE_MS = 500;
 function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, setTimeout, clearTimeout, nowIso, onError }) {
   let timer = null;
   let frozen = false;
+  let held = false;
   let phase = 'starting'; // -> 'waiting' for accept or dismiss -> 'saving'
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder }]
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
-  const starting = new Set();       // session ids whose terminal is being started right now
+  const starting = new Map();       // session id whose terminal is being started right now -> a promise of the end of that
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
 
-  const canSave = () => phase !== 'starting' && !frozen;
+  const canSave = () => phase !== 'starting' && !frozen && !held;
 
   function cancelTimer() {
     if (timer) clearTimeout(timer);
@@ -107,6 +110,17 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     frozen = true;
   }
 
+  function hold() {
+    cancelTimer();
+    held = true;
+  }
+
+  function letGo() {
+    if (!held) return;
+    held = false;
+    schedule();
+  }
+
   function startSaving() {
     phase = 'saving';
     schedule();
@@ -139,8 +153,18 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * between would start it a second time.
    */
   function noteStarting(sessionId) {
-    starting.add(sessionId);
-    return () => { starting.delete(sessionId); };
+    let tell;
+    starting.set(sessionId, new Promise((resolve) => { tell = resolve; }));
+    return () => {
+      starting.delete(sessionId);
+      // A turn later: whoever asked for this start has its answer by then.
+      setImmediate(tell);
+    };
+  }
+
+  /** null, or a promise of the moment when the start of this session that is under way is over. */
+  function whenStarted(sessionId) {
+    return starting.get(sessionId) || null;
   }
 
   /**
@@ -227,7 +251,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, isFrozen: () => frozen, noteActive, windowGone, noteRekeyed, activeIn, noteStarting, noteOpened,
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteStarting, whenStarted, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

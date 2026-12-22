@@ -26,6 +26,7 @@ function boot({ platform = 'win32', lost = true, enabled = () => true } = {}) {
   const registry = {
     allWindows: () => h.windows.filter((w) => !w.gone),
     windowCount: () => registry.allWindows().length,
+    isLastOpen: (id) => registry.allWindows().every((w) => w.id === id || w.closing),
     isAppWindow: (w) => h.windows.includes(w) && !w.gone,
     windowIdOf: (e) => h.windows.find((w) => w.webContents === e.sender)?.id ?? null,
   };
@@ -133,6 +134,20 @@ test('closing one of two windows asks nothing, the last one asks and stays until
   await first.answer('stop');
   assert.equal(h.quits, 1);
   assert.equal(first.close(), true);
+});
+
+test('two windows closed together: the first goes, the last one asks', async () => {
+  const h = boot();
+  const [first, second] = [h.window(), h.window()];
+  // A window outlives its 'close' (window-registry.js notes it), so both are there still.
+  const e = { preventDefault() { this.held = true; } };
+  first.emit('close', e);
+  first.closing = true;
+  assert.equal(e.held, undefined);
+  assert.equal(second.close(), false, 'it stays until the answer');
+  first.gone = true;
+  await settle();
+  assert.deepEqual(second.asked, ['look', 'ask']);
 });
 
 test('on a Mac the last window closes without a question: the app goes on', () => {
