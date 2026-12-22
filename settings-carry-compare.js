@@ -85,6 +85,16 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
     return { dirs: dirs.join(', '), missing };
   };
 
+  /** Why the key that works everywhere cannot be this one here, or null: the rules of its field (public/from-anywhere.js). */
+  const whyNoKey = (key) => {
+    if (!mac && /(?:^|\+)(?:Cmd|Option)\+/.test(key)) return `this computer has no ${/Cmd\+/.test(key) ? 'Cmd' : 'Option'} key`;
+    if (platform === 'win32' && /(?:^|\+)(?:Super|Cmd)\+/.test(key)) return 'Windows keeps the keys with the Windows key for itself';
+    const same = (text) => text.toLowerCase().split('+').sort().join('+');
+    const now = resolveKeys(rows.settings.appKeys, mac);
+    const has = ACTIONS.find(({ id }) => same(keyLabel(parts.keys?.[id] ?? now.get(id), mac)) === same(key));
+    return has ? `“${has.name}” of Switchboard has the key ${key}` : null;
+  };
+
   /** The settings in one row, those of the app or of a folder. */
   const compareRow = (part, rules, values, key, { of = '', idOf = (name) => name, broader }) => {
     const row = settingsRow(key);
@@ -100,6 +110,8 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
         value = dirs;
       }
       if (name === 'shellProfile' && value !== 'auto' && shells && !shells.includes(value)) { aside.push({ part, name: label, why: `the shell ${value} is not on this computer` }); continue; }
+      const noKey = name === 'everywhereKey' && value && whyNoKey(value);
+      if (noKey) { aside.push({ part, name: label, why: noKey }); continue; }
       const own = valueIn(rules, name, row);
       const usable = own !== undefined && rule.ok(own);
       const counts = usable ? own : broader(name);

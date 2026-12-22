@@ -186,6 +186,17 @@ test('a key that another action has here goes to the one of the file, and two th
   assert.deepEqual(change({ grid: 'Ctrl+Shift+KeyG' }, { grid: '', later: 'x' })[0].to.value, { later: 'x' }, 'the default is no change, and what is not known stays');
 });
 
+test('a key that works everywhere and cannot do so here leaves the one that is here', () => {
+  const rows = { settings: { global: { everywhereKey: 'Ctrl+Alt+J' } } };
+  const why = (everywhereKey, more, keys) => compare({ settings: { everywhereKey }, ...(keys ? { keys } : {}) }, rows, {}, more).aside.map((one) => one.why).join();
+  assert.match(why('Shift+Cmd+J'), /no Cmd key/);
+  assert.match(why('Ctrl+Option+J'), /no Option key/);
+  assert.match(why('Ctrl+Super+J', { platform: 'win32' }), /Windows keeps/);
+  assert.match(why('Shift+Ctrl+P'), /of Switchboard has the key/);
+  assert.match(why('Ctrl+Alt+K', {}, { grid: 'Ctrl+Alt+KeyK' }), /of Switchboard has the key/, 'one that the file brings');
+  assert.deepEqual([why('Ctrl+Alt+K'), why(''), why('Ctrl+Cmd+K', { mac: true, platform: 'darwin' })], ['', '', '']);
+});
+
 test('the order of the file goes over the folders it has, the others keep their place, and a group stays together', () => {
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a', 'n'], []), ['c', 'x', 'b', 'a', 'n']);
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a'], [{ folders: ['a', 'x'] }]), ['c', 'x', 'a', 'b']);
