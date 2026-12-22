@@ -9,6 +9,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { gitIn, commitAll, commitSame, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
 
+// The config of whoever runs this could hide what a copy lacks: with
+// core.checkStat=minimal there git would take any copy for the original.
+process.env.GIT_CONFIG_GLOBAL = process.platform === 'win32' ? 'NUL' : '/dev/null';
+
 const FILES = { 'a.txt': 'one\n', 'größe/b c.txt': 'two\n' };
 
 function folder(t) {
