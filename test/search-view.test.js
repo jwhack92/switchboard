@@ -5,7 +5,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
-const { searchStatusText } = require('../public/search-view');
+const view = require('../public/search-view');
+const { searchStatusText, searchMarks, setSearchPassages, buildSearchPassage, bindSearchPassage } = view;
 
 const nextTurn = () => new Promise(setImmediate);
 
@@ -21,6 +22,62 @@ test('searchStatusText: how many were found, and what is not shown', () => {
   assert.equal(searchStatusText({ found: 0, noun: 'plan' }), 'No plan matches.');
 });
 
+test('the line says what was not searched', () => {
+  const line = (more) => searchStatusText({ found: 12, noun: 'session', ...more });
+  assert.equal(line({ coverage: 'reading', done: 340, files: 1122 }), '12 sessions found. Still reading: 340 of 1,122 conversations, more may be found.');
+  assert.equal(line({ coverage: 'reading', done: 0, files: 0 }), '12 sessions found. Still reading the conversations, more may be found.');
+  assert.equal(line({ coverage: 'start' }), '12 sessions found. Only titles and the start of each conversation were searched.');
+  assert.equal(line({ coverage: 'whole' }), '12 sessions found.');
+  assert.equal(line({ found: 0, coverage: 'reading', files: 2, done: 1 }), 'No session matches. Still reading: 1 of 2 conversations, more may be found.');
+});
+
+test('searchMarks: the words, whatever the case, as plain text', () => {
+  const pieces = searchMarks('The Context of a+b', ['a+b', 'context']);
+  assert.equal(pieces.map((p) => p.text).join(''), 'The Context of a+b');
+  assert.deepEqual(pieces.filter((p) => p.hit).map((p) => p.text), ['Context', 'a+b']);
+  assert.equal(pieces.length, 4);
+  assert.deepEqual(searchMarks('x', []), [{ text: 'x', hit: false }]);
+});
+
+/** Runs fn with a document whose elements take text only. */
+function withDocument(fn) {
+  globalThis.document = { createElement: (tag) => ({
+    tag, children: [], textContent: '', appendChild(el) { this.children.push(el); },
+    set innerHTML(_) { throw new Error('markup'); },
+  }) };
+  try { return fn(); } finally { delete globalThis.document; setSearchPassages(); }
+}
+
+test('a passage holds text, never markup, and can be reached with the keyboard', () => withDocument(() => {
+  const snippet = '<img src=x onerror=1> needle';
+  setSearchPassages({ a: { uuid: 'u', find: 'needle', snippet } }, ['needle']);
+  const line = buildSearchPassage('a');
+  assert.equal(line.tag, 'button');
+  assert.equal(line.children.map((c) => c.textContent).join(''), snippet);
+  assert.deepEqual(line.children.filter((c) => c.tag === 'mark').map((c) => c.textContent), ['needle']);
+  for (const id of ['b', 'constructor']) assert.equal(buildSearchPassage(id), null);
+}));
+
+test('a click on it opens the history there and not the session', () => {
+  const passage = { uuid: 'u', find: 'needle', snippet: 'needle' }, session = { sessionId: 'a' }, calls = [];
+  setSearchPassages({ a: passage }, ['needle']);
+  globalThis.showJsonlViewer = (...args) => calls.push(args);
+  try {
+    const line = {};
+    bindSearchPassage({ querySelector: (s) => (s === '.session-passage' ? line : null) }, session);
+    let stopped = 0;
+    line.onclick({ stopPropagation: () => stopped++ });
+    assert.equal(stopped, 1);
+    assert.deepEqual(calls, [[session, passage]]);
+    bindSearchPassage({ querySelector: () => null }, session);
+  } finally { delete globalThis.showJsonlViewer; setSearchPassages(); }
+});
+
+test('the sidebar uses both', () => {
+  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /buildSearchPassage\(session\.sessionId\)/);
+  assert.match(cut('public/sidebar.js', 'function rebindSidebarEvents('), /bindSearchPassage\(item, session\)/);
+});
+
 function element() {
   const classes = new Set(), handlers = {};
   return {
@@ -33,7 +90,7 @@ function element() {
 
 /** The block of app.js, with the answers and the timers in the test's hands. */
 function searchPage(globals = {}) {
-  const els = {}, timers = new Map(), asked = [];
+  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [];
   let nextTimer = 1;
   const page = load(cut('public/app.js', '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---'), {
     file: 'public/app.js',
@@ -43,11 +100,12 @@ function searchPage(globals = {}) {
       setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
       clearTimeout: (id) => timers.delete(id),
       window: { api: {
+        onSearchState: (fn) => { onState.fn = fn; },
         getSetting: async () => false, setSetting: async () => {},
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
-      searchStatusText,
+      searchStatusText, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
@@ -60,7 +118,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -145,7 +203,7 @@ test('titles only: a folder is found when its name holds every word', async () =
   await els['search-titles-toggle'].handlers.click();
   const asked = search('Boat red');
   assert.equal(asked.args[2], true);
-  asked.resolve([]);
+  asked.resolve([], { words: ['boat', 'red'] });
   await nextTurn();
   assert.deepEqual([...page.searchMatchProjectPaths], ['red/boat']);
   assert.equal(line(), 'No session matches. 1 folder matches by name.');
@@ -158,4 +216,41 @@ test('page: leaving a tab empties the box, and a list that was filtered is drawn
     load(`{${block}}`, { file: 'public/app.js', globals: { searchMatchIds: ids, forgetSearch: () => calls.push('forget'), refreshSidebar: () => calls.push('draw') } });
     assert.deepEqual(calls, ids ? ['forget', 'draw'] : ['forget']);
   }
+});
+
+test('when all is read the search runs again', async () => {
+  const { page, asked, search, state, line } = searchPage();
+  search('a').resolve(['1'], { coverage: 'reading', done: 1, files: 10 });
+  await nextTurn();
+  assert.equal(line(), '1 session found. Still reading: 1 of 10 conversations, more may be found.');
+  state({ ready: false, failed: false, done: 5, files: 10 });
+  assert.equal(line(), '1 session found. Still reading: 5 of 10 conversations, more may be found.');
+  assert.equal(asked.length, 1);
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.equal(asked.length, 2);
+  asked[1].resolve(['1', '2'], { coverage: 'whole' });
+  await nextTurn();
+  assert.equal(line(), '2 sessions found.');
+  state({ ready: true, failed: false, done: 11, files: 11 });
+  assert.equal(asked.length, 2, 'nothing to wait for any more');
+  search('b').resolve(['1'], { coverage: 'reading', done: 1, files: 10 });
+  await nextTurn();
+  page.clearSearch();
+  state({ ready: false, failed: false, done: 5, files: 10 });
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.deepEqual([asked.length, line()], [3, null]);
+});
+
+test('the passages are those of the list that is shown', async () => {
+  const { page, search, passages } = searchPage();
+  const found = { 1: { uuid: 'u', find: 'a', snippet: 'a' } };
+  search('a').resolve(['1'], { passages: found, words: ['a'] });
+  await nextTurn();
+  assert.deepEqual(passages.at(-1), [found, ['a']]);
+  page.clearSearch();
+  assert.deepEqual(passages.at(-1), []);
+  const projects = searchPage({ activeTab: 'projects' });
+  projects.search('a').resolve(['1'], { passages: found, words: ['a'] });
+  await nextTurn();
+  assert.deepEqual({ ...projects.passages.at(-1)[0] }, {}, 'that tab has no rows of sessions');
 });

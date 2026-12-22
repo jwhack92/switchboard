@@ -763,6 +763,7 @@ function rebindSidebarEvents(projects) {
         showJsonlViewer(session);
       };
     }
+    if (typeof bindSearchPassage === 'function') bindSearchPassage(item, session);
 
     const archiveBtn = item.querySelector('.session-archive-btn');
     if (archiveBtn) {
@@ -920,6 +921,8 @@ function buildSessionItem(session) {
   }
   info.appendChild(summaryEl);
   info.appendChild(metaEl);
+  const passage = typeof buildSearchPassage === 'function' ? buildSearchPassage(session.sessionId) : null;
+  if (passage) info.appendChild(passage);
 
   // Action buttons container
   const actions = document.createElement('div');

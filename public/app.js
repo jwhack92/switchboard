@@ -1048,6 +1048,7 @@ function forgetSearch() {
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
+  setSearchPassages();
   showSearchStatus('');
 }
 
@@ -1098,10 +1099,10 @@ async function runSearch() {
     clearTimeout(slow);
   }
   if (mine !== searchVersion) return;
-  showSearchAnswer(tab, query, answer);
+  showSearchAnswer(tab, answer);
 }
 
-function showSearchAnswer(tab, query, { ids, shown }) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
   if (tab === 'plans') {
     const found = new Set(ids);
     renderPlans(cachedPlans.filter(p => found.has(p.filename)));
@@ -1118,8 +1119,7 @@ function showSearchAnswer(tab, query, { ids, shown }) {
   searchLimit = shown;
   // When title-only, also match project names
   searchMatchProjectPaths = null;
-  if (searchTitlesOnly) {
-    const words = query.toLowerCase().split(/\s+/);
+  if (searchTitlesOnly && words.length) {
     const named = cachedAllProjects.filter(p => {
       const name = shortProjectPath(p.projectPath).toLowerCase();
       return words.every(w => name.includes(w));
@@ -1127,11 +1127,22 @@ function showSearchAnswer(tab, query, { ids, shown }) {
     if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
   }
   searchShown = tab === 'projects' ? null : {
-    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0,
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files,
   };
   if (!searchShown) showSearchStatus('');
+  setSearchPassages(tab === 'sessions' ? passages : {}, words);
   refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
 }
+
+// While the conversations are read for the first time: count on, and search again when all are there.
+window.api.onSearchState(({ ready, failed, done, files }) => {
+  if (searchShown?.coverage !== 'reading') return;
+  if (ready || failed) runSearch();
+  else {
+    Object.assign(searchShown, { done, files });
+    showSessionsFound();
+  }
+});
 
 // --- Stop session helper ---
 /**

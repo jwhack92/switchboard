@@ -1,5 +1,5 @@
 // search-view.js: what the search box says about its result, and which of very many hits the
-// sidebar lists. app.js owns the box and the filter.
+// sidebar lists, and where each of them matches. app.js owns the box and the filter.
 
 const searchCount = (n) => n.toLocaleString('en-US');
 
@@ -31,9 +31,9 @@ function pickSearchHits(projects, matchIds, { limit, isRunning }) {
 /**
  * "829 sessions found, the 200 newest are shown." noun: 'session', 'plan' or 'file'.
  * shown, newestOnly: from pickSearchHits. filtered: Pinned, Running or Today is on. They choose out
- * of all that was found.
+ * of all that was found. coverage, done, files: from conversation-search.js, what was searched.
  */
-function searchStatusText({ found, shown = null, newestOnly = true, noun, folders = 0, filtered = false }) {
+function searchStatusText({ found, shown = null, newestOnly = true, noun, folders = 0, filtered = false, coverage, done, files }) {
   let text;
   if (!found) text = `No ${noun} matches.`;
   else {
@@ -44,9 +44,57 @@ function searchStatusText({ found, shown = null, newestOnly = true, noun, folder
     else text += `, ${searchCount(shown)} are shown: running and pinned ones, then the newest.`;
   }
   if (folders) text += ` ${folders} folder${folders === 1 ? ' matches' : 's match'} by name.`;
+  if (coverage === 'reading') {
+    text += files ? ` Still reading: ${searchCount(done)} of ${searchCount(files)} conversations, more may be found.` : ' Still reading the conversations, more may be found.';
+  } else if (coverage === 'start') {
+    text += ' Only titles and the start of each conversation were searched.';
+  }
   return text;
 }
 
+// --- Where a session matches ---
+
+let searchPassages = {};   // session id → { uuid, find, snippet }, of the search that is shown
+let searchPassageWords = [];
+
+function setSearchPassages(passages = {}, words = []) {
+  searchPassages = passages;
+  searchPassageWords = words;
+}
+
+/** A text in pieces: [{ text, hit }]. */
+function searchMarks(text, words) {
+  if (!words.length) return [{ text, hit: false }];
+  const any = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('|');
+  return text.split(new RegExp(`(${any})`, 'giu')).map((piece, i) => ({ text: piece, hit: i % 2 === 1 })).filter((p) => p.text);
+}
+
+/** The line under a session the search found, or null. */
+function buildSearchPassage(sessionId) {
+  const passage = Object.hasOwn(searchPassages, sessionId) ? searchPassages[sessionId] : null;
+  if (!passage) return null;
+  const line = document.createElement('button');   // no div: Tab and Enter reach it
+  line.type = 'button';
+  line.className = 'session-passage';
+  line.title = 'Open the message history here';
+  for (const { text, hit } of searchMarks(passage.snippet, searchPassageWords)) {
+    const piece = document.createElement(hit ? 'mark' : 'span');
+    piece.textContent = text;
+    line.appendChild(piece);
+  }
+  return line;
+}
+
+/** Set after every render: morphdom keeps the elements of the last one (rebindSidebarEvents). */
+function bindSearchPassage(item, session) {
+  const line = item.querySelector('.session-passage');
+  if (!line) return;
+  line.onclick = (e) => {
+    e.stopPropagation();   // the row's own click opens the session
+    showJsonlViewer(session, searchPassages[session.sessionId]);
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { searchStatusText, pickSearchHits };
+  module.exports = { searchStatusText, pickSearchHits, setSearchPassages, searchMarks, buildSearchPassage, bindSearchPassage };
 }
