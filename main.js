@@ -332,6 +332,7 @@ const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
   onOutsiders: () => sessionElsewhere.changed(), // made further down
+  onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -3349,7 +3350,7 @@ sessionTransitions.init({
   sendToOwner: registry.sendToOwner,
   rekeyOwner: registry.rekeyOwner,
   // ...and so must everything that names the session by id. A fork, a
-  // plan-accept or a followed /clear is the ONLY way a session's id changes
+  // plan-accept, a followed /clear or /resume is the ONLY way a session's id changes
   // in this fork, all through rekey() in session-transitions.js (Claude is
   // launched with --session-id, so there is no temp id to resolve), which
   // makes this the one place all three have to be applied:

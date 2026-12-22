@@ -520,7 +520,13 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
     if (typeof clearName !== 'string' || !clearName.trim()) clearName = null;
   }
 
-  entry.session.sessionId = newId;
+  // /resume in the terminal: another conversation, with a row, a name and files of its own.
+  // The one that was left keeps its row as it is.
+  const isOther = reason === 'resume';
+  if (isOther) {
+    if (openSessions.has(newId)) releaseSessionView(newId); // a start of it that failed: main runs no terminal for it
+    entry.session = sessionMap.get(newId) || { sessionId: newId, projectPath: entry.session.projectPath, name: null };
+  } else entry.session.sessionId = newId;
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
@@ -528,16 +534,18 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   rekeySessionMaps(oldId, newId);
 
   // Re-key file panel state for the new session ID
-  if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
+  if (isOther) {
+    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive);
+  } else if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
 
   // Re-key pending session to newId so sidebar item persists until DB has real data
   const pendingEntry = pendingSessions.get(oldId);
   pendingSessions.delete(oldId);
-  if (pendingEntry) {
+  if (pendingEntry && !isOther) {
     pendingEntry.sessionId = newId;
     pendingSessions.set(newId, pendingEntry);
   }
-  sessionMap.delete(oldId);
+  if (!isOther) sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
   // The header shows the active session's id.
@@ -556,12 +564,13 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   // A /clear starts a new conversation in the same terminal: it gets the name
   // Continue would give (handoffContinueName: the title the session was showing
   // and the next number), asked above under the OLD id, before anything moved.
-  // The cleared conversation keeps its name. Main has to know the name before
+  // The cleared conversation keeps its name. A /resume goes to a conversation
+  // that has its own. Main has to know the name before
   // the reload below, or the row comes back unnamed. Nothing here may stop the
   // re-key. The header title is not written here: syncTerminalHeaderName, at
   // the end of loadProjects, is its only writer.
   if (reason === 'clear') entry.session.name = clearName;
-  const carriedName = entry.session.name;
+  const carriedName = isOther ? null : entry.session.name;
   if (typeof carriedName === 'string' && carriedName.trim()) {
     const notSaved = (err) => console.warn('[fork] the session name was not carried to the new id', err);
     try { Promise.resolve(window.api.renameSession(newId, carriedName)).catch(notSaved); } catch (err) { notSaved(err); }

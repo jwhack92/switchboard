@@ -572,7 +572,7 @@ function bootForked({ session = {}, rename = async () => ({}), names } = {}) {
   if (names !== undefined) ctx.handoffNameStore = () => names;
   vm.createContext(ctx);
   vm.runInContext(FORKED, ctx, { filename: APP });
-  return { ctx, calls, row, fork: (oldId, newId) => forked(oldId, newId) };
+  return { ctx, calls, row, fork: (oldId, newId) => forked(oldId, newId), resume: (oldId, newId) => forked(oldId, newId, 'resume') };
 }
 
 test('session id change: the name is saved under the new id before the lists are read again', async () => {
@@ -621,6 +621,37 @@ test('session id change: a session with no name saves nothing', async () => {
   other.fork('someone-elses', 'new-id');
   await settle();
   assert.deepEqual(other.calls.order, []);
+});
+
+test('session id change: /resume of another conversation leaves both rows, names and files as they are', async () => {
+  const app = bootForked({ session: { name: 'Harbor' }, names: createStore(fakeStorage()) });
+  const other = { sessionId: 'new-id', name: 'Lighthouse' };
+  app.ctx.sessionMap.set('new-id', other);
+  app.ctx.filePanelState = new Map([['old-id', { mcpActive: true }]]);
+  const panel = [];
+  app.ctx.setSessionMcpActive = (...args) => panel.push(args);
+  app.ctx.rekeyFilePanelState = () => panel.push('moved');
+  app.resume('old-id', 'new-id');
+  await settle();
+  assert.equal(app.ctx.openSessions.get('new-id').session, other, 'the terminal is that of the other conversation');
+  assert.equal(app.ctx.openSessions.has('old-id'), false);
+  assert.equal(app.ctx.sessionMap.get('new-id'), other);
+  assert.equal(app.ctx.sessionMap.get('old-id'), app.row);
+  assert.deepEqual([app.row.sessionId, app.row.name, other.name], ['old-id', 'Harbor', 'Lighthouse']);
+  assert.deepEqual(app.calls.renames, []);
+  assert.deepEqual(panel, [['new-id', true]]);
+  assert.equal(app.ctx.activeSessionId, 'new-id');
+  assert.equal(app.ctx.terminalHeaderId.textContent, 'new-id');
+  assert.deepEqual(app.calls.order, ['load']);
+
+  // One this window has no row of, from a session that had nothing written: that one has no row to keep.
+  const fresh = bootForked({ session: { projectPath: 'C:/work/harbor' } });
+  fresh.ctx.pendingSessions.set('old-id', { session: fresh.row, sessionId: 'old-id' });
+  fresh.resume('old-id', 'new-id');
+  await settle();
+  const { sessionId, projectPath } = fresh.ctx.openSessions.get('new-id').session;
+  assert.deepEqual([sessionId, projectPath], ['new-id', 'C:/work/harbor']);
+  assert.equal(fresh.ctx.pendingSessions.size, 0);
 });
 
 test('session id change: nothing in carrying the name can stop the re-key', async () => {

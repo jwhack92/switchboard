@@ -5,8 +5,10 @@ const { headLines } = require('./session-head');
 
 /**
  * Loads after the reloader line of main.js: a change here needs an app restart.
- * Every change of a live session's id (fork, plan-accept, /clear) goes through one rekey().
+ * Every change of a live session's id (fork, plan-accept, /clear, /resume) goes through one rekey().
  * The clear pass follows a /clear only by a note that carries the terminal's own tag.
+ * followProgram follows what the program in the terminal says itself, whatever led there (cli-status.js).
+ * Whichever comes first moves the session; the others then find it under the new id.
  * resolveInputSession follows the newest earlier id for 5 s, for typed input and resize only.
  * keyOf answers the key under which the live list holds a record.
  * Call init(ctx) once with shared context.
@@ -104,6 +106,8 @@ function readNewSessionSignals(filePath) {
     let planContent = false;
     let slug = null;
     let parentSessionId = null;
+    let derivedFrom = null;
+    let firstMessageMs = null; // stays null while there is no whole message
     for (const line of headLines(filePath, () => true)) {
       const entry = JSON.parse(line); // throws while the line is still being written: no signals yet
       // Skip snapshot lines — they carry no fork/session signals
@@ -112,12 +116,13 @@ function readNewSessionSignals(filePath) {
       if (entry.planContent) planContent = true;
       if (entry.slug && !slug) slug = entry.slug;
       if (entry.sessionId && !parentSessionId) parentSessionId = entry.sessionId;
+      if (entry.type === 'derived-from' && Array.isArray(entry.sessions)) derivedFrom = entry.sessions.filter(Boolean);
       // Only up to the first user or assistant message
-      if (entry.type === 'user' || entry.type === 'assistant') break;
+      if (entry.type === 'user' || entry.type === 'assistant') { firstMessageMs = Date.parse(entry.timestamp) || 0; break; }
     }
-    return { forkedFrom, planContent, slug, parentSessionId };
+    return { forkedFrom, planContent, slug, parentSessionId, derivedFrom, firstMessageMs };
   } catch {
-    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null };
+    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null, derivedFrom: null, firstMessageMs: null };
   }
 }
 
@@ -192,13 +197,15 @@ function rekey(session, oldId, newId, kind, signals) {
   // Ownership must move with the id BEFORE the notification, or the send
   // below would look up a session id nobody owns any more.
   rekeyOwner(oldId, newId);
-  const followUps = [
+  // A conversation that was there already has all of these of its own, and the one that was left keeps them.
+  const followUps = kind === 'resume' ? [] : [
     ['copySessionAssignment', copySessionAssignment],
     ['rekeyPlanLinks', rekeyPlanLinks],
     ['rekeyScheduleSession', rekeyScheduleSession],
+    ...(kind === 'clear' ? [['copyStar', copyStar]] : []),
+    ['rekeyAside', rekeyAside],
+    ['copyHandoffOff', copyHandoffOff],
   ];
-  if (kind === 'clear') followUps.push(['copyStar', copyStar]);
-  followUps.push(['rekeyAside', rekeyAside], ['copyHandoffOff', copyHandoffOff]);
   for (const [name, followUp] of followUps) {
     try {
       followUp(oldId, newId);
@@ -208,6 +215,8 @@ function rekey(session, oldId, newId, kind, signals) {
   }
   if (kind === 'clear') {
     sendToOwner(newId, 'session-forked', oldId, newId, 'clear', { clearedAtMs: signals.clearedAtMs });
+  } else if (kind === 'resume') {
+    sendToOwner(newId, 'session-forked', oldId, newId, 'resume');
   } else {
     sendToOwner(newId, 'session-forked', oldId, newId);
   }
@@ -343,6 +352,94 @@ function clearPass(folder, currentFiles, noteOf) {
   }
 }
 
+// --- What the program says itself ---
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SINCE_SLACK_MS = 2000; // a file system may keep times to two seconds
+
+const transcriptOf = (folder, id) => path.join(PROJECTS_DIR, folder, id + '.jsonl');
+
+/**
+ * The program in this terminal is on the session `id` now, by its status file
+ * (cli-status.js onMoved). It is followed as soon as that conversation is on
+ * disk. After a /clear it is not, until something is typed: a session without a
+ * conversation has no row, cannot be resumed, and is left out when the app
+ * offers its sessions again (session-restore-plan.js). Until then the terminal
+ * stays the one of the conversation that was cleared, and a restart opens that.
+ */
+function followProgram(session, id, sinceMs) {
+  const key = keyOf(session);
+  if (key === null || session.exited || session.isPlainTerminal || !session.projectFolder) return;
+  session.movedTo = null;
+  if (typeof id !== 'string' || !ID.test(id) || id === key) return;
+  session.movedTo = {
+    id,
+    sinceMs: Number.isFinite(sinceMs) ? sinceMs : null,
+    seenAtMs: now(),
+    // Begun by this move. Where a session writes is not known yet in a new worktree.
+    isNew: !session.worktreeLaunch && !fs.existsSync(transcriptOf(session.projectFolder, id)),
+    told: false,
+  };
+  if (!followMoved(session, key)) log.info(`[follow] session=${key} its program is on ${id} now, not followed yet`);
+  else followPass(session.projectFolder, []); // one that waited for the id this one had
+}
+
+/** Whether the conversation in this file began with the move. A /resume can go to one that a /clear or a fork made long ago. */
+function beganWithMove({ isNew, sinceMs }, file) {
+  if (isNew || sinceMs === null) return isNew;
+  try { return fs.statSync(file).birthtimeMs >= sinceMs - SINCE_SLACK_MS; } catch { return false; }
+}
+
+/** What the move was, or null while the head of the new conversation is still being written. */
+function kindOfMove(moved, key, file, signals) {
+  if (!beganWithMove(moved, file)) return 'resume';
+  if (signals.firstMessageMs === null) return null;
+  if (signals.forkedFrom === key) return 'fork';
+  // A fork of something else, or older than the move: its file has only come into this folder now.
+  if (signals.forkedFrom || (moved.sinceMs !== null && signals.firstMessageMs && signals.firstMessageMs < moved.sinceMs - SINCE_SLACK_MS)) return 'resume';
+  if (signals.planContent) return 'plan-accept';
+  // Older versions do not say what a conversation was derived from.
+  if (!signals.derivedFrom || signals.derivedFrom.some((from) => from.via === 'clear')) return 'clear';
+  return signals.derivedFrom.some((from) => from.id === key) ? 'fork' : 'resume';
+}
+
+function followMoved(session, key) {
+  const moved = session.movedTo;
+  if (moved.id === key) { session.movedTo = null; return true; } // a note or the look at the files was first
+  if (session.worktreeLaunch) return false;
+  const file = transcriptOf(session.projectFolder, moved.id);
+  if (!fs.existsSync(file)) return false;
+  const refuse = (why) => {
+    if (!moved.told) log.warn(`[follow] session=${key} not followed to ${moved.id}: ${why}`);
+    moved.told = true;
+    return false;
+  };
+  if (activeSessions.has(moved.id)) return refuse('another terminal has it');
+  const signals = readNewSessionSignals(file);
+  const kind = kindOfMove(moved, key, file, signals);
+  if (kind === null) return false;
+  // Whoever had it once has left it, as when it is opened by a click.
+  forgetPriorId(moved.id);
+  let currentFiles;
+  try { currentFiles = fs.readdirSync(path.dirname(file)).filter(f => f.endsWith('.jsonl')); } catch { return false; }
+  session.movedTo = null;
+  return rekey(session, key, moved.id, kind, { ...signals, currentFiles, clearedAtMs: moved.sinceMs ?? moved.seenAtMs });
+}
+
+/** The conversations some terminals have moved to may be in this folder now. */
+function followPass(folder, currentFiles) {
+  for (const [key, session] of [...activeSessions]) {
+    const moved = session.movedTo;
+    if (!moved || session.exited) continue;
+    if (folderKey(session.projectFolder) === folderKey(folder)) followMoved(session, key);
+    else if (!moved.told && currentFiles.includes(moved.id + '.jsonl')) {
+      // Its files, its row and a restart all go by the project of the terminal.
+      moved.told = true;
+      log.warn(`[follow] session=${key} not followed to ${moved.id}: that is in ${folder}, not in ${session.projectFolder}`);
+    }
+  }
+}
+
 /** Detect fork or plan-accept transitions for active PTY sessions in a folder */
 function detectSessionTransitions(folder) {
   const folderPath = path.join(PROJECTS_DIR, folder);
@@ -357,7 +454,9 @@ function detectSessionTransitions(folder) {
     return validClearNote(noteOf(id), id) ? noteOf(id).host_token : null;
   };
   for (const [sessionId, session] of activeSessions) {
-    if (!writesHere(session, sessionId, folder, currentFiles, clearedIn)) continue;
+    const moved = session.movedTo;
+    const begun = moved && beganWithMove(moved, transcriptOf(folder, moved.id)) ? moved.id : null;
+    if (!writesHere(session, sessionId, folder, currentFiles, clearedIn, begun)) continue;
     log.info(`[worktree] session=${sessionId} writes to ${folder}, not ${session.projectFolder}`);
     session.projectFolder = folder;
     session.worktreeLaunch = false;
@@ -434,6 +533,7 @@ function detectSessionTransitions(folder) {
     for (const f of emptyFiles) updated.delete(f);
     session.knownJsonlFiles = updated;
   }
+  followPass(folder, currentFiles);
 }
 
 /** For typed input and resize only (main.js terminal-input, terminal-resize): a key pressed while a re-key lands must not be lost. Follows only the NEWEST earlier id, for 5 seconds. Everything else that must follow an old id for good uses resolveLiveSession in main.js; stop-session follows neither. */
@@ -449,4 +549,4 @@ function resolveInputSession(sessionId, nowMs) {
 }
 
 
-module.exports = { init, detectSessionTransitions, keyOf, forgetPriorId, resolveInputSession };
+module.exports = { init, detectSessionTransitions, followProgram, keyOf, forgetPriorId, resolveInputSession };

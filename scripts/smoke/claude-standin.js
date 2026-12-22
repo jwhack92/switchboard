@@ -15,6 +15,8 @@
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
+//   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
+//           status file. The new conversation is written with the next line, as by Claude Code
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
@@ -28,6 +30,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 /** An answer as Claude Code draws it: inline code in a color and without its backticks, lines broken by itself. */
@@ -59,13 +62,18 @@ if (args[0] === 'agents') {
   process.exit(0);
 }
 const isStats = args.includes('/stats');
-const sessionId = after('--resume') || after('--session-id') || after('attach');
+const startId = after('--resume') || after('--session-id') || after('attach');
+let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+let told = null;  // the id its status file named last
+let since = null; // when it went on to that one
+let head = '';    // what the next conversation begins with
 let note = () => {};
 if (process.env.SMOKE_HEARD && sessionId) {
   note = (data, more) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data, ...more }) + '\n');
@@ -104,6 +112,7 @@ if (isStats) {
       // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
+      if (typed === '/clear' || typed === '/resume') { goOn(typed === '/resume' && startId); typed = ''; continue; }
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
       remember(typed);
       // Like a program that will not go: then the app has to end it, not only close its terminal.
@@ -122,6 +131,15 @@ if (isStats) {
       typed = '';
     }
   });
+}
+
+/** On to another conversation. Without an id it is a new one. */
+function goOn(id) {
+  tellStatus('idle'); // the app knows it by the session it is on
+  const from = sessionId;
+  sessionId = id || randomUUID();
+  head = id ? '' : JSON.stringify({ type: 'derived-from', v: 1, sessionId, sessions: ['clear', 'compact'].map((via) => ({ type: 'claude_code_session', id: from, via })) }) + '\n';
+  setTimeout(() => { tellStatus('idle'); process.stdout.write(`\r\nnow on ${sessionId}\r\n> `); }, 300);
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */
@@ -219,15 +237,18 @@ function remember(text, id = sessionId) {
     type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${id}.jsonl`),
-    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+    head + line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+  head = '';
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */
 function tellStatus(status, waitingFor, id = sessionId) {
   const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
   if (!status) { fs.rmSync(file, { force: true }); return; }
+  if (told && told !== id) since = Date.now();
+  told = id;
   fs.writeFileSync(file, JSON.stringify({
-    pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
-    status, statusUpdatedAt: Date.now(), waitingFor,
+    pid: process.pid, sessionId: id, cwd: process.cwd(), kind: 'interactive', startedAt,
+    status, statusUpdatedAt: Date.now(), waitingFor, ...(since && { sessionSince: since }),
   }));
 }

@@ -264,6 +264,7 @@ test('the files of other programs are told apart, by the process and not by the 
   s.status.watch();
   const startedAt = Date.now();
   s.put(700, 'A', 'busy', { startedAt });
+  await s.says('A busy');
   await are('600 A', '601 X');
   s.put(700, 'A2', 'busy', { startedAt });           // /clear in ours
   await quiet();
