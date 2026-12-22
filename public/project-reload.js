@@ -10,6 +10,7 @@
    *               longestMs after the first change. While the lists are not on screen it is kept
    *   resume()    the lists may be on screen again: catch up
    *   pending()   a change has not been loaded yet
+   *   isOnScreen()  whether somebody can see the lists
    * reason 'sessions' says that only sessions moved; any other reason in a batch wins over it.
    */
   const STUCK_MS = 15000; // a load that got no answer for this long holds nobody up any more
@@ -85,7 +86,7 @@
       if (longest === null) longest = setTimer(fire, longestMs);
     }
 
-    return { load: request, changed, resume, pending: () => waiting !== null };
+    return { load: request, changed, resume, pending: () => waiting !== null, isOnScreen: onScreen };
   }
 
   const api = { create };

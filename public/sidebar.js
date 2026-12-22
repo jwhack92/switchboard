@@ -271,6 +271,7 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
 let shownView = null;    // the filters and the search the list on screen was drawn for
 
 function renderProjects(projects, resort) {
+  SidebarMotion.drawn();
   const newSidebar = document.createElement('div');
   const edgeChipsAt = (edge) => {
     const el = document.createElement('div');

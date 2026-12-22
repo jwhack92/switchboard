@@ -1,7 +1,10 @@
-// How the Sessions list moves. A change of place slides, so the eye can follow
-// it, and it waits while the pointer is over the sidebar: a row must not go from
-// under a click. What a row says, the count line, the chips and the roll-ups
-// never wait.
+// When the Sessions list is drawn, and how it moves.
+//
+// A change of place slides, so the eye can follow it, and it waits while the
+// pointer is over the sidebar: a row must not go from under a click. What a row
+// says, the count line, the chips and the roll-ups do not wait for the pointer.
+// But what many sessions change by themselves is drawn together, at most once a
+// second (drawSoon), and not while nobody sees the list. An alarm never waits.
 //
 // Loaded before sidebar-layout.js, whose first layout can come before the next
 // script tag: what belongs to a later file is looked up at the call.
@@ -9,6 +12,7 @@
   'use strict';
 
   const MOTION_MS = 200;
+  const DRAW_GAP_MS = 1000;
   const VISIBLE_PX = 0.5;    // at a UI scale of 135% two equal places differ by a fraction
 
   function motionMs(reducedMotion) {
@@ -47,16 +51,54 @@
   // --- the hold ---
 
   let over = false;     // the pointer is over the sidebar
-  let owed = false;     // a change waits for it to leave
+  let owed = false;     // a change of place waits for it to leave
+  let stale = false;    // a change that no draw has shown yet (drawSoon)
 
   let dragging = false;    // a project is being dragged, and the page hears nothing of the pointer
   const isHeld = () => over || dragging;
   const owe = () => { owed = true; };
 
   function release() {
-    if (!owed || isHeld()) return;
-    owed = false;
-    refreshSidebar({ reason: 'sessions' });
+    if (isHeld()) return;
+    stale ||= owed;
+    seenAgain();
+  }
+
+  // --- what is drawn together ---
+
+  let drawnAtMs = -Infinity;
+  let drawTimer = null;
+  // Like the project lists (project-reload.js): a hidden window or another tab shows no rows.
+  const isOnScreen = () => typeof projectReload === 'undefined' || projectReload.isOnScreen();
+
+  /**
+   * For what changes by itself: the first change shows at once, and those right
+   * after it together. Unseen it waits for seenAgain(). atOnce: for an alarm.
+   */
+  function drawSoon({ atOnce = false } = {}) {
+    stale = true;
+    if (!isOnScreen()) return;
+    const waitMs = drawnAtMs + DRAW_GAP_MS - performance.now();
+    if (atOnce || waitMs <= 0) catchUp();
+    else drawTimer ??= setTimeout(() => { drawTimer = null; seenAgain(); }, waitMs);
+  }
+
+  /** Every draw of the list says so as it begins: it shows all there is, whoever asked for it. */
+  function drawn() {
+    clearTimeout(drawTimer);
+    drawTimer = null;
+    drawnAtMs = performance.now();
+    owed = stale = false;
+  }
+
+  /** Shows what was not drawn yet, seen or not: the order of the rows is about to be asked. Places stay held. */
+  function catchUp() {
+    if (stale) refreshSidebar({ reason: 'sessions' });
+  }
+
+  /** The list may be on screen again. */
+  function seenAgain() {
+    if (isOnScreen()) catchUp();
   }
 
   function setDragging(on) {
@@ -67,6 +109,8 @@
   // The elements whose children have places that can be held.
   const BOXES = '.project-sessions, .worktree-sessions, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
   const keyed = (el) => [...el.children].filter((child) => child.id);
+  // A folder of the Older fold that does not show all has no rows for the rest (sidebar.js).
+  const isShort = (box) => box.dataset.unfilled === '1';
 
   /**
    * Gives `next`, the list about to be drawn, the members and the order that
@@ -91,14 +135,18 @@
     };
 
     const holdBox = (liveBox, nextBox) => {
-      const liveById = new Map(keyed(liveBox).map((el) => [el.id, el]));
+      // The rest of a folder was folded away: nobody sees it go.
+      const isGone = (el) => isShort(nextBox) && el.matches('.older-rest');
+      const liveById = new Map(keyed(liveBox).filter((el) => !isGone(el)).map((el) => [el.id, el]));
       const nextById = new Map(keyed(nextBox).map((el) => [el.id, el]));
       const displayed = [...liveById.keys()].map((id) => {
         const to = renamed.get(id);
         return to && rows.has(to) && !shown.has(to) ? to : id;
       });
       const nextIds = [...nextById.keys()];
-      const { order, keepOld } = holdOrder(displayed, nextIds);
+      const { order, keepOld, holdBack } = holdOrder(displayed, nextIds);
+      // It was just asked for, and comes below what is there.
+      if (isShort(liveBox)) order.push(...holdBack.filter((id) => nextById.get(id).matches('.older-rest')));
       if (order.join() !== nextIds.join()) owe();
       for (const id of keepOld) nextById.set(id, rows.get(id) || keepGone(liveById.get(id)));
       nextBox.replaceChildren(...[...nextBox.children].filter((el) => !el.id), ...order.map((id) => nextById.get(id)));
@@ -141,7 +189,7 @@
 
   /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
   function flush() {
-    if (!owed) return;
+    if (!owed && !stale) return;
     const was = over;
     over = false;
     owed = false;
@@ -212,7 +260,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, flush, letGo, places, slide };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
@@ -225,6 +273,7 @@
       over = false;
       release();
     });
+    document.addEventListener('visibilitychange', seenAgain);
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -2091,6 +2091,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
+      SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
       else if (listWasSearched) refreshSidebar({ resort: true });
       else showSessionsFound(); // leaving the tab emptied the line

@@ -7,6 +7,7 @@
 
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
+let alarmsDrawnKey = '';
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 
@@ -84,8 +85,11 @@ function redrawIfStateChanged() {
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
-  // 'sessions': the project page patches itself and keeps what is being typed.
-  if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
+  const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
+  const atOnce = alarms !== alarmsDrawnKey;
+  alarmsDrawnKey = alarms;
+  // Twenty sessions at work change something several times a second.
+  window.SidebarMotion?.drawSoon({ atOnce });
 }
 
 /** Every session main knows of, whatever this window's lists and filters show. */

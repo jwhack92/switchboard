@@ -209,6 +209,7 @@ function markGridCardAgain() {
 }
 
 function showGridView() {
+  window.SidebarMotion?.catchUp();    // the cards go by the order of the rows
   gridViewActive = true;
   // sessionStorage, not localStorage: localStorage is shared by every window on
   // the same origin, so with more than one window they fought over a single
@@ -362,12 +363,17 @@ function toggleGridView() {
 
 // Returns ordered list of open (non-closed) session IDs matching sidebar order.
 function getOrderedOpenSessionIds() {
+  window.SidebarMotion?.catchUp();    // the row of one that just started may wait (sidebar-motion.js)
   const items = sidebarContent.querySelectorAll('.session-item[data-session-id]');
   const ids = [];
   for (const item of items) {
     const sid = item.dataset.sessionId;
     const entry = openSessions.get(sid);
     if (entry && !entry.closed) ids.push(sid);
+  }
+  // Under the pointer the row of one that was just opened waits. Last, as its card is in the grid.
+  if (searchMatchIds === null && !sidebarFiltered()) {
+    for (const [sid, entry] of openSessions) if (!entry.closed && !ids.includes(sid)) ids.push(sid);
   }
   return ids;
 }
