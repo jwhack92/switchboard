@@ -169,6 +169,19 @@ test('a search nobody waits for ends where it is, without an answer', async () =
   assert.deepEqual(posted.filter((m) => m.type === 'answer').map((m) => m.id), [2]);
 });
 
+test('a search with the number of one that is on takes its place, and that one is left', async () => {
+  let left = 0;
+  const { worker, posted } = boot({ search: function* ({ n }) { try { yield; yield; return { places: [n], passages: [] }; } finally { left++; } } }, (n, w) => {
+    if (n === 1) w.handle({ type: 'query', id: 1, request: { n: 1 } });
+    if (n === 3) w.handle({ type: 'query', id: 1, request: { n: 2 } });
+  });
+  await worker.start();
+  await worker.handle({ type: 'check' });
+  await new Promise(setImmediate);
+  assert.equal(left, 2, 'both have let go of the file');
+  assert.deepEqual(posted.filter((m) => m.type === 'answer'), [{ type: 'answer', id: 1, places: [2], passages: [] }]);
+});
+
 test('a search that is on while the index is made anew begins again', async () => {
   let bad = 1, begun = 0, ended = 0;
   const order = [];
