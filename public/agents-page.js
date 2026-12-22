@@ -144,7 +144,7 @@
   /** now: the user asked for it. Otherwise no row moves away from under the pointer. */
   function render(now = false) {
     if (!on) return;
-    const { rows: all, counts, shown } = Model.rowsOf([...on.agents.values()], { runs: on.runs, aliveSince: on.aliveSince, now: Date.now(), filter, found });
+    const { rows: all, counts, shown, states } = Model.rowsOf([...on.agents.values()], { runs: on.runs, aliveSince: on.aliveSince, now: Date.now(), filter, found });
     for (const [id, label] of FILTERS) {
       const button = filters.get(id);
       button.textContent = `${label} ${counts[id]}`;
@@ -159,6 +159,8 @@
     waits = next !== order && pointerInside && !now && rows.size > 0;
     if (waits) {
       for (const row of seen) if (rows.has(row.id)) fillRow(rows.get(row.id), row);
+      // One that no longer belongs in the list stays for now too, but says what became of it.
+      for (const [id, one] of rows) if (one.button && states.has(id)) fillRow(one, { kind: 'agent', agent: on.agents.get(id), state: states.get(id) });
     } else {
       const kept = new Map();
       for (const row of seen) {
@@ -233,13 +235,13 @@
   });
 
   /** Main looks through the answers: the page has only their first line. */
-  async function find() {
+  async function find(now = true) {
     const mine = ++finding;
-    if (!query) { found = null; render(true); return; }
+    if (!query) { found = null; render(now); return; }
     const keys = await window.api.agentsPageFind(query).catch(() => []);
     if (mine !== finding || !on) return;
     found = new Set(Array.isArray(keys) ? keys : []);
-    render(true);
+    render(now);
   }
 
   // --- The conversation ---
@@ -384,7 +386,7 @@
     for (const key of news.gone || []) on.agents.delete(key);
     if (news.agents?.length || news.gone?.length) {
       historyAgents.setList(forHistory());
-      if (query) find();
+      if (query) find(false);
       if (news.agents?.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
     }
     render();
@@ -397,7 +399,7 @@
     if (on !== mine || document.hidden) return;
     take(got);
     render();
-    if (query) find();
+    if (query) find(false);
     if (on.key) grow();
   }
 

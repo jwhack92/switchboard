@@ -94,3 +94,30 @@ test('a page whose window is hidden while it opens is told no news', async () =>
   await opened;
   assert.deepEqual(h.told, ['hidden']);
 });
+
+test('no row moves from under the pointer because of news, but each says what is true', async () => {
+  const h = boot([agent('a'), agent('b', { startedMs: NOW - 90000 })]);
+  await h.page.open('s');
+  const [, running] = h.list.querySelectorAll('.ag-filter');
+  running.fire('click');
+  h.rowsEl.fire('pointerenter');
+  h.news({ agents: [agent('a', { end: 'answered' }), agent('c')], runs: null });
+  assert.deepEqual(h.rows(), ['a Done', 'b Running']);
+  h.rowsEl.fire('pointerleave');
+  assert.deepEqual(h.rows(), ['c Running', 'b Running']);
+
+  const search = h.list.querySelector('.ag-search');
+  search.value = 'word';
+  h.found = ['b'];
+  search.fire('input');
+  for (const { fn, ms } of h.timers.values()) if (ms < 1000) fn();
+  await h.settle();
+  assert.deepEqual(h.rows(), ['b Running'], 'what is typed counts at once');
+  h.rowsEl.fire('pointerenter');
+  h.found = ['b', 'c'];
+  h.news({ agents: [agent('c', { did: 'word' })], runs: null });
+  await h.settle();
+  assert.deepEqual(h.rows(), ['b Running']);
+  h.rowsEl.fire('pointerleave');
+  assert.deepEqual(h.rows(), ['c Running', 'b Running']);
+});

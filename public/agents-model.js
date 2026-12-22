@@ -76,6 +76,7 @@
    *   { kind: 'agent', id, depth, agent, state }
    *   { kind: 'run', id, depth: 0, name, done, count, state }   a workflow, its phases and agents follow
    *   { kind: 'phase', id, depth: 1, name, done, count }        when the workflow has any
+   * states: key -> the state of each agent, also of those left out.
    * filter: 'all', 'running' or 'failed'. found: a Set of keys, or null. Whoever started an agent that
    * is left out by them is left out too, but the headings above a row stay.
    */
@@ -143,7 +144,7 @@
       });
     }
     for (const block of inOrder(blocks)) block.put();
-    return { rows, counts, shown: shown.length };
+    return { rows, counts, shown: shown.length, states: new Map(stated.map(({ agent, state }) => [agent.key, state])) };
   }
 
   const api = { SILENT_MS, stateOf, stateText, lengthText, modelText, tokensText, nameOf, rowsOf };
