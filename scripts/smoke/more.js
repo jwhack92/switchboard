@@ -1298,6 +1298,26 @@ async function runChecks(run, out, results) {
     page, hasKeyboard, id: SESSIONS.special.id, row: row(SESSIONS.special), picture,
   }));
 
+  await check('a terminal follows its program over /clear and /resume, without a hook', async () => {
+    const { id } = SESSIONS.read;
+    const inView = (session) => `(${shown(row(session) + '.active')}) && document.getElementById('terminal-header-id').textContent === ${JSON.stringify(session.id)}`;
+    // Out of the data of the list: what does not run may be behind "show all".
+    const title = (session) => `((s) => s?.name || s?.summary)(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${JSON.stringify(session.id)}))`;
+    await open(SESSIONS.read);
+    await page.typeLine('/clear');
+    await page.waitFor('the terminal to have the new id', `activeSessionId !== ${JSON.stringify(id)} && !openSessions.has(${JSON.stringify(id)})`);
+    const next = { id: await page.eval('activeSessionId') };
+    await page.waitFor('its row', `(${inView(next)}) && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await page.waitFor('the cleared one in the list', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)}`);
+    await picture();
+    await talk(page, next.id, 'high tide');
+    await page.typeLine('/resume');
+    await page.waitFor('the first one to have the terminal', `(${inView(SESSIONS.read)}) && !openSessions.has(${JSON.stringify(next.id)})`);
+    await page.waitFor('both with their names', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)} && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await talk(page, id, 'low tide');
+    await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
+  });
+
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change

@@ -159,6 +159,7 @@ const HARMLESS = {
   'message-all.js text': 'how long the message is',
   'message-all.js screen': 'one word for what the prompt box was',
   'session-keep.js answer': 'the ID of a session, and why a file was not copied',
+  'cli-status.js data': 'the ID of the session that the status file names',
 };
 
 test('no line of the log is made of what was typed or printed', () => {

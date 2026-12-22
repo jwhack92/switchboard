@@ -340,6 +340,7 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
+  onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -3603,7 +3604,7 @@ sessionTransitions.init({
   sendToOwner: registry.sendToOwner,
   rekeyOwner: registry.rekeyOwner,
   // ...and so must everything that names the session by id. A fork, a
-  // plan-accept or a followed /clear is the ONLY way a session's id changes
+  // plan-accept, a followed /clear or /resume is the ONLY way a session's id changes
   // in this fork, all through rekey() in session-transitions.js (Claude is
   // launched with --session-id, so there is no temp id to resolve), which
   // makes this the one place all three have to be applied:
@@ -3628,6 +3629,8 @@ sessionTransitions.init({
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   copyStartOptions: dbModule.copyStartOptions,
+  // For a followed /resume: the project and track the other conversation is filed under.
+  getMeta: dbModule.getMeta,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.

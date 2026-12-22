@@ -7161,6 +7161,19 @@ test("clear re-key (T2 a): the text for a value that is not carried is the butto
   assert.equal(ULTRACODE_UNKNOWN_TITLE, "Not known yet. The hook reports it after the session's first turn.");
 });
 
+test('browser: a /resume of another conversation shows nothing of the one that was left', async () => {
+  const h = await bootUltra(true, {});
+  h.setState(writtenVmState(h, { ultracode: true }));
+  h.setHandoffFile(true);
+  await h.refresh();
+  assert.ok(String(h.header().primary).startsWith('Continue in new session'), 'before: the one that is left has a handoff');
+  h.run(`globalThis.__before = handoffRt.cache.get('${SID}')`);
+  h.listeners.fork(SID, NEW_SID, 'resume');
+  assert.equal(h.run(`handoffRt.cache.get('${NEW_SID}') === __before`), true, 'the entry stays the one of the terminal');
+  const { id, state, handoffReadable } = entryOf(h, NEW_SID);
+  assert.deepEqual([id, state, handoffReadable], [NEW_SID, null, false]);
+});
+
 test('browser: a clear re-key moves the same entry object and leaves the old conversation behind', async () => {
   const storage = new Map();
   const h = await bootUltra(true, { storage });
