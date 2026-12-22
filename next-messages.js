@@ -21,7 +21,7 @@
 const crypto = require('crypto');
 const { hideSecrets } = require('./hide-secrets');
 const { turnOf, isSetAside } = require('./public/session-state');
-const { storedPromptText } = require('./public/prompt-text');
+const { storedPromptText, bracketedPaste } = require('./public/prompt-text');
 const { ALONE } = require('./typing-turns');
 
 const MAX_ITEMS = 50;
@@ -36,7 +36,6 @@ const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000; // a list with nothing left to se
 const ME = 'next messages';   // for typing-turns.js
 const INDEX = 'nextMessages';
 const keyOf = (id) => `nextMessages:${id}`;
-const PASTE = '\x1b[200~';
 const STOP_KEYS = { '\x1b': 'Esc', '\x03': 'Ctrl+C' };
 
 /** An error whose text the user may read as it is. */
@@ -244,7 +243,7 @@ function createNextMessages({
     list.job = job;
     list.waits = '';
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
-    if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text })) {
+    if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text, untilMs: now() + JOB_MS - 5000 })) {
       done(job.no, job.owner, { outcome: 'not', why: 'No window shows the session.' });
       return;
     }
@@ -523,7 +522,7 @@ function createNextMessages({
       const job = list?.job;
       if (job && !job.entered) {
         if (job.pasted && STOP_KEYS[data]) job.held = true;
-        const isPaste = data.startsWith(PASTE);
+        const isPaste = data === bracketedPaste(job.text); // not one of the user
         const isEnter = data === '\r' && job.pasted;
         if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
         if (isPaste) job.pasted = true;
