@@ -10,6 +10,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { samePathKey } = require('../public/worktree-groups');
 const { folderKey } = require('../git-worktrees');
 const { isInside } = require('../projects');
+const { parseTerminalFileReference } = require('../terminal-file-links');
 const { createWorkFacts } = require('../work-page-facts');
 
 test('a session on Z: is seen in the worktree git names by its share', () => {
@@ -52,4 +53,13 @@ test('the work of a session names a repository once, however its files are spell
   const repos = async (platform) => (await facts(platform).work({ id: 's1', dir: session, own: null })).repos;
   assert.deepEqual(await repos('win32'), [{ root: one, files: 2 }]);
   assert.equal((await repos('linux')).length, 2);
+});
+
+test('a path as Git Bash prints it is a link on Windows, and only there', () => {
+  const at = (reference, platform) => parseTerminalFileReference(reference, { platform }).map(({ filePath, line }) => [filePath, line]);
+  assert.deepEqual(at('/c/Users/me/a.js', 'win32'), [['c:\\Users\\me\\a.js', undefined]]);
+  assert.deepEqual(at('/D/work/a.js:12', 'win32').at(-1), ['D:\\work\\a.js', 12]);
+  assert.deepEqual(at('/usr/bin/a.js', 'win32'), []);
+  assert.deepEqual(at('//c/share/a.js', 'win32'), []);
+  assert.deepEqual(at('/c/Users/me/a.js', 'linux'), [['/c/Users/me/a.js', undefined]]);
 });

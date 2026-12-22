@@ -28,6 +28,8 @@
 .gd-picked[hidden], .gd-picked [hidden] { display: none; }
 .gd-picked-count { flex: 1 1 80px; min-width: 0; overflow-wrap: anywhere; }
 .gd .git-file-list > .git-file-row.picked, .gd .git-file-line:has(.git-file-row.picked) { background: rgb(var(--c-accent-tint) / 0.2); box-shadow: inset 3px 0 0 var(--c-accent-71); }
+.git-file-row.picked .git-file-meta { color: var(--c-quiet-69); }
+.git-file-row.picked .git-file-code.modified { color: var(--c-waiting-82); }
 @media (forced-colors: active) { .gd .git-file-row.picked { outline: 2px dashed CanvasText; outline-offset: -4px; } }
 .gd-more { padding: 4px 7px; }
 

@@ -719,6 +719,8 @@ function groupState(sessions) {
   return best;
 }
 
+const callsForUser = (session) => ['error', 'attention'].includes(sessionActivity(session));
+
 /** Whether any of them is in this state, though a stronger one may head the group. */
 function groupHas(sessions, state) {
   return sessions.some((s) => sessionActivity(s) === state);
@@ -781,6 +783,11 @@ function updateProjectStatusDots() {
     const key = el.dataset.trackKey;
     const sessions = key === 'general' ? project.sessions : (project.tracks.find(t => t.id === key)?.sessions || []);
     apply(el, sessions);
+    // One behind "+ 3 more" comes out as soon as it waits for the user.
+    const isListed = (s) => el.querySelector(`.tcard-session[data-session-id="${CSS.escape(s.sessionId)}"]`);
+    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s))) {
+      el.replaceWith(buildTrackCard(project, project.tracks.find(t => t.id === key) || null));
+    }
   });
   document.querySelectorAll('.pane-session[data-session-id], .tcard-session[data-session-id]').forEach(el => {
     const session = sessionMap.get(el.dataset.sessionId);
@@ -1560,7 +1567,7 @@ function buildTrackCard(project, track) {
   if (track || project.tracks?.length) card.appendChild(head);
 
   // One that waits for the user is never behind "+ 3 more".
-  const shown = sessions.filter((s, i) => i < visibleSessionCount || ['error', 'attention'].includes(sessionActivity(s)));
+  const shown = sessions.filter((s, i) => i < visibleSessionCount || callsForUser(s));
   for (const s of shown) card.appendChild(buildCardSessionRow(project, s));
   if (!sessions.length) {
     const none = document.createElement('div');
@@ -3747,21 +3754,27 @@ async function stopRunningWork(running) {
  * Warn before stopping a project's running work, either on its own ("Stop
  * all") or as part of marking the project done. Mid-turn sessions are called
  * out, since stopping those interrupts work in progress. Resolves true to go
- * ahead, false to leave everything as it is.
+ * ahead, false to leave everything as it is. goesOn: a sentence about what is
+ * not stopped by it.
  */
-function confirmStopWork(project, running, { schedules = [], markDone = false } = {}) {
+function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
   const parts = [];
   if (running.sessions.length) parts.push(`${running.sessions.length} running session${running.sessions.length === 1 ? '' : 's'}`);
   if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
   const stopping = parts.length > 0;
   const busyIds = new Set((running.busy || []).map(s => s.sessionId));
+  // One that asks is in the middle of a turn too, though it does not work right now.
+  const askingIds = new Set(running.sessions.map(s => s.sessionId).filter(id => !busyIds.has(id) && sessionSignals.get(id)?.needsYou));
   const all = [
-    ...running.sessions.map(s => busyIds.has(s.sessionId) ? `${sessionTitle(s)}  · working` : sessionTitle(s)),
+    ...running.sessions.map(s => sessionTitle(s) + (busyIds.has(s.sessionId) ? '  · working' : askingIds.has(s.sessionId) ? '  · needs you' : '')),
     ...running.tasks.map(t => t.label),
     ...schedules.map(s => `${s.name} (scheduled, will pause)`),
   ];
   const busyNote = busyIds.size
     ? ` ${busyIds.size} session${busyIds.size === 1 ? ' is' : 's are'} working right now, and what ${busyIds.size === 1 ? 'it is' : 'they are'} doing ends unfinished.`
+    : '';
+  const askingNote = askingIds.size
+    ? ` ${askingIds.size} session${askingIds.size === 1 ? ' waits' : 's wait'} for your answer, and what ${askingIds.size === 1 ? 'it was' : 'they were'} doing ends unfinished.`
     : '';
   const scheduleNote = schedules.length
     ? ` ${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
@@ -3784,7 +3797,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
     dialog.setAttribute('aria-labelledby', 'done-running-title');
     dialog.innerHTML = `
       <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml(lead + busyNote + scheduleNote)}</div>
+      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${askingNote}${scheduleNote} ${goesOn}`.trim())}</div>
       <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>

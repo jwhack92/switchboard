@@ -51,7 +51,12 @@ async function checkProjectPage({ run, page, picture, narrow, session }) {
 
     await page.waitFor('one card with the session and no head', `${text('.ws-section-title')} === 'Sessions' && !document.querySelector('.tcard-h') && ${text('.tcard .pane-title')} === ${JSON.stringify(session.title)}`);
     if (await page.eval(text('.ws-state'))) throw new Error('something is said of a session at rest');
+    // Behind "+ 1 more" until it waits for the user.
+    await page.eval(`window.smokeCount = visibleSessionCount; visibleSessionCount = 0; renderOverview(); 1`);
+    if (await page.eval(`!!document.querySelector('.tcard .pane-title')`)) throw new Error('it is not behind "+ 1 more"');
     await page.eval(`window.smokeState = stateForSession; stateForSession = (one) => (one?.sessionId === ${id} ? { ...smokeState(one), state: 'attention', alarm: true } : smokeState(one)); updateProjectStatusDots(); 1`);
+    if (await page.eval(text('.tcard .pane-title')) !== session.title) throw new Error('one that waits stays behind "+ 1 more"');
+    await page.eval('visibleSessionCount = smokeCount; 1');
     if (await page.eval(text('.ws-state')) !== '1 needs you') throw new Error(await page.eval(text('.ws-state')));
     await picture();
     await narrow('project', '#project-viewer .ws-header, #project-viewer .ws-header *, .ws-body *');
@@ -68,9 +73,9 @@ async function checkProjectPage({ run, page, picture, narrow, session }) {
     const gone = await page.eval(`window.api.getProjectGitStatus(${JSON.stringify(project.id)}, { force: true })`);
     if (!gone.byPath[pier]?.gone) throw new Error(`the folder: ${JSON.stringify(gone)}`);
     await open(project);
-    await page.waitFor('words about both folders', `${text('.ws-chip-label')}.endsWith('folder gone') && ${text('#ws-side')}.includes('The project folder is not there') && document.querySelectorAll('#ws-side .ws-card').length === 1`);
+    await page.waitFor('words about both folders', `${text('.ws-chip-label')}.endsWith('folder gone') && ${text('#ws-side')}.includes('The folder of the project is not there') && document.querySelectorAll('#ws-side .ws-card').length === 1`);
   } finally {
-    await page.eval('if (window.smokeState) { stateForSession = window.smokeState; delete window.smokeState; } 1');
+    await page.eval('if (window.smokeCount !== undefined) visibleSessionCount = window.smokeCount; if (window.smokeState) { stateForSession = window.smokeState; delete window.smokeState; } 1');
     for (const one of made) await page.eval(`window.api.deleteProject(${JSON.stringify(one)}).then(() => loadProjects())`);
     await page.eval(`document.querySelector('.sidebar-tab[data-tab="sessions"]').click()`);
   }

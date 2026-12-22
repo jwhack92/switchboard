@@ -395,7 +395,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
 
-  Object.assign(STEPS, createFeatures({ run, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN } }));
+  Object.assign(STEPS, createFeatures({ run, inMain, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN } }));
 
   /** What lies over the page keeps the mouse from it: who wanted something behind it closes it and tries again. */
   async function act(page, step) {

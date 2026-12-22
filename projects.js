@@ -887,7 +887,10 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
-  try { top = await git.repoRoot(source); } catch { return { error: `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` }; }
+  try { top = await git.repoRoot(source); } catch (err) {
+    // Without git no folder is in a repository. The page has the words for that (public/plain-words.js).
+    return { error: err.code === 'ENOENT' ? err.message : `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` };
+  }
   if (!isSameFolder(top, source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
@@ -1520,6 +1523,9 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
       ? scheduleTime.dueSince(row, explicit, nowMs)
       : fireGate.due(row, nowMs);
     if (dueAt === null) continue;
+    // Turned on or given its time after that minute: the last tick can be a while
+    // ago, since none is made while no schedule is on.
+    if (!ownWindow && dueAt + 60 * 1000 <= scheduleTime.recordedTime(row.armedAt, nowMs)) continue;
     if (ownWindow && fireGate.hasFired(row, dueAt)) continue;
 
     // The durable half of the guard, and why the in-memory memo is not all of

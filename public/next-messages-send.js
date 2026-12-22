@@ -17,7 +17,7 @@
 
   const LOOK_MS = 1000; // after output, at the most once in this time
   const DRAFT = 'There is text at the prompt. Send it or delete it, then the list goes on.';
-  const TYPED = 'The message stands at the prompt, but Enter was not pressed: the box does not show just this text. It is still in the list.';
+  const TYPED = 'The message stands at the prompt, but Enter was not pressed: the box does not show just this text, or you were typing. It is still in the list.';
 
   const watches = new WeakMap(); // entry → stop()
 
@@ -42,16 +42,18 @@
   }
 
   /** → { outcome: 'sent', 'typed' or 'not', why } */
-  async function type({ sessionId, text }) {
+  async function type({ sessionId, text, untilMs = Infinity }) {
     const entry = openSessions.get(sessionId);
     if (!entry) return { outcome: 'not', why: 'The session is not open in its window yet.' };
     const typing = window.PromptTyping;
     const target = { id: sessionId, entry };
+    // Main has given up on it by then, or another conversation is in the terminal (/clear, /resume): it was not for that one.
+    const stop = () => Date.now() > untilMs || openSessions.get(sessionId) !== entry;
     watch(entry); // before the look: what is drawn in between counts
-    const typed = await typing.typeText(target, text, { inTurn: true, onScreen: false, wanted: () => !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
-    if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || DRAFT };
+    const typed = await typing.typeText(target, text, { inTurn: true, onScreen: false, atEmpty: true, wanted: () => !stop() && !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
+    if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || (stop() ? 'The window could not type it in time.' : DRAFT) };
     watches.get(entry)?.();
-    return await typing.send(target, text, typed) ? { outcome: 'sent' } : { outcome: 'typed', why: TYPED };
+    return await typing.send(target, text, { ...typed, stop }) ? { outcome: 'sent' } : { outcome: 'typed', why: TYPED };
   }
 
   async function run(job) {

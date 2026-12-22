@@ -326,3 +326,12 @@ test('the store directory is machine-wide, not under the app data dir', () => {
     else process.env.SWITCHBOARD_DATA_DIR = before;
   }
 });
+
+test('releaseLock leaves a lock alone that another process is writing just now', () => {
+  const d = tmpdir();
+  try {
+    fs.writeFileSync(path.join(d, 'LOCK'), '');
+    assert.equal(store.releaseLock(), false);
+    assert.ok(fs.existsSync(path.join(d, 'LOCK')));
+  } finally { cleanup(d); }
+});

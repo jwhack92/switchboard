@@ -675,3 +675,13 @@ test('what Claude Code said is passed on before the windows are told', () => {
   r.all.done(1, copyId, 'sent', 'Set model to Opus 5.5');
   assert.deepEqual(heard, [[r.a, 'model', 'Set model to Opus 5.5', r.t]]);
 });
+
+test('the computer slept after the text went in: no Enter hours later, though the timer has not come yet', () => {
+  const r = rig();
+  r.send();
+  const { copyId } = r.offer();
+  r.t += SENDING_MS + 1;
+  assert.equal(r.enter(copyId), 'stop');
+  assert.equal(r.writes.length, 1);
+  assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'unsent']);
+});

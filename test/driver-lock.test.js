@@ -13,14 +13,14 @@ const { waitForDriverLock, RETRY_MS } = require('../driver-lock');
 const WRITTEN = Date.parse('2026-12-21T08:00:00Z');
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function boot(t, rows, { alive = () => true } = {}) {
+function boot(t, rows, { alive = () => true, wanted } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lock-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   store.init({ dir, log: { error() {} } });
   fs.writeFileSync(path.join(dir, 'LOCK'), JSON.stringify({ pid: 4242, startedAtMs: WRITTEN }));
   const h = { events: [], timers: [], samples: 0, ended: 0, alive };
   h.lock = waitForDriverLock({
-    store, isPidAlive: (pid) => h.alive(pid), log: { info() {}, warn() {} },
+    wanted, store, isPidAlive: (pid) => h.alive(pid), log: { info() {}, warn() {} },
     createSampler: () => ({
       sample: async () => { h.samples++; if (rows instanceof Error) throw rows; return { rows }; },
       stop: () => { h.ended++; },
@@ -77,4 +77,21 @@ test('without a process list the lock is respected, and stop ends the waiting', 
   assert.deepEqual(h.events, ['refused']);
   h.lock.stop();
   assert.equal(h.timers.length, 0);
+});
+
+test('without a schedule that is on the lock is left to another Switchboard; one that is turned on takes it at once', async (t) => {
+  let on = false;
+  const h = boot(t, [], { alive: () => false, wanted: () => on });
+  await settle();
+  assert.deepEqual([h.events, h.timers.length], [[], 1]);
+  assert.equal(JSON.parse(fs.readFileSync(store.paths().lock, 'utf8')).pid, 4242, 'not touched');
+  h.lock.look();
+  assert.equal(h.timers.length, 1, 'nothing was turned on');
+  on = true;
+  h.lock.look();
+  await settle();
+  assert.deepEqual([h.events, h.timers.length], [['locked'], 0]);
+  h.lock.look();
+  await settle();
+  assert.deepEqual(h.events, ['locked'], 'once');
 });

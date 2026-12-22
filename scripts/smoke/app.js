@@ -112,9 +112,16 @@ class Page {
    * the Sessions list shows only while the pointer is on its row or header.
    */
   async click(selector, what = selector) {
-    const mouse = (type, more) => this.send('Input.dispatchMouseEvent', { type, ...more });
+    const at = await this.pointAt(selector, what);
+    this.clicks++;
+    for (const type of ['mousePressed', 'mouseReleased']) await this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  }
+
+  /** Puts the pointer on the element once that stays where it is: a list that still moves puts another row under it. */
+  async pointAt(selector, what = selector) {
     let over = 'it is not in the page';
-    const at = await waitFor(`${what} to be there and not covered`, async () => {
+    let before = null;
+    return waitFor(`${what} to be there and not covered`, async () => {
       const place = await this.eval(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) return null;
@@ -127,17 +134,16 @@ class Page {
         return around?.width ? { ...middle(around), first: true } : null;
       })()`);
       if (!place) return null;
-      await mouse('mouseMoved', { x: place.x, y: place.y });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: place.x, y: place.y });
+      const isAtRest = before?.x === place.x && before.y === place.y;
+      before = place;
       if (place.first) return null; // it shows now, and the next look finds it
       over = await this.eval(`(() => {
         const el = document.elementFromPoint(${place.x}, ${place.y});
         return document.querySelector(${JSON.stringify(selector)})?.contains(el) ? '' : 'over it at ${Math.round(place.x)}, ${Math.round(place.y)}: ' + (el ? el.outerHTML.slice(0, 120) : 'nothing');
       })()`);
-      return !over && place;
-    }).catch((err) => { throw new Error(`${err.message}: ${over}`); });
-    this.clicks++;
-    await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
-    await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
+      return !over && isAtRest && place;
+    }).catch((err) => { throw new Error(`${err.message}: ${over || 'it does not come to rest'}`); });
   }
 
   /** modifiers: 2 Ctrl, 8 Shift. text is what the key types, if anything. */

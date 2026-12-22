@@ -8,6 +8,7 @@
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
 let alarmsDrawnKey = '';
+let signalsRead = false;    // main has answered once
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 const unknownQuestions = new Map();   // sessionId -> { part, sinceMs, told }: the unknown part of its question, since when, and whether main knows
@@ -20,10 +21,17 @@ async function refreshSessionSignals() {
   if (!snapshot || typeof snapshot !== 'object') return;
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
+  signalsRead = true;
+  beginSessionNews();
   checkOwnedScreens();
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.TaskList?.signalled();
+}
+
+/** Also called by session-news.js, which loads later. */
+function beginSessionNews() {
+  if (signalsRead) window.SessionNews?.begin(alarmingStates());
 }
 
 function applySessionSignal(sessionId, entry) {
@@ -97,7 +105,7 @@ function redrawIfStateChanged() {
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof activeSessionId !== 'undefined') window.ModelChoice?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
-  const alarming = countedStates().filter(({ st }) => st.alarm);
+  const alarming = alarmingStates();
   const alarms = alarming.map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
   const atOnce = alarms !== alarmsDrawnKey;
   alarmsDrawnKey = alarms;
@@ -112,6 +120,8 @@ function countedStates(nowMs = Date.now()) {
     .map((id) => ({ id, st: stateForId(id, nowMs) }))
     .filter(({ st }) => st.state !== '');
 }
+
+const alarmingStates = () => countedStates().filter(({ st }) => st.alarm);
 
 /**
  * Some prompts send no notification, and Esc makes no busy edge, so the window

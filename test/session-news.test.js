@@ -21,8 +21,10 @@ function boot() {
     globals: { ...page.globals, document, window, SessionState, sessionNameOf: (id) => `Name ${id}`, module: undefined },
   });
   const log = document.body.querySelector('#session-news');
-  const alarms = (...list) => window.SessionNews.alarms(list.map(([id, state, word = '']) => ({ id, st: { state, word } })));
-  return { at, log, alarms, lines: () => [...log.children].map((el) => el.textContent) };
+  const states = (list) => list.map(([id, state, word = '', limitText = '']) => ({ id, st: { state, word, limitText } }));
+  const alarms = (...list) => window.SessionNews.alarms(states(list));
+  const begin = (...list) => window.SessionNews.begin(states(list));
+  return { at, log, alarms, begin, lines: () => [...log.children].map((el) => el.textContent) };
 }
 
 test('a session is told of once, when it begins to need the user; again when it asks again or something else is wrong', () => {
@@ -46,6 +48,24 @@ test('nothing of what was so when the window opened, or began while another wind
   at.focused = true;
   alarms(['a', 'attention'], ['b', 'attention']);
   assert.deepEqual(lines(), []);
+});
+
+test('the first session that needs the user after the window opened is told of, and one that did before is not', () => {
+  const { alarms, begin, lines } = boot();
+  begin(['a', 'attention']);
+  alarms(['a', 'attention'], ['b', 'attention']);
+  assert.deepEqual(lines(), ['Name b: Needs you']);
+  begin();    // main answered a second time
+  alarms(['a', 'attention'], ['b', 'attention']);
+  assert.equal(lines().length, 1);
+});
+
+test('a limit that runs out while a session waits is no news of it', () => {
+  const { alarms, lines } = boot();
+  alarms();
+  alarms(['a', 'attention', '', 'limit until 3:00 PM']);
+  alarms(['a', 'attention', '', 'limit over']);
+  assert.deepEqual(lines(), ['Name a: Needs you · stopped, limit until 3:00 PM']);
 });
 
 test('nothing of a session on screen, or one that is told of nowhere', () => {

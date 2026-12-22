@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { cut, load } = require('../test-support/source-cut');
+const { cut, load, peek } = require('../test-support/source-cut');
 
 const CARDS = cut('public/grid-view.js', 'let gridCards = new Map();', 'function updateGridColumns() {')
   + '\nfunction gridCardIds() { return gridCards.keys(); }\n';
@@ -19,7 +19,7 @@ function element() {
     classList: { add: (...names) => names.forEach((n) => classes.add(n)), remove: (...names) => names.forEach((n) => classes.delete(n)), contains: (n) => classes.has(n) },
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
-    setAttribute() {}, addEventListener: (type, fn) => { on[type] = fn; },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, addEventListener: (type, fn) => { on[type] = fn; },
     fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
@@ -58,6 +58,14 @@ test('back in the grid, the row of the active session is marked again', () => {
   page.markGridCardAgain();
   assert.ok(row.classList.contains('active'));
   assert.deepEqual(log, [], 'and the keyboard stays where it is');
+});
+
+test('a card says which session it is: it can have the keyboard itself, and its terminal is in it', () => {
+  const { page, openSessions } = boot();
+  Object.assign(openSessions.get('a').session, { name: 'Paint the gate' });
+  page.wrapInGridCard('a');
+  const { attrs } = peek(page, 'gridCards').get('a');
+  assert.deepEqual([attrs.role, attrs['aria-label']], ['group', 'Paint the gate']);
 });
 
 test('a card whose session got a new id selects and stops that one, not the id it was made with', () => {
@@ -166,6 +174,25 @@ test('the grid opens at the card with the keyboard, without a slide and before t
   };
   page.showGridView();
   assert.deepEqual(log.filter((entry) => /^(fit|instant|smooth)/.test(entry)), ['instant to b', 'fit a', 'fit b', 'smooth to b']);
+});
+
+test('a card gets the name of its session when the list is read again', () => {
+  const { page } = boot();
+  page.sessionMap.set('a', { sessionId: 'a', projectPath: '/p', summary: 'Terminal' }); // back after a restart
+  page.wrapInGridCard('a');
+  page.wrapInGridCard('b');
+  const names = new Map(page.terminalsEl.children.filter((el) => el.className === 'grid-card').map((card) => {
+    const [name, menu] = ['grid-card-name', 'grid-card-menu-btn'].map((cls) => card.children[0].children.find((el) => el.className === cls));
+    menu.setAttribute = (_attribute, value) => { menu.label = value; };
+    card.querySelector = (selector) => ({ '.grid-card-name': name, '.grid-card-menu-btn': menu }[selector] || null);
+    return [card.dataset.sessionId, { name, menu }];
+  }));
+  assert.equal(names.get('a').name.textContent, 'Terminal');
+  names.get('b').name.textContent = 'Ropes';
+  page.sessionMap.set('a', { sessionId: 'a', projectPath: '/p', summary: 'Terminal', name: 'Tide log' });
+  page.nameGridCards();
+  assert.deepEqual([names.get('a').name.textContent, names.get('a').menu.label], ['Tide log', 'Menu of Tide log']);
+  assert.deepEqual([names.get('b').name.textContent, names.get('b').menu.label], ['Ropes', undefined], 'one that is in no list keeps what it says');
 });
 
 test('the grid opens with the marks of all cards brought up to date once, after the last of them', () => {

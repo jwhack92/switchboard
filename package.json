@@ -10,6 +10,7 @@
     "test": "node --test",
     "smoke": "npm run bundle:codemirror && node scripts/smoke/run.js",
     "random-user": "npm run bundle:codemirror && node scripts/random-user.js",
+    "kill-at-any-moment": "npm run bundle:codemirror && node scripts/kill-at-any-moment.js",
     "bench": "npm run bundle:codemirror && node scripts/bench/run.js",
     "electron": "npm run bundle:codemirror && electron .",
     "try": "npm run bundle:codemirror && node scripts/try-beside.js",

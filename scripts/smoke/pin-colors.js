@@ -72,8 +72,7 @@ async function checkPinColors({ run, out, page, second, open, picture, headerOf,
     type: 'user', isSidechain: false, sessionId: id, cwd: now, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Go there' },
   }) + '\n');
   await away();
-  const box = await page.eval(`(() => { const b = document.querySelector(${JSON.stringify(`${row(session)} .session-summary`)}).getBoundingClientRect(); return { x: b.left + 20, y: b.top + b.height / 2 }; })()`);
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...box });
+  await page.pointAt(`${row(session)} .session-summary`, 'its row');
   const line = (label, test) => `((cells) => { const at = cells.findIndex((el) => el.textContent === '${label}'); return at >= 0 && (${test})(cells[at + 1].textContent); })([...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')])`;
   await page.waitFor('the folder it works in', line('Works in', `(text) => text === ${JSON.stringify(now)}`));
   await page.waitFor('its memory', line('Memory', String.raw`(text) => /^[\d.]+ [MG]B in (1 process|\d+ processes)$/.test(text)`), 20000); // Windows starts its helper

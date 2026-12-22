@@ -166,6 +166,7 @@
 
   /** The visible sessions of a group in their order. group: any name that stays the same; older: those of a folder below the fold. */
   function sorted(group, sessions, { resort, older = [] }) {
+    if (window.SearchOrder?.isOn()) return window.SearchOrder.sessions(sessions);
     const rows = sessions.map((session) => ({
       session, id: session.sessionId, usedMs: SidebarModel.usedMs(session),
       pri: (isSessionRunning(session.sessionId) ? 2 : 0) + (session.starred ? 1 : 0),

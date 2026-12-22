@@ -8,6 +8,7 @@
 
   const MAX_CHARS = 200000;  // of one message: the rest of a very long output has no links
   const MAX_PLACES = 1200;
+  const AT_ONCE = 4000;      // of one line: some have no end, in the output of a tool
   const MAY_NAME = /\.[a-z]|[\\/]|\[\[|README|LICENSE|Makefile|Dockerfile|CHANGELOG/i;
   const INLINE = new Set(['A', 'B', 'CODE', 'DEL', 'EM', 'I', 'INS', 'KBD', 'MARK', 'S', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'U']);
   const CLOSED = 'a, button, input, textarea, select, svg, .file-ref, [data-file-ref], .md-diagram, .code-block-head';
@@ -70,9 +71,17 @@
     for (const one of textsIn(element)) {
       if (left <= 0) break;
       if (!MAY_NAME.test(one.text)) continue;
-      const places = links.findReadings(one.text).slice(0, left);
-      left -= places.length;
-      if (places.length) found.push({ ...one, places });
+      for (let from = 0; from < one.text.length && left > 0;) {
+        // Up to a space, so that no name is cut.
+        const space = one.text.length - from > AT_ONCE ? one.text.lastIndexOf(' ', from + AT_ONCE) : one.text.length;
+        const to = space > from ? space : from + AT_ONCE;
+        const offset = from;
+        const places = links.findReadings(one.text.slice(from, to)).slice(0, left)
+          .map(({ reference, start, end }) => ({ reference, start: start + offset, end: end + offset }));
+        left -= places.length;
+        if (places.length) found.push({ ...one, places });
+        from = to;
+      }
     }
     return found;
   }

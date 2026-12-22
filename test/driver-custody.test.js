@@ -276,3 +276,43 @@ test('Windows: a process that ends a moment after taskkill counts as ended', { s
   custody.init({ platform: 'win32', log: { error() {} }, execFileSync: () => { spawn('sh', ['-c', `sleep 0.3; kill -9 ${pid}`], { stdio: 'ignore' }); return ''; } });
   assert.deepEqual(custody.killTree(pid), { killed: true });
 });
+
+test('two Switchboards that write the list at the same moment lose none of their runs', async () => {
+  const h = harness();
+  const { spawn } = require('child_process');
+  // Real programs: each notes 25 runs, as fast as it can.
+  const code = `const store = require('./driver-store'); const custody = require('./driver-custody');
+    store.init({ dir: process.argv[1] }); custody.init({ store });
+    for (let i = 0; i < 25; i++) custody.register({ pid: Number(process.argv[2]) + i, startedAtMs: 1 });`;
+  try {
+    const ends = await Promise.all([1000, 2000].map((from) => new Promise((resolve) => {
+      spawn(process.execPath, ['-e', code, h.dir, String(from)], { cwd: path.join(__dirname, '..'), stdio: 'inherit' }).on('exit', resolve);
+    })));
+    assert.deepEqual(ends, [0, 0]);
+    assert.equal(custody.list().length, 50);
+    assert.equal(fs.existsSync(`${store.paths().children}.lock`), false);
+  } finally { h.cleanup(); }
+});
+
+test('a lock of the list that a crash left behind does not keep a run from being noted', () => {
+  const h = harness();
+  try {
+    const lock = `${store.paths().children}.lock`;
+    fs.writeFileSync(lock, '');
+    const old = new Date(Date.now() - 60 * 1000);
+    fs.utimesSync(lock, old, old);
+    custody.register({ pid: LIVE, startedAtMs: 1 });
+    assert.equal(custody.list().length, 1);
+    assert.equal(fs.existsSync(lock), false);
+  } finally { h.cleanup(); }
+});
+
+test('the question before a quit is about the runs of this Switchboard only', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, tag: 'mine', cwd: 'C:\\repo' });
+    store.changeList(store.paths().children, (all) => [...all, { pid: process.ppid, tag: 'theirs', cwd: 'C:\\repo', app: process.ppid }]);
+    assert.deepEqual(custody.running({ mine: true }).map((run) => run.label), ['mine']);
+    assert.deepEqual(custody.running().map((run) => run.label), ['mine', 'theirs'], 'a worktree is in use by either');
+  } finally { h.cleanup(); }
+});

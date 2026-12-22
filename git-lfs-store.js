@@ -8,13 +8,13 @@
 // and the counted lines were then missing now and then.
 //
 // It is in the temp folder, not in .git: git-graph-watch.js watches that one.
-// mkdtemp makes it readable for this user only, as the files in it may be
+// It is readable for this user only (own-temp.js), as the files in it may be
 // private. Git LFS makes the folders in it only when it stores something, so
 // everywhere else this costs an empty folder.
 
 const fsp = require('fs/promises');
-const os = require('os');
 const path = require('path');
+const { makeOwnTemp } = require('./own-temp');
 
 const READS_FILES = new Set(['status', 'diff']);
 
@@ -24,7 +24,7 @@ async function withOwnStore(args, run) {
   let at = 0;
   while (args[at] === '-c') at += 2;
   if (!READS_FILES.has(args[at])) return run(args);
-  const made = await fsp.mkdtemp(path.join(os.tmpdir(), 'switchboard-lfs-')).catch(() => null);
+  const made = await makeOwnTemp('lfs').catch(() => null);
   // Not made: then a place below a file, where there can be none. Git LFS says
   // so when it wants to store something, and every other repository is fine.
   const store = made || path.join(process.execPath, 'none');

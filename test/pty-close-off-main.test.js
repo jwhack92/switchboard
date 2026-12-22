@@ -132,7 +132,8 @@ test('a program has its notice, its time and its own exit code, and what it stil
   assert.equal(await s.spawner.whenAllEnded(3000), true);
   await sleep(1500);
   assert.equal(run.term._agent._conoutSocketWorker._worker.threadId, -1);
-  assert.deepEqual(s.threads.slice(-2), ['pty-connect.js', 'pty-close.js']);
+  assert.deepEqual([...new Set(s.threads)].sort(), ['pty-close.js', 'pty-connect.js']);
+  assert.equal(s.threads.at(-1), 'pty-close.js');
 });
 
 test('a deaf program next to it in the console does not cost a program its notice', tellsAll, async (t) => {

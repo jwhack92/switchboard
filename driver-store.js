@@ -24,9 +24,13 @@
 const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
-const { writeWhole } = require('./write-whole');
+const { writeWhole, pauseThread } = require('./write-whole');
 
 const UNREADABLE_LOCK_MS = 60 * 1000;
+// The lock of a list is held for some milliseconds.
+const LIST_LOCK_WAIT_MS = 10;
+const LIST_LOCK_TRIES = 500;
+const LIST_LOCK_LEFT_MS = 10 * 1000;
 
 let _fs = fsDefault;
 let _now = () => Date.now();
@@ -69,6 +73,7 @@ const paths = () => ({
   halt: path.join(dir(), 'HALT'),
   lock: path.join(dir(), 'LOCK'),
   children: path.join(dir(), 'children.json'),
+  usageWait: path.join(dir(), 'usage-wait.json'),
   events: path.join(dir(), 'events.jsonl'),
   arm: path.join(dir(), 'arm.json'),
 });
@@ -141,6 +146,34 @@ function writeJsonAtomic(file, obj) {
     e.code = 'ATOMIC_WRITE_FAILED';
     e.cause = err;
     throw e;
+  }
+}
+
+/**
+ * Reads a list, changes it and writes it, with every other Switchboard kept out
+ * meanwhile: two that read the same list would each write it without what the
+ * other one added. Throws as writeJsonAtomic does. A lock that stays was left by
+ * an app that ended in the middle, or cannot be made: then it goes on without.
+ */
+function changeList(file, change) {
+  const lock = `${file}.lock`;
+  let held = false;
+  for (let tries = 0; !held && tries < LIST_LOCK_TRIES; tries++) {
+    try {
+      _fs.closeSync(_fs.openSync(lock, 'wx'));
+      held = true;
+    } catch (err) {
+      // Windows says EPERM or EACCES while the last one is being deleted.
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(err?.code)) break;
+      try { if (Math.abs(Date.now() - _fs.statSync(lock).mtimeMs) > LIST_LOCK_LEFT_MS) _fs.unlinkSync(lock); } catch {}
+      pauseThread(LIST_LOCK_WAIT_MS);
+    }
+  }
+  try {
+    const list = readJson(file, []);
+    writeJsonAtomic(file, change(Array.isArray(list) ? list : []));
+  } finally {
+    if (held) try { _fs.unlinkSync(lock); } catch {}
   }
 }
 
@@ -251,7 +284,8 @@ function holdsLock(isPidAlive) {
 function releaseLock() {
   const p = paths().lock;
   const existing = readJson(p, null);
-  if (existing && existing.pid !== process.pid) return false;
+  // Without a name in it another app is writing it just now, or it was cut short (acquireLock).
+  if (existing?.pid !== process.pid) return false;
   try { _fs.unlinkSync(p); } catch {}
   return true;
 }
@@ -265,6 +299,7 @@ module.exports = {
   clearHalt,
   writeJsonAtomic,
   readJson,
+  changeList,
   appendEvent,
   readEvents,
   acquireLock,

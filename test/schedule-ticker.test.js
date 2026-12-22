@@ -11,16 +11,17 @@ const START = new Date(2026, 11, 21, 8, 0).getTime();
 
 /** The ticker against a clock and timers that only move when the test says so. */
 function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }), answers = async () => true } = {}) {
-  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, holds: true, ticks: [], work: 0, early: 0, reports: [], how: [], looked: [], notStarted: [], halted: false, vetoed: [] };
+  const h = { on: true, released: 0, waits: 0, now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, holds: true, ticks: [], work: 0, early: 0, reports: [], how: [], looked: [], notStarted: [], halted: false, vetoed: [] };
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
   const context = load('let scheduleTickerStop = null;\n'
-    + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
+    + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---')
+    + '\nwaitForScheduleLock = () => waits();', {
     file: 'main.js',
     globals: {
       Date: FakeDate, MAX_TICK_CATCHUP_MINUTES, isSessionBusy: () => false, scheduleHostWindow: () => h.window,
       setTimeout: (fn, ms) => { const timer = { fn, at: h.now + ms }; h.timers.push(timer); return timer; },
       clearTimeout: (timer) => { h.timers = h.timers.filter(t => t !== timer); },
-      custody: { isPidAlive: () => true }, driverStore: { holdsLock: () => h.holds, isHalted: () => ({ halted: h.halted, reason: 'test' }), appendEvent: (_type, { name }) => h.vetoed.push(name) },
+      custody: { isPidAlive: () => true }, driverStore: { releaseLock: () => { h.released++; }, holdsLock: () => h.holds, isHalted: () => ({ halted: h.halted, reason: 'test' }), appendEvent: (_type, { name }) => h.vetoed.push(name) },
       registry: { sendTo: (_id, _channel, sent) => h.sent.push(sent.schedule.id) },
       projects: {
         dueSchedules: (now) => { h.ticks.push(now.getTime()); h.now += h.work; return h.due.splice(0); }, missedSchedules: () => { h.asked++; return h.missed.splice(0); },
@@ -30,7 +31,8 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
         launch: (id, how) => { h.how.push(how.catchUp); return launch(id); }, looked: (at) => h.looked.push(at),
         begin: (id) => ({ id: `run of ${id}` }), notStarted: (...args) => h.notStarted.push(args),
       },
-      dbModule: { getSchedule: (id) => ({ name: `Task ${id}` }) },
+      waits: () => { h.waits++; },
+      dbModule: { listSchedules: () => [{ enabled: h.on ? 1 : 0 }], getSchedule: (id) => ({ name: `Task ${id}` }) },
       folderAccess: { answers, whyNot: (p) => `${p} cannot be reached` },
       mainFaults: { report: (...args) => h.reports.push(args) },
       log: { info() {}, warn() {}, error() {} },
@@ -187,4 +189,14 @@ test('a start under the global stop is a run that did not start', async () => {
   await h.pass(MIN);
   assert.deepEqual(h.sent, []);
   assert.deepEqual(h.notStarted, [['run of daily', 'All scheduled tasks were stopped.']]);
+});
+
+test('when the last schedule is turned off the lock goes back, and the ticker waits for the next one', async () => {
+  const h = boot();
+  await h.pass(MIN);
+  const looks = h.ticks.length;
+  h.on = false;
+  await h.pass(MIN);
+  assert.deepEqual([h.released, h.waits, h.timers.length], [1, 1, 0]);
+  assert.equal(h.ticks.length, looks, 'nothing was looked at');
 });

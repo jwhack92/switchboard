@@ -119,6 +119,7 @@ async function runChecks(run, out, results) {
     await narrow('grid', '#grid-viewer-header, #grid-viewer-header *');
     await page.click('#grid-stop-btn', 'Stop all that are shown');
     await page.waitFor('the question', `document.querySelector('.ws-prompt h3')?.textContent === 'Stop 3 running sessions in the grid?'`);
+    if (!await page.eval(`document.querySelector('.ws-prompt').textContent.includes('Ask about the buoy  · needs you')`)) throw new Error('it does not say that one of them asks');
     await narrow('stop', '.ws-prompt, .ws-prompt *');
     await picture();
     await page.escape();
@@ -178,24 +179,38 @@ async function runChecks(run, out, results) {
     if (!(await ring()).includes('busy-spinner.png')) throw new Error('it stands still in a window that is back');
   });
 
-  await check('a plain terminal with a name and a pin is back after a restart, as a new shell', async () => {
+  await check('a plain terminal with a name and a pin is back after a restart, as a new shell in its project', async () => {
     const terminals = `[...openSessions.values()].filter((entry) => entry.session.type === 'terminal' && !entry.closed).map((entry) => entry.session.sessionId)`;
-    for (let n = 1; n <= 2; n++) {
-      await page.click('#new-menu-btn', 'More to start');
-      await choose(page, 'New terminal');
+    const pier = path.join(path.dirname(run.harbor), 'old-pier');
+    fs.mkdirSync(pier);
+    for (let n = 1; n <= 3; n++) {
+      if (n === 3) await page.eval(`void launchTerminalSession({ projectPath: ${JSON.stringify(pier)} })`);
+      else await page.click('#new-menu-btn', 'More to start');
+      if (n < 3) await choose(page, 'New terminal');
       await page.waitFor(`terminal ${n}`, `${terminals}.length === ${n}`, 15000);
     }
     await pointerAway();
-    const [named, plain] = await page.eval(terminals);
+    const [named, plain, lost] = await page.eval(terminals);
     await page.eval(`window.api.renameSession(${JSON.stringify(named)}, 'Tide log').then(() => window.api.toggleStar(${JSON.stringify(named)}))`);
+    const { project: made } = await page.eval(`window.api.createProject({ name: 'Smoke tides' })`);
+    if (!made?.id) throw new Error(`the project was not made`);
+    await page.eval(`window.api.setSessionAssignment(${JSON.stringify(named)}, ${JSON.stringify(made.id)}, null).then(() => window.api.renameSession(${JSON.stringify(lost)}, 'Pier log'))`);
     await page.waitFor('its name in the row', `document.querySelector(${JSON.stringify(row({ id: named }))})?.textContent.includes('Tide log')`);
-    await waitFor('the record of the open sessions', async () => (await page.eval(`window.api.getSetting('sessionRestore')`))?.windows.some((w) => w.sessions.some((one) => one.sessionId === named && one.type === 'terminal')));
+    await waitFor('the record of the open sessions', async () => (await page.eval(`window.api.getSetting('sessionRestore')`))?.windows.some((w) => w.sessions.some((one) => one.sessionId === lost && one.type === 'terminal')));
     await sleep(700);
     await app.closeWindow(page);
     await waitFor('the app to end', () => app.exit, 20000);
+    fs.rmSync(pier, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     await begin();
-    await page.waitFor('the question', `document.querySelector('.restore-bar-text')?.textContent.startsWith('Reopen 2 sessions')`);
+    await page.waitFor('the question', `document.querySelector('.restore-bar-text')?.textContent.startsWith('Reopen 3 sessions')`);
+    await page.eval('toggleGridView()');
     await page.click('.restore-bar-btn--primary', 'Reopen');
+    await page.waitFor('its name in its card of the grid', `document.querySelector('.grid-card[data-session-id=${JSON.stringify(named)}] .grid-card-name')?.textContent === 'Tide log'`, 20000);
+    await page.waitFor('a word of the one whose folder is gone', `document.querySelector('.restore-bar-text')?.textContent.startsWith('1 of 3 sessions did not reopen')`, 20000);
+    await page.screenshot(path.join(out, 'gets-5-back-in-the-grid.png'));
+    await page.click('.restore-bar-btn:not(.restore-bar-btn--primary)', 'Forget it');
+    await page.waitFor('it in its project', `cachedProjectTree.projects.find((project) => project.id === ${JSON.stringify(made.id)})?.sessions.some((one) => one.sessionId === ${JSON.stringify(named)})`);
+    await page.eval('toggleGridView()');
     await pointerAway();
     await page.waitFor('the terminal with its name and pin', `(() => { const el = document.querySelector(${JSON.stringify(row({ id: named }))}); return !!el?.offsetParent && el.textContent.includes('Tide log') && !!sessionMap.get(${JSON.stringify(named)}).starred && !openSessions.get(${JSON.stringify(named)})?.closed; })()`, 20000);
     if (await page.eval(`sessionMap.has(${JSON.stringify(plain)})`)) throw new Error('the one without a name is back too');

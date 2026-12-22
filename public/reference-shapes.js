@@ -27,9 +27,12 @@
   const TRAIL = /[.,;:!?*"'\u201d\u2019\u00bb]+$/;
   const pair = (from, to) => (to && Number(to) >= Number(from) ? `${from}-${to}` : from);
 
-  function unbalanced(value) {
+  /** Without the closing brackets at the end that nothing in it opens. `trail`: what else goes with each. */
+  function unbalanced(value, trail = TRAIL) {
     for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']]) {
-      while (value.endsWith(close) && value.split(close).length > value.split(open).length) value = value.slice(0, -1).replace(TRAIL, '');
+      if (!value.endsWith(close)) continue;
+      let left = value.split(close).length - value.split(open).length;
+      while (left-- > 0 && value.endsWith(close)) value = trail ? value.slice(0, -1).replace(trail, '') : value.slice(0, -1);
     }
     return value;
   }
@@ -72,7 +75,7 @@
   }
 
   function wikiLinks(text, add) {
-    for (const match of text.matchAll(/\[\[([^\s\][|#](?:[^\][|#\r\n]*[^\s\][|#])?)(?:#[^\][|\r\n]*)?(?:\|[^\][\r\n]*)?\]\]/g)) {
+    for (const match of text.matchAll(/\[\[([^\s\][|#](?:[^\][|#\r\n]{0,200}[^\s\][|#])?)(?:#[^\][|\r\n]{0,200})?(?:\|[^\][\r\n]{0,200})?\]\]/g)) {
       const start = match.index + 2;
       const end = match.index + match[0].length - 2;
       add(`${match[1]}.md`, start, end);
@@ -82,7 +85,7 @@
 
   // An address with a title or with %20 in it.
   function markdownLinks(text, add) {
-    for (const match of text.matchAll(/\]\(([^)\r\n<>]+)\)/g)) {
+    for (const match of text.matchAll(/\]\(([^()\r\n<>]{1,1024})\)/g)) {
       const target = match[1].replace(/\s+["'(].*$/, '');
       const start = match.index + 2;
       let name = target;
@@ -93,7 +96,7 @@
 
   // git: `src/{old => new}/a.js`
   function movedFiles(text, add) {
-    for (const match of text.matchAll(/([^\s{}]*)\{([^{}\r\n]*) => ([^{}\r\n]*)\}([^\s{}]*)/g)) {
+    for (const match of text.matchAll(/([^\s{}]{0,500})\{([^{}\r\n]{0,200}) => ([^{}\r\n]{0,200})\}([^\s{}]{0,500})/g)) {
       add(`${match[1]}${match[3]}${match[4]}`.replace(/\/\//g, '/'), match.index, match.index + match[0].length);
     }
   }
@@ -109,7 +112,7 @@
       const start = words[i].index + cut;
       // In a shell: My\ Report.md
       if (first.endsWith('\\')) {
-        const escaped = /^(?:[^\s\\"'`<>|]|\\.)+/.exec(text.slice(start))[0];
+        const escaped = /^(?:[^\s\\"'`<>|]|\\.)+/.exec(text.slice(start, start + TOO_LONG))[0];
         if (escaped.includes('\\ ')) add(escaped.replace(/\\(.)/g, '$1'), start, start + escaped.length);
       }
       if (ENDS_IN_FILE.test(first.replace(TRAIL, ''))) continue;
@@ -179,7 +182,7 @@
     return kept.sort((a, b) => a.start - b.start);
   }
 
-  const api = { readings, choose };
+  const api = { readings, choose, unbalanced };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ReferenceShapes = api;
 })(typeof window !== 'undefined' ? window : globalThis);
