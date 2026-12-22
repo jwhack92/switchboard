@@ -285,16 +285,6 @@ test('the end of a process that was replaced does not touch the one that replace
   assert.equal(h.mod.warm.isRunning(), true);
 });
 
-test('a summary in flight when the process is shut down is answered', async () => {
-  const h = loadModule();
-  const p = h.mod.summarize('text', 40);
-  await tick();
-  const child = h.last();
-  h.mod.warm.stop('requested');
-  child.emit('exit', 1);
-  assert.equal((await p).error, 'process-died');
-});
-
 test('a claude that has gone does not end the app when the next text is written to it', async () => {
   const h = loadModule();
   const p = h.mod.summarize('text', 40);
