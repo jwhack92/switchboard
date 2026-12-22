@@ -417,6 +417,28 @@ test('Undo is there while the target is at the merge, and no remote branch has i
   commit(repo, { 'x.txt': 'x\n' });
 });
 
+test('no Undo when a hook or a session has made a commit on top or in between: it would go too', needsGit, async (t) => {
+  for (const branches of [['one'], ['one', 'two']]) {
+    const { repo, land, branch, hook, landAll } = setUp(t);
+    for (const name of branches) branch(name, { [`${name}.txt`]: '1\n' });
+    hook('post-merge', 'test -f x.txt && exit 0; echo x > x.txt; git add x.txt; git commit -q -m theirs');
+    const { done, undo, failed } = await landAll('main', branches);
+    assert.deepEqual([done, undo, failed, await land.merges(repo)], [branches, null, undefined, []]);
+    assert.equal(read(repo, 'x.txt'), 'x\n');
+  }
+});
+
+test('Undo moves no other branch that was made in the folder at the last moment', needsGit, async (t) => {
+  const { repo, land, worktrees, branch, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const { undo, is } = await landAll('main', ['fix']);
+  // The last look at the files, after the one at the branches.
+  const { unwatchedFiles } = worktrees;
+  worktrees.unwatchedFiles = async (dir) => { gitIn(repo, 'checkout', '-q', '-b', 'other'); return unwatchedFiles(dir); };
+  await assert.rejects(land.undo(repo, undo), /not checked out in its folder any more/);
+  assert.deepEqual([head('main'), head('other')], [is, is]);
+});
+
 test('a shallow clone, and two histories that have nothing in common', needsGit, async (t) => {
   const { base, repo, land, branch, commit, at } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' }, { 'new.txt': 'newer\n' });
