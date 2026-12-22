@@ -25,7 +25,7 @@
       { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: 'Go to the next session that needs you', where: NOT_OVER_A_DIALOG, acts: ['next-waiting'], from: ['quick-switcher: next-waiting'] },
       { id: 'answers', key: '`Ctrl+Shift+A`', mac: '', what: 'Open or close **Waiting for you**: answer the open questions of all sessions', where: NOT_OVER_A_DIALOG, acts: ['answers'], from: ['grid-view: answers', 'answer-outside: answers'] },
       { id: 'away', key: '`Ctrl+Shift+S`', mac: '', what: 'Open or close **Since you were away**: what each session did since you last looked at it', where: NOT_OVER_A_DIALOG, acts: ['away'], from: ['grid-view: away', 'while-away: away'] },
-      { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts; close them again', where: NOT_OVER_A_DIALOG, acts: ['prompts'], from: ['grid-view: prompts', 'saved-prompts: prompts'] },
+      { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts, commands, skills and agents of the session; close them again', where: NOT_OVER_A_DIALOG, acts: ['prompts'], from: ['grid-view: prompts', 'saved-prompts: prompts'] },
       { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, acts: ['start'], from: ['grid-view: start', 'start-box: start'] },
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, acts: ['grid'], from: ['grid-view: grid'] },
       { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, acts: ['recent-files'], from: ['grid-view: recent-files', 'recent-files: recent-files'] },

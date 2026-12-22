@@ -1,8 +1,10 @@
 'use strict';
 
 // The keys the user sets (run.js, with two windows): the table in the settings, both
-// windows at once, a terminal, the menus and Help.
+// windows at once, a terminal, the menus and Help. And the commands of a session (more.js).
 
+const fs = require('fs');
+const path = require('path');
 const { shown, screenOf, hasKeyboard } = require('./checks');
 
 async function checkOwnKeys({ pages, session, picture }) {
@@ -70,4 +72,50 @@ async function checkOwnKeys({ pages, session, picture }) {
   await hasKeyboard(page, session.id);
 }
 
-module.exports = { checkOwnKeys };
+/** The commands, skills and agents in the list of the saved prompts (more.js), after the stand-in was told "box". */
+async function checkCommands({ page, run, session, sleep, picture }) {
+  const { id } = session;
+  const put = (file, lines) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, lines.join('\n')); };
+  put(path.join(run.lighthouse, '.claude', 'skills', 'trim-lamp', 'SKILL.md'), ['---', 'description: Trims the wick <b>of the lamp</b>', '---', 'x']);
+  put(path.join(run.home, '.claude', 'commands', 'fog.md'), ['---', 'description: Sounds the horn in fog', '---', 'x']);
+  put(path.join(run.home, '.claude', 'agents', 'keeper.md'), ['---', 'name: keeper', 'description: Keeps the watch', '---', 'x']);
+  const onScreen = (what, text) => page.waitFor(what, `${screenOf(id)}.includes(${JSON.stringify(text)})`);
+  const pick = async (typed, text, enter = {}) => {
+    await page.key('E', { code: 'KeyE', keyCode: 69, modifiers: 10 });
+    await page.waitFor('the commands', '!!document.querySelector(".sp-list .sp-row.is-command")');
+    await page.send('Input.insertText', { text: typed });
+    await page.waitFor(`${text} to be chosen`, `document.querySelector('.sp-row.selected .sp-name')?.textContent === ${JSON.stringify(text)}`);
+    if (enter.look) await enter.look();
+    await page.key('Enter', { keyCode: 13, modifiers: enter.modifiers || 0 });
+    await page.waitFor('the list to close', '!document.querySelector(".sp-list")');
+  };
+  const refused = (why) => page.waitFor(`"${why}"`, `document.querySelector('.sp-note')?.textContent.includes(${JSON.stringify(why)})`);
+  const clear = async () => { await page.enter(); await sleep(300); };
+
+  await pick('wick', '/trim-lamp', { look: async () => {
+    if (await page.eval('!!document.querySelector(".sp-list b")')) throw new Error('a description became HTML');
+    await picture();
+  } });
+  await onScreen('the skill at the prompt', '\u276f /trim-lamp');
+  await sleep(400);
+  if ((await page.eval(screenOf(id))).includes('heard: "/trim-lamp')) throw new Error('it was sent');
+  await hasKeyboard(page, id, 'after a command');
+  await pick('/fog', '/fog');
+  await refused('There is text at the prompt already');
+  await clear();
+  // Ctrl+Enter sends a saved prompt, never one of these.
+  await pick('@keep', '@agent-keeper', { modifiers: 2 });
+  await onScreen('the agent at the prompt', '\u276f @agent-keeper');
+  await sleep(700);
+  if ((await page.eval(screenOf(id))).includes('heard: "@agent-keeper')) throw new Error('it was sent');
+  await clear();
+  await page.typeLine('menu');
+  await onScreen('a question', 'Enter to confirm');
+  await pick('/fog', '/fog');
+  await refused('Nothing was typed');
+  if ((await page.eval(screenOf(id))).includes('/fog')) throw new Error('it went into the question');
+  await page.typeLine('y');
+  await onScreen('the box again', 'menu got y');
+}
+
+module.exports = { checkOwnKeys, checkCommands };

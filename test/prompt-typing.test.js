@@ -268,3 +268,25 @@ test('a command is sent once the shell box shows it whole, and only then', async
   assert.deepEqual(await run(SHELL_BOX('npm test')), [true, 1]);
   for (const screen of [SHELL_BOX('npm test x'), SHELL_BOX('[Pasted text #1]'), BOX('! npm test'), BOX(''), QUESTION]) assert.deepEqual(await run(screen), [false, 0], screen.rows[3]);
 });
+
+test('a command goes to an empty prompt of the session on screen, without Enter', async () => {
+  const pick = (page, how) => page.typing.typeSlashCommand(page.target, '/deploy', { onScreen: true, ...how });
+  const page = setup();
+  assert.equal((await pick(page)).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('/deploy')]]);
+
+  for (const [why, meanwhile, how] of [
+    [/Another session is on screen/, (p) => { p.shown = 'two'; }],
+    [/There is text at the prompt already/, (p) => { p.one.screen = BOX('half a line'); }],
+    [/asking you something/, (p) => { p.one.screen = QUESTION; }],
+    [/is working/, (p) => { p.inputs.one = { busy: true }; }],
+    [/^$/, () => {}, { wanted: () => false }],
+  ]) {
+    const one = setup();
+    meanwhile(one);
+    const reply = await pick(one, how);
+    assert.equal(reply.typed, false);
+    assert.match(reply.why, why);
+    assert.deepEqual(one.sent, []);
+  }
+});

@@ -23,7 +23,7 @@
     { id: 'next-waiting', key: withShift('KeyJ'), name: 'Next session that needs you' },
     { id: 'answers', key: withShift('KeyA'), name: 'Waiting for you' },
     { id: 'away', key: withShift('KeyS'), name: 'Since you were away' },
-    { id: 'prompts', key: withShift('KeyE'), name: 'Saved prompts' },
+    { id: 'prompts', key: withShift('KeyE'), name: 'Saved prompts and commands' },
     { id: 'start', key: withShift('KeyB'), name: 'Start a session with a first message' },
     { id: 'new-session', key: withShift('KeyM'), name: 'New session in the folder of this one' },
     { id: 'scratch', key: withShift('KeyT'), name: 'New Scratch session' },

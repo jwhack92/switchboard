@@ -137,12 +137,14 @@
    */
   const typeCommand = (target, command) => typeAtEmpty(target, command, '!');
 
-  /** The same for a command of Claude Code itself ("/name"): a message like any other, without the "!". */
-  const typeSlashCommand = (target, command) => typeAtEmpty(target, command, '');
+  /** The same for a command ("/name") or an agent ("@agent-name") of Claude Code: a message like any other, without the "!". */
+  const typeSlashCommand = (target, command, how) => typeAtEmpty(target, command, '', how);
 
-  async function typeAtEmpty(target, command, key) {
+  /** how: wanted() and onScreen as for typeText. */
+  async function typeAtEmpty(target, command, key, { wanted = () => true, onScreen = false } = {}) {
     const still = await settled(target);
-    const why = still ? whyNot(target, { onScreen: false, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.';
+    if (!wanted()) return { typed: false, why: '' };
+    const why = still ? whyNot(target, { onScreen, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.';
     if (why) return { typed: false, why };
     const id = liveIdOf(target);
     if (boxOf(id) !== '') return { typed: false, why: 'There is text at the prompt already. Send it or delete it first.' };

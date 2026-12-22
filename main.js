@@ -989,6 +989,9 @@ require('./saved-prompts').registerSavedPromptsIpc({
   ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
 
+// --- What can be typed into a session: commands, skills, agents ---
+require('./session-commands').registerSessionCommands({ ipcMain, log, folderOf: (id) => resolveLiveSession(id).session?.projectPath });
+
 // --- The keys of the app ---
 require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
 
