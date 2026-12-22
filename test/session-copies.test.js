@@ -1,0 +1,121 @@
+'use strict';
+// The files behind "Keep a copy" (session-copies.js), on a real disk.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createSessionCopies } = require('../session-copies');
+
+const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function disk(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-copies-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const projectsDir = path.join(root, 'projects'), copiesDir = path.join(root, 'copies');
+  const copies = createSessionCopies({ projectsDir, copiesDir });
+  const inProject = (...rel) => path.join(projectsDir, '-w', ...rel), inCopy = (...rel) => path.join(copiesDir, ID, ...rel);
+  const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  write(inProject(`${ID}.jsonl`), 'one\n');
+  write(inProject(ID, 'subagents', 'agent-1.jsonl'), 'agent\n');
+  return {
+    root, copiesDir, inProject, inCopy, write, read: (file) => fs.readFileSync(file, 'utf8'),
+    do: async (job, limits) => { const said = []; await copies.run([{ id: ID, folder: '-w', ...job }], limits, (answer) => said.push(answer)); return said[0]; },
+    lose() { fs.rmSync(inProject(`${ID}.jsonl`)); fs.rmSync(inProject(ID), { recursive: true }); },
+  };
+}
+
+test('a transcript is copied with its folder, and once for a change', async (t) => {
+  const d = disk(t);
+  const first = await d.do({ does: 'copy', stamp: null });
+  assert.deepEqual([first.state, first.bytes], ['copied', 10]);
+  assert.deepEqual([d.read(d.inCopy(`${ID}.jsonl`)), d.read(d.inCopy(ID, 'subagents', 'agent-1.jsonl'))], ['one\n', 'agent\n']);
+  assert.equal((await d.do({ does: 'copy', stamp: first.stamp })).state, 'same');
+  d.write(d.inProject(ID, 'subagents', 'agent-2.jsonl'), 'more\n');
+  const second = await d.do({ does: 'copy', stamp: first.stamp, bytes: 10 });
+  assert.deepEqual([second.state, second.bytes], ['copied', 15]);
+  assert.deepEqual(fs.readdirSync(d.copiesDir), [ID], 'nothing is left beside it');
+});
+
+test('a copy that is gone is made again, whatever its stamp says', async (t) => {
+  const d = disk(t);
+  const { stamp } = await d.do({ does: 'copy', stamp: null });
+  fs.rmSync(d.inCopy(), { recursive: true });
+  assert.equal((await d.do({ does: 'copy', stamp })).state, 'copied');
+});
+
+test('no copy past the limit; the old one stays, and its own size counts as free', async (t) => {
+  const d = disk(t);
+  const { stamp } = await d.do({ does: 'copy', stamp: null }, { usedBytes: 0, limitBytes: 10 });
+  d.write(d.inProject(`${ID}.jsonl`), 'one\ntwo\n');
+  assert.equal((await d.do({ does: 'copy', stamp, bytes: 10 }, { usedBytes: 10, limitBytes: 13 })).state, 'full');
+  assert.equal(d.read(d.inCopy(`${ID}.jsonl`)), 'one\n');
+  assert.equal((await d.do({ does: 'copy', stamp, bytes: 10 }, { usedBytes: 10, limitBytes: 14 })).state, 'copied');
+});
+
+test('a transcript that is gone or empty never takes the place of its copy, and its copy is not dropped', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  d.write(d.inProject(`${ID}.jsonl`), '');
+  assert.equal((await d.do({ does: 'copy', stamp: null })).state, 'gone');
+  d.lose();
+  assert.equal((await d.do({ does: 'copy', stamp: null })).state, 'gone');
+  assert.equal((await d.do({ does: 'drop' })).state, 'needed');
+  assert.equal(d.read(d.inCopy(`${ID}.jsonl`)), 'one\n');
+  assert.equal((await d.do({ does: 'drop', sure: true })).state, 'dropped');
+  assert.equal(fs.existsSync(d.inCopy()), false);
+});
+
+test('put back: everything is where it was, with the time of now, and the copy stays', async (t) => {
+  const d = disk(t);
+  const old = new Date(Date.now() - 40 * 86400000);
+  fs.utimesSync(d.inProject(`${ID}.jsonl`), old, old);
+  await d.do({ does: 'copy', stamp: null });
+  d.lose();
+  fs.rmSync(d.inProject(), { recursive: true }); // the whole folder of the project
+  assert.equal((await d.do({ does: 'putBack' })).state, 'back');
+  assert.deepEqual([d.read(d.inProject(`${ID}.jsonl`)), d.read(d.inProject(ID, 'subagents', 'agent-1.jsonl'))], ['one\n', 'agent\n']);
+  assert.ok(Date.now() - fs.statSync(d.inProject(`${ID}.jsonl`)).mtimeMs < 60000, 'by its old time Claude Code would delete it at once');
+  assert.deepEqual(fs.readdirSync(d.inProject()).sort(), [ID, `${ID}.jsonl`]);
+  assert.ok(fs.existsSync(d.inCopy(`${ID}.jsonl`)));
+});
+
+test('put back never writes over a file', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  d.write(d.inProject(`${ID}.jsonl`), 'another\n');
+  assert.equal((await d.do({ does: 'putBack' })).state, 'there');
+  assert.equal(d.read(d.inProject(`${ID}.jsonl`)), 'another\n');
+  fs.rmSync(d.inProject(`${ID}.jsonl`));
+  d.write(d.inProject(ID, 'subagents', 'agent-1.jsonl'), 'newer\n');
+  assert.equal((await d.do({ does: 'putBack' })).state, 'back');
+  assert.equal(d.read(d.inProject(ID, 'subagents', 'agent-1.jsonl')), 'newer\n');
+});
+
+test('links are not followed', { skip: process.platform === 'win32' }, async (t) => {
+  const d = disk(t);
+  d.write(path.join(d.root, 'secret', 'key'), 'secret');
+  fs.symlinkSync(path.join(d.root, 'secret'), d.inProject(ID, 'folder'));
+  fs.symlinkSync(path.join(d.root, 'secret', 'key'), d.inProject(ID, 'file'));
+  assert.equal((await d.do({ does: 'copy', stamp: null })).bytes, 10);
+  assert.deepEqual(fs.readdirSync(d.inCopy(ID)), ['subagents']);
+});
+
+test('a run that was cut off: a copy that had to move comes back, half ones go', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  fs.renameSync(d.inCopy(), path.join(d.copiesDir, `.${ID}.old`));
+  d.write(path.join(d.copiesDir, `.${ID}.part`, 'x'), 'half');
+  d.lose();
+  assert.equal((await d.do({ does: 'copy', stamp: null })).state, 'gone');
+  assert.deepEqual(fs.readdirSync(d.copiesDir), [ID]);
+});
+
+test('names that lead elsewhere are refused', async (t) => {
+  const d = disk(t);
+  for (const wrong of [{ id: '../x' }, { id: '' }, { folder: '..' }, { folder: 'a/b' }, { folder: 'a\\b' }, { folder: 'C:' }]) {
+    for (const does of ['copy', 'putBack', 'drop']) assert.equal((await d.do({ does, ...wrong })).state, 'failed', JSON.stringify([does, wrong]));
+  }
+  assert.equal((await d.do({ does: 'drop', id: '..', sure: true })).state, 'failed');
+});

@@ -1936,6 +1936,8 @@ function dropUnopened(sessionId) {
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
   if (focus) takeViewTurn();
+  // Claude Code has deleted it: there is nothing to start, but its copy can be read (session-keep.js).
+  if (focus && session.onlyCopy && !openSessions.has(sessionId)) return showJsonlViewer(session);
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {

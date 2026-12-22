@@ -13,7 +13,7 @@ test('a pin, a name and an archive are told to every window, after they are stor
   const back = [];
   const globals = {
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
-    toggleStar: () => { log.push('stored'); return 1; }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
+    toggleStar: () => { log.push('stored'); return 1; }, sessionKeep: { choiceChanged() {} }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
     sessionAside: { takeBack: (id) => back.push(id) },
     notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),

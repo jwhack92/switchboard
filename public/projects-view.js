@@ -3491,6 +3491,7 @@ const copyIdItems = (session) => [
 ].filter(Boolean);
 
 function sessionMenuItems(session) {
+  if (session.onlyCopy) return window.SessionKeep.items(session);
   const moveItems = sessionMoveItems(session);
   const running = isSessionRunning(session.sessionId);
   const unread = typeof responseReadySessions !== 'undefined' && responseReadySessions.has(session.sessionId);
@@ -3507,6 +3508,7 @@ function sessionMenuItems(session) {
     session.type !== 'terminal' ? { label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? ICONS.markRead(14) : ICONS.markUnread(14), onClick: () => { if (unread) clearUnread(session.sessionId); else markUnread(session.sessionId); refreshSidebar(); } } : null,
     ...window.SetAside.menuItems(session),
     session.type !== 'terminal' ? { label: 'Labels…', icon: SidebarMenu.LABEL_ICON, onClick: () => window.SessionLabels.open(session) } : null,
+    session.type !== 'terminal' ? { label: session.keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: ICONS.copy(14), hint: session.starred ? 'pinned: has one' : '', onClick: () => window.SessionKeep.toggle(session) } : null,
     session.type !== 'terminal' ? { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) } : null,
     session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
   ].filter(Boolean);

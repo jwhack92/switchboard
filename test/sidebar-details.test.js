@@ -61,12 +61,12 @@ function bootCard(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const listeners = {};
   const described = new Set();
-  const answers = { place: [], turn: [] };    // the questions to main, answered by hand
+  const answers = { place: [], turn: [], keep: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
   const card = { id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
-  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn') } };
+  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep') } };
   const page = { hidden: false };
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,

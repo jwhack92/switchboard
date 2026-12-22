@@ -28,6 +28,7 @@
       schedule: ICONS.schedule(14),
       aside: PICONS.clock(14),
       labels: LABEL_ICON,
+      copy: ICONS.copy(14),
       settings: ICONS.gear(14),
     };
   }
@@ -47,7 +48,7 @@
    * copyItems: what can be copied of it, the same as on the Projects tab.
    */
   function sessionItems(session, facts, act, copyItems = [{ label: 'Copy session ID', onClick: act.copyId }]) {
-    const { alive, dismissible, unread, starred, muted, isTerminal, archived } = facts;
+    const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
     const sections = [
@@ -69,6 +70,8 @@
       ],
       [
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
+        // A pinned one has a copy anyway: this is for one that is not, or no longer.
+        claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },
         { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
         // Only a running one has a terminal to hand over.
         { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },

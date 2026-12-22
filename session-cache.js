@@ -22,6 +22,7 @@ const { readLabels } = require('./public/session-labels');
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries;
+let keptRows;
 let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount;
 
 /**
@@ -73,6 +74,8 @@ function init(ctx) {
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
+  // Sessions whose transcript Claude Code has deleted, and of which there is a copy (session-keep.js).
+  keptRows = ctx.keptRows || (() => []);
   ({ scanWorker = path.join(__dirname, 'workers', 'scan-projects.js'), scanSilentMs = SCAN_SILENT_MS, scanAgainMs = SCAN_AGAIN_MS } = ctx);
   clearTimeout(scanAgain);
   scansFailed = 0;
@@ -399,7 +402,8 @@ function* reconcileSteps({ recheck = false } = {}) {
  */
 function buildProjectLists() {
   const metaMap = getAllMeta();
-  const cachedRows = getAllCached();
+  // While every transcript is read again, a row that is not there yet says nothing.
+  const cachedRows = [...getAllCached(), ...(populatingCache ? [] : keptRows())];
   const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
 
   // Group by projectPath, not on-disk folder name. Multiple ~/.claude/projects/<folder>/
@@ -442,6 +446,8 @@ function buildProjectLists() {
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,
       labels: readLabels(meta?.labels),
+      keepCopy: meta?.keepCopy || 0,
+      onlyCopy: !!row.onlyCopy,
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
       // Where it was filed (projects.js fileSessions puts it there).

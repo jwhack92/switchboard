@@ -923,7 +923,18 @@ const { canHaveWorktree } = require('./worktree-possible');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
+// Copies of the sessions that matter, before Claude Code deletes them.
+const sessionKeep = require('./session-keep').createSessionKeep({
+  db: dbModule, log, claudeDir: CLAUDE_DIR, dir: path.join(DB_DIR, 'kept-sessions'),
+  limitGb: () => getSetting('global')?.keepCopiesGb ?? SETTING_DEFAULTS.keepCopiesGb,
+  changed: () => sessionCache.notifyRendererProjectsChanged('sessions'),
+  indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
+});
+sessionKeep.registerIpc(ipcMain);
+app.whenReady().then(sessionKeep.start);
+app.on('will-quit', sessionKeep.close);
 sessionCache.init({
+  keptRows: sessionKeep.goneRows,
   PROJECTS_DIR,
   activeSessions,
   broadcast: registry.broadcast,
@@ -2103,7 +2114,7 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
 });
 
 // --- IPC: search ---
-const { wordsOf } = require('./search-text');
+const { wordsOf, fold } = require('./search-text');
 const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
 // Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
@@ -2116,15 +2127,19 @@ const searchStore = require('./search-store').createSearchStore({
   log,
   onState: (state) => registry.broadcast('search-state', state),
 });
+const goneTitles = () => sessionKeep.goneRows().map((row) => (
+  { id: row.sessionId, title: [getMeta(row.sessionId)?.name || row.aiTitle, row.summary].filter(Boolean).join(' ') }));
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
-    return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
+    return [...getAllCached(), ...sessionKeep.goneRows()].map(({ sessionId, folder, modified, projectPath }) => (
       { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
   },
   index: searchStore,
-  titles: () => dbModule.getSearchTitles('session'),
-  searchStart: (words, options) => searchByType('session', words, options),
+  // Of a session of which only the copy is left, the title is searched and not the conversation.
+  titles: () => [...dbModule.getSearchTitles('session'), ...goneTitles()],
+  searchStart: (words, options) => [...searchByType('session', words, options),
+    ...goneTitles().filter(({ title }) => words.every((word) => fold(title).includes(word))).map(({ id }) => id)],
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
 
@@ -2180,6 +2195,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     taskbar.update(sessionSignals.snapshot());
   }
   if (key === 'global') keepAwake.settingsSaved(now);
+  if (key === 'global') sessionKeep.settingsSaved(now);
   if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
@@ -2290,6 +2306,8 @@ const SETTING_DEFAULTS = {
   askBeforeQuit: true,
   // The computer does not go to sleep while a session works (keep-awake.js).
   keepAwake: false,
+  // How much the copies of sessions may use, in GB; 0: no copies (session-keep.js).
+  keepCopiesGb: 2,
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -2460,6 +2478,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
 // --- IPC: toggle-star ---
 ipcMain.handle('toggle-star', (_event, sessionId) => {
   const starred = toggleStar(sessionId);
+  sessionKeep.choiceChanged(sessionId); // a pinned one has a copy
   notifyRendererProjectsChanged('sessions'); // the lists of the other windows
   return { starred };
 });
@@ -2478,12 +2497,18 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
 // --- IPC: transcripts, read from the end (transcript-tail.js) ---
 const { readTranscriptPage, lastAssistantMessage } = require('./transcript-tail');
 
+/** Its transcript without ".jsonl", which is also the folder of its agents. When Claude Code has deleted it, that of the copy. Or null. */
+function placeOfSession(sessionId) {
+  const folder = getCachedFolder(sessionId);
+  return folder ? path.join(PROJECTS_DIR, folder, sessionId) : sessionKeep.placeOf(sessionId);
+}
+
 /** What `read(path)` answers about a session's transcript, or { error }. */
 async function readTranscript(sessionId, read) {
-  const folder = getCachedFolder(sessionId);
-  if (!folder) return { error: 'Session not found in cache' };
+  const place = placeOfSession(sessionId);
+  if (!place) return { error: 'Session not found in cache' };
   try {
-    return await read(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
+    return await read(place + '.jsonl');
   } catch (err) {
     return { error: err.message };
   }
@@ -2508,10 +2533,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived) => {
 
 // --- IPC: the conversations of a session's agents (session-agents.js) ---
 const { listSessionAgents, readSessionAgent, sessionAgentFile } = require('./session-agents');
-const sessionDirOf = (sessionId) => {
-  const folder = getCachedFolder(sessionId);
-  return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
-};
+const sessionDirOf = placeOfSession;
 ipcMain.handle('list-session-agents', (_event, sessionId) => {
   const dir = sessionDirOf(sessionId);
   return dir ? listSessionAgents(dir) : [];
@@ -3394,6 +3416,7 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
@@ -3435,6 +3458,7 @@ function startProjectsWatcher() {
       tokenUsage.noteChanged(filename);
       sessionFiles.noteTranscript(filename);
       sessionWork.noteTranscript(filename);
+      sessionKeep.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);

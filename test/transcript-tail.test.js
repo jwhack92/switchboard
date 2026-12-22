@@ -100,7 +100,7 @@ test('main.js: both channels answer from the end of the transcript, and an unkno
     file: 'main.js',
     globals: {
       path, PROJECTS_DIR: dir,
-      getCachedFolder: (id) => (id === 'unknown' ? null : '.'),
+      getCachedFolder: (id) => (id === 'unknown' ? null : '.'), sessionKeep: { placeOf: () => null },
       ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     },
     modules: { './transcript-tail': undefined },

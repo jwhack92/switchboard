@@ -4,6 +4,7 @@
 
 .session-outside,
 .session-unread,
+.session-copy,
 .session-unopened {
   display: inline-flex;
   align-items: center;
@@ -15,6 +16,9 @@
 .session-outside { color: var(--c-accent-83); }
 /* Amber as the needs-you pill: the same question, only not in a terminal here. */
 .session-outside[data-state="waiting"] { color: var(--c-waiting-77); font-weight: 600; }
+/* Only its copy is left: there to read, and not to go on with. */
+.session-copy { color: var(--c-quiet-78e); }
+.session-item:has(.session-copy) .session-summary { font-style: italic; }
 .session-unread { color: var(--c-accent-82); }
 .session-unopened { color: var(--c-failed-73); }
 

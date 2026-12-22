@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { App } = require('./app');
+const { App, waitFor } = require('./app');
 const { row, rowMenu, shown, choose, openOlder, viewMessages, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
@@ -146,6 +146,49 @@ async function runChecks(run, out, results) {
     await page.waitFor('the row again', shown(row(rope)), 15000);
     await viewMessages(page, rope);
     await page.waitFor('the one that is left, after a reload', `[...document.querySelectorAll('.jsonl-marked .jsonl-text')].map((el) => el.textContent.trim()).join() === 'Answer 20.'`);
+  });
+
+  await check('a pinned session is copied, read when Claude Code has deleted it, and put back', async () => {
+    const { rope } = SESSIONS;
+    const file = fileOf(run, rope), dir = file.replace(/\.jsonl$/, ''), copy = path.join(run.data, 'kept-sessions', rope.id);
+    const text = fs.readFileSync(file, 'utf8');
+    fs.mkdirSync(path.join(dir, 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'subagents', 'agent-a1.jsonl'), makeTranscript({ sessionId: rope.id, cwd: run.harbor, title: 'Hold the end', startMs: Date.now() }));
+    const old = new Date(Date.now() - 27.5 * 24 * HOUR_MS);
+    fs.utimesSync(file, old, old);
+    await rowMenu(page, rope, 'Pin');
+    await waitFor('the copy', () => fs.existsSync(path.join(copy, rope.id, 'subagents', 'agent-a1.jsonl')) && fs.readFileSync(path.join(copy, `${rope.id}.jsonl`), 'utf8') === text);
+
+    await page.waitFor('the pin', shown(`${row(rope)} .session-pin`));
+    const { x, y } = await page.eval(`(() => { const box = document.querySelector(${JSON.stringify(row(rope) + ' .session-summary')}).getBoundingClientRect(); return { x: box.x + 20, y: box.y + 8 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 400, y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    const card = `document.getElementById('sidebar-details-card')`;
+    await page.waitFor('the card to say when it goes, and that there is a copy', `!${card}.hidden && ${card}.textContent.includes('Claude Code deletes this in 2 days') && ${card}.textContent.includes('Copymade ')`);
+    await page.screenshot(path.join(out, 'keep-card.png'));
+
+    await page.click('#global-settings-btn', 'the Settings button');
+    await page.waitFor('what is set', `document.getElementById('sv-keep-text')?.textContent.includes('30 days after its last change') && document.getElementById('sv-keep-text').textContent.includes('1 copy uses')`);
+    for (const [width, scale, name] of [[800, 2, 'keep-settings-200'], [1200, 1, 'keep-settings-100']]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: scale, mobile: false });
+      await page.eval(`document.getElementById('sv-keep-copies').scrollIntoView({ block: 'center' })`);
+      await page.screenshot(path.join(out, `${name}.png`));
+    }
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    await page.click('#sv-cancel-btn', 'Cancel');
+
+    fs.rmSync(file);
+    fs.rmSync(dir, { recursive: true });
+    await page.waitFor('the row to say that only the copy is left', shown(`${row(rope)} .session-copy`), 15000);
+    await page.click(`${row(rope)} .session-summary`, 'the row');
+    await page.waitFor('its messages', `(${shown('#jsonl-viewer')}) && document.getElementById('jsonl-viewer-session-id').textContent === ${JSON.stringify(rope.id)} && document.getElementById('jsonl-viewer-body').textContent.includes('Answer 30.')`);
+    await page.click(`${row(rope)} .session-more-btn`, 'the menu of the row');
+    await page.waitFor('its menu', `[...document.querySelectorAll('.ctx-label')].some((el) => el.textContent === 'Delete the copy…')`);
+    await picture();
+    await choose(page, 'Put back');
+    await waitFor('the transcript to be back', () => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text && fs.existsSync(path.join(dir, 'subagents', 'agent-a1.jsonl')));
+    if (Date.now() - fs.statSync(file).mtimeMs > 60000) throw new Error('Claude Code would delete it again at once');
+    await page.waitFor('the row to be as before', `(${shown(row(rope))}) && !document.querySelector(${JSON.stringify(row(rope) + ' .session-copy')})`, 15000);
   });
 }
 

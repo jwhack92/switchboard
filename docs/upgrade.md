@@ -42,4 +42,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
-`integ/features` adds the tables `saved_prompts`, `schedule_runs` and `schedule_watch`, and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it.
+`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks` and `kept_sessions`, the columns `labels` and `keepCopy` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it.
