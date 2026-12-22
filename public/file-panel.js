@@ -604,9 +604,13 @@ function disposeTab(tab) {
 
 /**
  * Files were renamed: `newPath(filePath)` is where one is now. The viewer's own
- * paths are the caller's part (file-renames.js), which then calls renderPanel().
+ * paths are the caller's part (file-renames.js), which then calls renderPanel()
+ * if this answers true: a tab of the session on screen moved, or the folder list
+ * is on screen, whose rows may have the old name.
  */
 function moveTabs(newPath) {
+  const current = filePanelState.get(currentPanelSessionId);
+  let redraw = !!current?.tabs.visible && current.tabs.active?.type === 'folder';
   for (const state of filePanelState.values()) {
     for (const tab of state.tabs.tabs) {
       if (!tab.filePath || newPath(tab.filePath) === tab.filePath) continue;
@@ -617,8 +621,9 @@ function moveTabs(newPath) {
       tab.loading = false;
       tab.request = (tab.request || 0) + 1;
     }
-    state.tabs.rename(newPath);
+    if (state.tabs.rename(newPath) && state === current) redraw = true;
   }
+  return redraw;
 }
 
 function handleDirtyChange(dirty) {
@@ -645,24 +650,32 @@ function openDiffTab(sessionId, diffId, data) {
   if (currentPanelSessionId === sessionId) renderPanel();
 }
 
-// The pushed `content` is not used: it is '' when main could not read the file,
-// and an image or a PDF is not text. The path is read like any other.
+// A file Claude opens. The pushed `content` is not used: it is '' when main could
+// not read the file, and an image or a PDF is not text. The path is read like any
+// other, but as text where it is that, so that an HTML page can be edited too.
+// The user may be typing somewhere else, so the keyboard stays there.
 function openFileTab(sessionId, data) {
-  const target = data.startText ? { text: data.startText, endText: data.endText } : undefined;
-  return openFile(sessionId, data.filePath, { target });
+  const target = data.startText ? { text: data.startText, endText: data.endText, focus: false } : undefined;
+  return openFile(sessionId, data.filePath, { target, asText: true });
 }
 
 /**
  * Show a file's tab, making it if there is none. `read` replaces the plain read
- * by path; the promise is for the read, when one was needed.
+ * by path, `asText` asks that read for the source of a page; the promise is for
+ * the read, when one was needed.
  */
-function openFile(sessionId, filePath, { target, read } = {}) {
+function openFile(sessionId, filePath, { target, read, asText } = {}) {
   const state = getSessionState(sessionId);
   markShown();
   const tab = state.tabs.openFile(filePath, read ? { read } : undefined);
   // Where to land: { line, column } from a terminal link, for one showing.
   if (target) tab.target = target;
   tab.error = null;
+  if (asText && !tab.asText) {
+    // What is shown or being read may be the page. Text that is open stays.
+    Object.assign(tab, { asText, read: null, loading: false });
+    if (shownTab === tab && !fpViewerPanel.showsText()) leaveShown();
+  }
   if (currentPanelSessionId === sessionId) renderPanel();
   loadRoots(sessionId);
   return tab.loading ? tab.pending : undefined;
@@ -684,7 +697,7 @@ function loadTab(state, tab) {
   tab.loading = true;
   tab.pending = (async () => {
     let result;
-    try { result = await (tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath)); }
+    try { result = await (tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath, { asText: !!tab.asText })); }
     catch (err) { result = { ok: false, error: err.message }; }
     if (request !== tab.request) return;
     tab.loading = false;
@@ -718,6 +731,7 @@ function showLoaded(state, tab, result) {
   fpViewerPanel.open(basename(tab.filePath), tab.filePath, content || '', {
     ...preview,
     ...(ok ? {} : { unavailable: error }),
+    asText: tab.asText,
     target: takeTarget(tab),
   });
   renderTabStrip(state);
@@ -1048,10 +1062,15 @@ function stripTab(tab, name, shared) {
 function renderDiffContent(tab) {
   // Drawn in the other layout while another tab was on screen.
   if (tab.editorView && tab._diffMode !== diffMode) dropDiffView(tab);
-  diffBodyEl.innerHTML = '';
-  // The search and go-to-line bars went with that, and belonged to one view.
-  delete diffBodyEl._cmSearchBar;
-  delete diffBodyEl._cmGotoLine;
+  // One that is in place stays untouched: put in again, it would lose its scroll
+  // position and the keyboard.
+  const inPlace = !!tab.editorView && tab.editorView.dom.parentElement === diffBodyEl;
+  if (!inPlace) {
+    diffBodyEl.innerHTML = '';
+    // The search and go-to-line bars went with that, and belonged to one view.
+    delete diffBodyEl._cmSearchBar;
+    delete diffBodyEl._cmGotoLine;
+  }
 
   // Update diff toolbar info
   const titleEl = diffToolbarEl.querySelector('#diff-title');
@@ -1066,7 +1085,7 @@ function renderDiffContent(tab) {
     tab._diffMode = diffMode === 'inline' ? 'inline' : 'side-by-side';
     tab.editorView.dom.addEventListener('click', () => tab.editorView.dom.focus());
     tab.lookForDraft = DiffDraft.watchDiffDraft(tab, draft => sendDraft(tab, draft));
-  } else {
+  } else if (!inPlace) {
     diffBodyEl.appendChild(tab.editorView.dom);
   }
 
@@ -1100,8 +1119,9 @@ function handleDiffAction(tab, action) {
   // The editor gives "\n" line ends only. Without this an accepted CRLF file
   // always counted as edited, and went back to the CLI with "\n".
   let edited = action === 'accept' ? DiffDraft.diffText(tab) : null;
-  if (edited) edited = window.TextBase.keepFileFormat(edited, tab.newContent);
-  if (edited && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited);
+  // '' is an answer too: the user emptied the file.
+  if (edited !== null) edited = window.TextBase.keepFileFormat(edited, tab.newContent);
+  if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited);
   else answerDiff(tab, action);
 
   diffActionsEl.style.display = 'none';

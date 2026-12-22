@@ -741,6 +741,7 @@ function bootTypedName() {
       gridCards: new Map(),
       placeholder: { style: { display: '' } },
       hidePlanViewer: () => {},
+      focusSessionView: (entry) => entry.terminal.focus(),
       fitAndScroll: () => {},
       showTerminalHeader: (session) => app.showTerminalHeader(session),
     },

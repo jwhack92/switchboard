@@ -42,8 +42,8 @@
 // app on a huge repo or a repo on a network share, so four things changed:
 //
 //  1. TIMEOUTS. Every child has a time limit, which ends it together with
-//     what it started (git-child.js): DEFAULT_TIMEOUT_MS for the read-only
-//     commands, WORKTREE_TIMEOUT_MS for `worktree add`/`worktree remove`, whose
+//     what it started (git-child.js, on a worker thread: git-off-main.js):
+//     DEFAULT_TIMEOUT_MS for the read-only commands, WORKTREE_TIMEOUT_MS for `worktree add`/`worktree remove`, whose
 //     checkout of a large repo is legitimately slow. A killed child rejects with "git <verb> timed out
 //     after <n>ms" and `err.timedOut === true` instead of upstream's empty
 //     fallback message, and a maxBuffer overflow says that instead. Nothing
@@ -92,7 +92,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { isUtf8 } = require('buffer');
 const { findGit } = require('./git-program');
-const { runGit } = require('./git-child');
+const { runGit } = require('./git-off-main');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
@@ -117,8 +117,8 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
     maxBuffer,
     timeout,
     input,
-    // Never hang on a credential prompt; a worktree add has no reason to ask.
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
+    // Beside the environment of the app. Never hang on a credential prompt; a worktree add has no reason to ask.
+    vars: { GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
   };
 }
 
@@ -126,7 +126,7 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
 // git may have moved.
 let program = null;
 
-/** Starts git. done(err, stdout, stderr), as git-child.js says. */
+/** Starts git, off the main thread. done(err, stdout, stderr), as git-child.js says. */
 function spawnGit(args, cwd, timeout, done, options) {
   program ||= findGit();
   if (!program) {

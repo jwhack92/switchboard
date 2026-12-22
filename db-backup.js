@@ -293,6 +293,10 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
     tables.schedules = tables.schedules.map((row) => (row.catchUp ? { ...row, lastRunAt: at.toISOString() } : row));
   }
 
+  // Which sessions were open at the time of that backup (session-restore.js).
+  // Offered again, or with 'auto' started, they would be ones closed since.
+  if (fromBackup.includes('settings')) tables.settings = tables.settings.filter((row) => row.key !== 'sessionRestore');
+
   const moved = setAside(dbPath, at);
   const aside = cutOff?.aside || moved;
   try { fs.writeFileSync(repairMark, `${FILLING}\n${aside || ''}`); } catch { try { fs.unlinkSync(repairMark); } catch {} }

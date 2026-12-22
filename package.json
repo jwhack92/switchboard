@@ -65,10 +65,23 @@
     "productName": "Switchboard",
     "files": [
       "*.js",
+      "token-prices.json",
+      "build/icon.png",
       "harnesses/**/*",
       "workers/**/*",
       "public/**/*",
-      "node_modules/**/*"
+      "!public/codemirror-setup.js",
+      "!public/icon.png",
+      "node_modules/**/*",
+      "!node_modules/**/*.{map,ts,mts,cts,mjs,tsbuildinfo}",
+      "!node_modules/@xterm/*/src/**",
+      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/node-pty/{deps,src,scripts,third_party,node-addon-api}/**",
+      "!node_modules/node-pty/lib/*.test.js",
+      "!node_modules/{better-sqlite3,node-pty}/build/deps/**",
+      "!node_modules/{better-sqlite3,node-pty}/build/Release/{.deps,obj,obj.target}/**",
+      "!node_modules/{better-sqlite3,node-pty}/build/Release/*.{exp,iobj,ipdb,lib}",
+      "!node_modules/{marked,node-addon-api}/**"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**",
