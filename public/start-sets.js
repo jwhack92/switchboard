@@ -273,6 +273,8 @@
     let prompts = [];
     let gone = {};       // folder -> what is wrong with it
     let adding = false;  // the row for a new session is open
+    let typed = null;    // the name in the field while it is not saved: a change in another window draws the box again
+    let folderFor = null; // the folder chosen for a new session, as long
     const view = openBox('Start sets', (e) => {
       if (e.key !== 'Escape' || !editing) return false;
       ignoreHeldKey();
@@ -285,7 +287,7 @@
     /** Draws it again with the keyboard where it was, or at `focus`, a selector. */
     function draw(focus = null) {
       const at = view.body.contains(document.activeElement) ? document.activeElement : null;
-      const had = at && { row: at.closest('[data-id]')?.dataset.id, what: at.dataset.do, value: at.value, from: at.selectionStart };
+      const had = at && { row: at.closest('[data-id]')?.dataset.id, what: at.dataset.do, from: at.selectionStart };
       const top = view.body.querySelector('.start-sets-rows')?.scrollTop || 0;
       if (editing && !setNow()) { editing = null; view.problem.textContent = 'This set was deleted.'; }
       view.title.textContent = editing ? 'Edit a start set' : 'Start sets';
@@ -295,7 +297,7 @@
       const inRow = had?.what && view.body.querySelector(`${had.row ? `[data-id="${CSS.escape(had.row)}"] ` : ''}[data-do="${had.what}"]`);
       const to = (focus && view.body.querySelector(focus)) || inRow || (at || focus ? view.body.querySelector('button, input') : null);
       to?.focus();
-      if (!focus && inRow && had.what === 'name') { inRow.value = had.value; inRow.setSelectionRange(had.from, had.from); }
+      if (!focus && inRow && had.what === 'name') inRow.setSelectionRange(had.from, had.from); // its text: drawSet
     }
 
     const tool = (what, label, title, onClick, off = false) => button('sp-btn sp-tool', label, onClick, { 'data-do': what, 'aria-label': title, title, 'aria-disabled': String(off) });
@@ -325,6 +327,7 @@
     function edit(id) {
       editing = id;
       adding = false;
+      typed = folderFor = null;
       gone = {};
       view.notice.replaceChildren();
       view.problem.textContent = '';
@@ -345,17 +348,18 @@
     async function rename() {
       const field = view.body.querySelector('[data-do="name"]');
       const set = setNow();
-      if (!field || !set || field.value.trim() === set.name) return true;
+      if (!field || !set || field.value.trim() === set.name) { typed = null; return true; }
       const reply = await view.act('rename', set.id, field.value);
-      if (reply) await load(); else field.focus();
+      if (reply) { typed = null; await load(); } else field.focus();
       return !!reply;
     }
 
     function drawSet(set) {
       const label = el('label', 'sp-field');
       const name = el('input', 'settings-input');
-      Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, value: set.name });
+      Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, value: typed ?? set.name });
       name.dataset.do = 'name';
+      name.addEventListener('input', () => { typed = name.value; });
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rename(); } });
       name.addEventListener('change', rename);
       label.append(el('span', 'settings-label', 'Name'), name);
@@ -448,6 +452,8 @@
       folder.dataset.do = 'folder';
       const folders = new Set([...set.entries.map((entry) => entry.projectPath), ...cachedAllProjects.map((project) => project.projectPath)].filter(Boolean));
       for (const path of folders) { const one = el('option', '', shortProjectPath(path)); one.value = path; one.title = path; folder.append(one); }
+      if (folders.has(folderFor)) folder.value = folderFor;
+      folder.addEventListener('change', () => { folderFor = folder.value; });
       label.append(el('span', 'settings-label', 'A new session each time, in this folder'), folder);
       box.append(label, button('sp-btn', 'Add', async () => {
         const reply = await view.act('add-new', set.id, { projectPath: folder.value });
