@@ -1,0 +1,145 @@
+'use strict';
+
+// Small things that only the whole app can show to work: the wiring from main to
+// the page is most of each. Called by more.js, in its app.
+
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const { row, shown } = require('./checks');
+const { waitFor } = require('./app');
+const { makeTranscript } = require('./transcripts');
+const { encodeProjectPath } = require('../../encode-project-path');
+
+/** A PNG of one color. */
+function png(width, height, color) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  const line = Buffer.concat([Buffer.from([0]), Buffer.concat(Array(width).fill(Buffer.from(color)))]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(height).fill(line)))), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const SCRIPTED = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title: 'Count the crates by script' };
+
+function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
+  const menuLabels = 'document.querySelector(".ctx-menu") && [...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join()';
+
+  return [
+    ['a scripted run is listed only with its filter', async (picture) => {
+      const page = now();
+      await tab('sessions');
+      if (await page.eval(shown('#scripted-toggle'))) throw new Error('the filter is there without such a run');
+      const text = makeTranscript({ sessionId: SCRIPTED.id, cwd: run.harbor, title: SCRIPTED.title, startMs: Date.now() - 60000 });
+      fs.writeFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), `${SCRIPTED.id}.jsonl`),
+        text.replaceAll('"isSidechain":false', '"isSidechain":false,"entrypoint":"sdk-cli"'));
+      await page.waitFor('the filter', shown('#scripted-toggle'), 15000);
+      if (await page.eval(`!!document.querySelector(${JSON.stringify(row(SCRIPTED))})`)) throw new Error('it is listed');
+      await page.click('#scripted-toggle', 'the filter');
+      await page.waitFor('it in the list', shown(row(SCRIPTED)));
+      await picture();
+      await page.click('#scripted-toggle', 'the filter again');
+      await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(SCRIPTED))})`);
+    }],
+
+    ['an archived session that is opened leaves the archive', async () => {
+      const page = now();
+      const { id } = SESSIONS.read;
+      await page.eval(`window.api.archiveSession(${JSON.stringify(id)}, 1).then(() => loadProjects())`);
+      await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(SESSIONS.read))})`);
+      await page.click('#archive-toggle', 'Show archived sessions');
+      await page.waitFor('it among the archived', `(${shown(row(SESSIONS.read))}) && sessionMap.get(${JSON.stringify(id)}).archived === 1`);
+      await open(SESSIONS.read);
+      await page.click('#archive-toggle', 'the archive again, to hide it');
+      await page.waitFor('it in the list without the archive', `!showArchived && (${shown(row(SESSIONS.read))}) && !sessionMap.get(${JSON.stringify(id)}).archived`);
+      await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
+    }],
+
+    ['the menu of a folder leads to its repository, without the token of the remote', async (picture) => {
+      const page = now();
+      git('init', '-q');
+      git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
+      const header = await page.eval(`(() => {
+        const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
+        el.scrollIntoView({ block: 'center' });
+        const box = el.querySelector('.project-name').getBoundingClientRect();
+        return { x: box.left + 5, y: box.top + box.height / 2 };
+      })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 });
+      await page.waitFor('its menu', `(${menuLabels}) === 'Open the repository in the browser,Open the folder,Copy the path'`);
+      const url = await page.eval(`window.api.getRepoWebUrl(${JSON.stringify(run.dashed)})`);
+      if (url !== 'https://github.com/example/harbor') throw new Error(`the address: ${url}`);
+      await picture();
+      await page.escape();
+      await page.waitFor('it to close', '!document.querySelector(".ctx-menu")');
+    }],
+
+    ['a changed picture is shown before and after, in the changes and in the history', async (picture) => {
+      const page = now();
+      const at = (name) => path.join(run.dashed, name);
+      fs.writeFileSync(at('lamp.png'), png(320, 200, [200, 60, 60]));
+      fs.writeFileSync(at('sign.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80">\n<circle cx="40" cy="40" r="30" fill="red"/>\n</svg>\n');
+      git('add', '.');
+      git('commit', '-q', '-m', 'Hang the lamp');
+      fs.writeFileSync(at('lamp.png'), png(480, 200, [60, 160, 90]));
+      fs.writeFileSync(at('sign.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" onload="window.top.smokeRan = true">\n<circle cx="40" cy="40" r="30" fill="green"/>\n</svg>\n');
+      const made = await page.eval(`window.api.createProject({ name: 'Smoke pictures', folders: [{ path: ${JSON.stringify(run.dashed)}, mode: 'in-place' }] })`);
+      if (made.error) throw new Error(made.error);
+      const scope = await page.eval('localStorage.getItem("gitDiffScope")');
+      await page.eval('localStorage.setItem("gitDiffScope", "one"); 1');
+      try {
+        await page.eval('loadProjects()');
+        await tab('projects');
+        await page.eval(`selectProject(${JSON.stringify(made.id || made.project?.id)}, { tab: 'git' }); 1`);
+        const sizes = `[...document.querySelectorAll('.git-picture')].map((el) => el.querySelector('b').textContent + ' ' + el.querySelector('span').textContent.split(',')[0]).join()`;
+        await page.click('.git-file-row[title="lamp.png"]', 'the picture');
+        await page.waitFor('both with their sizes', `(${sizes}) === 'Before 320 × 200 px,After 480 × 200 px'`);
+        const tops = await page.eval('[...document.querySelectorAll(".git-picture")].map((el) => el.getBoundingClientRect().top)');
+        if (tops[0] !== tops[1]) throw new Error('they are not side by side');
+        if (await page.eval('document.querySelector(".gd-files").textContent.includes("no text to compare")')) throw new Error('it says there is nothing to compare');
+        await picture();
+        await page.click('.git-file-row[title="sign.svg"]', 'the drawing');
+        await page.waitFor('both and the text', `(${sizes}) === 'Before 120 × 80 px,After 160 × 80 px' && document.querySelectorAll('.gd-row.add').length === 2`);
+        if (await page.eval('window.smokeRan === true')) throw new Error('the drawing ran a script');
+        for (const [name, scale] of [['100', 1], ['200', 2]]) {
+          await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: scale, mobile: false });
+          await sleep(400);
+          await page.eval('document.querySelector(".git-pictures").scrollIntoView({ block: "center" })');
+          await page.screenshot(path.join(out, `small-picture-800-at-${name}.png`));
+        }
+        await page.send('Emulation.clearDeviceMetricsOverride');
+        await page.eval(`setProjectGitView(selectedProject(), 'history'); renderOverview()`);
+        await page.click('.gg-uncommitted, .gg-row', 'the open changes in the history');
+        const inHistory = `[...document.querySelectorAll('.gg-diff .git-picture b')].map((el) => el.textContent).join()`;
+        await page.waitFor('both in the history', `(${inHistory}) === 'Before,After'`);
+        await page.screenshot(path.join(out, 'small-picture-history.png'));
+      } finally {
+        await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+        await page.eval(`localStorage.setItem('gitDiffScope', ${JSON.stringify(scope || 'one')}); window.api.deleteProject(${JSON.stringify(made.id || made.project?.id)}).then(() => loadProjects())`);
+        await tab('sessions');
+      }
+    }],
+
+    ['a question is one line in the log, without its words', async () => {
+      const page = now();
+      await page.eval('void confirmDialog("Throw away the invented crate?", { confirm: "Throw away", danger: true })');
+      await page.waitFor('the question', '!!document.querySelector(".app-dialog-message")');
+      await sleep(400);
+      await page.escape();
+      const log = () => fs.readFileSync(path.join(out, 'app.log'), 'utf8');
+      await waitFor('its line', () => /\[shown\] question before something is stopped or lost, window \d+/.test(log()));
+      if (log().includes('invented crate')) throw new Error('its words are in the log');
+    }],
+  ];
+}
+
+module.exports = { smallThings };

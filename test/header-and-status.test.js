@@ -684,6 +684,7 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
+      scriptedRuns: { leftOut: [], leaveOut() {} },
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],

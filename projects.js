@@ -2179,6 +2179,12 @@ async function projectGitDiff(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
+/** The same file as a picture, before and after. */
+async function projectGitPictures(projectId, folderPath, filePath, oldPath) {
+  const folder = attachedFolder(projectId, folderPath);
+  return { ok: true, ...(await git.filePictures(folder.path, filePath, oldPath)) };
+}
+
 /** Mark one changed file as reviewed, or with null take the mark off. Same restriction. */
 async function setProjectGitReviewed(projectId, folderPath, filePath, mark) {
   const folder = attachedFolder(projectId, folderPath);
@@ -2196,7 +2202,7 @@ module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, setProjectGitReviewed, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,

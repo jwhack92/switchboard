@@ -1171,6 +1171,7 @@ ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
+ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
 ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
@@ -1208,6 +1209,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
       withoutWatches: fileWatchers.without,
       confirmTrash: async (filePath, isDirectory) => {
         const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+        log.info('[shown] question before something is stopped or lost, from main.js');
         const choice = await dialog.showMessageBox(registry.windowOf(event), {
           type: 'question',
           message: `Move "${path.basename(filePath)}" to the ${destination}?`,
@@ -1602,6 +1604,12 @@ function releaseFileWatchers(windowId) {
 
 // A file of the viewer in its default program or the file manager.
 registerOpenOutside(ipcMain, { shell });
+
+// The page of a folder's repository, for its menu.
+require('./repo-web-url').registerRepoWebUrl({ ipcMain, originOf: require('./git').originUrl });
+
+// One line in the log for each question or notice a window shows.
+require('./shown-log').registerShownLog({ ipcMain, log, registry });
 
 // The first read also picks up folders changed while the app was closed, or never
 // indexed by an older build, so sessions and worktrees don't silently go missing.
@@ -2149,6 +2157,7 @@ ipcMain.handle('driver-clear-halt', () => {
 // --- The process view: which session uses how much (process-view.js) ---
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
+ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---

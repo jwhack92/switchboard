@@ -1,7 +1,7 @@
 // Environment for PTY children.
 // main.js loads this file after its reloader line: a change here needs an app restart.
 //
-// Three jobs:
+// Four jobs:
 //
 // 1. Strip Electron internals that cause nested Electron apps (or node-pty
 //    inside them) to malfunction.
@@ -20,10 +20,14 @@
 //    else — collation, dates, and number formatting stay on the system
 //    default rather than being forced to some guessed region.
 //
+// 4. Leave out the editor that a Claude session or an editor has set for its
+//    own children (editor-env.js). The user's own setting stays.
+//
 // Job 2 is ours; upstream's version of this module has only 1 and 3. Keep it:
 // dropping it does not fail loudly, it makes sessions silently not exist.
 
 const { isOwnDataDir } = require('./worktree-data-dir');
+const { inheritedEditorVars } = require('./editor-env');
 
 // Environment a running Claude Code session stamps onto everything it spawns.
 //
@@ -68,11 +72,13 @@ const CLAUDE_SESSION_VARS = [
 const LOCALE_VARS = ['LC_ALL', 'LC_CTYPE', 'LANG'];
 
 function buildPtyEnv(sourceEnv, platform = process.platform, facts = null) {
+  const notTheUsers = new Set(inheritedEditorVars(sourceEnv));
   const env = Object.fromEntries(
     Object.entries(sourceEnv).filter(([k]) =>
       !k.startsWith('ELECTRON_') &&
       !k.startsWith('GOOGLE_API_KEY') &&
       !CLAUDE_SESSION_VARS.includes(k) &&
+      !notTheUsers.has(k) &&
       k !== 'NODE_OPTIONS' &&
       k !== 'ORIGINAL_XDG_CURRENT_DESKTOP' &&
       k !== 'WT_SESSION'

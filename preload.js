@@ -127,6 +127,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
+  getProjectGitPictures: (id, folderPath, filePath, oldPath) => ipcRenderer.invoke('get-project-git-pictures', id, folderPath, filePath, oldPath),
   setProjectGitReviewed: (id, folderPath, filePath, mark) => ipcRenderer.invoke('set-project-git-reviewed', id, folderPath, filePath, mark),
   projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
@@ -135,6 +136,7 @@ contextBridge.exposeInMainWorld('api', {
   gitGraphCommit: (source, hash) => ipcRenderer.invoke('git-graph-commit', source, hash),
   gitGraphCompare: (source, from, to) => ipcRenderer.invoke('git-graph-compare', source, from, to),
   gitGraphFileDiff: (source, spec) => ipcRenderer.invoke('git-graph-file-diff', source, spec),
+  gitGraphFilePictures: (source, spec) => ipcRenderer.invoke('git-graph-file-pictures', source, spec),
   gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
   gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
   onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
@@ -191,6 +193,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   // isTold: the user has been told already.
   reportScheduleNotStarted: (name, error, runId, isTold) => ipcRenderer.send('schedule-not-started', name, error, runId, isTold),
+  // https address of the folder's repository on GitHub, GitLab or Bitbucket, or null.
+  getRepoWebUrl: (folder) => ipcRenderer.invoke('get-repo-web-url', folder),
+  logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is
@@ -257,6 +262,10 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // The process view: 'visible', 'hidden' or 'closed', then a list every few seconds.
+  watchSessionMemory: (mode) => ipcRenderer.invoke('session-memory-watch', mode),
+  onSessionMemory: (callback) => {
+    ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
+  },
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));

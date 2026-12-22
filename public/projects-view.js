@@ -941,7 +941,7 @@ function bindProjectList() {
     const project = findTreeProject(row.dataset.projectId);
     if (!project) return;
     row.onclick = () => selectProject(project.id);
-    row.oncontextmenu = (e) => { e.preventDefault(); showContextMenu(projectMenuItems(project), { x: e.clientX, y: e.clientY }); };
+    row.oncontextmenu = (e) => { e.preventDefault(); showProjectMenu(project, { x: e.clientX, y: e.clientY }); };
   });
 }
 
@@ -1445,7 +1445,7 @@ function renderOverview() {
     tab.onclick = () => { setProjectTab(project, tab.dataset.tab); renderOverview(); };
   });
   projectViewer.querySelector('#ws-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectViewer.querySelector('#ws-more').onclick = (e) => showContextMenu(projectMenuItems(findTreeProject(project.id) || project, { fromPage: true }), { anchor: e.currentTarget });
+  projectViewer.querySelector('#ws-more').onclick = (e) => showProjectMenu(findTreeProject(project.id) || project, { anchor: e.currentTarget }, { fromPage: true });
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
   projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
@@ -2830,7 +2830,7 @@ function renderStrip(project) {
   projectStrip.querySelector('#strip-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
   projectStrip.querySelector('#strip-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectStrip.querySelector('#strip-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectStrip.querySelector('#strip-more').onclick = (e) => showContextMenu(projectMenuItems(project, { fromPage: true }), { anchor: e.currentTarget });
+  projectStrip.querySelector('#strip-more').onclick = (e) => showProjectMenu(project, { anchor: e.currentTarget }, { fromPage: true });
   back();
 }
 
@@ -3310,6 +3310,7 @@ async function attachFolderAsk(project) {
 
 /** The repository question as a small dialog. Resolves 'in-place', 'worktree' or null. */
 function askRepoMode(folderPath, info) {
+  globalThis.logShown?.('question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3351,7 +3352,12 @@ function stopAllMenuItems(project) {
   }];
 }
 
-function projectMenuItems(project, { fromPage = false } = {}) {
+/** The menu of a project, with a row for each of its repositories that has a page (repo-link.js). */
+function showProjectMenu(project, position, options) {
+  return showMenuWithRepo([project.root, ...(project.folders || []).map((f) => f.path)], (repo) => projectMenuItems(project, { ...options, repo }), position);
+}
+
+function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
   const isDone = project.status === 'done';
   return [
     !fromPage && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
@@ -3363,6 +3369,7 @@ function projectMenuItems(project, { fromPage = false } = {}) {
     { label: 'New scheduled task…', icon: PICONS.clock(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
     { label: 'Settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
     { label: 'Open project folder', icon: PICONS.open(14), onClick: () => window.api.openPath(project.root) },
+    ...repo,
     { sep: true },
     ...snoozeMenuItems(project),
     ...stopAllMenuItems(project),
@@ -3589,6 +3596,7 @@ async function detachFolderFlow(project, folder) {
 }
 
 async function deleteTrackFlow(project, track) {
+  globalThis.logShown?.('question before something is stopped or lost', shownPlace());
   const choice = await new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3707,6 +3715,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
     ? `Stop ${parts.join(' and ')} in ${project.name}?`
     : `Mark ${project.name} as done?`;
   const confirmLabel = markDone ? (stopping ? 'Stop and mark as done' : 'Mark as done') : 'Stop all';
+  globalThis.logShown?.(stopping ? 'question before something is stopped or lost' : 'question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';

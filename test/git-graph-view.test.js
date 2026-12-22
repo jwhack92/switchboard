@@ -200,7 +200,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
-  for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
+  for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-pictures.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
     vm.runInContext(read(file), ctx, { filename: file });
   }
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
@@ -267,7 +267,7 @@ test('text from the repository is text, wherever it shows', async () => {
 });
 
 test('none of the view\'s files builds HTML', () => {
-  for (const file of ['git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js']) {
+  for (const file of ['git-graph-layout.js', 'git-graph-render.js', 'git-pictures.js', 'git-graph-view.js', 'git-graph-panel.js']) {
     assert.doesNotMatch(read(file), /\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write\b/, file);
   }
 });

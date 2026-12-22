@@ -96,6 +96,7 @@ const { runGit } = require('./git-off-main');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
+const { picturesOf } = require('./git-pictures');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 1024 * 1024;
@@ -111,9 +112,10 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The options every git child shares. */
-function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input } = {}) {
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding } = {}) {
   return {
     cwd,
+    encoding,
     maxBuffer,
     timeout,
     input,
@@ -181,7 +183,7 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
  * run() treats too much output as a failure, this stops git there and hands
  * over what came so far. For git-graph-service.js and read().
  */
-function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, allowExitCodes = [] } = {}) {
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, allowExitCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
     spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
@@ -192,7 +194,7 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
         return;
       }
       resolve({ stdout: String(stdout), truncated });
-    }, { maxBuffer: maxBytes, env, input });
+    }, { maxBuffer: maxBytes, env, input, encoding });
   });
 }
 
@@ -630,6 +632,24 @@ async function fileDiff(dir, filePath) {
   return { path: relative, diff, truncated };
 }
 
+/** A changed picture in the last commit and on disk: git-pictures.js. oldPath: where a renamed one was. */
+async function filePictures(dir, filePath, oldPath = null) {
+  const root = await topOf(dir);
+  const name = safeRelative(root, filePath);
+  const head = await headCommit(root);
+  return picturesOf(read, root, { from: head, to: null, name, oldName: oldPath ? safeRelative(root, oldPath) : name });
+}
+
+/** The hash of the last commit, or null before the first one. */
+async function headCommit(root) {
+  return (await readOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root)).trim() || null;
+}
+
+/** The address of the remote "origin" as git would use it (url.insteadOf applies). It can hold a password. */
+async function originUrl(dir) {
+  return (await readOr(['remote', 'get-url', 'origin'], dir)).trim();
+}
+
 /** { root, roots }: the top of the checkout a folder is in, and those of every worktree of its repository. */
 async function worktrees(dir) {
   const [root, { stdout }] = await Promise.all([topOf(dir), read(['worktree', 'list', '--porcelain'], dir)]);
@@ -726,6 +746,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits,
+  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

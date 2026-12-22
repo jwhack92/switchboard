@@ -29,6 +29,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. When a turn ends that changed files, the header says how many, also when it was interrupted; a click lists them, and **Review** opens them in the Changes view of the project their folder is attached to. Files changed by a shell command are not seen.
+- **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, a button above the list shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
 
 ## Several Windows
 
@@ -74,7 +75,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Git
 
-- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do. Each file names the session that changed it last since its last commit, and how many more did; a click opens the session. The list can be grouped by session, and shows only one session's changes when you come from its **Changed files**. This is known from what the sessions reported, so a file changed by a shell command has no session.
+- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do. Each file names the session that changed it last since its last commit, and how many more did; a click opens the session. The list can be grouped by session, and shows only one session's changes when you come from its **Changed files**. This is known from what the sessions reported, so a file changed by a shell command has no session. A changed picture is shown before and after, with its sizes. A right-click on the project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Schedules and Tasks
@@ -91,7 +92,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Processes
 
-**Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **End** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
+**Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **End** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy). Beside the button stands the memory of all of them together, read every 30 seconds, and a hint when the computer has less than 10% free (not on a Mac).
 
 ## Help
 

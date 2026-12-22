@@ -107,6 +107,7 @@
     document.body.append(dialog);
     dialog.showModal();
     open = { token, dialog, cancel, finish, close, openedAt: performance.now(), byKey: false };
+    globalThis.logShown?.('question before a quit');
     cancel.focus();
   }
 

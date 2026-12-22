@@ -30,6 +30,7 @@ const path = require('path');
 const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
 const { filterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
+const { picturesOf } = require('./git-pictures');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -180,11 +181,11 @@ function createGitGraphService({ git = require('./git') } = {}) {
   // Clicking down a list starts several children per commit: hold the rest back.
   let running = 0;
   const waiting = [];
-  async function read(args, cwd, { timeout = 15_000, maxBytes = 4 * MB, allowExitCodes } = {}) {
+  async function read(args, cwd, { timeout = 15_000, maxBytes = 4 * MB, allowExitCodes, encoding } = {}) {
     if (running >= LIMITS.processes) await new Promise(resolve => waiting.push(resolve));
     else running += 1;
     try {
-      return await withOwnStore(args, all => git.runBounded([...GLOBAL_ARGS, ...all], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV }));
+      return await withOwnStore(args, all => git.runBounded([...GLOBAL_ARGS, ...all], cwd, { timeout, maxBytes, allowExitCodes, encoding, env: GIT_ENV }));
     } finally {
       const next = waiting.shift();
       if (next) next(); // it takes over this place
@@ -447,8 +448,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     let out = await diffOf(revs);
     if (to != null && !out.stdout) {
       // One of the new files of a stash is not in the stash's own commit.
-      const parents = await text(['log', '--max-count=1', '--no-show-signature', '--no-notes', '--pretty=tformat:%P', to, '--'], root);
-      const held = await newFilesOf(root, parents.split(' '));
+      const held = await newFilesOf(root, await parentsOf(root, to));
       if (held) out = await diffOf(sides(null, held));
     }
     if (to == null && !out.stdout) {
@@ -464,13 +464,30 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return { ok: true, ...clipDiff(out.stdout, out.truncated) };
   }
 
+  /** The same file as a picture, before and after: git-pictures.js. */
+  async function filePictures(folder, spec) {
+    const { from = null, to = null, path: filePath, oldPath = null } = spec || {};
+    sides(from, to);
+    const { root } = await repository(folder);
+    const name = safeRelative(root, filePath);
+    const asked = { from, name, oldName: oldPath ? safeRelative(root, oldPath) : name };
+    const pictures = await picturesOf(read, root, { ...asked, to });
+    if (to != null && !pictures.before && !pictures.after) {
+      const held = await newFilesOf(root, await parentsOf(root, to)); // as in fileDiff
+      if (held) return { ok: true, ...(await picturesOf(read, root, { ...asked, to: held })) };
+    }
+    return { ok: true, ...pictures };
+  }
+
+  const parentsOf = async (root, hash) => (await text(['log', '--max-count=1', '--no-show-signature', '--no-notes', '--pretty=tformat:%P', hash, '--'], root)).split(' ');
+
   /** The folders whose files say that something changed, for git-graph-watch.js. Null without a repository. */
   async function repoDirs(folder) {
     const repo = await locate(folder);
     return repo.state === 'ok' ? { gitDir: repo.gitDir, commonDir: repo.commonDir } : null;
   }
 
-  return { log, commit, compare, fileDiff, repoDirs };
+  return { log, commit, compare, fileDiff, filePictures, repoDirs };
 }
 
 module.exports = { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS };

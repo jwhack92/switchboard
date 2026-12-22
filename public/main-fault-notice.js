@@ -338,6 +338,7 @@
       const id = model.panel ? model.panel.id : null;
       if (id !== shownId) {
         shownId = id;
+        if (id) globalThis.logShown?.(`fault notice ${records.get(id).kind}`);
         resetCopy();
         model = noticeModel(list, ui, titleOf);
       }

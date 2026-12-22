@@ -54,35 +54,25 @@ function getOAuthToken() {
   return creds?.claudeAiOauth || null;
 }
 
-function formatResetTime(value) {
+/**
+ * When a limit resets, in the time of this computer: "today 14:00", "tomorrow 09:00",
+ * "Wednesday 09:00" within the coming six days, and later than that "Dec 30, 09:00": a week
+ * from today has the name of today.
+ */
+function formatResetTime(value, now = new Date()) {
   if (!value) return null;
-  let resetDate;
-  if (typeof value === 'string') {
-    resetDate = new Date(value);
-  } else if (value > 1e12) {
-    resetDate = new Date(value);
-  } else {
-    resetDate = new Date(value * 1000);
-  }
-  if (isNaN(resetDate.getTime())) return null;
-  const now = new Date();
-  const diffMs = resetDate - now;
-
-  const hours = resetDate.getHours();
-  const minutes = resetDate.getMinutes();
-  const ampm = hours >= 12 ? 'pm' : 'am';
-  const h = hours % 12 || 12;
-  const timeStr = minutes === 0 ? `${h}${ampm}` : `${h}:${String(minutes).padStart(2, '0')}${ampm}`;
-
-  const tz = Intl.DateTimeFormat('en', { timeZoneName: 'short' }).formatToParts(resetDate)
-    .find(p => p.type === 'timeZoneName')?.value || '';
-
-  if (diffMs < 0) return `${timeStr} (${tz})`;
-  if (diffMs < 24 * 60 * 60 * 1000) return `${timeStr} (${tz})`;
-
-  const month = resetDate.toLocaleString('en', { month: 'short' });
-  const day = resetDate.getDate();
-  return `${month} ${day} at ${timeStr} (${tz})`;
+  const ms = typeof value === 'number' ? (value > 1e12 ? value : value * 1000) : Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  // The API says 13:59:59.9 for 14:00.
+  const reset = new Date(Math.round(ms / 60000) * 60000);
+  const time = [reset.getHours(), reset.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+  // Days of the calendar: one with a change of the clock has 23 or 25 hours.
+  const dayOf = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const days = dayOf(reset) - dayOf(now);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `tomorrow ${time}`;
+  if (days > 1 && days < 7) return `${reset.toLocaleString('en', { weekday: 'long' })} ${time}`;
+  return `${reset.toLocaleString('en', { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
 function mapBucket(apiUsage, apiKey, usageKey, usage) {

@@ -105,7 +105,7 @@ function forgetFolder(folder) {
 }
 
 /** What the sidebar shows of a cached row. */
-const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle'];
+const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'scripted'];
 const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b[field] || null));
 
 /**
@@ -411,6 +411,7 @@ function buildProjectLists() {
       projectPath: row.projectPath,
       slug: row.slug || null,
       aiTitle: row.aiTitle || null,
+      scripted: row.scripted === 1,
       name: meta?.name || null,
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,

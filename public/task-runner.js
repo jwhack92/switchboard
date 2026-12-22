@@ -245,6 +245,7 @@ function appendResolvedFacts(container, task, projectPath) {
 // whole graph is visible at once, which is the point for a compound: "dev" may
 // look harmless and launch four other commands.
 function confirmTaskRun(projectPath, confirmation) {
+  globalThis.logShown?.('question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'task-confirm-overlay';

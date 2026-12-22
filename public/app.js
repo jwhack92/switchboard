@@ -1081,6 +1081,13 @@ archiveToggle.addEventListener('click', () => {
   refreshSidebar({ resort: true });
 });
 
+// --- Scripted runs toggle ---
+const scriptedRuns = createScriptedRuns({
+  button: document.getElementById('scripted-toggle'),
+  isOpen: (id) => openSessions.has(id) || activePtyIds.has(id) || pendingSessions.has(id) || id === activeSessionId,
+  reload: () => loadProjects({ resort: true }),
+});
+
 // --- Star filter toggle ---
 starToggle.addEventListener('click', () => {
   showStarredOnly = !showStarredOnly;
@@ -1570,7 +1577,7 @@ function forgetGoneSessions() {
   if (typeof filePanelState !== 'undefined') kept.push({ keys: () => filePanelState.keys(), delete: forgetFilePanel });
   if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
   const gone = dropGoneSessions(kept, {
-    lists: [...cachedAllProjects.map((p) => p.sessions), ...inProjects],
+    lists: [...cachedAllProjects.map((p) => p.sessions), scriptedRuns.leftOut, ...inProjects],
     held: [...pendingSessions.keys(), ...openSessions.keys(), ...activePtyIds, activeSessionId],
   });
   if (window.speech) for (const id of gone) window.speech.forget(id);
@@ -1614,6 +1621,9 @@ async function loadProjectsNow({ resort, reason }) {
     dedupTree(cachedProjectTree);
     dedupTree(cachedProjectTreeAll);
   }
+
+  // After dedup(): a scripted run that is not listed is still known by its id.
+  scriptedRuns.leaveOut([cachedProjects, cachedAllProjects], [cachedProjectTree, cachedProjectTreeAll]);
 
   // Reconcile pending sessions: remove ones that now have real data
   let hasReinjected = false;
@@ -2460,6 +2470,7 @@ const updaterHandler = (type, data) => {
       const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
       msg.innerHTML = `New Version Ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
       toast.classList.remove('hidden');
+      logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
       document.getElementById('update-dismiss-btn').onclick = () => {
         toast.classList.add('hidden');

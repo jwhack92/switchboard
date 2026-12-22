@@ -8,15 +8,23 @@
 //   hidden    open, but minimized or covered: ask nothing, keep the helper
 //   closed    not open. With the last one the helper ends.
 //
+// The status bar shows one number of the same list: the memory of all sessions
+// together (public/session-memory.js). For that alone the list is asked for once
+// in 30 s, while a window can be seen and a session runs; while a process view
+// is open, the number comes from its samples.
+//
 // It only reads. A session is ended through stop-session, by its id; no pid
 // from here is ever used to end anything.
 
 const os = require('os');
 const { createProcessSampler } = require('./process-sampler');
 const { measureSessions } = require('./process-table');
+const { totalMemory, createMemoryLow } = require('./session-memory');
 
 /** From one answer to the next question. */
 const INTERVAL_MS = 3000;
+/** The same while only the number in the status bar is on screen. */
+const TOTAL_INTERVAL_MS = 30000;
 /** After a failure: 2 s, 4 s, 8 s ... up to a minute, until this many answers came in a row. */
 const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -27,15 +35,22 @@ const GOOD_AGAIN = 5;
  *   sessions    main's activeSessions
  *   stopState   (session) => 'none' | 'stopping' | 'stalled' | 'failed' (pty-guard.js)
  *   watch(event, mode)   what a page says about its view; returns what to show now
+ *   watchTotal(event, mode)   the same for the number in the status bar: 'visible' or 'hidden'
  *   shutdown()           the app quits
  */
 function createProcessView({
   registry, sessions, stopState, log, cores = os.cpus().length || 1,
   setTimer = setTimeout, clearTimer = clearTimeout, createSampler = createProcessSampler,
+  now = () => performance.now(), memoryLow = createMemoryLow(),
 }) {
   const views = new Map();         // window id → 'visible' | 'hidden'
+  const bars = new Set();          // the windows whose status bar can be seen
   const listenedTo = new WeakSet(); // the pages whose end we hear of
   let timer = null;
+  let timerIsFor = null; // 'view' or 'total'
+  let askedAt = -Infinity;
+  let total = null;    // the number the status bars show
+  let totalAt = -Infinity;
   let asking = null;   // the question that is out; an answer to any other counts for nothing
   let before = null;   // the last sample, for CPU
   let shown = null;    // what was sent last
@@ -44,14 +59,36 @@ function createProcessView({
   let closed = false;
 
   const sampler = createSampler({
-    onHelperEnded: (err) => { if (views.size) failed(err); },
+    onHelperEnded: (err) => { if (views.size || bars.size) failed(err); },
   });
 
   const anyVisible = () => [...views.values()].includes('visible');
 
+  /** The next question in ms for a view, and for the status bars alone 30 s after the last one. */
   function arm(ms) {
     disarm();
-    if (anyVisible()) timer = setTimer(() => { timer = null; ask(); }, ms);
+    if (anyVisible()) timerIsFor = 'view';
+    else if (bars.size) timerIsFor = 'total';
+    else return;
+    const wait = timerIsFor === 'view' ? ms : Math.max(0, askedAt + TOTAL_INTERVAL_MS - now());
+    timer = setTimer(() => { timer = null; next(); }, wait);
+  }
+
+  function next() {
+    if (anyVisible() || anyRunning()) { ask(); return; }
+    // Nothing runs, so there is nothing to ask for. In 30 s that may be otherwise.
+    askedAt = now();
+    showTotal(null);
+    arm();
+  }
+
+  const anyRunning = () => [...sessions.values()].some((session) => !session.exited);
+
+  /** sample: null when no session runs. */
+  function showTotal(sample) {
+    totalAt = now();
+    total = { ...totalMemory(sample ? payload('ok', sample).sessions : []), low: memoryLow() };
+    for (const id of bars) registry.sendTo(id, 'session-memory', total);
   }
 
   function disarm() {
@@ -81,6 +118,8 @@ function createProcessView({
     good = 0;
     before = null;
     const retryMs = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (failures - 1));
+    // An old number would pass for the one of now.
+    if (bars.size) { total = null; for (const id of bars) registry.sendTo(id, 'session-memory', null); }
     if (failures === 1) log.warn(`[process-view] no process list: ${err.message}`);
     show(payload('error', null, { error: err.message, retryMs }));
     arm(retryMs);
@@ -88,6 +127,8 @@ function createProcessView({
 
   async function ask() {
     const mine = asking = {};
+    askedAt = now();
+    const forTotal = !anyVisible();
     let sample = null;
     let error = null;
     try { sample = await sampler.sample(); } catch (err) { error = err; }
@@ -95,25 +136,28 @@ function createProcessView({
     asking = null;
     if (error) { failed(error); return; }
     if (++good >= GOOD_AGAIN) failures = 0;
-    if (!anyVisible()) return;
-    show(payload('ok', sample));
-    before = sample;
+    if (bars.size && (forTotal || !total || total.bytes === null || now() - totalAt >= TOTAL_INTERVAL_MS)) showTotal(sample);
+    if (anyVisible()) {
+      show(payload('ok', sample));
+      before = sample;
+    }
     arm(INTERVAL_MS);
   }
 
   /** After every change of who is looking. */
   function update() {
-    if (!views.size) {
+    if (!views.size) before = shown = null;
+    if (!views.size && !bars.size) {
       disarm();
-      asking = before = shown = null;
+      asking = null;
       failures = good = 0;
       sampler.stop();
-    } else if (!anyVisible()) {
-      disarm();
-      before = null;
-    } else if (timer === null && !asking) {
-      ask();
+      return;
     }
+    if (!anyVisible()) before = null;
+    if (asking) return; // its answer goes on from here
+    if (!anyVisible()) arm();
+    else if (timer === null || timerIsFor === 'total') { disarm(); ask(); }
   }
 
   function setMode(windowId, mode) {
@@ -122,11 +166,26 @@ function createProcessView({
     update();
   }
 
+  function setBar(windowId, visible) {
+    if (bars.has(windowId) === visible) return;
+    if (visible) bars.add(windowId); else bars.delete(windowId);
+    update();
+  }
+
   /** A page that closes, crashes or is loaded again says nothing any more. */
   function hearTheEnd(page, windowId) {
     if (listenedTo.has(page)) return;
     listenedTo.add(page);
-    for (const event of ['destroyed', 'render-process-gone', 'did-navigate']) page.on(event, () => setMode(windowId, 'closed'));
+    for (const event of ['destroyed', 'render-process-gone', 'did-navigate']) page.on(event, () => { setMode(windowId, 'closed'); setBar(windowId, false); });
+  }
+
+  function watchTotal(event, mode) {
+    const windowId = registry.windowIdOf(event);
+    if (closed || windowId == null || !['visible', 'hidden'].includes(mode)) return null;
+    hearTheEnd(event.sender, windowId);
+    setBar(windowId, mode === 'visible');
+    // One that was hidden for long gets the new number in a moment, and not the old one first.
+    return now() - totalAt < 2 * TOTAL_INTERVAL_MS ? total : null;
   }
 
   function watch(event, mode) {
@@ -140,10 +199,11 @@ function createProcessView({
   function shutdown() {
     closed = true;
     views.clear();
+    bars.clear();
     update();
   }
 
-  return { watch, shutdown };
+  return { watch, watchTotal, shutdown };
 }
 
-module.exports = { createProcessView, INTERVAL_MS, RETRY_MAX_MS };
+module.exports = { createProcessView, INTERVAL_MS, TOTAL_INTERVAL_MS, RETRY_MAX_MS };

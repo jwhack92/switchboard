@@ -18,6 +18,7 @@
 
   const CLIPPED = '\n\n… diff truncated by Switchboard …\n'; // git.js
   const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
+  const NO_TEXT = 'Binary file: there is no text to compare.';
   // Said by the badge, the name and the line numbers already.
   const SILENT = /^(diff --git |index |--- |\+\+\+ |similarity index |dissimilarity index |rename to |new file mode 100644|deleted file mode )/;
 
@@ -28,7 +29,7 @@
     if (/^new mode /.test(line)) return `File mode ${(/^old mode (\d+)/.exec(before) || [])[1] || '?'} → ${line.slice(9)}`;
     if (line === 'new file mode 100755') return 'New file, executable';
     if (line === 'new file mode 120000') return 'New symbolic link';
-    if (/^Binary files .* differ$/.test(line)) return 'Binary file: there is no text to compare.';
+    if (/^Binary files .* differ$/.test(line)) return NO_TEXT;
     return line;
   }
 
@@ -171,7 +172,7 @@
     return `${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}-${text.length}`;
   }
 
-  const api = { parseGitDiff, gitDiffRows, gitHunkText, gitDiffHash };
+  const api = { parseGitDiff, gitDiffRows, gitHunkText, gitDiffHash, GIT_NO_TEXT: NO_TEXT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);
