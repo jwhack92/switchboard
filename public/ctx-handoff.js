@@ -126,6 +126,13 @@ const POLL_EVERY_TICKS = 15;
 
 // ---------------------------------------------------------------- pure
 
+// The time since atMs. A time still to come means the clock was set back since
+// it was noted: it says nothing, and must not hold anything up until the clock
+// has caught up with it, an hour perhaps.
+function elapsedSince(atMs, nowMs) {
+  return nowMs < atMs ? Infinity : nowMs - atMs;
+}
+
 // Python's round(): an exact half goes to the even neighbour. Math.round sends
 // it up, which put "413K" here beside "412K" in the status line.
 function roundHalfEven(x) {
@@ -484,7 +491,7 @@ function chooseHeaderNote(notes, nowMs) {
   for (const note of notes) {
     if (!note || typeof note !== 'object') continue;
     if (typeof note.text !== 'string' || !note.text || typeof note.atMs !== 'number') continue;
-    const live = note.open === true || nowMs - note.atMs < HANDOFF_ERROR_SHOWN_MS;
+    const live = note.open === true || elapsedSince(note.atMs, nowMs) < HANDOFF_ERROR_SHOWN_MS;
     if (live && (!chosen || note.atMs > chosen.atMs)) chosen = note;
   }
   return chosen;
@@ -826,6 +833,9 @@ function nextRequest(input) {
   if (typeof request.atMs !== 'number') return request;
   const state = o.state && typeof o.state === 'object' ? o.state : null;
   const nowMs = typeof o.nowMs === 'number' ? o.nowMs : Date.now();
+  // The clock was set back (1 s is the slack of requestTie). The hook stamps by
+  // the new time, so the request counts from now on.
+  if (request.atMs > nowMs + 1000) return nextRequest({ ...o, request: { ...request, atMs: nowMs } });
   const atMs = request.atMs;
   const idle = { phase: 'idle', atMs, reason: '' };
   const outcome = requestOutcome({ request, state, nowMs, running: o.running });
@@ -1297,7 +1307,7 @@ function handoffInputs(id) {
     screen: handoffScreenState(id),
     didNotStop: handoffDidNotStop(id),
     request: entry ? entry.request : handoffIdleRequest(),
-    continueLocked: !!entry && nowMs < entry.continueLockUntil,
+    continueLocked: !!entry && handoffContinueLocked(entry, nowMs),
     continueError: entry ? entry.continueError : '',
     continueErrorAtMs: entry ? entry.continueErrorAtMs : 0,
     clickNote: entry ? entry.ultraNote : '',
@@ -1308,6 +1318,13 @@ function handoffInputs(id) {
     hookSeen: !!entry && !!(entry.sidecar || entry.state),
     nowMs,
   };
+}
+
+// Infinity: the launch is still out. A floor further off than it can be was set
+// before the clock was set back.
+function handoffContinueLocked(entry, nowMs) {
+  const left = entry.continueLockUntil - nowMs;
+  return left === Infinity || (left > 0 && left <= HANDOFF_CONTINUE_LOCK_MS);
 }
 
 function handoffStale(entry) {
@@ -1335,7 +1352,7 @@ function handoffProjectLimits(id, entry) {
     let held = handoffRt.limits.get(folder);
     const nowMs = Date.now();
     if (!held) { held = { value: null, atMs: -Infinity, busy: false }; handoffRt.limits.set(folder, held); }
-    if (!held.busy && nowMs - held.atMs >= HANDOFF_LIMITS_MS
+    if (!held.busy && elapsedSince(held.atMs, nowMs) >= HANDOFF_LIMITS_MS
         && window.api && typeof window.api.readCtxLimits === 'function') {
       held.busy = true;
       held.atMs = nowMs;
@@ -1443,7 +1460,8 @@ async function handoffReadJson(filePath) {
 // answering and is no reason to back off.
 async function handoffReadCtxState(id) {
   if (typeof window.api.readCtxState !== 'function') return null;
-  if (Date.now() < handoffRt.ctxStateBrokenUntilMs) return null;
+  const pauseMs = handoffRt.ctxStateBrokenUntilMs - Date.now();
+  if (pauseMs > 0 && pauseMs <= HANDOFF_CTX_STATE_BACKOFF_MS) return null;
   try {
     return { res: await window.api.readCtxState(id) };
   } catch (err) {
@@ -1530,7 +1548,7 @@ async function handoffCheckReadable(entry, fromMain) {
     readable = fromMain.readable === true;
     gone = fromMain.gone === true;
   } else {
-    if (sameHandoff && Date.now() - entry.readableCheckedAtMs < HANDOFF_RECHECK_MS) return;
+    if (sameHandoff && elapsedSince(entry.readableCheckedAtMs, Date.now()) < HANDOFF_RECHECK_MS) return;
     try {
       if (typeof window.api.readFileForPanel === 'function') {
         const res = await window.api.readFileForPanel(filePath);
@@ -1556,7 +1574,7 @@ function handoffApplyOutcome(entry) {
   const nowMs = Date.now();
   let running = handoffRunningState(entry.id);
   if (running === false) {
-    if (!entry.notRunningSinceMs) entry.notRunningSinceMs = nowMs;
+    if (!entry.notRunningSinceMs || entry.notRunningSinceMs > nowMs) entry.notRunningSinceMs = nowMs;
     if (nowMs - entry.notRunningSinceMs < HANDOFF_ENDED_AFTER_MS) running = undefined;
   } else {
     entry.notRunningSinceMs = 0;
@@ -1643,7 +1661,7 @@ function handoffRefresh(id) {
   // (its own write has to get in between). A caller that comes sooner gets
   // what the cache already holds, which is that fresh.
   const nowMs = Date.now();
-  if (nowMs - (handoffRt.lastReadAtMs.get(id) || 0) < HANDOFF_MIN_READ_GAP_MS) return Promise.resolve();
+  if (elapsedSince(handoffRt.lastReadAtMs.get(id) || 0, nowMs) < HANDOFF_MIN_READ_GAP_MS) return Promise.resolve();
   handoffRt.lastReadAtMs.set(id, nowMs);
   const read = handoffDoRefresh(id)
     .catch(err => handoffLogOnce('read failed', err))
@@ -2086,7 +2104,7 @@ async function handoffContinue(id) {
   // siblings. The lock is held until the launch has settled, and for
   // HANDOFF_CONTINUE_LOCK_MS at least. The button shows as disabled meanwhile
   // (buttonModel continueLocked) and the 1 s tick brings it back.
-  if (Date.now() < entry.continueLockUntil) return;
+  if (handoffContinueLocked(entry, Date.now())) return;
   if (!canContinue(entry.state, entry.handoffReadable, handoffIsRunning(id))) return;
   const info = handoffInfo(entry.state, entry.handoffReadable);
   const lockFloor = Date.now() + HANDOFF_CONTINUE_LOCK_MS;
@@ -2475,7 +2493,7 @@ function handoffPrune() {
   const running = new Set(handoffRunningIds());
   for (const [id, entry] of handoffRt.cache) {
     const needed = id === active || running.has(id) || handoffRt.inflight.has(id)
-      || entry.request.phase !== 'idle' || nowMs < entry.continueLockUntil || !!entry.ultraSwitch;
+      || entry.request.phase !== 'idle' || handoffContinueLocked(entry, nowMs) || !!entry.ultraSwitch;
     if (needed) {
       entry.pruneMarked = false;
     } else if (!entry.pruneMarked) {
