@@ -877,6 +877,15 @@ const pastedPictures = sessionPaste.registerSessionPasteIpc({
 });
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
+// --- Which session changed which file of a repository, and in its last turn (changed-by.js) ---
+require('./changed-by').createChangedBy({
+  projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
+  projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
+  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  projectOf: (id) => getMeta(id)?.projectId || null,
+  allFolders: () => dbModule.listAllProjectFolders(),
+}).registerIpc(ipcMain);
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.

@@ -254,6 +254,13 @@ contextBridge.exposeInMainWorld('api', {
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
+  // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
+  changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
+  changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
+  onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
+  sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
+  sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
