@@ -155,6 +155,10 @@
       if (value === undefined) value = field.default;
       if (value === null && field.type !== 'permission') value = field.type === 'boolean' ? false : '';
       out[field.key] = value;
+      if (own(clean, field.key)) continue;
+      // A default is not what the user has just chosen: a damaged one, or a mode
+      // of an older version, must not keep every session of the folder from starting.
+      try { normalizeOverrides(runtime, { [field.key]: value }); } catch { out[field.key] = field.default; }
     }
     return normalizeOverrides(runtime, out);
   }
