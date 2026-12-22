@@ -27,7 +27,8 @@ test('exec-off-main: an exit does not wait for a program that is still running',
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-exec-off-main-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const up = JSON.stringify(path.join(dir, 'up'));
-  const program = `require('fs').writeFileSync(${up}, String(process.pid)); setTimeout(() => {}, 300000)`;
+  // Under its name only once the number is in it: read too early it is 0, and to end 0 is to end the whole test run.
+  const program = `const fs = require('fs'); fs.writeFileSync(${up} + '.new', String(process.pid)); fs.renameSync(${up} + '.new', ${up}); setTimeout(() => {}, 300000)`;
   // The exit is asked for once the program is running.
   const run = spawnSync(process.execPath, ['-e', `require(${file}).execOffMain(process.execPath, ['-e', ${JSON.stringify(program)}]).catch(() => {});
     setInterval(() => { if (require('fs').existsSync(${up})) process.exit(0); }, 20)`], { timeout: 120000 });
