@@ -33,6 +33,14 @@ function makeRunFolder(prefix, layout) {
 const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.json'))
   .map((f) => JSON.parse(fs.readFileSync(path.join(run.runDir, f), 'utf8')));
 
+/**
+ * Those that run now. A pid alone does not tell: Windows gives the
+ * one of a program that has ended to the next that starts, of any kind. The
+ * stand-in marks its record twice a second.
+ */
+const running = (run) => programs(run)
+  .filter(({ pid }) => isAlive(pid) && Date.now() - fs.statSync(path.join(run.runDir, `${pid}.json`)).mtimeMs < 10000);
+
 async function cleanUp(run) {
   run.over = true;
   if (run.app) await run.app.kill().catch((err) => console.log(`NOTE ${err.message}`));
@@ -45,4 +53,4 @@ async function cleanUp(run) {
   }).catch((err) => console.log(`NOTE ${err.message}: ${run.root}`));
 }
 
-module.exports = { makeRunFolder, isAlive, programs, cleanUp };
+module.exports = { makeRunFolder, isAlive, programs, running, cleanUp };

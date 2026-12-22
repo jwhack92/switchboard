@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
+const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
@@ -1197,7 +1197,7 @@ async function runChecks(run, out, results) {
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
-    const pids = programs(run).map((p) => p.pid);
+    const pids = running(run).map((p) => p.pid);
     for (const window of [...app.pages].reverse()) await app.closeWindow(window);
     await waitFor('the process of the app to end', () => app.exit, 15000);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);
