@@ -1453,8 +1453,7 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
-const readGitInfo = require('./shared-read').createSharedRead((id) => projects.projectGitInfo(id));
-ipcMain.handle('get-project-git-info', guarded(readGitInfo));
+ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
