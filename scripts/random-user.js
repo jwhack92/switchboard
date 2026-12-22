@@ -34,7 +34,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { KINDS, makeSteps, shortest } = require('./random-user/steps');
-const { runSteps } = require('./random-user/session');
+const { runSteps, cleanAll } = require('./random-user/session');
 
 const args = process.argv.slice(2);
 const all = (name) => args.flatMap((arg, i) => (arg === `--${name}` ? [args[i + 1]] : []));
@@ -113,6 +113,8 @@ async function main() {
   if (!replay) console.log(`Done, and not passed over: ${inKinds()}`);
   return failed ? 1 : 0;
 }
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => cleanAll().finally(() => process.exit(2)));
 
 main().then((code) => process.exit(code), (err) => {
   console.log(`FAIL the random user could not start: ${err.message}`);

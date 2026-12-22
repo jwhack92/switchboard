@@ -94,6 +94,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
     ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
   })), {});
+  running.add(run);
   let done = 0;
   const passedOver = new Map();
   try {
@@ -191,9 +192,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return { looks, found: [...judge(looks), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
-    /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
+    /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. One that begins later, once a window has loaded, gets as long. */
     async function settle() {
-      const from = Date.now();
+      let from = Date.now();
+      let rule = null;
       for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
         let state;
         try { state = await look(); } catch (err) {
@@ -202,6 +204,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
         const patience = ['page not loaded', 'session without a row'].includes(state.found[0]?.rule) || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS : SETTLE_MS;
+        if (state.found.length && state.found[0].rule !== rule) { rule = state.found[0].rule; from = Date.now(); }
         if (!state.found.length || Date.now() - from > patience) return state;
         await sleep(wait);
       }
@@ -340,7 +343,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (!found.length) continue;
       if (shoot) for (const [i, p] of app.pages.entries()) await p.screenshot(path.join(shoot, `window-${i + 1}.png`)).catch(() => {});
       const focused = {};
-      for (const [i, p] of app.pages.entries()) focused[i + 1] = await p.value('randomUserFocused').catch(() => []);
+      for (const p of app.pages) focused[await p.value('myWindowId').catch(() => 'gone')] = await p.value('randomUserFocused').catch(() => []);
       return { done, passedOver, failure: { ...found[0], step, all: found, looks, focused } };
     }
     return { done, passedOver, failure: null };
@@ -349,8 +352,13 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     return { done, passedOver, failure: { rule: ended ? 'the app ended' : `the run broke: ${nameOfError(err.message)}`, text: err.stack, step: steps[done - 1] || null, all: [], looks: [] } };
   } finally {
     if (run.app) for (const page of run.app.pages) page.ws.terminate();
+    running.delete(run);
     await cleanUp(run);
   }
 }
 
-module.exports = { runSteps, short };
+/** For a run that is stopped from outside: its apps do not end by themselves, and their folders would stay. */
+const running = new Set();
+const cleanAll = () => Promise.all([...running].map(cleanUp));
+
+module.exports = { runSteps, cleanAll, short };
