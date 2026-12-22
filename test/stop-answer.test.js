@@ -253,7 +253,6 @@ function fiveSessions() {
  *   'archive <id> <0|1>'  window.api.archiveSession, with ' (still in the
  *                         running set)' when the id had not left activePtyIds
  *   'poll', 'reload'      pollActiveSessions, loadProjects
- *   'forget <id>'         forgetTerminalHistory (Projects tab only)
  * stop(id) is what main answers; it may throw, which rejects the call.
  * archive(id, value) is what main answers the archive call; it may throw too.
  */
@@ -379,7 +378,7 @@ function bootProjectsArchive(options) {
   const sessions = new Map(fiveSessions().map((session) => [session.sessionId, session]));
   const ctx = load(PROJECTS_ARCHIVE, {
     file: 'public/projects-view.js',
-    globals: { ...world.globals, forgetTerminalHistory: (id) => { world.log.push(`forget ${id}`); } },
+    globals: world.globals,
   });
   return { ...world, session: (id) => sessions.get(id), toggle: (id) => ctx.toggleArchiveSession(sessions.get(id)) };
 }
@@ -400,7 +399,7 @@ const LIST_PATHS = [
  */
 const ONE_PATHS = [
   { name: "a row's archive button", boot: bootSidebar, run: (page, id) => page.click(page.rowButtons[id], `the archive button of ${id}`), after: () => [] },
-  { name: 'archive on the Projects tab', boot: bootProjectsArchive, run: (page, id) => page.toggle(id), after: (id) => [`forget ${id}`] },
+  { name: 'archive on the Projects tab', boot: bootProjectsArchive, run: (page, id) => page.toggle(id), after: () => [] },
 ];
 
 const archivedMarks = (page) => ['run1', 'idle1', 'done1', 'run2', 'idle2'].map((id) => `${id}=${page.session(id).archived}`).join(' ');

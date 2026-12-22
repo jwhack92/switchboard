@@ -675,9 +675,8 @@ function rebindSidebarEvents(projects) {
     //    it has already run and preventDefault()ed by the time this bubble
     //    handler fires; without the check both menus would open and the
     //    second would replace the first.
-    //  - a raw terminal is skipped, as upstream skips it: moving one calls
-    //    persistTerminalSession, which this fork's terminal-manager.js does
-    //    not have yet (see needsWiring).
+    //  - a raw terminal is skipped, as upstream skips it: this fork does not
+    //    keep one beyond the app's end, so there is nothing to file away.
     //  - no projects-view.js loaded → leave the native menu alone.
     item.oncontextmenu = (e) => {
       if (e.defaultPrevented) return;
