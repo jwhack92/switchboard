@@ -121,6 +121,52 @@ test('names that lead elsewhere are refused', async (t) => {
   assert.equal((await d.do({ does: 'drop', id: '..', sure: true })).state, 'failed');
 });
 
+const line = (uuid, text = '') => `${JSON.stringify({ type: 'user', message: text, uuid })}\n`;
+
+test('another conversation under the same id does not take the place of the copy, and does not let it be dropped', async (t) => {
+  const d = disk(t);
+  const earlier = line('a1') + line('a2');
+  d.write(d.inProject(`${ID}.jsonl`), earlier);
+  const { stamp, bytes } = await d.do({ does: 'copy', stamp: null });
+  // The clean-up took it from a session that still runs, which goes on in a new file, longer than the old one.
+  d.write(d.inProject(`${ID}.jsonl`), line('b1', 'x'.repeat(500)));
+  assert.equal((await d.do({ does: 'copy', stamp, bytes })).state, 'other');
+  assert.equal((await d.do({ does: 'drop' })).state, 'needed');
+  assert.equal(d.read(d.inCopy(`${ID}.jsonl`)), earlier);
+});
+
+test('a transcript that was cut off does not take the place of a whole copy; one that took its last message back does', async (t) => {
+  const d = disk(t);
+  const whole = line('a1') + line('a2') + line('a3');
+  d.write(d.inProject(`${ID}.jsonl`), whole);
+  const { stamp, bytes } = await d.do({ does: 'copy', stamp: null });
+  d.write(d.inProject(`${ID}.jsonl`), whole.slice(0, 60));
+  assert.equal((await d.do({ does: 'copy', stamp, bytes })).state, 'other');
+  assert.equal((await d.do({ does: 'drop' })).state, 'needed');
+  assert.equal(d.read(d.inCopy(`${ID}.jsonl`)), whole);
+  d.write(d.inProject(`${ID}.jsonl`), line('a1') + line('a2') + line('a4').trimEnd().replace('user', 'usr'));
+  assert.equal((await d.do({ does: 'copy', stamp, bytes })).state, 'copied');
+});
+
+test('an empty transcript is no reason to drop the copy', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  d.write(d.inProject(`${ID}.jsonl`), '');
+  assert.equal((await d.do({ does: 'drop' })).state, 'needed');
+  assert.equal(d.read(d.inCopy(`${ID}.jsonl`)), 'one\n');
+});
+
+test('what Claude Code has cleaned out of the folder of a session stays in its next copy, and counts', async (t) => {
+  const d = disk(t);
+  const { stamp, bytes } = await d.do({ does: 'copy', stamp: null });
+  fs.rmSync(d.inProject(ID), { recursive: true });
+  d.write(d.inProject(`${ID}.jsonl`), 'one\ntwo\n');
+  assert.equal((await d.do({ does: 'copy', stamp, bytes }, { usedBytes: 10, limitBytes: 13 })).state, 'full');
+  const next = await d.do({ does: 'copy', stamp, bytes });
+  assert.deepEqual([next.state, next.bytes], ['copied', 14]);
+  assert.equal(d.read(d.inCopy(ID, 'subagents', 'agent-1.jsonl')), 'agent\n');
+});
+
 test('a leftover that cannot be cleared away does not stop the copies', async (t) => {
   const d = disk(t);
   d.write(path.join(d.copiesDir, '.other.part', 'x'), 'held by another program');

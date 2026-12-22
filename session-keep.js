@@ -143,6 +143,7 @@ function createSessionKeep({
       kept.set(id, one);
     }
     if (state === 'full') without.set(id, 'full');
+    else if (state === 'other') without.set(id, 'Claude Code has another or a shorter conversation under this id now, and the copy of the earlier one stays');
     else if (state === 'failed') { without.set(id, answer.error); log.warn(`[keep] session=${id} ${answer.error}`); }
     else without.delete(id);
   }

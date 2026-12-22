@@ -8,6 +8,10 @@
 //
 // A copy is made beside the old one and takes its place when it is whole. What is
 // put back never replaces a file. Links are not followed and not copied.
+//
+// What a copy has is not given up for less: a file of the folder that Claude Code has
+// cleaned away stays in the next copy, and a transcript that lacks what the copy has
+// (another conversation under the same id, or one that was cut off) does not replace it.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -15,6 +19,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 
 const { COPYFILE_EXCL, COPYFILE_FICLONE } = fs.constants;
+const HEAD = 64 * 1024, TAIL = 4096;
 const RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };
 
 const isId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
@@ -43,6 +48,35 @@ async function filesUnder(dir, rel = '') {
 
 const plainFile = async (file) => { const stat = await fsp.lstat(file).catch(() => null); return stat?.isFile() ? stat : null; };
 const plainDir = async (dir) => !!(await fsp.lstat(dir).catch(() => null))?.isDirectory();
+
+/** Bytes of an open file; fewer where it ends. */
+async function bytesAt(handle, at, length) {
+  const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, at);
+  return buffer.subarray(0, bytesRead);
+}
+
+const messageIds = (head) => [...head.toString('latin1').matchAll(/"uuid":"([\w-]+)"/g)].map(([, id]) => id);
+
+/** Whether a transcript has what its copy has. Claude Code only adds to one, but for a last message it takes back. */
+async function holds(transcript, copied) {
+  if (!await plainFile(copied)) return true;
+  const own = await fsp.open(transcript, 'r');
+  try {
+    const old = await fsp.open(copied, 'r');
+    try {
+      const size = (await own.stat()).size, had = (await old.stat()).size;
+      if (size < had) { // cut off, when all of it is in the copy
+        const from = Math.max(0, size - TAIL);
+        if ((await bytesAt(own, from, size - from)).equals(await bytesAt(old, from, size - from))) return false;
+      }
+      const head = await bytesAt(own, 0, HEAD), before = await bytesAt(old, 0, HEAD);
+      const ids = new Set(messageIds(head)), idsBefore = messageIds(before);
+      if (idsBefore.length) return idsBefore.some((id) => ids.has(id));
+      const most = Math.min(before.length, TAIL);
+      return head.subarray(0, most).equals(before.subarray(0, most));
+    } finally { await old.close(); }
+  } finally { await own.close(); }
+}
 
 /** A virus scanner can hold a new folder for a moment on Windows. */
 async function rename(from, to) {
@@ -76,7 +110,8 @@ function createSessionCopies({ projectsDir, copiesDir }) {
 
   /**
    * stamp: of the copy there is, or null. room: how many bytes may be used, that copy left out.
-   * Answers { state }: 'same', 'full' (no room), 'gone' (no transcript to copy) or 'copied' with { stamp, bytes }.
+   * Answers { state }: 'same', 'full' (no room), 'gone' (no transcript to copy), 'other' (the transcript
+   * lacks what the copy has, which stays) or 'copied' with { stamp, bytes }.
    */
   async function copy({ id, folder, stamp, room }) {
     const source = sourceOf(folder, id);
@@ -86,8 +121,12 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     const all = [{ rel: '', size: transcript.size, mtimeMs: Math.floor(transcript.mtimeMs) }, ...files.sort((a, b) => (a.rel < b.rel ? -1 : 1))];
     const now = crypto.createHash('sha1').update(JSON.stringify(all.map((file) => [file.rel, file.size, file.mtimeMs]))).digest('hex');
     const place = placeOf(id);
-    if (now === stamp && await plainFile(path.join(place, `${id}.jsonl`))) return { state: 'same' };
-    if (sizeOf(all) > room) return { state: 'full' };
+    const copied = path.join(place, `${id}.jsonl`);
+    if (now === stamp && await plainFile(copied)) return { state: 'same' };
+    if (!await holds(source + '.jsonl', copied)) return { state: 'other' };
+    const rels = new Set(files.map(({ rel }) => rel));
+    const cleaned = (await filesUnder(path.join(place, id))).filter(({ rel }) => !rels.has(rel));
+    if (sizeOf(all) + sizeOf(cleaned) > room) return { state: 'full' };
 
     const part = path.join(copiesDir, `.${id}.part`), old = path.join(copiesDir, `.${id}.old`);
     await fsp.rm(part, RETRY);
@@ -97,11 +136,16 @@ function createSessionCopies({ projectsDir, copiesDir }) {
         if (err.code === 'ENOENT') return { state: 'gone' };
         throw err;
       }
-      for (const { rel } of files) {
+      const from = async (dir, rel) => {
         const to = path.join(part, id, rel);
         await fsp.mkdir(path.dirname(to), { recursive: true });
-        await fsp.copyFile(path.join(source, rel), to, COPYFILE_FICLONE).catch((err) => { if (err.code !== 'ENOENT') throw err; });
-      }
+        try { await fsp.copyFile(path.join(dir, rel), to, COPYFILE_FICLONE); return true; } catch (err) {
+          if (err.code === 'ENOENT') return false; // cleaned away since it was listed
+          throw err;
+        }
+      };
+      for (const { rel } of files) if (!await from(source, rel)) await from(path.join(place, id), rel);
+      for (const { rel } of cleaned) await from(path.join(place, id), rel);
       const had = await plainDir(place);
       if (had) { await fsp.rm(old, RETRY); await rename(place, old); }
       try { await rename(part, place); } catch (err) {
@@ -112,12 +156,15 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     } finally {
       await fsp.rm(part, RETRY).catch(() => {});
     }
-    return { state: 'copied', stamp: now, bytes: sizeOf(all) };
+    return { state: 'copied', stamp: now, bytes: sizeOf(all) + sizeOf(cleaned) };
   }
 
-  /** Deletes a copy. Without `sure` only while the original is there. */
+  /** Deletes a copy. Without `sure` only while the original is there and has all of it. */
   async function drop({ id, folder, sure = false }) {
-    if (!sure && !await plainFile(sourceOf(folder, id) + '.jsonl')) return { state: 'needed' };
+    if (!sure) {
+      const transcript = sourceOf(folder, id) + '.jsonl';
+      if (!(await plainFile(transcript))?.size || !await holds(transcript, path.join(placeOf(id), `${id}.jsonl`))) return { state: 'needed' };
+    }
     if (!isId(id)) throw new Error('This is no session.');
     await fsp.rm(placeOf(id), RETRY);
     return { state: 'dropped' };
