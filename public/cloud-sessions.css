@@ -1,0 +1,25 @@
+/* The page "Cloud sessions" and its dialogs (cloud-sessions.js). */
+.cs-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; color: var(--c-text-84b); font-size: 12.5px; }
+.cs-view .gg-btn { margin-left: 0; }
+.cs-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cs-about { flex: 1 1 420px; margin: 0; line-height: 1.45; }
+.cs-note, .cs-foot, .cs-seen, .cs-where { color: var(--c-quiet-74); }
+.cs-note { overflow-wrap: anywhere; }
+.cs-note:empty { display: none; }
+.cs-note .gg-btn { margin-left: 4px; }
+.cs-foot { margin: 0; line-height: 1.45; }
+.cs-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1px solid rgb(var(--c-veil) / 0.08); border-width: 1px 0; }
+.cs-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 6px; }
+.cs-item + .cs-item { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.cs-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.cs-name { margin: 0; color: var(--c-text-93c); font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+.cs-where { overflow-wrap: anywhere; }
+.cs-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.cs-dialog { width: 500px; color-scheme: var(--scheme); }
+.cs-dialog .new-project-label { display: block; margin: 12px 0 5px; }
+.cs-input { box-sizing: border-box; width: 100%; border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 6px; padding: 8px 10px; background: var(--c-raised-24); color: var(--c-text-86b); font: inherit; font-size: 13px; }
+textarea.cs-input { resize: vertical; min-height: 60px; line-height: 1.45; }
+.cs-input:focus { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+.cs-path { margin-top: 4px; color: var(--c-quiet-74); font-size: 11.5px; overflow-wrap: anywhere; }
+.cs-path:empty { display: none; }

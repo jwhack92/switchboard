@@ -61,6 +61,18 @@ What you choose for a session in the start dialog, such as the permission mode, 
 
 **Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay.
 
+## Cloud sessions
+
+**New cloud session…**, in the menu beside the **+** above the session list and behind the **+** of a folder, starts a [cloud session of Claude Code](https://code.claude.com/docs/en/claude-code-on-the-web) with your text, on the repository of that folder. If Claude Code cannot get the repository from GitHub, it uploads it from your computer, with changes to tracked files that are not committed.
+
+**Cloud sessions**, under **More** in the View menu or in the quick switcher, lists those the app knows: started or attached to here, added by a link, or reported in a session by a tool of Claude Code. Claude Code has no command that lists all of them with their state; a button opens claude.ai/code, where they are.
+
+- **Attach** shows one in a terminal here. Claude Code offers that only to some accounts, and says so in the terminal.
+- **Take it over here…** goes on with a copy of the conversation in a new session on your computer. The folder has to be a clone of the same repository, without uncommitted changes.
+- **Remove from this list** leaves the session itself alone.
+
+This needs Claude Code signed in with a claude.ai account.
+
 ## Tidy up sessions
 
 **Tidy up sessions…** under **More** in the View menu above the session list, or in the quick switcher, lists all sessions that do not run, those in the archive, of hidden folders and of `claude -p` too, with their last use, messages and size on disk. Click a column to sort by it. The filters show only archived ones, those not used for 1 to 12 months, with fewer than 3 messages, whose folder is gone, or that a program started.
@@ -264,6 +276,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the list for a new session: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start it. `Enter` makes a new line | New cloud session |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |
