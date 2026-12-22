@@ -45,6 +45,20 @@ test('one answer for a key: what the user set, the default for the rest, and no 
   assert.equal(resolveKeys({}, true).get('grid'), 'Meta+Shift+KeyG');
 });
 
+test('a page that has not heard the changes yet takes no key for an action', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/app-keys.js'), 'utf8');
+  const G = press('G', 'KeyG', 'CS');
+  for (const [answer, now] of [[{ grid: 'Ctrl+Shift+KeyX', scratch: 'Ctrl+Shift+KeyG' }, 'scratch'], [null, 'grid']]) {
+    let reply;
+    const window = { api: { platform: 'win32', onAppKeysChanged() {}, getAppKeys: () => new Promise((yes, no) => { reply = () => (answer ? yes(answer) : no(new Error('x'))); }) } };
+    vm.runInNewContext(source, { window });
+    assert.equal(window.AppKeys.actionOf(G), null);
+    reply();
+    await new Promise((done) => setImmediate(done));
+    assert.equal(window.AppKeys.actionOf(G), now);
+  }
+});
+
 test('what has the keyboard keeps the keys it needs, and only as long as they are these', () => {
   const keys = createAppKeys({ inGrid: () => grid });
   let grid = false;

@@ -118,6 +118,7 @@
     let keys = resolveKeys(changed, mac);
     let byKey = new Map();
     let held = false;
+    let heard = true; // what the user changed is known
     const listeners = new Set();
     const index = () => { byKey = new Map([...keys].filter(([, key]) => key).map(([id, key]) => [key, id])); };
     index();
@@ -143,7 +144,7 @@
      * anywhere: for who has looked at the target itself.
      */
     function actionOf(e, { anywhere = false } = {}) {
-      if (held) return null;
+      if (held || !heard) return null;
       const key = chordOf(e);
       const id = key && byKey.get(key);
       return id && (anywhere || !belongsToTarget(key, id, e.target)) ? id : null;
@@ -161,12 +162,15 @@
       inBrackets: (id) => (keys.get(id) ? ` (${keyLabel(keys.get(id), mac)})` : ''),
       /** What main has: the changes of the user. */
       use(changes) {
+        heard = true;
         changed = { ...changes };
         keys = resolveKeys(changed, mac);
         index();
         for (const listener of listeners) listener();
       },
       onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      /** Until use() is called no key is one of an action: the old key of one may be that of another by now. */
+      wait() { heard = false; },
       /** While a new key is asked for, every key is only that. */
       hold(on) { held = on; },
       actions: ACTIONS,
@@ -185,5 +189,8 @@
   }), { chordOf, keyLabel });
   let told = false; // a change on the way is newer than the answer
   window.api.onAppKeysChanged?.((changes) => { told = true; window.AppKeys.use(changes); });
-  window.api.getAppKeys?.().then((changes) => { if (!told) window.AppKeys.use(changes); }).catch(() => {});
+  if (window.api.getAppKeys) {
+    window.AppKeys.wait();
+    window.api.getAppKeys().catch(() => ({})).then((changes) => { if (!told) window.AppKeys.use(changes); });
+  }
 })();
