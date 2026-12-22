@@ -141,7 +141,17 @@ test('sidebar: the times of 500 sessions are read once, however often the list i
   // Read as a time when it is asked for one, as a text is, and it says so.
   const time = (ms) => ({ [Symbol.toPrimitive]() { reads += 1; return new Date(ms).toISOString(); } });
   const sessions = Array.from({ length: 500 }, (_, i) => ({ sessionId: `s${i}`, starred: i === 7, modified: time((i * 7919 % 500) * 60000) }));
-  const draw = () => render([{ projectPath: '/w/a', sessions }], { isSessionRunning: (id) => id === 's9' })[0].rows;
+  const isSessionRunning = (id) => id === 's9';
+  // The order is made by list-views.js since the list can have several.
+  const { sorted } = load(cut('public/list-views.js', 'function sorted(group, sessions,', 'const groupNow = '), {
+    file: 'public/list-views.js',
+    globals: {
+      isSessionRunning, SidebarModel: require('../public/sidebar-model'), orderRows: require('../public/list-views').orderRows,
+      choice: { order: 'used' }, olderOf: new Map(), drawnIds: new Map(), ListHand: { places: () => () => undefined },
+    },
+  });
+  const ListViews = { now: () => ({ group: 'folder', order: 'used' }), sorted, refold() {} };
+  const draw = () => render([{ projectPath: '/w/a', sessions }], { isSessionRunning, ListViews })[0].rows;
   const rows = draw();
   assert.equal(reads, 500);
   assert.deepEqual(draw(), rows);
