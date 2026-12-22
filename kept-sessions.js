@@ -29,7 +29,7 @@ const NOTE_MS = 250;
  *   sessions()   activeSessions
  *   idOf(session)
  *   onTrouble({ state, count } | null)   why sessions cannot go on now or those of before cannot be
- *                had: 'in-use', 'other-version', 'failed' or 'late' (terminal-holder-client.js); null: nothing is wrong
+ *                had: 'in-use', 'other-version', 'no-answer', 'failed' or 'late' (terminal-holder-client.js); null: nothing is wrong
  *   makeClient   for the tests
  */
 function createKeptSessions({

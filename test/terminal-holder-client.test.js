@@ -411,7 +411,54 @@ test('a holder that runs but does not answer is left alone, and no second one is
   t.after(() => server.close());
   talk.writeState(s.dir, { ...s.state, pipe });
   const { state, reason } = await client(t, s.dir, { greetMs: 50 }).ready();
-  assert.deepEqual([state, reason], ['failed', 'It does not answer.']);
+  assert.deepEqual([state, reason], ['no-answer', 'It does not answer.']);
+});
+
+/** readFileSync says this for the state file, `times` times. */
+function stateFileFails(t, code, times = Infinity) {
+  const { readFileSync } = fs;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (String(file).endsWith('holder.json') && times-- > 0) throw Object.assign(new Error('held'), { code });
+    return readFileSync(file, ...rest);
+  });
+}
+
+test('a state file that cannot be read for a moment: the holder is found, and its terminals are', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  const first = client(t, s.dir);
+  first.spawn('a', []);
+  await until(() => s.ptys.length);
+  await first.leave();
+  stateFileFails(t, 'EBUSY', 2);
+  const { state, terminals } = await client(t, s.dir).ready();
+  assert.deepEqual([state, terminals.length], ['ready', 1]);
+});
+
+test('a state file that stays unreadable, or makes no sense: a holder may run, so no second one is started', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  stateFileFails(t, 'EBUSY');
+  const app = client(t, s.dir);
+  assert.deepEqual(await app.ready(), { state: 'no-answer', reason: 'holder.json cannot be read (EBUSY).', terminals: [] });
+  t.mock.restoreAll();
+  assert.equal((await app.ready()).state, 'ready', 'and it is there once the file can be read');
+
+  const dir = tempFolder(t);
+  const file = path.join(dir, 'holder.json');
+  for (const text of ['', '\0\0\0', '{"pipe":', '{}']) {
+    fs.writeFileSync(file, text);
+    assert.deepEqual(await client(t, dir).ready(), { state: 'no-answer', reason: 'holder.json is damaged.', terminals: [] });
+  }
+  // From before the computer was started: no holder has outlived that.
+  fs.utimesSync(file, 1, 1);
+  assert.equal((await client(t, dir).find()).state, 'none');
+});
+
+test('a socket file that was cleared away under a holder that runs is no sign that it has ended', LIMIT, async (t) => {
+  const dir = tempFolder(t);
+  talk.writeState(dir, { pipe: talk.newAddress(), secret: talk.newSecret(), pid: process.pid });
+  assert.equal((await client(t, dir, { platform: 'linux' }).ready()).state, 'no-answer');
+  // On Windows the name is there as long as the process is. Its number can be somebody else's by now.
+  assert.equal((await client(t, dir, { platform: 'win32' }).find()).state, 'none');
 });
 
 // --- A holder that dies ---

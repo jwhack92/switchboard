@@ -428,13 +428,16 @@ test('files: the state file is for this user alone, and only its own holder remo
     assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     assert.equal(fs.statSync(path.join(dir, 'holder.json')).mode & 0o777, 0o600);
   }
+  assert.equal(talk.readState(path.join(dir, 'none')), null);
   talk.removeState(dir, 'another');
   assert.ok(talk.readState(dir));
   talk.removeState(dir, 'p');
   assert.deepEqual(fs.readdirSync(dir), []);
   for (const text of ['', '{', '{"pipe":"x"}', 'null']) {
     fs.writeFileSync(path.join(dir, 'holder.json'), text);
-    assert.equal(talk.readState(dir), null, text);
+    assert.throws(() => talk.readState(dir), /damaged/, text);
+    talk.removeState(dir, 'p');
+    assert.deepEqual(fs.readdirSync(dir), ['holder.json'], 'nobody knows whose it is');
   }
 });
 

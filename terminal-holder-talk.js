@@ -141,15 +141,31 @@ function readJsonFile(file) {
 }
 
 const stateFile = (dir) => path.join(dir, 'holder.json');
-/** { protocol, version, pid, startedAt, pipe, secret } of the holder that was started last, or null. It may have ended. */
+/**
+ * { protocol, version, pid, startedAt, pipe, secret } of the holder that was started
+ * last. It may have ended. Null only when there is no such file: whoever takes a file
+ * that cannot be read for "no holder" starts a second one, and nobody finds the first
+ * again. So everything else throws.
+ */
 function readState(dir) {
-  const state = readJsonFile(stateFile(dir));
-  return state && typeof state.pipe === 'string' && isNonce(state.secret) ? state : null;
+  const file = stateFile(dir);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new Error(`holder.json cannot be read (${error.code}).`);
+  }
+  let state = null;
+  try { state = JSON.parse(text); } catch {}
+  if (state && typeof state.pipe === 'string' && isNonce(state.secret)) return state;
+  // A power cut can leave such a file. It is older than this run of the computer then, and so was its holder.
+  if (fs.statSync(file).mtimeMs < Date.now() - os.uptime() * 1000) return null;
+  throw new Error('holder.json is damaged.');
 }
 const writeState = (dir, state) => writeJson(stateFile(dir), state);
 function removeState(dir, pipe) {
-  if (readState(dir)?.pipe !== pipe) return; // of another one that came later
-  try { fs.unlinkSync(stateFile(dir)); } catch {}
+  try {
+    if (readState(dir)?.pipe === pipe) fs.unlinkSync(stateFile(dir)); // else of another one that came later
+  } catch { /* it stays, and names a holder that has ended */ }
 }
 
 /**

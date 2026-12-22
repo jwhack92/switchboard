@@ -14,9 +14,11 @@ const { cut, load } = require('../test-support/source-cut');
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('each trouble has its words, and none names a part of the program', () => {
-  const texts = [['other-version', 1], ['other-version', 4], ['in-use'], ['late'], ['failed']].map(([state, count]) => noticeOf({ state, count }).text);
+  const texts = [['other-version', 1], ['other-version', 4], ['in-use'], ['late'], ['no-answer'], ['failed']].map(([state, count]) => noticeOf({ state, count }).text);
   assert.match(texts[0], /^1 session runs in an older version/);
   assert.match(texts[1], /^4 sessions run in an older version/);
+  assert.match(texts[4], /does not answer/);
+  assert.match(texts[5], /could not be started/);
   for (const text of texts) assert.doesNotMatch(text, /holder|pipe|pty/i);
   assert.equal(noticeOf(null), null);
 });

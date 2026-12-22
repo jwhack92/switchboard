@@ -16,6 +16,7 @@ function noticeOf(trouble) {
   }
   if (state === 'in-use') return { text: `${OWN}: another Switchboard is using the part that keeps them running.`, isError: false, ms: 0 };
   if (state === 'late') return { text: `${OWN}: the part that keeps them running is not ready yet. Later ones go on.`, isError: false, ms: 20000 };
+  if (state === 'no-answer') return { text: `${OWN}: the part that keeps them running does not answer. If this stays, restart the computer.`, isError: true, ms: 0 };
   return { text: `${OWN}: the part that keeps them running could not be started. The log file says why.`, isError: true, ms: 0 };
 }
 

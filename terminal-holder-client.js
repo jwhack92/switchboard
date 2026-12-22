@@ -11,7 +11,10 @@
 //       'none'           (find) there is none
 //       'in-use'         another app has it: work with terminals of your own
 //       'other-version'  it speaks another protocol; count: its running terminals
-//       'failed'         it does not answer or could not be started; reason says why
+//       'no-answer'      one may be there, but it does not answer or its file cannot be
+//                        read. No other one is started: sessions could run in both
+//       'failed'         it could not be started
+//     reason says why, of the last two
 //     terminals: [{ key, pid, cols, rows, note, startedAt, from, next, screenAt,
 //       started, reason, exit: null | { exitCode, signal, endedAt } }], also those
 //       that ended with no app there, and in the state 'none' only those
@@ -179,6 +182,7 @@ function holderEnv(env) {
  */
 function createHolderClient({
   dir, place, log, env = process.env, spawnProcess = spawnChild, connect = net.connect, startMs = START_MS, greetMs = talk.GREET_MS, retryAfterMs = RETRY_AFTER_MS,
+  platform = process.platform,
 }) {
   const terminals = new Map(); // key -> HeldTerminal, until its end was told
   const starts = new Map();    // key -> what it is started with, until the holder has said how that went
@@ -223,12 +227,12 @@ function createHolderClient({
         if (answer.state === 'ended') socket.end(); else socket.destroy();
       };
       // Who has the name but not the secret has it because its holder has ended.
-      const gone = (reason) => settle(talk.isAlive(state.pid) ? { state: 'failed', reason } : { state: 'none' });
+      const gone = (reason) => settle(talk.isAlive(state.pid) ? { state: 'no-answer', reason } : { state: 'none' });
       const timer = setTimeout(() => gone('It does not answer.'), greetMs);
 
       function greet(message) {
         if (!proven && message.type === 'holder' && talk.isNonce(message.nonce)) {
-          if (!talk.isProof(message.proof, talk.proofOf(state.secret, 'holder', mine, message.nonce))) { settle({ state: 'none' }); return; }
+          if (!talk.isProof(message.proof, talk.proofOf(state.secret, 'holder', mine, message.nonce))) { gone('Something else answers.'); return; }
           proven = true;
           reader.limit = talk.MAX_FRAME;
           socket.write(talk.jsonFrame({ type: 'app', proof: talk.proofOf(state.secret, 'app', mine, message.nonce) }));
@@ -257,7 +261,8 @@ function createHolderClient({
         }
       });
       socket.on('error', (error) => {
-        if (['ENOENT', 'ECONNREFUSED'].includes(error.code)) settle({ state: 'none' });
+        // The name of a pipe goes only with its process. The file of a socket can be cleared away under one that runs.
+        if (error.code === 'ECONNREFUSED' || (error.code === 'ENOENT' && platform === 'win32')) settle({ state: 'none' });
         else gone(`No connection (${error.code}).`);
       });
       socket.on('close', () => {
@@ -268,11 +273,23 @@ function createHolderClient({
     });
   }
 
+  const pause = (tries) => new Promise((resolve) => { setTimeout(resolve, retryAfterMs[tries]); });
+
   async function openPatiently(state, options) {
     for (let tries = 0; ; tries++) {
       const got = await open(state, options);
-      if (!['in-use', 'failed'].includes(got.state) || tries === retryAfterMs.length) return got;
-      await new Promise((resolve) => setTimeout(resolve, retryAfterMs[tries]));
+      if (!['in-use', 'no-answer'].includes(got.state) || tries === retryAfterMs.length) return got;
+      await pause(tries);
+    }
+  }
+
+  /** talk.readState. A scanner or a backup can have the file open for a moment. */
+  async function readState() {
+    for (let tries = 0; ; tries++) {
+      try { return talk.readState(dir); } catch (error) {
+        if (tries === retryAfterMs.length) throw error;
+      }
+      await pause(tries);
     }
   }
 
@@ -297,12 +314,13 @@ function createHolderClient({
   }
 
   async function reach(mayStart) {
+    let state;
+    try { state = await readState(); } catch (error) { return { state: 'no-answer', reason: error.message }; }
     try {
-      const state = talk.readState(dir);
       const got = state ? await openPatiently(state) : { state: 'none' };
       if (got.state !== 'none' || !mayStart || left) return got;
       await startOne();
-      const own = talk.readState(dir);
+      const own = await readState();
       return own ? await openPatiently(own) : { state: 'failed', reason: 'It has ended again.' };
     } catch (error) {
       return { state: 'failed', reason: error.message };
@@ -321,7 +339,7 @@ function createHolderClient({
     }
     const promise = reach(mayStart).then((got) => {
       trying = null;
-      if (got.state === 'failed') log.warn(`[terminals] not to be had: ${got.reason}`);
+      if (got.reason) log.warn(`[terminals] not to be had: ${got.reason}`);
       return got;
     });
     trying = { mayStart, promise };
@@ -526,7 +544,7 @@ function createHolderClient({
     for (const term of terminals.values()) term._killed = true;
     found.clear();
     if (link) { send({ type: 'endAll' }); return; }
-    const state = talk.readState(dir);
+    const state = await readState();
     if (state) await openPatiently(state, { endOnly: true });
   }
 

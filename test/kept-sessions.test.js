@@ -64,7 +64,7 @@ test('kept sessions: with it on a terminal is started by the process that stays,
 });
 
 test('kept sessions: when it is not to be had, or the app ends, the terminal is one of the app', async () => {
-  for (const state of ['in-use', 'other-version', 'failed']) {
+  for (const state of ['in-use', 'other-version', 'no-answer', 'failed']) {
     const p = parts({ state: { state } });
     assert.equal(await p.kept.starter(), p.pty, state);
   }
