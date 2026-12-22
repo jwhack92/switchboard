@@ -59,6 +59,7 @@ const HELP_NEWS = [
 
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
+    { id: 'word-jump', group: 'keyboard', text: 'Go word by word in a terminal; the keys for the previous and next session there are now the ones with Up and Down.', where: 'In the terminal, on Windows and Linux', key: 'left-right' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
