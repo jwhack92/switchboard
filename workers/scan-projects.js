@@ -25,7 +25,7 @@ async function scan() {
     alive();
     const folder = listFolder(PROJECTS_DIR, name);
     if (!folder) continue;
-    Object.assign(folder, { first: files.length, transcripts: [], missing: folder.files.length });
+    Object.assign(folder, { n: folders.length, first: files.length, transcripts: [], missing: folder.files.length });
     folders.push(folder);
     for (const file of folder.files) files.push({ folder: name, file, of: folder });
   }
@@ -33,7 +33,7 @@ async function scan() {
   const shared = { projectsDir: PROJECTS_DIR, files: files.map(({ folder, file }) => ({ folder, file })), ...sharedScan(files.length) };
   const post = (folder) => {
     const times = shared.times.subarray(folder.first, folder.first + folder.files.length);
-    parentPort.postMessage({ type: 'folder', result: folderResult(folder, times, folder.transcripts) });
+    parentPort.postMessage({ type: 'folder', n: folder.n, result: folderResult(folder, times, folder.transcripts) });
     folder.transcripts = null;
   };
   folders.filter(({ missing }) => !missing).forEach(post);

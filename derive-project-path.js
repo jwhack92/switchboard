@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const { scanLines } = require('./jsonl-scan');
+const { scanLineBytes } = require('./jsonl-scan');
 
 // Only so that a transcript that names no directory is not read to its end each
 // time: the first record that names one follows a few snapshots at most.
 const SEARCH_BYTES = 32 * 1024 * 1024;
+const CWD = Buffer.from('"cwd"');
 
 /**
  * The directory a transcript starts in, or null. Reads in chunks and stops at
@@ -13,17 +14,17 @@ const SEARCH_BYTES = 32 * 1024 * 1024;
  */
 function firstCwd(filePath) {
   let cwd = null;
-  const look = (line) => {
-    if (!line.includes('"cwd"')) return true;
+  const look = (data, from, to) => {
+    const line = data.subarray(from, to);
+    if (!line.includes(CWD)) return true;
     try {
-      const value = JSON.parse(line).cwd;
+      const value = JSON.parse(line.toString('utf8')).cwd;
       if (typeof value === 'string' && value) cwd = value;
     } catch {}
     return cwd === null;
   };
   try {
-    const { tail } = scanLines(filePath, 0, look, Math.min(fs.statSync(filePath).size, SEARCH_BYTES));
-    if (tail) look(tail);
+    scanLineBytes(filePath, 0, look, Math.min(fs.statSync(filePath).size, SEARCH_BYTES));
   } catch {}
   return cwd;
 }
