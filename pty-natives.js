@@ -13,26 +13,48 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * createNativePool({ source, dir, load, log })
+ * createNativePool({ source, dir, load, log, ahead })
  *   source   the path of node-pty's conpty.node
  *   dir      where the copies are kept, from one start of the app to the next
+ *   writeAhead()  writes the first files, `ahead` of them, where they are missing. A
+ *            security product inspects a new file: loaded at once that took 60 to
+ *            200 ms, a moment after the writing 5 ms
  *   take()   { file, native } for one terminal, or null: there is no copy to be had
  *   give(copy)  that terminal is over: its program has ended and nobody closes it
  */
-function createNativePool({ source, dir, load = require, log }) {
+function createNativePool({ source, dir, load = require, log, ahead = 16 }) {
   const free = [];
   let made = 0;
   let told = false;
 
-  function make() {
+  const fileOf = (number) => path.join(dir, `conpty-${number}.node`);
+
+  /** The file with this number, written if it is not there or of another version. */
+  function fileFor(number) {
     const bytes = fs.readFileSync(source);
-    const file = path.join(dir, `conpty-${made + 1}.node`);
+    const file = fileOf(number);
     let same = false;
     try { same = fs.readFileSync(file).equals(bytes); } catch {}
     if (!same) {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, bytes);
     }
+    return file;
+  }
+
+  function writeAhead() {
+    try {
+      // The size alone, at every start of the app: make() compares the whole file.
+      const { size } = fs.statSync(source);
+      for (let number = made + 1; number <= ahead; number++) {
+        const there = fs.statSync(fileOf(number), { throwIfNoEntry: false });
+        if (!there || there.size !== size) fileFor(number);
+      }
+    } catch {} // take() says it, for a terminal that has to do without
+  }
+
+  function make() {
+    const file = fileFor(made + 1);
     const native = load(file);
     made++;
     return { file, native };
@@ -47,7 +69,7 @@ function createNativePool({ source, dir, load = require, log }) {
     }
   }
 
-  return { take, give: (copy) => { free.push(copy); } };
+  return { take, writeAhead, give: (copy) => { free.push(copy); } };
 }
 
 module.exports = { createNativePool };

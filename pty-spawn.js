@@ -280,6 +280,12 @@ function createPtySpawner({
     }
   }
 
+  /** Once, at the start of the app: the first terminals then find their copies on disk. */
+  function prepare() {
+    if (!onMain) loadNative();
+    if (!onMain && pool) pool.writeAhead();
+  }
+
   function spawn(file, args, options) {
     if (!onMain) loadNative();
     if (onMain) return pty.spawn(file, args, options);
@@ -368,7 +374,7 @@ function createPtySpawner({
     });
   }
 
-  return { spawn, onStarted, liveCount, creatingCount, closingCount, endStarting, endLeft, whenAllEnded };
+  return { spawn, prepare, onStarted, liveCount, creatingCount, closingCount, endStarting, endLeft, whenAllEnded };
 }
 
 module.exports = { createPtySpawner, SLOW_START_MS };

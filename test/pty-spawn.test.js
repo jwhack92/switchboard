@@ -228,6 +228,21 @@ test('pty-spawn: a terminal whose program ended by itself is not closed any more
   assert.equal(s.workers.length, 1);
 });
 
+test('pty-spawn: prepare writes the copies ahead, and does nothing where every close is made on the main thread', () => {
+  const pool = { ...copies(), writeAhead() { this.written = (this.written || 0) + 1; } };
+  setUp({ pool }).spawner.prepare();
+  assert.equal(pool.written, 1);
+  setUp({ pool, mode: 'main' }).spawner.prepare();
+  assert.equal(pool.written, 1);
+  setUp().spawner.prepare();
+});
+
+test('main.js has the copies written ahead once it has a window, and only in the instance that holds the lock', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const at = src.indexOf('    ptyLaunches.prepare();\n');
+  assert.ok(at > src.indexOf('const firstWindow = createWindow(') && at < src.indexOf('// end app.whenReady'));
+});
+
 test('pty-spawn: endLeft ends by pid what still runs, not one that has ended and is being closed', () => {
   const killed = [];
   const s = setUp({ pool: copies(), processKill: (pid) => killed.push(pid) });

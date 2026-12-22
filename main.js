@@ -3297,6 +3297,8 @@ if (!gotSingleInstanceLock) {
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
 
+    ptyLaunches.prepare();
+
     // Git's name for the locale, for later launches. cleanPtyEnv is filled in
     // place: the task manager holds the same object.
     renewLocaleAfterStart(launchFacts, {

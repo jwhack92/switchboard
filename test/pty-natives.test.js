@@ -42,6 +42,37 @@ test('the next start of the app takes the files as they are, and replaces those 
   assert.equal(s.pool().take().native.loaded, 'version 2');
 });
 
+test('files written ahead are used as they are; those of another version are written anew, right ones and loaded ones are left alone', (t) => {
+  const s = setUp(t);
+  const loaded = [];
+  s.pool({ ahead: 3, load: (file) => loaded.push(file) }).writeAhead();
+  const files = () => fs.readdirSync(s.dir);
+  assert.deepEqual(files(), ['conpty-1.node', 'conpty-2.node', 'conpty-3.node']);
+  assert.deepEqual(loaded, [], 'loaded only for a terminal');
+  const old = new Date(2020, 1, 1);
+  const written = () => files().map((name) => fs.statSync(path.join(s.dir, name)).mtimeMs !== old.getTime());
+  const age = () => { for (const name of files()) fs.utimesSync(path.join(s.dir, name), old, old); };
+  age();
+  s.pool({ ahead: 3 }).writeAhead();
+  assert.deepEqual(written(), [false, false, false]);
+  fs.writeFileSync(s.source, 'version 1.1');
+  const pool = s.pool({ ahead: 3 });
+  assert.equal(pool.take().native.loaded, 'version 1.1');
+  age();
+  pool.writeAhead();
+  assert.deepEqual(written(), [false, true, true]);
+  // Another version of the same size is seen when the file is taken.
+  fs.writeFileSync(s.source, 'version 1.2');
+  s.pool({ ahead: 3 }).writeAhead();
+  assert.equal(s.pool().take().native.loaded, 'version 1.2');
+});
+
+test('no place to write ahead: nothing is said and nothing thrown, the first terminal says it', (t) => {
+  const s = setUp(t);
+  s.pool({ dir: path.join(s.source, 'copies') }).writeAhead();
+  assert.deepEqual(s.warnings, []);
+});
+
 test('no copy to be had: null, and one warning; later ones are tried again', (t) => {
   const s = setUp(t);
   let blocked = true;
