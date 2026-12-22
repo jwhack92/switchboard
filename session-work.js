@@ -297,4 +297,4 @@ function createSessionWork({
   return { workOf, noteTranscript, recheck, settled: () => Promise.all(readings), bytesRead: () => bytes };
 }
 
-module.exports = { createSessionWork, SILENT_MS, RUNNING_MOST, ENDED_MOST };
+module.exports = { createSessionWork, noticesOf, SILENT_MS, RUNNING_MOST, ENDED_MOST };

@@ -97,7 +97,9 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
       if (!(await page.eval(menuLabels)).includes('repository')) { // git took longer than the menu waits: it is there the next time
         await page.escape();
+        await press();
         await page.waitFor('the address', `repoLinks.get(${JSON.stringify(run.dashed)})`);
+        await page.escape();
         await press();
       }
       await page.waitFor('its menu with the repository', `(${menuLabels} || '').endsWith('Archive all sessions…,Open the repository in the browser,Open the folder,Copy the path')`);

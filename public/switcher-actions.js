@@ -160,6 +160,7 @@ function switcherActions(here) {
     add(isAside, 'take-back', 'Take this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'agents', 'Agents of this session', () => window.AgentsPage.open(idNow()), { also: 'subagents running hang failed', shortcut: AppKeys.label('agents') });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
     add(!!window.TaskList?.canOpen(), 'tasks', 'Tasks of this session', () => window.TaskList.open(), { also: 'todo list progress' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });

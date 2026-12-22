@@ -21,14 +21,16 @@
     return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
-  /** The agents or the shells of a session (session-work.js), a line for each. */
-  function workLines(st, kind, nowMs) {
+  /** The agents or the shells of a session (session-work.js): [{ id, line }]. */
+  function workOf(st, kind, nowMs) {
     // One the turn waited for cannot go on without the turn, whatever its transcript left out.
     const turnRuns = ['running', 'long', 'attention'].includes(st.state) && !st.behind;
     const tasks = (st.work?.list || []).filter((task) => task.kind === kind && (turnRuns || !task.front || task.endMs !== null));
-    return tasks.map(({ name, startedMs, endMs, status }) => (
-      `${name} · ${endMs === null ? `running for ${lengthText(nowMs - startedMs)}` : `${status} after ${lengthText(endMs - startedMs)}`}`));
+    return tasks.map(({ id, name, startedMs, endMs, status }) => ({
+      id, line: `${name} · ${endMs === null ? `running for ${lengthText(nowMs - startedMs)}` : `${status} after ${lengthText(endMs - startedMs)}`}`,
+    }));
   }
+  const workLines = (...args) => workOf(...args).map(({ line }) => line);
 
   /** place: git.js folderBranch(). */
   function branchText(place) {
@@ -45,9 +47,10 @@
 
   /**
    * [label, value] for each line that has something to say. The value is a text,
-   * or for links: [label, [{ text, title, run }]] a list of { text, title, run }.
+   * or for links a list of { text, title, run, row }; with row each has a line of its own.
+   * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], tasks = '', place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], tasks = '', agents = null, place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -63,7 +66,7 @@
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
       ['Tasks', tasks],
-      ['Agents', workLines(st, 'agent', nowMs).join('\n')],
+      ['Agents', agents || workLines(st, 'agent', nowMs).join('\n')],
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
@@ -128,12 +131,12 @@
   function cellOf(value) {
     const cell = document.createElement('span');
     if (typeof value === 'string') { cell.textContent = value; return cell; }
-    cell.append(...value.map(({ text, title, run }) => {
+    cell.append(...value.map(({ text, title, run, row }) => {
       const link = document.createElement(run ? 'button' : 'span');
       link.textContent = text;
       if (title) link.title = title;
       if (!run) return link;
-      link.className = 'details-link';
+      link.className = row ? 'details-agent' : 'details-link';
       link.type = 'button';
       link.tabIndex = -1;    // for the keyboard they are in the menu of the row
       link.addEventListener('click', () => { hide(); run(); });
@@ -146,8 +149,14 @@
     const row = document.getElementById('si-' + restingOn);
     const session = sessionMap.get(restingOn);
     if (!row || !session) { hide(); return; }
+    const nowMs = Date.now(), st = stateForSession(session);
+    const id = restingOn;
+    // A name leads to the agent. The keyboard has the menu of the row for that.
+    const agents = workOf(st, 'agent', nowMs).map((agent) => ({
+      text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
+    }));
     const lines = detailsLines(session, {
-      st: stateForSession(session),
+      st, nowMs, agents,
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,

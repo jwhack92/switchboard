@@ -224,6 +224,32 @@ test('details: the branch, the worktree, and the files of the last turn', () => 
   assert.equal(D.changedText({ state: 'done', files: [] }), '');
 });
 
+test('details: the pointer can go to the names of the agents, and a click on one shows it', (t) => {
+  const page = bootCard(t), opened = [];
+  page.window.AgentsPage = { open: (...args) => opened.push(args) };
+  page.states.a = st({ state: 'running', work: { agents: 1, more: 0, list: [task({ startedMs: Date.now() })] } });
+  const show = () => { page.over('a'); page.wait(500); assert.equal(page.card.hidden, false); };
+  show();
+  page.fire('pointerleave');
+  page.wait(200);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false);
+  page.onCard('pointerleave');
+  assert.equal(page.card.hidden, true);
+  page.over(null);
+  show();
+  page.fire('pointerleave');
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'it went elsewhere');
+  show();
+  const [link] = page.card.cells[page.card.lines.indexOf('Agents') + 1].children;
+  assert.match(link.textContent, /^Read the parser/);
+  link.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['a', { task: 'a1' }]]);
+  assert.equal(page.card.hidden, true);
+});
+
 const settle = () => new Promise(setImmediate);
 
 test('details: main is asked once for a card, and never for a row the pointer only passes', async (t) => {

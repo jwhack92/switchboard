@@ -53,6 +53,7 @@ const { checkNarrow, checkLook } = require('./looks');
 const { checkSettings } = require('./settings');
 const { checkEditor } = require('./editor');
 const { checkOwnKeys } = require('./own-keys');
+const { checkAgentsPage } = require('./agents-page');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -300,6 +301,11 @@ async function runChecks(run, out, results) {
     await page.click('#history-back-btn', 'Back');
     await page.waitFor('the history of the session', 'document.getElementById("history-back-btn").hidden');
     await backToSession();
+  });
+
+  await check('the Agents page lists what the agents do, grows with one that runs, and gives the keyboard back', async () => {
+    await backToSession();
+    await checkAgentsPage({ page, run, cwd: run.harbor, session: short, picture });
   });
 
   await check('the History (Git) panel opens and closes', async () => {

@@ -24,6 +24,7 @@
     { id: 'answers', key: withShift('KeyA'), name: 'Waiting for you' },
     { id: 'away', key: withShift('KeyS'), name: 'Since you were away' },
     { id: 'message-all', key: withShift('KeyY'), name: 'Message all sessions' },
+    { id: 'agents', key: withShift('KeyX'), name: 'Agents of this session' },
     { id: 'prompts', key: withShift('KeyE'), name: 'Saved prompts and commands' },
     { id: 'start', key: withShift('KeyB'), name: 'Start a session with a first message' },
     { id: 'new-session', key: withShift('KeyM'), name: 'New session in the folder of this one' },

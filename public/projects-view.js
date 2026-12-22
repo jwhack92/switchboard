@@ -3526,6 +3526,7 @@ function sessionMenuItems(session) {
     session.type !== 'terminal' ? { label: 'Labels…', icon: SidebarMenu.LABEL_ICON, onClick: () => window.SessionLabels.open(session) } : null,
     session.type !== 'terminal' ? { label: session.keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: ICONS.copy(14), hint: session.starred ? 'pinned: has one' : '', onClick: () => window.SessionKeep.toggle(session) } : null,
     session.type !== 'terminal' ? { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) } : null,
+    session.type !== 'terminal' ? { label: 'Agents', icon: ICONS.agents(14), onClick: () => window.AgentsPage.open(session.sessionId) } : null,
     session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
   ].filter(Boolean);
   const stateActions = [

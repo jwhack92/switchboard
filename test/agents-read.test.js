@@ -1,0 +1,213 @@
+'use strict';
+// What the agents of a session do, out of their transcripts (agents-read.js).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createAgentsOf, readMore, readTexts, readJournal, doingOf, oneLine } = require('../agents-read');
+
+const T0 = Date.parse('2026-12-01T10:00:00.000Z');
+const at = (seconds) => new Date(T0 + seconds * 1000).toISOString();
+const user = (s, content, more) => ({ type: 'user', timestamp: at(s), message: { role: 'user', content }, ...more });
+const says = (s, content, more = {}) => ({ type: 'assistant', timestamp: at(s), message: { role: 'assistant', model: 'claude-opus-5', content, ...more } });
+const text = (words) => [{ type: 'text', text: words }];
+const call = (id, name, input) => [{ type: 'tool_use', id, name, input }];
+const result = (id, content, more) => [{ type: 'tool_result', tool_use_id: id, content, ...more }];
+const lines = (...entries) => entries.map((entry) => JSON.stringify(entry) + '\n').join('');
+
+function boot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-agents-page-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const dir = path.join(root, 'session');
+  const h = { dir, news: [] };
+  const write = (how) => (name, content) => {
+    const file = name ? path.join(dir, name) : dir + '.jsonl';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    how(file, typeof content === 'string' ? content : JSON.stringify(content));
+  };
+  h.put = write(fs.writeFileSync);
+  h.add = write(fs.appendFileSync);
+  h.agent = (id, meta, ...entries) => {
+    if (meta) h.put(`subagents/agent-${id}.meta.json`, meta);
+    h.put(`subagents/agent-${id}.jsonl`, lines(...entries));
+  };
+  h.agents = createAgentsOf({ dir, send: (news) => h.news.push(news) });
+  t.after(() => h.agents.close());
+  /** What the page would have: key -> facts. */
+  h.open = async () => {
+    const { agents, runs } = await h.agents.open(5000);
+    await new Promise(setImmediate);
+    await h.agents.settled();
+    const all = new Map(agents.map((a) => [a.key, a]));
+    for (const news of h.news.splice(0)) for (const a of news.agents) all.set(a.key, a);
+    return { all, runs };
+  };
+  return h;
+}
+
+test('one agent: name, type, model, times, tokens and the last thing it did', async (t) => {
+  const h = boot(t);
+  h.put('', lines(says(1, call('c1', 'Agent', { description: 'Find the bug', subagent_type: 'Explore', prompt: 'Look' }))));
+  h.agent('a1', { agentType: 'Explore', description: 'Find the bug', toolUseId: 'c1' },
+    user(2, 'Look for the bug'),
+    says(5, call('x', 'Read', { file_path: 'C:\\work\\db.js' }), { usage: { input_tokens: 5, cache_read_input_tokens: 1000, output_tokens: 20 } }));
+  const { all } = await h.open();
+  assert.deepEqual(all.get('agent-a1'), {
+    key: 'agent-a1', agentId: 'a1', run: null, phase: '', toolUseId: 'c1', model: 'claude-opus-5', did: 'Reads db.js', lastMs: T0 + 5000,
+    end: 'works', name: 'Find the bug', type: 'Explore', startedMs: T0 + 2000, tokens: 1025, ended: null, parent: null,
+  });
+});
+
+test('how the conversation ends: an answer, text that may go on, a fault of the service, an interruption', async (t) => {
+  const h = boot(t);
+  const begin = user(1, 'Go');
+  h.agent('done', null, begin, says(2, text('It is\nblue.'), { stop_reason: 'end_turn' }));
+  h.agent('said', null, begin, says(2, text('I look'), { stop_reason: null }));
+  h.agent('error', null, begin, says(2, text('API Error: 529'), { model: '<synthetic>' }), { ...says(3, text('API Error: 529'), { model: '<synthetic>' }), isApiErrorMessage: true });
+  h.agent('cut', null, begin, says(2, call('x', 'Bash', { command: 'npm test' })), user(3, text('[Request interrupted by user]')));
+  h.agent('result', null, begin, says(2, call('x', 'Bash', { command: 'npm test' })), user(3, result('x', 'ok')));
+  h.agent('handed', null, begin, says(2, call('x', 'StructuredOutput', { color: 'blue' })), user(3, result('x', 'ok')));
+  h.agent('empty', null);
+  const { all } = await h.open();
+  const said = Object.fromEntries([...all.values()].map((a) => [a.agentId, [a.end, a.did]]));
+  assert.deepEqual(said, {
+    done: ['answered', 'It is blue.'], said: ['said', 'I look'], error: ['error', 'API Error: 529'], cut: ['interrupted', 'Runs npm test'],
+    result: ['works', 'Runs npm test'], handed: ['answered', '{ "color": "blue" }'], empty: ['', ''],
+  });
+  assert.equal(all.get('agent-done').name, 'Go', 'without a meta file, the task is its name');
+  assert.equal(all.get('agent-error').model, '');
+});
+
+test('how it ended, as the session was told: at once, by a notice, stopped, refused, and given more to do', async (t) => {
+  const h = boot(t);
+  const ids = ['ok', 'bad', 'no', 'late', 'halt', 'more'];
+  const start = (id, s) => [says(s, call(`c-${id}`, 'Agent', { description: id, run_in_background: true }))];
+  const launched = (id, s) => user(s, result(`c-${id}`, 'launched'), { toolUseResult: { status: 'async_launched', agentId: id } });
+  const notice = (id, status, s) => user(s, `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>`);
+  h.put('', lines(
+    ...ids.flatMap((id) => start(id, 1)),
+    user(9, result('c-ok', 'fine'), { toolUseResult: { status: 'completed', agentId: 'ok', totalTokens: 4321 } }),
+    user(9, result('c-bad', 'boom', { is_error: true })),
+    user(9, result('c-no', "The user doesn't want to proceed with this tool use.", { is_error: true })),
+    launched('late', 2), notice('late', 'failed', 20),
+    launched('halt', 2), user(21, result('z', 'x'), { toolUseResult: { task_id: 'halt', message: 'Successfully stopped task: halt' } }),
+    launched('more', 2), notice('more', 'completed', 9), user(30, result('y', 'x'), { toolUseResult: { resumedAgentId: 'more' } }),
+  ));
+  for (const id of ids) h.agent(id, { description: id, toolUseId: `c-${id}` }, user(2, 'Go'), says(8, text('Yes'), { stop_reason: 'end_turn' }));
+  const { all } = await h.open();
+  const ended = Object.fromEntries([...all.values()].map((a) => [a.agentId, a.ended && a.ended.status]));
+  assert.deepEqual(ended, { ok: 'done', bad: 'failed', no: 'stopped', late: 'failed', halt: 'stopped', more: null });
+  assert.equal(all.get('agent-ok').tokens, 4321);
+  assert.equal(all.get('agent-more').end, 'works', 'it was given more to do and has not begun');
+});
+
+test('an agent of an agent hangs below it, also when the call is in the middle of a long conversation', async (t) => {
+  const h = boot(t);
+  const filler = Array.from({ length: 60 }, (_, i) => says(20 + i, text('x'.repeat(3000))));
+  h.put('', lines(says(1, call('c1', 'Agent', { description: 'Outer' }))));
+  h.agent('outer', { description: 'Outer', toolUseId: 'c1' }, user(2, 'Go'), ...filler,
+    says(100, call('c2', 'Agent', { description: 'Inner', subagent_type: 'Plan' })), user(110, result('c2', 'broken', { is_error: true })),
+    ...filler.map((e, i) => ({ ...e, timestamp: at(120 + i) })));
+  h.agent('inner', { toolUseId: 'c2' }, user(101, 'Do it'), says(109, call('q', 'Grep', { pattern: 'boat' })));
+  const first = await h.agents.open(5000);
+  assert.equal(first.agents.find((a) => a.agentId === 'inner').parent, 'agent-outer', 'known when the list is shown');
+  const { all } = await h.open();
+  const inner = all.get('agent-inner');
+  assert.deepEqual([inner.parent, inner.name, inner.type, inner.ended.status, inner.did], ['agent-outer', 'Inner', 'Plan', 'failed', 'Searches for boat']);
+  assert.equal(all.get('agent-outer').parent, null);
+});
+
+test('a workflow has the name of its script, and its journal says who is done', async (t) => {
+  const h = boot(t);
+  h.put('', lines(says(1, call('w', 'Workflow', { script: "export const meta = {\n  name: 'review-changes',\n}" })), user(2, result('w', 'started'), { toolUseResult: { runId: 'wf_1' } })));
+  for (const [id, phase] of [['b1', 'Review'], ['b2', 'Review'], ['b3', 'Verify']]) {
+    h.put(`subagents/workflows/wf_1/agent-${id}.meta.json`, { agentType: 'workflow-subagent', description: id, workflowPhase: phase });
+    h.put(`subagents/workflows/wf_1/agent-${id}.jsonl`, lines(user(3, 'Go'), says(4, call('x', 'Read', { file_path: 'a' }))));
+  }
+  h.put('subagents/workflows/wf_1/journal.jsonl', lines({ type: 'started', key: 'k1', agentId: 'b1' }, { type: 'started', key: 'k2', agentId: 'b2' }, { type: 'result', key: 'k1' }, { type: 'failed', key: 'k2' }));
+  const { all, runs } = await h.open();
+  assert.deepEqual(runs, { wf_1: { name: 'review-changes', ended: false } });
+  assert.deepEqual([...all.values()].map((a) => [a.key, a.phase, a.ended?.status]).sort(),
+    [['wf_1/agent-b1', 'Review', 'done'], ['wf_1/agent-b2', 'Review', 'failed'], ['wf_1/agent-b3', 'Verify', undefined]]);
+  h.put('workflows/wf_1.json', {});
+  h.add('', lines(user(9, 'x')));
+  await h.agents.changed(['']);
+  assert.deepEqual(h.news.at(-1).runs, { wf_1: { name: 'review-changes', ended: true } });
+});
+
+test('only what has changed is read and told, and an agent that is new', async (t) => {
+  const h = boot(t);
+  h.put('', '');
+  h.agent('a1', { description: 'One' }, user(1, 'Go'));
+  h.agent('a2', { description: 'Two' }, user(1, 'Go'));
+  await h.open();
+  h.add('subagents/agent-a1.jsonl', lines(says(5, call('x', 'Write', { file_path: '/w/new.js' }))));
+  h.agent('a3', null, user(6, 'Third'));
+  await h.agents.changed(['subagents/agent-a1.jsonl', 'subagents/agent-a3.jsonl']);
+  assert.deepEqual(h.news.splice(0).flatMap((n) => n.agents.map((a) => [a.key, a.name, a.did])), [['agent-a1', 'One', 'Writes new.js'], ['agent-a3', 'Third', '']]);
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.equal(h.news.length, 0);
+  h.put('subagents/agent-a3.meta.json', { description: 'Named late' });
+  await h.agents.changed(['subagents/agent-a3.jsonl']);
+  assert.equal(h.news[0].agents[0].name, 'Named late');
+});
+
+test('the search looks at names, types and whole answers, for every word', async (t) => {
+  const h = boot(t);
+  h.agent('a1', { description: 'Tide', agentType: 'Explore' }, user(1, 'Go'), says(2, text(`${'word '.repeat(300)}HIGH water`), { stop_reason: 'end_turn' }));
+  h.agent('a2', { description: 'Boats' }, user(1, 'Go'));
+  await h.open();
+  assert.deepEqual(h.agents.find('water tide'), ['agent-a1']);
+  assert.deepEqual(h.agents.find('water boats'), []);
+  assert.deepEqual(h.agents.find('  '), ['agent-a1', 'agent-a2']);
+});
+
+test('a key leads to a file that was found, and nowhere else', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  await h.open();
+  assert.equal(h.agents.fileOf('agent-a1'), path.join(h.dir, 'subagents', 'agent-a1.jsonl'));
+  for (const key of ['../session', 'agent-a2', '__proto__', '']) assert.equal(h.agents.fileOf(key), null);
+});
+
+test('a first message and a last result that are longer than what is read at once', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, `Read this: ${'long '.repeat(20000)}`), says(3, call('x', 'Read', { file_path: 'big.log' })), user(4, result('x', 'y'.repeat(300000))));
+  const { all } = await h.open();
+  const { startedMs, did, name, lastMs } = all.get('agent-a1');
+  assert.deepEqual([startedMs, did, lastMs, name.length <= 80 && name.startsWith('Read this: long')], [T0 + 1000, 'Reads big.log', T0 + 4000, true]);
+  assert.equal((await readTexts(h.agents.fileOf('agent-a1'))).task.length, 'Read this: '.length + 100000 - 1);
+});
+
+test('a conversation is read on from a byte: whole lines only, and a line longer than a piece', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  const file = path.join(h.dir, 'subagents', 'agent-a1.jsonl');
+  const { end } = await readMore(file, null);
+  assert.equal(end, fs.statSync(file).size);
+  const next = lines(says(2, text('z'.repeat(1.5 * 1024 * 1024))), user(3, 'ok'));
+  fs.appendFileSync(file, next + '{"type":"us');
+  let from = end;
+  const got = [];
+  for (let more = true; more;) { const part = await readMore(file, from); got.push(...part.entries); more = part.more && part.end > from; from = part.end; }
+  assert.deepEqual(got.map((e) => e.type), ['assistant', 'user']);
+  assert.equal(from, end + Buffer.byteLength(next));
+  assert.equal((await readMore(file, null)).end, from, 'not the line that is being written');
+  fs.writeFileSync(file, 'x\n');
+  assert.deepEqual(await readMore(file, from), { again: true });
+});
+
+test('what a call does, in one line without tricks', () => {
+  assert.equal(doingOf({ name: 'Bash', input: { command: 'npm test\n  && echo \u202Eevil' } }), 'Runs npm test && echo evil');
+  assert.equal(doingOf({ name: 'mcp__files__open', input: {} }), 'Uses files open');
+  assert.equal(doingOf({ name: 'constructor', input: { x: 1 } }), 'Uses constructor');
+  assert.equal(doingOf({ name: 'Read', input: { file_path: { a: 1 } } }), 'Uses Read');
+  assert.equal(doingOf({ input: null }), 'Uses a tool');
+  assert.equal(oneLine('x'.repeat(5000)).length, 160);
+});
+
+test('a journal of any shape', () => {
+  assert.deepEqual([...readJournal('null\n7\n{"type":"started","key":"k","agentId":"a"}\n{"type":"result","key":"k","agentId":"a"}\n{"type":"resu')], [['a', 'done']]);
+});

@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { row } = require('./checks');
+const { agentWriter } = require('./agents-page');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 const AGENT = 'a9b8c7d6e5f40312';
@@ -23,6 +24,7 @@ async function checkAgents({ run, page, second, picture, session, there }) {
       const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
   };
+  const { begin, line: said, call } = agentWriter({ home: run.home, cwd: run[session.project], session: session.id });
   const line = (label) => `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')].find((el) => el.textContent === ${JSON.stringify(label)})?.nextSibling.textContent || ''`;
 
   await page.waitFor('the session to rest', rowSays('idle', ''));
@@ -37,6 +39,13 @@ async function checkAgents({ run, page, second, picture, session, there }) {
   await page.waitFor('the agent in the card', `(${line('Agents')}).startsWith('Look up <b>the tide</b> · running for ')`);
   await page.waitFor('the branch in the card', `/^(main|master)$/.test(${line('Branch')})`);
   await picture();
+  begin({ id: AGENT, name: 'Look up <b>the tide</b>', call: CALL, task: 'When?', ms: Date.now() }, said('assistant', call('t', 'Grep', { pattern: 'tide' }), Date.now()));
+  await page.click('.details-agent', 'the name of the agent in the card');
+  await page.waitFor('what it does', `document.querySelector('.ag-open[aria-current="true"] .ag-did')?.textContent === 'Searches for tide'`);
+  await page.escape();
+  await page.waitFor('the page to close', '!document.getElementById("agents-list").offsetParent');
+  await pointAt(`${row(session)} .session-summary`);
+  await page.waitFor('the card again', `(${line('Agents')}).startsWith('Look up')`);
   write({ type: 'queue-operation', operation: 'enqueue', content: `<task-notification>\n<task-id>${AGENT}</task-id>\n<status>completed</status>\n</task-notification>` });
   await page.waitFor('the card to say that it is done', `(${line('Agents')}).includes(' · done after ')`);
   for (const where of [page, second]) await where.waitFor('the row to rest', rowSays('idle', ''));
