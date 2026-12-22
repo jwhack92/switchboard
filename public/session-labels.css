@@ -2,7 +2,7 @@
 .label-field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .label-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .label-choices .sa-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.label-choices .sa-btn[aria-pressed="true"] { border-color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.18); }
+.label-choices > .sa-btn.sa-btn[aria-pressed="true"] { border-color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.18); }
 .label-foot { gap: 8px; }
 
 #jsonl-viewer-labels {

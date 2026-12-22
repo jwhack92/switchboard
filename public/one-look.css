@@ -21,7 +21,7 @@
 .grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus,
 .ws-item .ws-item-x { opacity: 0.55; }
 /* These are words, and have to be read. */
-.ws-frow .ws-ghost, .ws-item .ws-item-open { opacity: 0.8; }
+.ws-frow .ws-ghost, .ws-item .ws-item-open { opacity: 0.85; }
 :is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
   :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
 :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }

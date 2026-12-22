@@ -70,7 +70,8 @@ button, input, select, textarea { font-family: inherit; }
 }
 .add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-cancel-btn:hover, .settings-check-updates-btn:hover,
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
-.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .ks-btn:hover:not([aria-disabled="true"]), .message-all-btn:not(.message-all-send):hover:not(:disabled), .sa-btn:not(.sa-btn--main):hover, .process-view-close:hover {
+.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .ks-btn:hover:not([aria-disabled="true"]), .message-all-btn:not(.message-all-send):hover:not(:disabled), .sa-btn:not(.sa-btn--main):hover, .process-view-close:hover,
+:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):hover {
   background: var(--plain-bg-hover);
   border-color: rgb(var(--c-veil) / 0.2);
   color: var(--c-text-92b);
