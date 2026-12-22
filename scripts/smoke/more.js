@@ -14,6 +14,7 @@ const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, t
 const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
+const { smallThings } = require('./small-things');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -482,6 +483,8 @@ async function runChecks(run, out, results) {
     fs.rmSync(status, { force: true });
     await tab('sessions');
   });
+
+  for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

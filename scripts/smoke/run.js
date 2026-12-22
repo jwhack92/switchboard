@@ -273,6 +273,7 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.process-view-close', 'Close');
     await page.waitFor('it to close', '!document.querySelector(".process-view")');
+    await page.waitFor('the memory of both beside the button', `/^\\d.* (MB|GB)$/.test(document.getElementById('session-memory').textContent) && document.getElementById('session-memory').title.includes('all 2 running sessions')`, 35000);
   });
 
   await check('the file panel opens and closes', async () => {
