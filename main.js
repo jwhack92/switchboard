@@ -1391,11 +1391,9 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
-ipcMain.handle('watch-file', async (event, filePath) => {
-  if (!await folderAccess.answers(filePath)) return { ok: false, error: 'not reachable' };
-  return fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event));
-});
+const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath), answers: folderAccess.answers });
+folderAccess.onAnswer(fileWatchers.again);
+ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
 /** Drop a closed window's file subscriptions. */

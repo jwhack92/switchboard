@@ -169,3 +169,77 @@ test('no window, or no file: an answer, not a throw', () => {
   assert.equal(w.watch(path.join(dir, 'nope'), 1).ok, false);
   assert.deepEqual(w.unwatch(path.join(dir, 'nope'), 1), { ok: true });
 });
+
+/** answers() of folder-access.js: each question stays open until the test answers it. */
+function asking() {
+  const open = [];
+  return { open, answers: () => new Promise((resolve) => open.push(resolve)) };
+}
+
+test('a viewer that closes, or whose window closes, while the share is still being asked leaves no watch behind', async () => {
+  const { open, answers } = asking();
+  const { w, made } = make({ answers });
+  const filePath = newFile();
+  const closed = w.watch(filePath, 1);
+  w.unwatch(filePath, 1);
+  const released = w.watch(filePath, 2);
+  w.release(2);
+  for (const answer of open.splice(0)) answer(true);
+  await Promise.all([closed, released]);
+  assert.equal(made.length, 0);
+
+  // Two viewers, one closes: the other still hears of changes.
+  const first = w.watch(filePath, 1), second = w.watch(filePath, 1);
+  w.unwatch(filePath, 1);
+  for (const answer of open.splice(0)) answer(true);
+  assert.deepEqual(await Promise.all([first, second]), [{ ok: true }, { ok: true }]);
+  assert.equal(made.length, 1);
+  w.unwatch(filePath, 1);
+  assert.equal(made[0].closed, true);
+});
+
+test('a share that does not answer is not watched, and the next viewer asks again', async () => {
+  const { open, answers } = asking();
+  const { w, made } = make({ answers });
+  const filePath = newFile();
+  const refused = w.watch(filePath, 1);
+  open.pop()(false);
+  assert.equal((await refused).ok, false);
+  const again = w.watch(filePath, 1);
+  open.pop()(true);
+  assert.deepEqual(await again, { ok: true });
+  assert.equal(made.length, 1);
+  w.release(1);
+});
+
+test('a rename while the share is being asked neither fails nor watches too early', async () => {
+  const { open, answers } = asking();
+  const { w, made } = make({ answers });
+  const filePath = newFile();
+  const watching = w.watch(filePath, 1);
+  assert.equal(await w.without(path.dirname(filePath), async () => 'done'), 'done');
+  assert.equal(made.length, 0);
+  open.pop()(true);
+  await watching;
+  assert.equal(made.length, 1);
+  w.release(1);
+});
+
+test('when the watch ends because the server is gone, the file is not looked at until the share answers', async (t) => {
+  let up = true;
+  const { w, sent, made } = make({ answers: async () => up });
+  const filePath = newFile();
+  await w.watch(filePath, 1);
+  up = false;
+  made[0].emit('error', new Error('gone'));
+  await wait(60);
+  assert.deepEqual([sent.length, made.length], [0, 1]);
+  const looks = t.mock.method(fs, 'realpathSync');
+  await w.without(path.join(dir, 'other'), () => {});
+  assert.equal(looks.mock.callCount(), 0, 'nor when another file is renamed');
+  up = true;
+  w.again();
+  await until(() => sent.length, 'the message after it came back');
+  assert.equal(made.length, 2);
+  w.release(1);
+});

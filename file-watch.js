@@ -20,9 +20,13 @@ const path = require('path');
 /**
  * send(windowId, filePath) is called once after a burst of changes, when the
  * file is there. Paths are taken as they are: the caller resolves them.
+ * answers(filePath) is folder-access.js's: a promise of whether its share may be looked at. With it
+ * watch() gives a promise too. A viewer counts from the call on, so one that closes meanwhile is not forgotten.
  */
-function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 200, retries = 10 }) {
-  const entries = new Map(); // filePath -> { watcher, inode, timer, windows: Map<windowId, viewers> }
+function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs = 300, retryMs = 200, retries = 10 }) {
+  const entries = new Map(); // filePath -> { watcher, inode, real, timer, asked, lost, windows: Map<windowId, viewers> }
+
+  const whenAsked = (filePath, act) => (answers ? answers(filePath).then(act) : act(true));
 
   const inodeOf = (filePath) => { try { return fs.statSync(filePath, { bigint: true }).ino; } catch { return null; } };
 
@@ -40,6 +44,7 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
     try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
     entry.watcher = watcher;
     entry.inode = inode;
+    try { entry.real = fs.realpathSync(filePath); } catch { /* gone again */ }
   }
 
   function later(filePath, entry, ms, left) {
@@ -49,6 +54,16 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
   }
 
   function settled(filePath, entry, left) {
+    const { timer } = entry;
+    whenAsked(filePath, (there) => {
+      // Closed meanwhile, or something newer is on its way.
+      if (entries.get(filePath) !== entry || entry.timer !== timer) return;
+      if (there) report(filePath, entry, left);
+      else entry.lost = true;
+    });
+  }
+
+  function report(filePath, entry, left) {
     const inode = inodeOf(filePath);
     try {
       // Null: between the two steps of a replace, or deleted for good.
@@ -67,14 +82,12 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
     if (entry.windows.size) return;
     entries.delete(filePath);
     clearTimeout(entry.timer);
-    try { entry.watcher.close(); } catch { /* it had ended by itself */ }
+    try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
   }
 
   /** Is the file `top`, or somewhere below it? By its real path too: it may be watched through a link. */
-  function isAtOrBelow(filePath, top) {
+  function isAtOrBelow(filePath, real, top) {
     const key = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-    let real = filePath;
-    try { real = fs.realpathSync(filePath); } catch { /* gone */ }
     return [filePath, real].some((p) => key(p) === key(top) || key(p).startsWith(key(top + path.sep)));
   }
 
@@ -86,7 +99,7 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
      * watched again and reported: a change meanwhile was not seen.
      */
     async without(top, act) {
-      const held = [...entries].filter(([filePath]) => isAtOrBelow(filePath, top));
+      const held = [...entries].filter(([filePath, entry]) => entry.watcher && isAtOrBelow(filePath, entry.real, top));
       for (const [, entry] of held) {
         clearTimeout(entry.timer);
         try { entry.watcher.close(); } catch { /* it had ended by itself */ }
@@ -104,11 +117,29 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
     watch(filePath, windowId) {
       if (windowId == null) return { ok: false, error: 'no window' };
       const known = entries.get(filePath);
-      if (known) { known.windows.set(windowId, (known.windows.get(windowId) || 0) + 1); return { ok: true }; }
-      const entry = { watcher: null, inode: null, timer: null, windows: new Map([[windowId, 1]]) };
-      try { start(filePath, entry); } catch (err) { return { ok: false, error: err.message }; }
+      if (known) { known.windows.set(windowId, (known.windows.get(windowId) || 0) + 1); return known.asked; }
+      const entry = { watcher: null, inode: null, real: filePath, timer: null, asked: null, lost: false, windows: new Map([[windowId, 1]]) };
       entries.set(filePath, entry);
-      return { ok: true };
+      entry.asked = whenAsked(filePath, (there) => {
+        if (entries.get(filePath) !== entry) return { ok: true };   // nobody shows it any more
+        try {
+          if (!there) throw new Error('its drive or share does not answer');
+          start(filePath, entry);
+          return { ok: true };
+        } catch (err) {
+          entries.delete(filePath);
+          return { ok: false, error: err.message };
+        }
+      });
+      return entry.asked;
+    },
+    /** A share answers again: what was watched there is looked at and watched anew. */
+    again() {
+      for (const [filePath, entry] of entries) {
+        if (!entry.lost) continue;
+        entry.lost = false;
+        later(filePath, entry, settleMs, retries);
+      }
     },
     unwatch(filePath, windowId) {
       const entry = entries.get(filePath);
