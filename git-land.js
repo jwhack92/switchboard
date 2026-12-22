@@ -406,27 +406,34 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
 
   /**
    * After a merge that failed: the folder as it was before it. It had nothing
-   * uncommitted then, so what is different in the files of the merge comes from
-   * the merge, from a hook, or from somebody who has written since. What "git merge
-   * --abort" does not take back, and is not just what the merge wrote (tree), is put
-   * into the stash first, so nothing is lost.
-   * Answers a sentence when it did that, or ''.
+   * uncommitted then, so what is staged now, and what is different in the files of
+   * the merge, comes from the merge, from a hook, or from somebody who has written
+   * since. Where that is not just what the merge wrote (tree), it is put into the
+   * stash first, so nothing is lost. Other files that somebody has changed and not
+   * staged stay as they are.
+   * Answers a sentence when it put something there, or ''.
    */
   async function takeBack(dir, { tree, changes, off }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
-    const isMerging = () => headAt(dir, 'MERGE_HEAD');
-    if (await isMerging()) await own([...off, 'merge', '--abort'], dir, { timeout: MERGE_TIMEOUT_MS }).catch((err) => log.warn(`[merge] not aborted: ${err.message}`));
+    // The user can have told git to go into submodules: what is not committed there would go.
+    const more = { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) };
+    const list = (...args) => text([...args, '-z'], dir, { maxBytes: MAX_LIST_BYTES }).then((out) => out.split('\0').filter(Boolean));
+    // Conflicts have their marks in the files, and no hook has run.
+    if ((await list('ls-files', '--unmerged')).length) await own([...off, 'merge', '--abort'], dir, more);
     const left = (await worktrees.filesOf(dir)).names.filter((name) => changes.has(name));
-    if (!left.length && !await isMerging()) return '';
-    const input = left.map((name) => `${name}\0`).join('');
-    if (left.length) await own(['--literal-pathspecs', ...off, 'add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], dir, { input });
+    if (!left.length && !await headAt(dir, 'MERGE_HEAD')) return '';
+    const isFile = (name) => { const { was, is } = changes.get(name) || {}; return was !== 'module' && is !== 'module'; };
+    const staged = await list('diff-index', '--cached', '--name-only', '--no-renames', '--ignore-submodules=all', 'HEAD');
+    const input = [...new Set([...left, ...staged])].filter(isFile).map((name) => `${name}\0`).join('');
+    // Not "add": it fails for a file that the merge has deleted.
+    if (input) await own([...off, 'update-index', '--add', '--remove', '--replace', '-z', '--stdin'], dir, { ...more, input });
     const isOnlyOurs = line((await own(['write-tree'], dir).catch(() => ({ stdout: '' }))).stdout) === tree;
-    const kept = isOnlyOurs ? '' : line((await own([...off, 'stash', 'create', 'A merge that was taken back'], dir)).stdout);
+    const kept = isOnlyOurs ? '' : line((await own([...off, 'stash', 'create', 'A merge that was taken back'], dir, more)).stdout);
     if (kept) await own(['stash', 'store', '-m', 'Switchboard: from a merge that was taken back', kept], dir);
-    // To where the branch is now: a commit that somebody has made meanwhile stays.
-    await own([...off, 'reset', '--hard', '--quiet', 'HEAD'], dir, { timeout: MERGE_TIMEOUT_MS });
-    return kept ? `What a hook or another program had written into the files of the merge is in the stash (${kept.slice(0, 10)}).` : '';
+    // To where the branch is now: a commit that somebody has made meanwhile stays. Not --hard: that takes every change along.
+    await own([...off, 'reset', '--merge', '--quiet', 'HEAD'], dir, more);
+    return kept ? `What a hook or another program had changed in the folder meanwhile is in the stash (${kept.slice(0, 10)}).` : '';
   }
 
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed }. */

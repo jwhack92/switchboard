@@ -227,6 +227,49 @@ test('a commit that somebody makes while the hooks run stays, also when the merg
   assert.deepEqual([done, head('main'), gitIn(repo, 'status', '--porcelain')], [[], theirs, '']);
 });
 
+/** Runs the merge until its hook says that it waits, and stops it there. */
+async function stopInHook({ repo, land }, into, branches) {
+  const running = land.merge(repo, requestOf(await land.look(repo, { into, branches })), { by: 7 });
+  for (let i = 0; i < 600 && !fs.existsSync(path.join(repo, '.git/waits')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  land.stop(7);
+  return running;
+}
+
+test('a stop leaves a file alone that somebody has changed meanwhile, and brings back what the merge deleted', needsGit, async (t) => {
+  const all = setUp(t);
+  const { repo, branch, hook } = all;
+  branch('fix', { 'new.txt': 'new\n', 'mit größe/b c.txt': null });
+  hook('pre-merge-commit', 'echo mine >> a.txt; touch .git/waits; sleep 60');
+  const { done, failed } = await stopInHook(all, 'main', ['fix']);
+  assert.deepEqual([done, failed.why], [[], 'It was stopped, and nothing was merged.']);
+  assert.match(read(repo, 'a.txt'), /8\nmine\n$/);
+  assert.equal(gitIn(repo, 'status', '--porcelain'), 'M a.txt');
+});
+
+test('what a hook or a session has staged is in the stash when the merge fails', needsGit, async (t) => {
+  const { repo, branch, hook, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  hook('pre-merge-commit', 'echo staged >> a.txt; echo formatted >> new.txt; git add a.txt new.txt; exit 1');
+  const { failed } = await landAll('main', ['fix']);
+  assert.match(failed.why, /is in the stash \([0-9a-f]{10}\)/);
+  assert.match(gitIn(repo, 'show', 'stash@{0}:a.txt'), /8\nstaged$/);
+  assert.equal(gitIn(repo, 'show', 'stash@{0}:new.txt'), 'new\nformatted');
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+});
+
+test('what is not committed in a submodule stays when a merge fails, also with submodule.recurse', needsGit, async (t) => {
+  const { base, repo, branch, commit, write, hook, landAll } = setUp(t);
+  gitIn(repo, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repoWith({ 'in.txt': '1\n' }, path.join(base, 'inner')), 'mod');
+  commit(repo, {});
+  configure(repo, { 'submodule.recurse': 'true' });
+  branch('fix', { 'new.txt': 'new\n' });
+  write(repo, 'mod/in.txt', 'mine\n');
+  hook('pre-merge-commit', 'exit 1');
+  assert.deepEqual((await landAll('main', ['fix'])).done, []);
+  assert.equal(read(repo, 'mod/in.txt'), 'mine\n');
+  assert.equal(gitIn(repo, 'stash', 'list'), '');
+});
+
 test('not into a folder with something uncommitted, or where a session or a task works', needsGit, async (t) => {
   const state = { uses: [], tasks: [] };
   const { repo, land, branch, write, head } = setUp(t, { uses: () => state.uses, tasks: () => state.tasks });
