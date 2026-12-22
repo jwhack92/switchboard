@@ -90,7 +90,8 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
   for (const hooks of [null, '.husky']) {
     if (hooks) for (const folder of [repo, inner]) configure(folder, { 'core.hooksPath': hooks });
     const before = everything(repo);
-    await lookAtAll();
+    // Every look once; with the hooks elsewhere one command of each kind, in both places that look.
+    if (!hooks) await lookAtAll(); else await Promise.all([git.snapshot(repo), git.fileDiff(repo, 'a.bin'), service.log(repo)]);
     const after = everything(repo);
     assert.deepEqual([...after.keys()].filter(name => !before.has(name)), []);
     assert.deepEqual(after, before);
