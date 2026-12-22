@@ -135,6 +135,15 @@ test('Ctrl+Shift+G, N and O act once, in a terminal and elsewhere, with the capi
   }
 });
 
+test('behind an open dialog no key switches the session: its terminal would get what is typed', () => {
+  for (const grid of [false, true]) {
+    const { log, elsewhere } = boot({ dialog: true, grid });
+    elsewhere(key(']', { code: 'BracketRight', shiftKey: true, target: { tagName: 'INPUT' } }));
+    elsewhere(key('ArrowDown', { target: { tagName: 'BUTTON' } }));
+    assert.deepEqual(log, []);
+  }
+});
+
 test('behind an open dialog they do nothing', () => {
   for (const letter of ['G', 'N', 'O']) {
     const { log, elsewhere } = boot({ dialog: true });
