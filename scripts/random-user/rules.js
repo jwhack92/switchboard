@@ -31,17 +31,18 @@ const LOOK = `(() => {
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
     title: document.title, wantedTitle: seen(projectViewer) && selectedProject() ? windowTitleOf(null, selectedProject()) : windowTitleOf(session),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
-    row: summary ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
+    row: summary && projectReload.isOnScreen() ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),
     paneRows: panes ? [...projectPanes.querySelectorAll('.pane-session.here')].map((el) => el.dataset.sessionId) : [],
     cards: [...gridCards.keys()], focusedCards: [...document.querySelectorAll('.grid-card.focused')].map((el) => el.dataset.sessionId),
     owners: Object.fromEntries(sessionOwners), running: [...activePtyIds], open,
     // What each place says of a session. Read, or not, is this window's own.
-    // A row whose name is being typed is drawn again when that is over (sidebar.js).
+    // A row whose name is being typed is drawn again when that is over (sidebar.js), and a list
+    // behind another tab when it is seen again (sidebar-motion.js).
     states: Object.fromEntries([...sessionSignals].map(([id, signals]) => {
       const st = stateForId(id);
       const row = sidebarContent.querySelector('.session-item[data-session-id="' + CSS.escape(id) + '"]');
-      return [id, { state: st.state, row: row && !row.querySelector('.session-rename-input') ? row.dataset.state : null, asks: SessionState.callsUser(signals), switcher: quickSwitchStatus(id), live: !!signals.live && isQuickSwitchRunning(id) }];
+      return [id, { state: st.state, row: row && projectReload.isOnScreen() && !row.querySelector('.session-rename-input') ? row.dataset.state : null, asks: SessionState.callsUser(signals), switcher: quickSwitchStatus(id), live: !!signals.live && isQuickSwitchRunning(id) }];
     })),
     count: seen(document.getElementById('waiting-count-btn')) ? parseInt(document.getElementById('waiting-count-btn').textContent, 10) : 0,
     overflow: document.documentElement.scrollLeft || document.body.scrollLeft || document.documentElement.scrollTop || 0,
