@@ -1544,9 +1544,12 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
 });
 
 // Find in the files of a folder (find-in-files.js).
-const findInFiles = require('./find-in-files').createFindInFiles({ log });
-findInFiles.registerIpc(ipcMain);
-app.on('before-quit', (e) => { if (!e.defaultPrevented) findInFiles.shutdown(); });
+const replaceInFiles = require('./replace-in-files').createReplaceInFiles({ log, windows: registry.allWindows });
+const findInFiles = require('./find-in-files').createFindInFiles({ log, unsavedTexts: replaceInFiles.unsavedTexts });
+for (const part of [findInFiles, replaceInFiles]) {
+  part.registerIpc(ipcMain);
+  app.on('before-quit', (e) => { if (!e.defaultPrevented) part.shutdown(); });
+}
 
 ipcMain.handle('read-project-file', async (_event, projectPath, relativePath, options) => {
   try {
