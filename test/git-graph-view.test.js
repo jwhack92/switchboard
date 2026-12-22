@@ -522,6 +522,57 @@ test('the open changes: against HEAD, read again after a change, on the same fil
   assert.equal(page.named('diff').at(-1)[1].path, 'two.txt');
 });
 
+test('the open changes are read again when the list is the same, and stay on screen until the answer', async () => {
+  let version = 1;
+  let hold = null;
+  const page = harness({
+    log: () => baseLog({ uncommitted: { count: 1 } }),
+    diff: async () => { if (hold) await hold; return { ok: true, diff: `@@ -1 +1 @@\n+version ${version}\n`, truncated: false }; },
+  });
+  await page.open();
+  page.row(0).fire('click');
+  await page.settle();
+  const pane = page.byClass('gg-pane')[0];
+  pane.scrollTop = 70;
+  pane.fire('scroll');
+  const rows = page.byClass('gg-row');
+  version = 2; // the session wrote to the same file once more
+  let go;
+  hold = new Promise((resolve) => { go = resolve; });
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.equal(page.named('compare').length, 2);
+  assert.match(pane.text(), /version 1/, 'no blank pane, the reader keeps the place');
+  go();
+  await page.settle();
+  assert.match(pane.text(), /version 2/);
+  assert.doesNotMatch(pane.text(), /version 1/);
+  assert.equal(pane.scrollTop, 70);
+  assert.equal(page.byClass('gg-row')[0], rows[0], 'the list itself is not painted again');
+
+  page.row(1).fire('click');
+  await page.settle();
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.equal(page.named('commit').length, 1, 'a commit is not read again');
+});
+
+test('after a commit the open changes are those against the new HEAD', async () => {
+  let log = baseLog({ uncommitted: { count: 2 } });
+  let files = [{ path: 'one.txt', oldPath: null, status: 'modified', insertions: 1, deletions: 0 }];
+  const page = harness({ log: () => log, compare: () => ({ ok: true, files, fileCount: files.length }) });
+  await page.open();
+  page.row(0).fire('click');
+  await page.settle();
+  log = baseLog({ head: D, commits: [commitOf(D, [C]), ...baseLog().commits] });
+  files = [];
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.deepEqual(page.named('compare').map(c => c.slice(1)), [[C, null], [D, null]]);
+  assert.match(page.byClass('gg-pane')[0].text(), /No file changed/);
+  assert.equal(page.byClass('gg-line').length, 0, 'the old diff is gone with its file');
+});
+
 test('errors and cut answers in the pane are said, not hidden', async () => {
   let commit = { ok: false, error: 'bad object' };
   let diff = { ok: true, diff: '', truncated: false };

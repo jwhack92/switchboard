@@ -86,6 +86,7 @@
     // for the files on disk. other is the second row of a comparison.
     let chosen = null;
     let openFile = '';         // the path whose diff is shown
+    let diffEl = null;         // where it is shown, once the pane has files
     let loading = null;        // 'first' | 'refresh' | 'more'
     let again = false;         // a change came during a load
     let loadSeq = 0;
@@ -241,7 +242,7 @@
       if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }
       else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git took too long to list them.' : '';
       const now = JSON.stringify([result.repo, result.head, result.commits.map(commit => commit.hash), result.hasMore, result.refs, result.stashes, result.uncommitted]);
-      if (mode === 'refresh' && now === signature) return;
+      if (mode === 'refresh' && now === signature) { readOpenChanges(); return; }
       signature = now;
       data = result;
       paintWhere();
@@ -253,8 +254,14 @@
       showMessage('');
       if (mode === 'first') { listTop = 0; list.scrollTop = 0; }
       paintList();
-      // The files on disk may have changed again; a commit never does.
-      if (mode === 'refresh' && chosen && chosen.to === null) openPane(chosen, { again: true });
+      if (mode === 'refresh') readOpenChanges();
+    }
+
+    /** Read the pane again when it shows the files on disk: they change without a trace in the list. A commit never does. */
+    function readOpenChanges() {
+      if (!chosen || chosen.to !== null) return;
+      if (!chosen.two) chosen.from = data.head; // a commit was made meanwhile
+      openPane(chosen, { again: true });
     }
 
     // --- Painting the list ---
@@ -424,7 +431,7 @@
 
     // --- The pane: one commit, or two compared ---
 
-    function paneText(text) { pane.replaceChildren(el('div', 'gg-pane-text', text)); }
+    function paneText(text) { diffEl = null; pane.replaceChildren(el('div', 'gg-pane-text', text)); }
 
     /** again: the same thing once more, so what is on screen stays until the answer. */
     async function openPane(what, { again: sameAgain = false } = {}) {
@@ -442,8 +449,9 @@
       if (!result || !result.ok) { paneText(`This could not be read: ${(result && result.error) || 'no answer'}`); return; }
       const sides = single ? { from: result.commit.parents[0] || null, to: result.commit.hash } : { from: what.from, to: what.to };
       const head = single ? commitHead(result.commit) : compareHead(what);
-      const diff = el('div', 'gg-diff');
       const side = paneTop;
+      const diff = (sameAgain && diffEl) || el('div', 'gg-diff');
+      diffEl = diff;
       pane.replaceChildren(head, fileList(result, sides, diff, seq, keep), diff);
       pane.scrollTop = sameAgain ? side : 0;
     }
@@ -517,13 +525,14 @@
       });
       box.append(...lines);
       let diffSeq = 0;
-      async function open(file, line) {
+      /** quiet: the diff on screen is an older one of this file, and stays until the answer. */
+      async function open(file, line, quiet = false) {
         if (current) current.classList.toggle('gg-chosen', false);
         current = line;
         openFile = file.path;
         line.classList.toggle('gg-chosen', true);
         const mine = ++diffSeq;
-        diff.replaceChildren(el('div', 'gg-diff-title', file.path), el('div', 'gg-pane-text', 'Reading…'));
+        if (!quiet) diff.replaceChildren(el('div', 'gg-diff-title', file.path), el('div', 'gg-pane-text', 'Reading…'));
         let answer;
         try {
           answer = await window.api.gitGraphFileDiff(source, { ...sides, path: file.path, oldPath: file.oldPath });
@@ -533,8 +542,10 @@
         if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
         paintDiff(diff, file, answer);
       }
-      const start = Math.max(0, files.findIndex(file => file.path === keep));
-      if (files.length) open(files[start], lines[start]);
+      const kept = keep ? files.findIndex(file => file.path === keep) : -1;
+      const start = Math.max(0, kept);
+      if (files.length) open(files[start], lines[start], kept >= 0);
+      else diff.replaceChildren();
       return box;
     }
 
