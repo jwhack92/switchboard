@@ -968,8 +968,9 @@ const HANDOFF_RECHECK_MS = 60000;
 // After window.api.readCtxState throws or rejects, how long the files are read
 // through the panel read before main is asked again.
 const HANDOFF_CTX_STATE_BACKOFF_MS = 60000;
-// activePtyIds is refreshed by a 3 s poll (app.js POLL_FAST_MS) and can lag a
-// fork's new id by one round: "not running" has to hold this long to count.
+// activePtyIds is refreshed within 3 s after a change (app.js POLL_FAST_MS) and
+// can lag a fork's new id by one round: "not running" has to hold this long to
+// count.
 const HANDOFF_ENDED_AFTER_MS = 6000;
 // The least time Continue ignores clicks; it is held for as long as the launch
 // takes when that is longer.
@@ -1639,6 +1640,12 @@ async function handoffDoRefresh(id) {
   handoffPaint(id);
 }
 
+/** How long until a session may be read again. A time in the future means the clock was set back. */
+function handoffReadWaitMs(id, nowMs) {
+  const since = nowMs - (handoffRt.lastReadAtMs.get(id) || 0);
+  return since >= 0 && since < HANDOFF_MIN_READ_GAP_MS ? HANDOFF_MIN_READ_GAP_MS - since : 0;
+}
+
 /** Read one session's sidecar + state and repaint. Overlapping calls share one read. */
 function handoffRefresh(id) {
   if (!handoffRt.started || typeof id !== 'string' || !HANDOFF_ID_RE.test(id)) return Promise.resolve();
@@ -1648,7 +1655,7 @@ function handoffRefresh(id) {
   // (its own write has to get in between). A caller that comes sooner gets
   // what the cache already holds, which is that fresh.
   const nowMs = Date.now();
-  if (nowMs - (handoffRt.lastReadAtMs.get(id) || 0) < HANDOFF_MIN_READ_GAP_MS) return Promise.resolve();
+  if (handoffReadWaitMs(id, nowMs) > 0) return Promise.resolve();
   handoffRt.lastReadAtMs.set(id, nowMs);
   const read = handoffDoRefresh(id)
     .catch(err => handoffLogOnce('read failed', err))
@@ -2544,8 +2551,8 @@ function handoffOnCtxChanged(change) {
   for (const id of change.ids || []) {
     if (id !== active && !handoffIsRunning(id)) continue;
     // Read a moment ago, so perhaps before the write: once more after the gap.
-    const wait = HANDOFF_MIN_READ_GAP_MS - (Date.now() - (handoffRt.lastReadAtMs.get(id) || 0));
-    if (wait <= 0) handoffRefresh(id);
+    const wait = handoffReadWaitMs(id, Date.now());
+    if (!wait) handoffRefresh(id);
     else setTimeout(handoffGuard('late read failed', () => handoffRefresh(id)), wait);
   }
 }

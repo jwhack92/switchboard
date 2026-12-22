@@ -67,6 +67,30 @@ test('a window hidden for a moment keeps its clock', () => {
   assert.equal(h.timers.length, 1);
 });
 
+test('the clock of the computer set back does not make it wait longer', () => {
+  const h = setup();
+  let wake;
+  h.advance(4000000);
+  h.start(30);
+  h.show(false);
+  h.advance(10);
+  h.now -= 3600000;
+  h.show(true);
+  assert.equal(h.runs.length, 1, 'how long it rested is not known, so it runs');
+  h.advance(30);
+  assert.equal(h.runs.length, 2);
+
+  h.show(false);
+  h.timers = [];
+  let on = false;
+  wake = h.start(30, { keepsOn: () => on });
+  h.now -= 3600000;
+  on = true;
+  wake();
+  h.advance(30);
+  assert.equal(h.runs.length, 3);
+});
+
 test('always: every return runs it', () => {
   const h = setup();
   h.start(30, { always: true });

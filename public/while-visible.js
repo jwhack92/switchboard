@@ -18,7 +18,7 @@
       const rests = () => doc.hidden === true && !keepsOn();
       function arm() {
         clearTimer(timer);
-        timer = rests() ? null : setTimer(turn, Math.max(0, lastAt + everyMs - now()));
+        timer = rests() ? null : setTimer(turn, Math.min(everyMs, Math.max(0, lastAt + everyMs - now())));
       }
       function turn() {
         timer = null;
@@ -29,7 +29,9 @@
       }
       doc.addEventListener('visibilitychange', () => {
         if (doc.hidden) return;
-        if (always || now() - lastAt >= everyMs) { clearTimer(timer); turn(); }
+        const since = now() - lastAt;
+        // Below 0 the clock was set back, and nobody knows how long it rested.
+        if (always || since < 0 || since >= everyMs) { clearTimer(timer); turn(); }
         else if (timer === null) arm();
       });
       arm();

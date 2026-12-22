@@ -3082,6 +3082,16 @@ test('browser: what main says the hook has written is read at once, and only tha
   assert.deepEqual(sessionsRead(), ['sess-a', 'sess-b']);
 });
 
+test('browser: the clock of the computer set back does not stop the reads', async () => {
+  const h = boot();
+  await h.ticks(1);
+  h.reads.length = 0;
+  await h.advance(-3600000);
+  h.listeners.ctx({ ids: [SID], states: [], limits: false, all: false });
+  await flush();
+  assert.ok(h.reads.some(file => file.includes(SID)));
+});
+
 test('browser: a hidden window reads nothing until it is back, except for a request that is on its way', async () => {
   const visibility = [];
   let tick = null, keepsOn = null, wakes = 0;
