@@ -445,6 +445,7 @@ const { isSetAside, errorWord } = require('./public/session-state');
 sessionAside = require('./session-aside').createSessionAside({
   ipcMain, registry, log, findSession: resolveLiveSession,
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
+  isArchived: (id) => !!getMeta(id)?.archived,
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
   changed: (id) => sessionSignals.changed(id),
 });

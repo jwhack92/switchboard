@@ -32,10 +32,11 @@ function readSaved(saved) {
 /**
  * load(), save(object)   what is kept over a restart
  * findSession(id)        { id, session } under the id it has now; session is null when it does not run
+ * isArchived(id)         asked at the start: an older version of the app archives, and does not know this list
  * errorOf(id)            the error it shows now, or ''
  * changed(id)            its signals are to be sent to the windows again
  */
-function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, now = Date.now }) {
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, isArchived = () => false, errorOf, changed, now = Date.now }) {
   const list = readSaved(load());
   const putAway = new Map(); // archived while it was set aside: for the Undo of that
   let returned = []; // came back while the app was closed: for the first window that asks
@@ -53,12 +54,14 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   const isOver = (one) => one.untilMs !== null && one.untilMs <= now();
 
+  const before = list.size;
   for (const [id, one] of list) {
+    if (isArchived(id)) { list.delete(id); continue; }
     if (isOver(one)) returned.push(id);
     else if (one.untilMs !== null || now() - one.atMs < KEEP_MS) continue;
     list.delete(id);
   }
-  if (returned.length) keep();
+  if (list.size < before) keep();
 
   /**
    * { id, session } of the one a page means by an id. One in the list is meant itself: a terminal can have
