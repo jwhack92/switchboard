@@ -69,3 +69,11 @@ test('a stop answers the request that waits', async () => {
   assert.equal((await Promise.race([answer, tick().then(tick).then(() => ({ error: 'still waits' }))])).error, 'stopped');
   assert.equal(h.mod.warm.failures, 0, 'the user stopped it: not a failure');
 });
+
+test('letters cut in two by the pipe are put together again', async () => {
+  const h = boot();
+  const { answer, child } = await ask(h, 'text');
+  const bytes = Buffer.from(says('Die Prüfung läuft – 完了') + DONE);
+  for (const byte of bytes) child.out(Buffer.from([byte]));
+  assert.equal((await answer).summary, 'Die Prüfung läuft – 完了');
+});

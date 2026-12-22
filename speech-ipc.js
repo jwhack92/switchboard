@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const { scanLines } = require('./jsonl-scan');
 const speechText = require('./public/speech-text');
 
@@ -193,7 +194,8 @@ class WarmSummarizer {
     this.buf = '';
     log.info(`[speech] warm summarizer started, pid ${child.pid}`);
 
-    child.stdout.on('data', (d) => { if (this.child === child) this._consume(d.toString()); });
+    const utf8 = new StringDecoder('utf8'); // a letter can be cut in two by the pipe
+    child.stdout.on('data', (d) => { if (this.child === child) this._consume(utf8.write(d)); });
     child.stderr.on('data', (d) => {
       const t = d.toString().trim();
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
