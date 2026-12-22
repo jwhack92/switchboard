@@ -180,6 +180,7 @@ const gitCommit = (() => {
     p.button.setAttribute('aria-disabled', String(!!blocked));
     p.button.title = blocked ? `${blocked}.` : 'Commit what is staged, with the hooks of this repository, as “git commit” does (Ctrl+Enter)';
     setText(p.button, state.busy ? 'Committing…' : amend ? 'Amend' : 'Commit');
+    if (!state.busy && document.activeElement === p.stop) p.text.focus({ preventScroll: true }); // hidden, it would drop the keyboard
     p.stop.hidden = !state.busy;
     setText(p.why, state.busy ? 'The hooks of this repository may take a while' : [what, blocked].filter(Boolean).join('. '));
 

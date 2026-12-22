@@ -37,7 +37,7 @@ function openWindow(store, api = {}) {
   const make = (className, text) => element(document, className, text);
   const listeners = {};
   const context = vm.createContext({
-    document, console, setTimeout, clearTimeout, requestAnimationFrame: (fn) => fn(), sessionMap: new Map(), sessionFilesName: String, stateForId: () => ({}),
+    document, console, setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout, requestAnimationFrame: (fn) => fn(), sessionMap: new Map(), sessionFilesName: String, stateForId: () => ({}),
     localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
     addEventListener: (type, fn) => { listeners[type] = fn; },
     gitEl: (_tag, className, text) => make(className, text),
@@ -113,4 +113,17 @@ test('words for an amended commit are not lost when it is no longer the last one
   await one.place({ head: 'h3' });
   assert.equal(one.found.amend.checked, false);
   assert.equal(one.found.text.value, 'a message of its own\n\nold, in better words');
+});
+
+test('the keyboard on Stop goes to the message when the commit ends by itself', async () => {
+  const commit = held();
+  const one = openWindow(new Map(), { projectGitCommit: () => commit.asked });
+  await one.place();
+  one.type('m');
+  one.found.btn.onclick();
+  one.found.stop.focus();
+  commit.answer(made);
+  await settle();
+  assert.equal(one.found.stop.hidden, true);
+  assert.ok(one.document.activeElement === one.found.text);
 });
