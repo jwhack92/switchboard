@@ -65,8 +65,17 @@ test('the diff of a file from the list: one git, and the whole way again when an
   write(repo, 'new.txt', 'new\n');
   await git.snapshot(repo);
   const read = async (name = 'a.txt') => { const { answer, gits } = await gitsOf(() => git.fileDiff(repo, name)); return [gits, answer.diff.split('\n').filter((line) => /^[+-]\w/.test(line)).join()]; };
-  assert.deepEqual(await read(), ['diff', '-a,+A']);
-  assert.deepEqual(await read('new.txt'), ['diff', '+new']);
+  // On Windows a virus scanner writes a note on a new file: then it is asked for once more after the next look.
+  const readAtRest = async (name) => {
+    for (let tries = 5; ; tries--) {
+      const answer = await read(name);
+      if (answer[0] === 'diff' || tries <= 1 || process.platform !== 'win32') return answer;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await git.snapshot(repo);
+    }
+  };
+  assert.deepEqual(await readAtRest('a.txt'), ['diff', '-a,+A']);
+  assert.deepEqual(await readAtRest('new.txt'), ['diff', '+new']);
   write(repo, 'a.txt', 'AA\n');
   assert.deepEqual(await read(), ['diff, status', '-a,+AA']);
   gitIn(repo, 'add', 'a.txt');
