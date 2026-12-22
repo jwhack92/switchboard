@@ -194,8 +194,10 @@ contextBridge.exposeInMainWorld('api', {
   restoreStatus: () => ipcRenderer.invoke('restore-status'),
   restoreAccept: () => ipcRenderer.invoke('restore-accept'),
   restoreDismiss: () => ipcRenderer.invoke('restore-dismiss'),
-  // What this window reopens, { sessions, activeSessionId }: once per launch, then null.
+  // What this window has yet to reopen, { sessions, activeSessionId }, or null.
   restoreTake: () => ipcRenderer.invoke('restore-take'),
+  // Drops what did not reopen in this window.
+  restoreForget: () => ipcRenderer.invoke('restore-forget'),
   noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),
 
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),

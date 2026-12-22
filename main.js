@@ -574,6 +574,10 @@ function createWindow(opts = {}) {
     if (process.platform !== 'darwin' && registry.windowCount() === 1) {
       sessionRestore.flush();
       sessionRestore.freeze();
+      // The drag ghost is a window too, hidden but alive after the first drag.
+      // With it window-all-closed never comes, and the app would live on with
+      // no window and a frozen record.
+      dragProxy.destroy();
     }
     flushWindowLayout();
   });
@@ -2511,6 +2515,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
       if (sessionOptions?.mcpEmulation !== false) {
+        // The only wait between the checks above and the terminal: what follows
+        // it either gets to noteOpened or fails, with no other call in between.
+        const started = sessionRestore.noteStarting(sessionId);
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -2518,6 +2525,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           flags.push('--ide');
         } catch (err) {
           log.error(`[mcp] Failed to start MCP server for ${sessionId}: ${err.message}`);
+        } finally {
+          started();
         }
       }
 
@@ -2830,12 +2839,20 @@ function reopenLastRun(firstWindowId) {
 
 ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
 
+// Only the window that is asked can answer: status() is null for every other sender.
 ipcMain.handle('restore-accept', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (windowId != null) reopenLastRun(windowId);
+  if (sessionRestore.status(windowId)) reopenLastRun(windowId);
 });
 
-ipcMain.handle('restore-dismiss', () => sessionRestore.dismiss());
+ipcMain.handle('restore-dismiss', (event) => {
+  if (sessionRestore.status(registry.windowIdOf(event))) sessionRestore.dismiss();
+});
+
+ipcMain.handle('restore-forget', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (windowId != null) sessionRestore.forget(windowId);
+});
 
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 

@@ -9,6 +9,9 @@
 
 const VERSION = 1;
 
+/** Whether an open session belongs in the record: a Claude session that nobody stopped. */
+const isRecorded = (session) => !(session.isPlainTerminal || session.exited || session.stopRequested);
+
 const toEntry = ({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder });
 
 /**
@@ -24,7 +27,7 @@ function buildSnapshot({ windows, sessions, pending, nowIso }) {
   const seen = new Set();
 
   for (const session of sessions) {
-    if (session.isPlainTerminal || session.exited || session.stopRequested) continue;
+    if (!isRecorded(session)) continue;
     const index = windows.findIndex((w) => w.id === session.ownerWindowId);
     const list = index === -1 ? unowned : saved[index].sessions;
     list.push(toEntry({ ...session, sessionId: session.id }));
@@ -77,4 +80,4 @@ function planRestore(snapshot, { transcriptExists }) {
   return { windows: filled, total: filled.reduce((sum, w) => sum + w.sessions.length, 0) };
 }
 
-module.exports = { buildSnapshot, planRestore };
+module.exports = { buildSnapshot, planRestore, isRecorded };

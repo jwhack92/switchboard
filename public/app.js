@@ -1689,6 +1689,9 @@ async function openRestoredSession({ sessionId, projectPath }) {
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */
 function showRestoredSession(sessionId) {
+  // Another window may have taken it, or it may have ended, while the rest opened.
+  const entry = openSessions.get(sessionId);
+  if (!entry || entry.closed) return;
   const typing = document.activeElement && document.activeElement.matches('input, textarea, select');
   if (typing || openSessions.has(activeSessionId) || activeTaskView || terminalArea.style.display === 'none') return;
   showSession(sessionId);

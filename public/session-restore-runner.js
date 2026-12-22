@@ -86,17 +86,22 @@
   function startSessionRestore({ api, container, ready, ...run }) {
     let bar = null;
     let answered = false;
+    let began = false;
     const orWarn = (promise) => promise.catch((err) => console.warn('[restore]', err));
 
     async function reopen() {
-      // Ready first: the list is handed out once, and fetching it uses it up.
       await ready;
       const list = await api.restoreTake();
-      if (!list) return;
+      // Reopen pressed before the window was ready: both calls get the list.
+      if (!list || began) return;
+      began = true;
       const { failed, error } = await runRestore(list, run);
       if (!failed) return;
       renderBar(container, `${failed} of ${sessionCount(list.sessions.length)} did not reopen (${error}). `
-        + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`, [['Close', () => {}]]);
+        + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`, [
+        ['Close', () => {}],
+        [failed === 1 ? 'Forget it' : 'Forget them', () => orWarn(api.restoreForget())],
+      ]);
     }
 
     async function check() {

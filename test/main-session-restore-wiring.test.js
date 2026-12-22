@@ -15,6 +15,7 @@ const { SNAPSHOT_DEBOUNCE_MS } = require('../session-restore');
 const BLOCKS = {
   registry: ['window-registry.js', "const { BrowserWindow } = require('electron');", null],
   controller: ['main.js', "const { createRestoreController } = require('./session-restore');", 'function isOnSomeDisplay(x, y) {'],
+  mcpStart: ['main.js', 'const started = sessionRestore.noteStarting(sessionId);', '      const ptyEnv = {'],
   windowEvents: ['main.js', "win.on('resize', saveWindowLayout);", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"],
   beforeQuit: ['main.js', "app.on('before-quit', () => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
@@ -81,6 +82,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     saveWindowLayout() {},
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
+    dragProxy: { destroy() { steps.push('ghost'); } },
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');
@@ -177,7 +179,7 @@ test('closing the last window flushes the snapshot before ownership is released'
   h.session('b', win);
   h.session('term', win, { isPlainTerminal: true });
   win.shut();
-  assert.deepEqual(h.steps, ['write', 'layout']);
+  assert.deepEqual(h.steps, ['write', 'ghost', 'layout'], 'the drag ghost goes too: with it the app would not quit');
   assert.equal(h.writes[0][0], 'sessionRestore');
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
   assert.deepEqual(h.saved().windows[0].bounds, BOUNDS);
@@ -196,6 +198,7 @@ test('closing one of two windows does not freeze, and its sessions stay in the r
   h.session('b', second);
   first.shut();
   assert.equal(h.controller.isFrozen(), false);
+  assert.deepEqual(h.steps, ['layout'], 'the drag ghost stays: the other window may be dragging');
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.deepEqual(h.savedIds(), [['b']]);
   assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
@@ -396,6 +399,7 @@ test('restore-accept creates the extra windows with createWindow({ bounds }) and
     { sessions: [entry('c')], activeSessionId: 'c' },
     { sessions: [entry('d')], activeSessionId: 'd' },
   ]);
+  for (const id of ['a', 'b', 'c', 'd']) h.controller.noteOpened(id);
   assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w)), [null, null, null], 'a reload gets nothing');
   h.ask('restore-accept', first);
   assert.equal(h.made.length, 3);
@@ -405,10 +409,51 @@ test('a sender that is no app window gets nothing and starts nothing', () => {
   const h = relaunch([['a'], ['b']]);
   assert.equal(h.ask('restore-status', null), null);
   h.ask('restore-accept', null);
+  h.ask('restore-dismiss', null);
+  h.ask('restore-forget', null);
   h.ask('restore-note-active', null, 'a');
   assert.equal(h.ask('restore-take', null), null);
   assert.equal(h.made.length, 1);
   assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 2 }, 'still open');
+});
+
+test('only the window that is asked can answer', () => {
+  const h = relaunch([['a'], ['b']]);
+  const other = h.window();
+  h.ask('restore-accept', other);
+  h.ask('restore-dismiss', other);
+  assert.equal(h.made.length, 1);
+  assert.equal(h.ask('restore-take', other), null);
+  assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 2 }, 'still open');
+});
+
+test('restore-forget: what did not reopen in that window leaves the record', () => {
+  const h = relaunch([['a'], ['b']], { mode: 'auto' });
+  h.ask('restore-forget', h.windows[1]);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['a'], []]);
+});
+
+test('while open-terminal waits for the MCP server, a reload is not given that session again', async () => {
+  for (const fails of [false, true]) {
+    const h = relaunch([['a', 'b']], { mode: 'auto' });
+    const [win] = h.windows;
+    let settle;
+    const src = cut(...BLOCKS.mcpStart);
+    const { go } = load('async function go() { let mcpServer = null; if (true) {\n' + src + '\n}', {
+      file: 'main.js',
+      globals: {
+        ...h.shared, sessionId: 'a', projectPath: '/work/a', flags: [], win,
+        panelPaths: { watchWindow: (w) => w },
+        startMcpServer: () => new Promise((resolve, reject) => { settle = () => (fails ? reject(new Error('port')) : resolve({})); }),
+      },
+    });
+    const waiting = go();
+    assert.deepEqual(h.ask('restore-take', win).sessions, [entry('b')]);
+    settle();
+    await waiting;
+    assert.equal(h.ask('restore-take', win).sessions.length, 2, 'the wait is over: from here on noteOpened decides');
+  }
 });
 
 test("with restoreOnStartup 'auto' the windows are made at once and nothing is asked", () => {
@@ -441,6 +486,14 @@ test('closing the last window with the question unanswered keeps the old record'
   h.windows[0].shut();
   h.advance(60000);
   assert.equal(h.writes.length, 0);
+});
+
+test('closing the last window with the question unanswered records the sessions opened meanwhile', () => {
+  const h = relaunch([['a'], ['b']], { places: [BOUNDS, SECOND] });
+  h.session('x', h.windows[0]);
+  h.windows[0].shut();
+  assert.deepEqual(h.savedIds(), [['x', 'a'], ['b']]);
+  assert.deepEqual(h.saved().windows[1].bounds, SECOND);
 });
 
 test('restore-note-active: the window is the sender', () => {
@@ -480,7 +533,7 @@ test('open-terminal takes a session it attaches to off the waiting list', async 
   assert.deepEqual(h.savedIds(), [['b']]);
 });
 
-test('preload hands the window the five restore calls, each on its own channel', () => {
+test('preload hands the window the six restore calls, each on its own channel', () => {
   const calls = [];
   let api = null;
   load(cut('preload.js', "const { contextBridge", null), {
@@ -498,6 +551,7 @@ test('preload hands the window the five restore calls, each on its own channel',
   api.restoreAccept();
   api.restoreDismiss();
   api.restoreTake();
+  api.restoreForget();
   api.noteActiveSession('a');
-  assert.deepEqual(calls, [['restore-status'], ['restore-accept'], ['restore-dismiss'], ['restore-take'], ['send', 'restore-note-active', 'a']]);
+  assert.deepEqual(calls, [['restore-status'], ['restore-accept'], ['restore-dismiss'], ['restore-take'], ['restore-forget'], ['send', 'restore-note-active', 'a']]);
 });

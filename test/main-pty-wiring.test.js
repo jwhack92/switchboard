@@ -198,7 +198,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     mainFaults,
     sessionTransitions,
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
-    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteOpened() {} },
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -3257,7 +3257,7 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
 test('main-pty-wiring: open-terminal tells the saved record which session runs again: after a start and after a reattach, not after a start that failed', async () => {
   const opened = [];
   const env = spawnFakes();
-  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteOpened: (id) => { opened.push(id); } };
+  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => { opened.push(id); } };
   const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRestore } });
   const a = h.window();
   await start(h, env, a, 's1', { isNew: false, options: { hasTranscript: true } });

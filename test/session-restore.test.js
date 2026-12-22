@@ -195,18 +195,82 @@ test('accept returns one extra window per planned window after the first, with s
   assert.deepEqual(h.controller.accept(1), [], 'a second click makes no more windows');
 });
 
-test("take returns a window's list once, then null", () => {
+test('take returns what a window has yet to reopen, then null', () => {
   const h = make({ record: recordOf(['p', 'q'], ['r']), mode: 'ask' });
   assert.equal(h.controller.take(1), null, 'not before the answer, and asking does not use it up');
   h.controller.accept(1);
   h.addWindow(2);
   h.controller.assign(1, 2);
   assert.deepEqual(h.controller.take(1), { sessions: [entry('p'), entry('q')], activeSessionId: 'q' });
-  assert.equal(h.controller.take(1), null, 'a reload');
+  h.open('q');
+  assert.deepEqual(h.controller.take(1), { sessions: [entry('p')], activeSessionId: null }, 'a reload partway gets the rest');
+  h.open('p');
+  assert.equal(h.controller.take(1), null, 'a reload at the end gets nothing');
+  h.state.sessions.length = 0;
+  assert.equal(h.controller.take(1), null, 'nor what has ended since');
   assert.deepEqual(h.controller.take(2), { sessions: [entry('r')], activeSessionId: 'r' });
-  assert.equal(h.controller.take(2), null);
   assert.equal(h.controller.take(3), null, 'a window opened by hand');
   assert.equal(h.controller.take(null), null);
+});
+
+test('take leaves out the session that is being started at that moment', () => {
+  const h = make({ record: recordOf(['p', 'q']), mode: 'auto' });
+  h.controller.accept(1);
+  const started = h.controller.noteStarting('p');
+  assert.deepEqual(h.controller.take(1).sessions, [entry('q')]);
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['p', 'q']], 'it is not open yet, so it stays in the record');
+  started();
+  assert.deepEqual(h.controller.take(1).sessions, [entry('p'), entry('q')], 'it did not start');
+});
+
+test('forget drops what did not reopen in that window, from the list and from the record', () => {
+  const h = make({ record: recordOf(['p', 'q'], ['r']), mode: 'auto' });
+  h.controller.accept(1);
+  h.addWindow(2);
+  h.controller.assign(1, 2);
+  h.open('p');
+  h.controller.forget(1);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['p'], ['r']]);
+  assert.equal(h.controller.take(1), null);
+  assert.deepEqual(h.controller.take(2).sessions, [entry('r')], "another window's are not touched");
+});
+
+test('a question that is never answered: once a session is open, both it and the ones asked about are recorded', () => {
+  const h = make({ record: recordOf(['p', 'q'], ['r']), mode: 'ask' });
+  h.addWindow(2); // opened by hand: not the second window of the last run
+  h.open('x');
+  h.open('y', 2);
+  h.controller.noteActive(1, 'x');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['x', 'p', 'q'], ['y'], ['r']]);
+  assert.deepEqual(h.last().windows.map((w) => w.activeSessionId), ['x', null, 'r']);
+  assert.deepEqual(h.last().windows[2].bounds, at(100), 'the window that was not made keeps its place');
+  assert.deepEqual(h.controller.status(1), { sessions: 3, windows: 2 }, 'the question stands');
+
+  h.state.sessions.length = 0; // both end
+  h.controller.schedule();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['p', 'q'], [], ['r']], 'and that is recorded too');
+});
+
+test('a plain terminal, or a session that has ended, is no reason to touch the record that is asked about', () => {
+  const h = make({ record: recordOf(['p']), mode: 'ask' });
+  h.state.sessions.push({ ...live('t'), isPlainTerminal: true }, { ...live('e'), exited: true });
+  h.controller.flush();
+  assert.equal(h.writes.length, 0);
+});
+
+test('a quit after the saved active session opened, before any was shown, still records it as the active one', () => {
+  const h = make({ record: recordOf(['q', 'p']), mode: 'auto' });
+  h.controller.accept(1);
+  h.open('p');
+  h.controller.flush();
+  assert.equal(h.last().windows[0].activeSessionId, 'p');
+  h.controller.noteActive(1, null);
+  h.controller.flush();
+  assert.equal(h.last().windows[0].activeSessionId, null, 'the window has left it since');
 });
 
 test('a quit after accept keeps the pending entries not yet opened, each in its window', () => {

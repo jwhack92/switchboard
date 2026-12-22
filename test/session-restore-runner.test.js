@@ -143,7 +143,7 @@ test('Reopen and Dismiss each call their handler once and remove the bar', () =>
 
 // --- When to ask, and when to fetch the list ---
 
-/** status: what main answers now. list: what it hands out, once, after an answer (or at once, with 'auto'). */
+/** status: what main answers now. list: what it hands out after an answer (or at once, with 'auto'). */
 function start({ status = null, list = null, auto = false, ready = Promise.resolve(), openOne, acceptFails = false } = {}) {
   const page = fakePage();
   const h = { page, status, calls: [], opened: [], shown: [] };
@@ -157,7 +157,8 @@ function start({ status = null, list = null, auto = false, ready = Promise.resol
       if (acceptFails) throw new Error('no window');
     },
     restoreDismiss: async () => { h.calls.push('dismiss'); h.status = null; },
-    restoreTake: async () => { h.calls.push('take'); const given = handOut; handOut = null; return given; },
+    restoreTake: async () => { h.calls.push('take'); return handOut; },
+    restoreForget: async () => { h.calls.push('forget'); },
   };
   h.restore = startSessionRestore({
     api, container: page.body, ready,
@@ -199,11 +200,22 @@ test('start: a window with a list and no question (a restored window, or the aut
   assert.equal(h.page.bars().length, 0);
 });
 
-test('start: the list is not fetched until the window is ready, because it is handed out only once', async () => {
+test('start: the list is not fetched until the window is ready', async () => {
   let ready;
   const h = start({ list: LIST, auto: true, ready: new Promise((resolve) => { ready = resolve; }) });
   await settle();
   assert.deepEqual(h.calls, []);
+  ready();
+  await settle();
+  assert.deepEqual(h.opened, ['a', 'b']);
+});
+
+test('start: Reopen pressed before the window is ready runs the list once', async () => {
+  let ready;
+  const h = start({ status: { sessions: 2, windows: 1 }, list: LIST, ready: new Promise((resolve) => { ready = resolve; }) });
+  await settle();
+  h.page.button('Reopen').click();
+  await settle();
   ready();
   await settle();
   assert.deepEqual(h.opened, ['a', 'b']);
@@ -250,6 +262,19 @@ test('sessions that did not reopen are named by count and reason, until closed',
   assert.equal(h.page.message(), '1 of 2 sessions did not reopen (project directory no longer exists: /work/a). It stays on the list for the next start.');
   h.page.button('Close').click();
   assert.equal(h.page.bars().length, 0);
+  assert.ok(!h.calls.includes('forget'), 'closed, it stays on the list');
+});
+
+test('Forget takes the sessions that did not reopen off the list: one that never can would come back at every start', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const one = start({ list: LIST, auto: true, openOne: async (e) => { if (e.sessionId === 'a') throw new Error('x'); } });
+  await settle();
+  one.page.button('Forget it').click();
+  assert.equal(one.calls.at(-1), 'forget');
+  assert.equal(one.page.bars().length, 0);
+  const both = start({ list: LIST, auto: true, openOne: async () => { throw new Error('x'); } });
+  await settle();
+  assert.ok(both.page.button('Forget them'));
 });
 
 // --- app.js: opening one session behind whatever is on screen ---
@@ -348,13 +373,25 @@ test('openSession from a click is as it was: it shows the session, in its own di
 });
 
 test('showRestoredSession shows the saved session, unless the user is on something else by now', () => {
-  const shows = (options) => { const h = bootOpen(options); h.ctx.showRestoredSession('a'); return h.calls; };
+  const shows = ({ open, ...options }) => {
+    const h = bootOpen({ ...options, open: { a: { closed: false }, ...open } });
+    h.ctx.showRestoredSession('a');
+    return h.calls;
+  };
   assert.deepEqual(shows({}), ['show a']);
   assert.deepEqual(shows({ active: 'gone' }), ['show a'], 'an active id with nothing open behind it');
   assert.deepEqual(shows({ active: 'b', open: { b: {} } }), [], 'another session is on screen');
   assert.deepEqual(shows({ task: { label: 't' } }), [], 'a task log is');
   assert.deepEqual(shows({ area: 'none' }), [], 'settings, stats or a file is');
   assert.deepEqual(shows({ focus: 'input' }), [], 'typing in a field');
+});
+
+test('showRestoredSession shows nothing when the session is not open here any more', () => {
+  for (const open of [{}, { a: { closed: true } }]) {
+    const h = bootOpen({ sessions: [entry('a')], open });
+    h.ctx.showRestoredSession('a');
+    assert.deepEqual(h.calls, [], 'taken by another window, or ended, while the rest opened');
+  }
 });
 
 test('app.js reports the session it shows, and asks again when the windows or the owners change', () => {
