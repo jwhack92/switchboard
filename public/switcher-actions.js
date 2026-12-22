@@ -9,9 +9,10 @@
 //   view-history.js: viewOnScreen, showStats, showGrid
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
+//   saved-prompts.js: SavedPrompts
 //   projects-view.js: launchTargetFor, showPromptDialog
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
-//   process-view.js, git-graph-panel.js, jsonl-viewer.js
+//   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
 
 /** More than this many projects for one word is a list nobody reads. */
 const SWITCHER_MAX_PROJECTS = 8;
@@ -134,9 +135,13 @@ function switcherActions(here) {
     add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(session), { also: 'pin unpin unstar' });
     add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(session), { also: 'voice unmute' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(session), { also: 'view transcript conversation' });
+    add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(here), { also: 'edited read touched' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(here), { also: 'commits log project' });
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
   }
+  const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
+  if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
+  add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
   // The key only switches the grid itself: behind a page it would not be seen.
   else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),

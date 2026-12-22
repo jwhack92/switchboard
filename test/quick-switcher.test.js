@@ -133,13 +133,13 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     clearNotifications: (id) => { calls.push(['clear', id]); },
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
-    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { KeyO: did('move'), KeyN: did('new window') },
+    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { KeyE: did('prompts'), KeyO: did('move'), KeyN: did('new window') },
     launchTargetFor: (p) => ({ projectPath: p.root, projectId: p.id, trackId: null, projectName: p.name }),
     openFirstSession: async (at, { runtime }) => { calls.push(['start', at.projectPath, runtime]); },
     showNewSessionDialog: async (at, { launch }) => { calls.push(['options for', at.projectPath]); ctx.startFromDialog = launch; },
     launchNewSession: async (at, options) => { calls.push(['launch', at.projectPath, options]); },
     closeOpenMenus: () => { ctx.menusClosed = (ctx.menusClosed || 0) + 1; }, showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
-    confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), showJsonlViewer: (s) => did('messages')(s.sessionId),
+    confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), openSessionFiles: did('files'), showJsonlViewer: (s) => did('messages')(s.sessionId),
     toggleSessionStar: (s) => did('star')(s.sessionId), toggleSessionMute: (s) => did('mute')(s.sessionId), refreshSidebar() {},
     showPromptDialog: async ({ value }) => { calls.push(['ask name', value]); return typedName; }, saveSessionName: async (s, name) => did('save name')(s.sessionId, name),
     localStorage: { getItem: () => ctx.stored, setItem: (_key, value) => { ctx.stored = value; } }, stored: null,
@@ -715,7 +715,7 @@ test('Enter starts a session as the button does; with Ctrl the options come firs
 test('an action runs the function of its button, for the session on screen', async () => {
   const id = 'fix the tools';
   for (const [text, call] of [
-    ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]],
+    ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['prompt', ['prompts']],
     ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']],
     ['new window', ['move']], ['rename', ['ask name', id]],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
@@ -725,12 +725,12 @@ test('an action runs the function of its button, for the session on screen', asy
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'git', 'move', 'grid', 'settings', 'stats', 'processes', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['grid', 'settings', 'processes', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'grid', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['edit-prompts', 'grid', 'settings', 'processes', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'git', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'git', 'edit-prompts', 'settings', 'stats', 'processes', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
