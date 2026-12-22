@@ -1220,7 +1220,13 @@ function startRename(summaryEl, session) {
       drawList();
       return;
     }
-    const title = await saveSessionName(session, input.value);
+    let title;
+    try { title = await saveSessionName(session, input.value); } catch (err) {
+      // The list waits as long as the box is there.
+      input.replaceWith(summaryEl);
+      drawList();
+      throw err; // said by unheard-failure.js
+    }
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';
