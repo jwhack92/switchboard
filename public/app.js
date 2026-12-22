@@ -2510,7 +2510,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Could not look for updates', 10000);
+      setUpdaterStatus('The update did not come. Settings has “Check for updates”', 10000);
       break;
   }
 };
