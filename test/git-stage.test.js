@@ -303,7 +303,7 @@ test('only a folder attached to the project, and both ends offer the call', need
   const repo = makeRepo(t);
   write(repo, 'a.txt', 'A\n');
   projects.init({ db: { getProject: (id) => (id === 'p1' ? { id } : null), listProjectFolders: () => [{ path: repo }] }, log: {} });
-  await assert.rejects(projects.projectGitStage('p2', repo, ['a.txt'], true), /Project not found/);
+  await assert.rejects(projects.projectGitStage('p2', repo, ['a.txt'], true), /This project is not there any more/);
   await assert.rejects(projects.projectGitStage('p1', path.dirname(repo), ['a.txt'], true), /not attached/);
   assert.equal(codes(repo)['a.txt'], ' M');
   assert.equal((await projects.projectGitStage('p1', repo, ['a.txt'], true)).ok, true);

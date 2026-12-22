@@ -124,6 +124,8 @@
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
       { id: 'reviewed', key: '`R`', mac: 'same', what: 'Mark the file as reviewed, or take the mark off', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: r'] },
       { id: 'stage', key: '`S`', mac: 'same', what: 'Stage the file; take it out of the index again', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: s'] },
+      { id: 'commit-staged', key: '`Ctrl+Enter`', mac: '', what: 'Commit what is staged', where: 'Commit message in Changes', from: ['git-commit: Enter'] },
+      { id: 'pick-change', key: '`Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A`', mac: '`Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A`', what: 'Select up to a file, one more, all. `Escape` selects none', where: 'List of files in Changes', from: ['git-picked: ArrowUp ArrowDown Space a Escape'] },
       { id: 'change-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the files and folders. `Enter` shows a file', where: 'List of files in Changes', from: ['git-file-tree: ArrowUp ArrowDown Home End'] },
       { id: 'change-folder', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a file goes to its folder', where: 'List of files in Changes, by folder', from: ['git-file-tree: ArrowRight ArrowLeft'] },
       { id: 'commit', key: '`Up`, `Down`', mac: 'same', what: 'Choose a commit', where: 'Git history', from: ['git-graph-view: ArrowUp ArrowDown'] },

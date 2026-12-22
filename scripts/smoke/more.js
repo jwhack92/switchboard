@@ -44,6 +44,7 @@ const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
 const { checkWorktrees } = require('./worktrees');
 const { checkMenus } = require('./menus');
+const { checkGitCommit } = require('./git-commit');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -554,6 +555,7 @@ async function runChecks(run, out, results) {
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
 
   await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, page, picture }));
+  await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

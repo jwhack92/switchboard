@@ -1,6 +1,7 @@
 // Git tab for a project. Repositories are the folders attached to the project;
 // all commands run in main and the renderer only receives data. Read only, but
-// for "Add to .gitignore" on an untracked file, and "Stage" (git-stage.js).
+// for "Add to .gitignore" on an untracked file, "Stage" (git-stage.js), "Commit"
+// (git-commit.js) and "Discard changes…" (git-discard.js).
 // The tab has three views: Changes, here, History (git-graph-panel.js) and
 // Worktrees (git-worktrees-view.js). The diffs of Changes are git-changes-view.js.
 
@@ -339,6 +340,13 @@ function paintGitRepository(project, state, body) {
     mountGitChanges(project, repo, shown);
     return;
   }
+  const clean = body.querySelector('#git-clean');
+  if (clean && repo.git && !repo.changes.length && clean.dataset.repo === repo.path && clean.dataset.folders === gitFoldersKey(repositories)) {
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    gitCommit.place(clean, project, repo);
+    return;
+  }
+  const commitFocus = rememberFocus(body); // the box for a commit goes from one page to the other
 
   const picker = repositories.length > 1 ? `
     <div class="git-repo-picker" role="tablist" aria-label="Repositories">
@@ -363,14 +371,15 @@ function paintGitRepository(project, state, body) {
         <section class="git-section">
           <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">Working tree clean</span></div>
           <div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>
+          <div id="git-clean"></div>
         </section>`}
       </div>`;
-    if (changed) {
-      const host = body.querySelector('#git-changes');
-      host.dataset.repo = repo.path;
-      host.dataset.folders = gitFoldersKey(repositories);
-      mountGitChanges(project, repo, host);
-    }
+    const host = body.querySelector(changed ? '#git-changes' : '#git-clean');
+    host.dataset.repo = repo.path;
+    host.dataset.folders = gitFoldersKey(repositories);
+    if (changed) mountGitChanges(project, repo, host);
+    else gitCommit.place(host, project, repo);
+    commitFocus();
   }
 
   body.querySelectorAll('.git-repo-option').forEach(button => {

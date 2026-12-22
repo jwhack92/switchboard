@@ -4,12 +4,16 @@
 const { parentPort } = require('worker_threads');
 const { runGit } = require('../git-child');
 
-parentPort.on('message', ({ id, file, args, options }) => {
+const running = new Map(); // id → what ends it
+
+parentPort.on('message', ({ id, stop, file, args, options }) => {
+  if (stop) { running.get(id)?.(); return; }
   const answer = (err, stdout, stderr) => {
+    running.delete(id);
     // Only the message of an Error gets across by itself.
     const { message, code, signal, killed } = err || {};
     parentPort.postMessage({ id, err: err && { message, code, signal, killed }, stdout, stderr });
   };
   // A bad argument, a folder name with a zero in it for one, throws.
-  try { runGit(file, args, options, answer); } catch (err) { answer(err, '', ''); }
+  try { running.set(id, runGit(file, args, options, answer)); } catch (err) { answer(err, '', ''); }
 });

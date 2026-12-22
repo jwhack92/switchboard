@@ -265,6 +265,7 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //     (the sidebar's archive and hide buttons, the settings panel, the
 //     session menu), Cancel did the thing and every other test still passed.
 const QUESTIONS = {
+  'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
     "if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",                 // stop a session
@@ -384,11 +385,11 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // task that was refused has its log back on screen before the message, and one
   // whose folder cannot be used shows its old log again after it.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged or could not be moved by hand.
+  // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged, or whose changes were not discarded, or that could not be moved by hand.
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
   // The Worktrees view reads its list again after three of its five.
-  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

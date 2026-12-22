@@ -46,13 +46,16 @@ function startHost(keepMs) {
   return made;
 }
 
-/** As runGit in git-child.js. */
+/** As runGit in git-child.js, also in what it answers. */
 function runGit(file, args, options, done, { keepMs = KEEP_MS } = {}) {
   host ||= startHost(keepMs);
   clearTimeout(host.idle);
   host.worker.ref();
-  host.waiting.set(++lastId, done);
-  host.worker.postMessage({ id: lastId, file, args, options });
+  const { worker } = host;
+  const id = ++lastId;
+  host.waiting.set(id, done);
+  worker.postMessage({ id, file, args, options });
+  return () => worker.postMessage({ id, stop: true });
 }
 
 module.exports = { runGit };
