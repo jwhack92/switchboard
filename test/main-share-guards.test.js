@@ -30,6 +30,7 @@ function boot() {
       activeSessions: new Map(), registry: { allWindows: () => [] }, shell: {}, dialog: {}, path, process,
       log: { error() {} }, mainFaults: { report() {} },
     },
+    modules: { './shared-read': require('../shared-read') },
   });
   return { called, ask: (channel, ...args) => { called.length = 0; return handlers.get(channel)({}, ...args); } };
 }
