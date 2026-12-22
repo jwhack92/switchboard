@@ -42,14 +42,14 @@ function rig() {
   const page = load([CLIENT, SWITCHER, ACTIVITY].join('\n'), {
     file: 'the pages',
     globals: {
-      window: { sessionAlerts: { finished: (id) => { if (!page.isAside(id)) h.told.push('finished'); }, seen() {}, question() {} }, api: { onSessionSignals: (run) => heard.push(run) } },
+      window: { sessionAlerts: { finished: (id) => { if (!S.isSetAside(page.all.get(id), h.T)) h.told.push('finished'); }, seen() {}, question() {} }, api: { onSessionSignals: (run) => heard.push(run) } },
       document: { hasFocus: () => false, querySelector: () => null }, SessionState: S, Date: { now: () => h.T },
       activePtyIds: new Set(['a']), isSessionRunning: (id) => h.map.has(id), isQuickSwitchRunning: (id) => h.map.has(id),
       openSessions: new Map(), activeSessionId: null, sessionMap: new Map(), speechNameFor: (id) => id,
       setTimeout: setTimer, clearTimeout: clearTimer, refreshSidebar() {},
     },
   });
-  Object.assign(page, peek(page, '({ all: sessionSignals, isAside: isSessionSetAside, ids: idsNeedingYou })'));
+  Object.assign(page, peek(page, '({ all: sessionSignals, ids: idsNeedingYou })'));
 
   // --- Main ---
   const signals = h.signals = createSessionSignals({
