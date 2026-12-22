@@ -1287,6 +1287,8 @@ function showSession(sessionId) {
       fitAndScroll(entry);
     }
   }
+  // On the Projects tab the project goes around it, or makes room for it (projects-view.js).
+  if (typeof onSessionShown === 'function') onSessionShown(sessionId);
 }
 
 function setupDragAndDrop(container, entry) {

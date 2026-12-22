@@ -248,6 +248,8 @@ function startViewHistory() {
   observer.observe(terminalsEl, { attributes: true, attributeFilter: ['class'] });
   const pressed = createSideButtons(goInViewHistory);
   window.api.onViewHistory((step) => pressed('window', step));
+  // They go somewhere and choose nothing: the keyboard stays, also when there is nothing to go back to.
+  window.addEventListener('mousedown', (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); }, true);
   window.addEventListener('mouseup', (e) => {
     if (e.button !== 3 && e.button !== 4) return;
     e.preventDefault();
