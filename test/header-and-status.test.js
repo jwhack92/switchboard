@@ -1293,7 +1293,7 @@ function bootRenameBox(session, sync) {
       replaceWith: (other) => { row.shows = other; },
       focus() {}, select() {},
       blur() { this.leave(); },
-      press: (key) => heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key })),
+      press: (key) => heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key, preventDefault() {} })),
       leave: () => Promise.all(heard.filter((l) => l.type === 'blur').map((l) => l.fn({}))),
     };
   };
