@@ -74,6 +74,16 @@ test('the main folder stays', async (t) => {
   await stays(trees, path.join(path.dirname(repo), 'fix'), repo, /main folder/);
 });
 
+test('one that a scheduled task starts in stays, by the name of the task; one in another folder does not count', async (t) => {
+  let schedules = [];
+  const { repo, make, at, trees } = setUp(t, { schedules: () => schedules });
+  const place = make('fix');
+  schedules = [{ label: 'Nightly look', projectPath: path.join(place, 'sub') }];
+  await stays(trees, repo, place, /^A scheduled task starts in it: Nightly look\. Turn it off first\.$/);
+  schedules = [{ label: 'Nightly look', projectPath: at('fix-2') }, { label: 'Main', projectPath: repo }];
+  await removes(trees, repo, place);
+});
+
 test('one with a running session or task stays, also when the session is in a subfolder', async (t) => {
   let used = [];
   let tasks = [];

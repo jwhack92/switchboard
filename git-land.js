@@ -328,8 +328,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   async function notesOn(entry) {
     if (!entry || entry.foreign || entry.gone || entry.absent) return [];
     const notes = [];
-    const { working = 0 } = entry.sessions || {};
+    const { working = 0, tasks = [] } = entry.sessions || {};
     if (working) notes.push(`${working === 1 ? 'A session is' : `${working} sessions are`} still working in it.`);
+    if (tasks.length) notes.push(`${tasks.length === 1 ? 'A task is' : 'Tasks are'} still running in it: ${named(tasks)}.`);
     const { names } = await worktrees.filesOf(entry.path).catch(() => ({ names: [] }));
     if (names.length) notes.push(`${count(names.length, 'file is', 'files are')} not committed there and ${names.length === 1 ? 'does' : 'do'} not go along: ${named(names)}.`);
     return notes;

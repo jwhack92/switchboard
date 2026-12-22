@@ -566,12 +566,14 @@ test('what the repository sets up for a merge does not decide it', needsGit, asy
 
 test('what is still open in the folder of the branch is told', needsGit, async (t) => {
   const uses = [];
-  const { repo, land, branch, write } = setUp(t, { uses: () => uses });
+  const tasks = [];
+  const { repo, land, branch, write } = setUp(t, { uses: () => uses, tasks: () => tasks });
   const place = branch('fix', { 'new.txt': 'new\n' });
+  tasks.push({ label: 'Manual run Nightly look', projectPath: place });
   write(place, 'more.txt', 'm\n');
   uses.push({ folder: place, running: true, working: true, at: 1 });
   const seen = await land.look(repo, { branches: ['fix'] });
-  assert.deepEqual(seen.sources[0].notes, ['A session is still working in it.', '1 file is not committed there and does not go along: more.txt.']);
+  assert.deepEqual(seen.sources[0].notes, ['A session is still working in it.', 'A task is still running in it: Manual run Nightly look.', '1 file is not committed there and does not go along: more.txt.']);
   assert.deepEqual([seen.sources[0].fits, seen.target.why], [true, []]);
 });
 
