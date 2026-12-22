@@ -71,7 +71,7 @@ function rig(t) {
   let asked = 0;
   const model = createSessionModel({
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
-    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => 'a',
+    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: (one) => one.id || 'a',
     usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
     choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {},
   });
@@ -107,4 +107,19 @@ test('an answer in the transcript is one after the line was sent, and of its kin
   assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 10000), '');
   h.add(said(21, "Model 'x' not found"));
   assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 20500), "Model 'x' not found");
+});
+
+test('after a /clear the program still has what was set before it, until it says something else', async (t) => {
+  const h = rig(t);
+  h.write(answer(1, 'claude-opus-5-5'), said(2, 'Set effort level to low'));
+  await h.call('session-model-use', 'a');
+  h.session.id = 'b';
+  const now = async () => { const { model, set, effort } = await h.call('session-model-use', 'a'); return [model, set, effort]; };
+  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low'], 'nothing is written yet');
+  const next = path.join(h.dir, 'p', 'b.jsonl');
+  fs.writeFileSync(next, said(3, '') + '\n');
+  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low']);
+  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low'], 'also when it is read on');
+  fs.appendFileSync(next, said(4, HIGH) + '\n' + answer(5, 'claude-haiku-4-5') + '\n');
+  assert.deepEqual(await now(), ['claude-haiku-4-5', '', 'high']);
 });

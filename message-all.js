@@ -16,6 +16,7 @@
 
 const { bracketedPaste } = require('./public/prompt-text');
 const { lineOf, readAnswer } = require('./public/model-words');
+const { ALONE } = require('./typing-turns');
 
 /** A question announces itself about 6 s after the title went idle. */
 const NOTICE_MS = 8000;
@@ -28,6 +29,7 @@ const MISSED_LOOKS = 4;
 /** A copy typed and not reported on for this long is given up. */
 const SENDING_MS = 60000;
 const MAX_TEXT = 2000;
+const ME = 'message all'; // for typing-turns.js
 /** Messages kept for the list; one with a copy still under way is never dropped. */
 const KEPT = 20;
 
@@ -86,10 +88,11 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  *                     their sessions now (a new message, and every LOOK_EVERY_MS while one
  *                     waits). From here, because a hidden window's own timers run late.
  * onEnter(session, id)   an Enter of ours reached the session
+ * turns               typing-turns.js: no other part of the app types into the session at the same time
  * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', turns = ALONE, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -165,6 +168,7 @@ function createMessageAll({
   function finish(copy, state, reason = null) {
     if (copy.timer) clearTimer(copy.timer);
     copy.timer = null;
+    if (copy.state === 'sending') turns.give(copy.session, ME, { sent: copy.entered });
     copy.state = state;
     copy.reason = reason;
     log.info(`[message-all] copy=${copy.copyId} session=${idNow(copy)} ${state}${reason ? ' ' + reason : ''}`);
@@ -232,7 +236,11 @@ function createMessageAll({
       screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session, isCommand), isCommand,
       keyMs: keyAt === undefined ? Infinity : now() - keyAt, behind: isBehind(session, mark),
     });
-    if (!reason && !write(session, keysFor(copy.message.text))) reason = 'stopping';
+    if (!reason && !turns.take(session, ME)) reason = 'other';
+    if (!reason && !write(session, keysFor(copy.message.text))) {
+      turns.give(session, ME);
+      reason = 'stopping';
+    }
     if (reason) {
       const stale = waiting.filter((c) => c.reason !== reason);
       for (const c of stale) c.reason = reason;
@@ -313,7 +321,16 @@ function createMessageAll({
     if (open.length) changed();
   }
 
-  return { create, choose, cancel, offer, enter, done, typed, ended, snapshot };
+  /** Another conversation is in its terminal (/resume). What was for the one that was left is not for that. */
+  function left(session, oldId) {
+    const all = copiesOf(session).filter((copy) => copy.state !== 'sending');
+    const waiting = all.filter((copy) => copy.state === 'waiting');
+    for (const copy of all) Object.assign(copy, { sessionId: oldId, session: null });
+    for (const copy of waiting) finish(copy, 'dropped', 'left');
+    if (all.length) changed();
+  }
+
+  return { create, choose, cancel, offer, enter, done, typed, ended, left, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };

@@ -90,7 +90,7 @@ async function readAnswerSince(file, what, sinceMs) {
  * choose(choice, ids): message-all.js.
  */
 function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModels, choose, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
-  const kept = new WeakMap(); // session record → { file, use }
+  const kept = new WeakMap(); // session record → { file, use, was }. was: what its program used before a /clear gave it a new file
   let names = { list: [], atMs: -Infinity };
 
   const fileOf = (session) => path.join(projectsDir, session.projectFolder, `${idOf(session)}.jsonl`);
@@ -102,16 +102,18 @@ function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModel
     const startedWith = { model: isModelName(started.model) ? started.model : '', effort: lineOf({ what: 'effort', value: started.effort }) ? started.effort : '' };
     const file = fileOf(session);
     const before = kept.get(session);
+    const isSame = before?.file === file;
+    const was = isSame ? before.was : before && { model: before.use.model || before.was?.model, set: before.use.set || before.was?.set, effort: before.use.effort || before.was?.effort };
     let found = null;
     try {
-      found = await readUse(file, session._openedAt || 0, before?.file === file ? before.use : null);
-      kept.set(session, { file, use: found });
+      found = await readUse(file, session._openedAt || 0, isSame ? before.use : null);
+      kept.set(session, { file, use: found, was });
     } catch (err) {
       if (err.code !== 'ENOENT') log.warn('[session-model] transcript not read:', err.code || err.message);
     }
     // Without a transcript nothing has been said yet, and it is as it was started.
-    const effort = !found || found.effort === '' ? startedWith.effort : found.effort || '';
-    return { model: found?.model || '', set: found?.set || '', effort, startedWith };
+    const effort = !found || found.effort === '' ? was?.effort || startedWith.effort : found.effort || '';
+    return { model: found?.model || was?.model || '', set: found?.set || (!found?.model && was?.set) || '', effort, startedWith };
   }
 
   /** What the transcript says of a line that was sent, for a screen that did not show it. */

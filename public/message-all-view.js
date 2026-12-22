@@ -29,9 +29,11 @@ const MESSAGE_WAIT_TEXT = {
   silent: 'its window does not answer',
   changing: 'its screen is changing',
   turn: 'until its turn has ended',
+  other: 'something else is being typed into it',
 };
 const MESSAGE_DROP_TEXT = {
   ended: 'Not sent: the session ended',
+  left: 'Not sent: its terminal went on to another session',
   unsent: 'Typed but not sent: look at its input box',
   stuck: 'Typed, but Enter did not send it: look at its input box',
   lost: 'Typed, but not confirmed: look at the session',

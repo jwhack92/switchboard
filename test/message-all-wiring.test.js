@@ -61,7 +61,7 @@ function queue(t) {
       resolveLiveSession: (id) => ({ id: 'new', session: id === 'gone' ? null : session }),
       sessionTransitions: { keyOf: () => 'new' }, registry: { ownerId: () => 3, broadcast: note('broadcast') },
       ptyGuard: { stopState: (asked) => (asked === session ? guard.state : 'none'), write: note('write', true) },
-      sessionSignals: { noteInput: note('noteInput') }, scheduleRuns: { typed: note('run typed') },
+      typingTurns: require('../typing-turns').ALONE, sessionSignals: { noteInput: note('noteInput') }, scheduleRuns: { typed: note('run typed') },
     },
     modules: { './message-all': null },
   }), 'messageAll');

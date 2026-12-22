@@ -446,10 +446,14 @@ const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
+// Only one of the three below types into a session at a time: the next messages, "continue" after a limit, a message to all.
+const typingTurns = require('./typing-turns').createTypingTurns({
+  onFree: (session) => { const id = sessionTransitions.keyOf(session); if (id) nextMessages.free(id); },
+});
 // A list of messages for one session, each sent when the turn before it has ended.
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
-  signalsOf: (id) => sessionSignals.entry(id),
+  signalsOf: (id) => sessionSignals.entry(id), turns: typingTurns,
   turnEnd: async (id, session) => (session?.projectFolder
     ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
 });
@@ -556,7 +560,7 @@ const messageAll = require('./message-all').createMessageAll({
     scheduleRuns.typed(session, '\r');
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
-  log,
+  turns: typingTurns, log,
 });
 // The model and the effort of a session, shown and changed with a click.
 const sessionModel = require('./session-model').createSessionModel({
@@ -604,7 +608,7 @@ whileAway.registerIpc(ipcMain);
 
 // --- "Plan usage": how long the limits last, who used them, and who goes on after one ---
 planUse = require('./plan-use').createPlanUse({
-  activeSessions, registry, log, findSession: resolveLiveSession,
+  activeSessions, registry, log, findSession: resolveLiveSession, turns: typingTurns,
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
@@ -3693,7 +3697,8 @@ sessionTransitions.init({
   // For a followed /resume: the project and track the other conversation is filed under, and
   // like one that is opened by a click it is taken out of the archive, or it would run without a row.
   getMeta: dbModule.getMeta,
-  resumed: (_oldId, newId) => {
+  resumed: (oldId, newId) => {
+    messageAll.left(activeSessions.get(newId), oldId);
     if (!getMeta(newId)?.archived) return;
     setArchived(newId, 0);
     notifyRendererProjectsChanged('sessions');

@@ -614,3 +614,21 @@ test('a question of Claude Code about the change is said as that', () => {
   r.all.done(1, copyId, 'unclear');
   assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'asks']);
 });
+
+test('a /resume in the terminal: what waited for the conversation that was left is not sent to the other one', () => {
+  const r = rig();
+  r.send();
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent');
+  r.send('and this');
+  r.send('for both', ['a', 'b']);
+  r.sessions.delete('a');
+  r.sessions.set('other', r.a);
+  r.owners.set('other', 1);
+  r.all.left(r.a, 'a');
+  assert.deepEqual(r.copies().map(({ sessionId, state, reason }) => [sessionId, state, reason]),
+    [['a', 'sent', null], ['a', 'dropped', 'left'], ['a', 'dropped', 'left'], ['b', 'waiting', null]]);
+  r.t += 60000;
+  assert.deepEqual(r.offer('other'), { typed: false });
+});

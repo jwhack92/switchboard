@@ -375,3 +375,17 @@ test('the row of a session that stopped says so while it rests, also under a men
   assert.equal(shown({ limit: { untilMs: null } })[0], 'limit reached');
   assert.equal(shown({ limit: { untilMs: T0 + HOUR }, busy: true, busySinceMs: T0 })[0], '');
 });
+
+test('a tick stays when the session only changed its model or effort, and goes with a turn', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  h.busy('a', true); // /effort: busy for a moment, and the transcript still ends at that limit
+  h.T += 1000;
+  h.busy('a', false);
+  await h.goTo(h.T + 3000);
+  assert.deepEqual([h.row('a').goOn, h.row('a').untilMs], [true, T0 + HOUR]);
+  await h.stopAt('b', T0 + 2 * HOUR); // a turn of the user, which met another one
+  assert.equal(h.row('b').goOn, false);
+  await h.goTo(T0 + HOUR + 2 * MIN);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
+});

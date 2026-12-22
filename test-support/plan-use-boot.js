@@ -7,13 +7,15 @@ const { createPlanUse } = require('../plan-use');
 const T0 = Date.parse('2026-12-22T12:00:00Z');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-function boot({ saved = null, notice = true, auto = false } = {}) {
+function boot({ saved = null, notice = true, auto = false, turns } = {}) {
   const h = {
     auto, aside: new Set(), T: T0, map: new Map(), sent: [], limits: [], timers: [], ends: {}, usage: null, stop: '', saved, notice, queries: [], heard: new Map(), windows: [1, 2], focused: 2,
   };
   const win = (id) => ({ id, isFocused: () => h.focused === id });
   const ownerOf = (id) => h.map.get(id)?.window ?? null;
   h.ownerOf = ownerOf;
+  h.setTimer = (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; };
+  h.clearTimer = (timer) => { h.timers = h.timers.filter((one) => one !== timer); };
   h.plan = createPlanUse({
     activeSessions: h.map, log: { info() {}, warn() {}, error() {} },
     registry: {
@@ -29,8 +31,7 @@ function boot({ saved = null, notice = true, auto = false } = {}) {
     titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
     isAside: (id) => h.aside.has(id), autoOn: () => h.auto, lastDone: async (id) => `work of ${id}`,
     now: () => h.T,
-    setTimer: (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; },
-    clearTimer: (timer) => { h.timers = h.timers.filter((one) => one !== timer); },
+    ...(turns && { turns }), setTimer: h.setTimer, clearTimer: h.clearTimer,
   });
   h.plan.registerIpc({ handle: (name, fn) => h.heard.set(name, fn), on: (name, fn) => h.heard.set(name, fn) });
   h.add = (id, window = 1) => { h.map.set(id, { window, projectPath: '/p', sig: { busy: false } }); h.plan.signals(id, { live: true, busy: false }); };

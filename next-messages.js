@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const { hideSecrets } = require('./hide-secrets');
 const { turnOf, isSetAside } = require('./public/session-state');
 const { storedPromptText } = require('./public/prompt-text');
+const { ALONE } = require('./typing-turns');
 
 const MAX_ITEMS = 50;
 const MAX_TEXT = 20000;
@@ -32,6 +33,7 @@ const JOB_MS = 90000;        // the timers of a hidden window can be slow, not t
 const RETRY_MS = [2000, 5000, 15000]; // what holds the window up can end without a sign
 const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000; // a list with nothing left to send
 
+const ME = 'next messages';   // for typing-turns.js
 const INDEX = 'nextMessages';
 const keyOf = (id) => `nextMessages:${id}`;
 const STOP_KEYS = { '\x1b': 'Esc', '\x03': 'Ctrl+C' };
@@ -78,9 +80,11 @@ function readSaved(saved) {
  * findSession(id)   { id, session } under the id it has now; session is null when it does not run
  * signalsOf(id)     its entry of session-signals.js, or null
  * turnEnd(id, session)   → { end, text, atMs } or null (next-messages-turn.js)
+ * turns             typing-turns.js: no other part of the app types into the session at the same time
  */
 function createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: findLive, signalsOf, turnEnd,
+  turns = ALONE,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, newId = () => crypto.randomUUID(),
 }) {
   const lists = new Map(); // id → list
@@ -162,6 +166,7 @@ function createNextMessages({
     if (agents) return agents === 1 ? 'An agent of the session still works.' : `${agents} agents of the session still work.`;
     if (signals.workflows?.count) return 'A workflow of the session still runs.';
     if (list.turn && !list.turn.began) return 'The turn of the last message has not begun yet.';
+    if (turns.isTaken(session, ME)) return 'Switchboard is typing something else into it.'; // free() leads here again
     return '';
   }
 
@@ -220,7 +225,9 @@ function createNextMessages({
   /** resolve: for Send now, which wants to know what came of it. */
   function hand(id, list, item, resolve = null) {
     rest(list);
-    const job = { no: ++jobs, itemId: item.id, owner: registry.ownerId(id), before: list.turn, resolve };
+    const { session } = findSession(id);
+    turns.take(session, ME); // blocked() has said that it is free, in the same step
+    const job = { no: ++jobs, itemId: item.id, owner: registry.ownerId(id), session, before: list.turn, resolve };
     list.job = job;
     list.waits = '';
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
@@ -231,6 +238,7 @@ function createNextMessages({
     list.jobTimer = setTimer(() => {
       if (list.job !== job) return;
       list.job = null;
+      turns.give(session, ME, { sent: true });
       pause(idOf(list), list, WHY.lost);
       resolve?.({ sent: false, why: WHY.lost });
     }, JOB_MS);
@@ -244,6 +252,7 @@ function createNextMessages({
     const { job } = list;
     list.job = null;
     clearTimer(list.jobTimer);
+    turns.give(job.session, ME, { sent: outcome === 'sent' });
     if (outcome === 'sent') {
       const { text } = list.items.find((one) => one.id === job.itemId);
       list.items = list.items.filter((one) => one.id !== job.itemId);
@@ -434,6 +443,13 @@ function createNextMessages({
 
   return {
     changed, rekey,
+    /** Another part of the app has typed into it, and is done. */
+    free(id) {
+      const list = lists.get(id);
+      if (!list) return;
+      look(id, list);
+      if (list.items.length) tell(id, list);
+    },
     /** What the user typed into a session: a key that stops its turn stops the list. */
     typed(id, data) {
       const list = lists.get(id);
