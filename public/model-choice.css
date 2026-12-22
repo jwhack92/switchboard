@@ -1,0 +1,57 @@
+/* The model and the effort of a session (model-choice.js): the button in the
+   terminal header, its menu, and the choice in "Message all sessions". */
+
+#model-btn {
+  max-width: 260px;
+  padding: 2px 8px;
+  overflow: hidden;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  border-radius: 4px;
+  background: rgb(var(--c-veil) / 0.05);
+  color: var(--c-text-82b);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#model-btn[hidden] { display: none; }
+#model-btn:hover { background: rgb(var(--c-veil) / 0.12); color: var(--c-text-93d); }
+#model-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+#model-btn.is-waiting { border-color: rgb(var(--c-waiting-tint) / 0.55); color: var(--c-waiting-77); }
+@container terminal-header (max-width: 760px) {
+  #model-btn { max-width: 170px; }
+}
+
+.grid-card-menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 3px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--c-text-82b);
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.grid-card-menu-btn + .grid-card-stop-btn { margin-left: 0; }
+.grid-card:hover .grid-card-menu-btn, .grid-card-menu-btn:focus-visible { opacity: 1; }
+.grid-card-menu-btn:hover { background: rgb(var(--c-veil) / 0.12); }
+.grid-card-menu-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+
+.message-all-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.message-all-model select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid rgb(var(--c-veil) / 0.14);
+  border-radius: 7px;
+  background: var(--c-raised-20);
+  color: inherit;
+  font: inherit;
+}
+.message-all-model select:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }

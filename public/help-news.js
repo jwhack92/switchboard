@@ -25,6 +25,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '22 December 2026, 20:00', entries: [
+    { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
+  ] },
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },

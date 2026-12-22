@@ -1,0 +1,110 @@
+'use strict';
+// session-model.js: the model and the effort in use, from a transcript on the disk.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createSessionModel, readUse, readAnswerSince, MAX_BYTES } = require('../session-model');
+
+const at = (s) => new Date(1e12 + s * 1000).toISOString();
+const answer = (s, model, more) => JSON.stringify({ type: 'assistant', timestamp: at(s), message: { role: 'assistant', model, content: [] }, ...more });
+const said = (s, text) => JSON.stringify({ type: 'user', timestamp: at(s), message: { role: 'user', content: `<local-command-stdout>${text}</local-command-stdout>` } });
+const HIGH = 'Set effort level to high (saved)';
+
+function place(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-model-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'p'));
+  const file = path.join(dir, 'p', 'a.jsonl');
+  return { dir, file, write: (...lines) => fs.writeFileSync(file, lines.join('\n') + '\n'), add: (...lines) => fs.appendFileSync(file, lines.join('\n') + '\n') };
+}
+const use = async (...args) => { const { upTo, ...rest } = await readUse(...args); return rest; };
+
+test('the last answer names the model, not an agent and not a made up one', async (t) => {
+  const p = place(t);
+  p.write(answer(1, 'claude-sonnet-5'), answer(2, 'claude-opus-5-5'), answer(3, '<synthetic>'), answer(4, 'claude-haiku-4-5', { isSidechain: true }), '{"type":"assistant", cut');
+  assert.deepEqual(await use(p.file, 0), { model: 'claude-opus-5-5', set: '', effort: '' });
+});
+
+test('/model counts until the next answer, /effort only since the program was started', async (t) => {
+  const p = place(t);
+  p.write(answer(1, 'claude-sonnet-5'), said(2, HIGH), said(3, 'Set model to Opus 5.5'));
+  assert.deepEqual(await use(p.file, 0), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
+  assert.deepEqual(await use(p.file, 1e12 + 2500), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: '' });
+  p.add(answer(4, 'claude-opus-5-5'));
+  assert.equal((await use(p.file, 0)).set, '');
+});
+
+test('what a user writes about it is no answer', async (t) => {
+  const p = place(t);
+  p.write(answer(1, 'claude-sonnet-5'), JSON.stringify({ type: 'user', timestamp: at(2), message: { content: 'see <local-command-stdout>Set model to Evil</local-command-stdout>' } }));
+  assert.equal((await use(p.file, 0)).set, '');
+});
+
+test('only what is new is read the next time', async (t) => {
+  const p = place(t);
+  p.write(said(1, HIGH), answer(2, 'claude-sonnet-5'));
+  const first = await readUse(p.file, 0);
+  // What was read is spoiled on the disk: whoever reads it again sees no effort.
+  const old = fs.readFileSync(p.file, 'utf8');
+  fs.writeFileSync(p.file, 'x'.repeat(old.length - 1) + '\n');
+  p.add(said(3, 'Set model to Opus 5.5'));
+  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
+  p.add(answer(4, 'claude-opus-5-5'));
+  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-opus-5-5', set: '', effort: 'high' });
+});
+
+test('a long transcript is not read whole, and then the effort is not known', async (t) => {
+  const p = place(t);
+  const filler = JSON.stringify({ type: 'user', timestamp: at(2), message: { content: 'x'.repeat(100000) } });
+  p.write(said(1, HIGH), ...Array.from({ length: Math.ceil(MAX_BYTES / 100000) + 2 }, () => filler), answer(3, 'claude-opus-5-5'));
+  assert.deepEqual(await use(p.file, 0), { model: 'claude-opus-5-5', set: '', effort: null });
+});
+
+function rig(t) {
+  const p = place(t);
+  const handlers = {};
+  const session = { projectFolder: 'p', _openedAt: 1e12, startedWith: { model: 'opus', effort: 'max' } };
+  const chosen = [];
+  let asked = 0;
+  const model = createSessionModel({
+    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
+    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => 'a',
+    usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
+    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {},
+  });
+  return { ...p, session, model, chosen, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
+}
+
+test('a window asks: the transcript first, else the start options', async (t) => {
+  const h = rig(t);
+  const startedWith = { model: 'opus', effort: 'max' };
+  assert.deepEqual(await h.call('session-model-use', 'a'), { model: '', set: '', effort: 'max', startedWith });
+  h.write(answer(1, 'claude-opus-5-5'), said(2, 'Set effort level to low'));
+  assert.deepEqual(await h.call('session-model-use', 'a'), { model: 'claude-opus-5-5', set: '', effort: 'low', startedWith });
+  h.session.startedWith = { model: 'a b', effort: 'x' };
+  assert.deepEqual((await h.call('session-model-use', 'a')).startedWith, { model: '', effort: '' });
+  assert.equal(await h.call('session-model-use', 'gone'), null);
+  h.session.exited = true;
+  assert.equal(await h.call('session-model-use', 'a'), null);
+});
+
+test('names are asked once for a while, and only those that can be typed', async (t) => {
+  const h = rig(t);
+  assert.deepEqual(await h.call('session-model-names'), ['claude-opus-5-5']);
+  await h.call('session-model-names');
+  assert.equal(h.asked(), 1);
+  h.call('session-model-choose', { what: 'model', value: 'opus' }, ['a']);
+  assert.deepEqual(h.chosen, [[{ what: 'model', value: 'opus' }, ['a']]]);
+});
+
+test('an answer in the transcript is one after the line was sent, and of its kind', async (t) => {
+  const h = rig(t);
+  h.write(said(1, 'Set model to Opus 5.5'), said(20, HIGH));
+  assert.equal(await readAnswerSince(h.file, 'model', 1e12 + 10000), '');
+  assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 10000), '');
+  h.add(said(21, "Model 'x' not found"));
+  assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 20500), "Model 'x' not found");
+});

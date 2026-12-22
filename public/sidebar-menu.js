@@ -105,6 +105,7 @@
         moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
         { label: 'More', icon: icon.more, submenu: inGroups([
           [
+            claude && alive && act.model && { label: 'Model and effort…', icon: icon.config, onClick: act.model },
             claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
             claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
             ...(facts.nextMessages || []),

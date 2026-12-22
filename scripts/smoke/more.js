@@ -23,6 +23,7 @@ const { smallGets: smallGets3 } = require('./small-gets-3');
 const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
 const { checkRemoteLink } = require('./remote-link');
+const { checkModelChoice } = require('./model-choice');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
@@ -700,6 +701,9 @@ async function runChecks(run, out, results) {
 
   await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
     page, run, session: SESSIONS.words, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
+
+  await check('the model and the effort of a session are changed with a click, when its turn has ended', () => checkModelChoice({
+    page, session: SESSIONS.words, sleep, picture }));
 
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));

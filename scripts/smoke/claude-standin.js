@@ -25,6 +25,8 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
+//           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
+//           the transcript; "busy" and "idle" say so in the status file.
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
@@ -261,10 +263,12 @@ function drawBox(done) {
           if (waits) tellStatus('waiting', 'permission prompt');
         } else if (draft === 'suggest') answer = suggestion();
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
+        else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
-        if (turns || (stopped && !draft.startsWith('limit'))) { takeTurn(draft); stopped = false; }
+        if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }
         if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
@@ -298,6 +302,18 @@ function remember(text, id = sessionId, atLimit = false) {
   transcribe(id, lineOf(id, 'user', text)
     + lineOf(id, 'assistant', [{ type: 'text', text: atLimit ? "You've hit your limit \u00b7 resets 3pm" : `heard: ${text}` }],
       { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }, atLimit && { isApiErrorMessage: true, error: 'rate_limit' }));
+}
+
+/** What Claude Code says to /model and /effort. /effort reports a progress and has no turn: the app once took that for work without an end. */
+function changeModel(line) {
+  const [command, name] = line.split(' ');
+  const said = command === '/effort' ? `Set effort level to ${name} (saved as your default for new sessions)`
+    : name === 'nowhere-1' ? `Model '${name}' not found` : `Set model to ${name[0].toUpperCase()}${name.slice(1)} 5.5 and saved as your default for new sessions`;
+  if (command === '/effort') process.stdout.write('\x1b]9;4;3;\x07\x1b]9;4;0;\x07');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  const entry = (content) => JSON.stringify({ type: 'user', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
+  if (fs.existsSync(file)) fs.appendFileSync(file, entry(`<command-name>${command}</command-name>`) + entry(`<local-command-stdout>${said}</local-command-stdout>`));
+  return said;
 }
 
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */

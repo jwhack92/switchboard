@@ -552,7 +552,15 @@ const messageAll = require('./message-all').createMessageAll({
     sessionSignals.noteInput(session, id, '\r');
     scheduleRuns.typed(session, '\r');
   },
+  answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
   log,
+});
+// The model and the effort of a session, shown and changed with a click.
+const sessionModel = require('./session-model').createSessionModel({
+  ipcMain, projectsDir: PROJECTS_DIR, log, findSession: resolveLiveSession,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
+  choose: (choice, ids) => messageAll.choose(choice, ids),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -2599,7 +2607,7 @@ ipcMain.handle('message-all-cancel', (_event, messageId, copyId) => messageAll.c
 ipcMain.handle('message-all-list', () => messageAll.snapshot());
 ipcMain.handle('message-all-offer', (event, sessionId, screen, mark) => messageAll.offer(registry.windowIdOf(event), sessionId, screen, mark));
 ipcMain.handle('message-all-enter', (event, copyId, mark) => messageAll.enter(registry.windowIdOf(event), copyId, mark));
-ipcMain.handle('message-all-done', (event, copyId, outcome) => messageAll.done(registry.windowIdOf(event), copyId, outcome));
+ipcMain.handle('message-all-done', (event, copyId, outcome, said) => messageAll.done(registry.windowIdOf(event), copyId, outcome, said));
 // The window's looks are timed here: while it is hidden its own timers run late.
 ipcMain.handle('message-all-wait', (_event, ms) => new Promise((resolve) => {
   setTimeout(resolve, Math.min(Math.max(Number(ms) || 0, 0), 15000));
@@ -3107,6 +3115,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
+    startedWith: { model: sessionOptions?.model, effort: sessionOptions?.effort }, // session-model.js
   };
   // A terminal starts under this id: from now on the id means this terminal.
   // A terminal that once had the id and has moved on (a fork, a plan-accept,

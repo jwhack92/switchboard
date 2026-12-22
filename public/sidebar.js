@@ -882,6 +882,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
     fork,
+    model: () => window.ModelChoice.open(session.sessionId, box ? { x: box.left, y: box.bottom } : position),
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
