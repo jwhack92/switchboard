@@ -614,3 +614,15 @@ test('a question of Claude Code about the change is said as that', () => {
   r.all.done(1, copyId, 'unclear');
   assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'asks']);
 });
+
+test('no Enter for a change once a turn has begun by itself', () => {
+  for (const work of [{ _titleBusy: true }, { _cli: { status: 'busy', at: 0 } }]) {
+    const r = rig();
+    r.all.choose(OPUS, ['a']);
+    const { copyId } = r.offer();
+    const typed = r.writes.length;
+    Object.assign(r.a, work);
+    assert.equal(r.enter(copyId), 'later');
+    assert.equal(r.writes.length, typed);
+  }
+});

@@ -267,6 +267,8 @@ function createMessageAll({
     // The turn ended after the text went in: a question may be about to open. Or one
     // is in the output the window had not drawn yet, and this Enter would answer it.
     const { titleBusy, idleMs } = activity(session, !!copy.message.choice);
+    // A turn began by itself after the text went in: a command would wait in it, and come at its end.
+    if (copy.message.choice && titleBusy) return 'later';
     if (asked(session) || (titleBusy === false && idleMs < NOTICE_MS) || isBehind(session, mark)) return 'later';
     if (!write(session, '\r')) return 'later';
     copy.entered = true;
