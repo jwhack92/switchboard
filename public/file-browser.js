@@ -394,7 +394,7 @@
     };
   }
 
-  const api = { visibleEntries, keyAction, typeAhead, keepSelection, breadcrumbFor, renderBreadcrumb, fitCrumbs,
+  const api = { visibleEntries, formatBytes, keyAction, typeAhead, keepSelection, breadcrumbFor, renderBreadcrumb, fitCrumbs,
     createFileBrowser };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileBrowser = api;

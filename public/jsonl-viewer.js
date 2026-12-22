@@ -655,11 +655,13 @@ function openInJsonlDrawer(target) {
     const panel = new ViewerPanel(el, {
       language: 'auto', storageKey: 'markdownPreviewMode', copyPath: true,
       onClose: closeJsonlDrawer,
+      fileMenu: (anchor, before) => window.FileMenu.showFileMenu(jsonlDrawer.panel.filePath, { anchor }, { before }),
       linkContext: () => ({ sessionId: jsonlSessionId }),
     });
     jsonlDrawer = { el, panel };
   }
   jsonlDrawer.el.style.display = 'flex';
+  window.RecentFiles.note(jsonlSessionId, target.filePath);
   window.addEventListener('keydown', onJsonlDrawerKey, true);
   return jsonlDrawer.panel.openLinked(target);
 }

@@ -249,6 +249,37 @@ async function runChecks(run, out, results) {
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
   });
 
+  await check('an open file follows what is written, and only a harmless one is opened outside', async () => {
+    const file = path.join(run.harbor, 'crew.txt');
+    const lines = Array.from({ length: 300 }, (_, i) => `sailor ${i + 1}\n`);
+    fs.writeFileSync(file, lines.join(''));
+    fs.writeFileSync(path.join(run.harbor, 'tide.sh'), 'exit 0\n');
+    await page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)}, { line: 150 })`);
+    const firstLine = `(() => {
+      const view = fpViewerPanel.editorView;
+      return view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).text;
+    })()`;
+    await page.waitFor('line 150 in view', `fpViewerPanel.editorView?.scrollDOM.scrollTop > 0`);
+    await sleep(300);
+    const before = await page.eval(firstLine);
+    fs.writeFileSync(file, 'the captain\n' + lines.join('').replace('sailor 151\n', 'the cook\n'));
+    await page.waitFor('the new line, marked', `[...document.querySelectorAll('.cm-from-disk')].some((el) => el.textContent === 'the cook')`);
+    await sleep(100);
+    if (await page.eval(firstLine) !== before) throw new Error('the reading place moved');
+    await picture();
+    const can = (name) => page.eval(`window.api.canOpenInDefaultProgram(${JSON.stringify(path.join(run.harbor, name))})`);
+    if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
+    if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
+    await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.escape();
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
+    await page.escape();
+    await page.waitFor('the list to close', `!document.querySelector('.recent-file')`);
+    await page.click('.fp-files-btn', 'Files, to close');
+  });
+
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));

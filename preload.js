@@ -352,8 +352,14 @@ contextBridge.exposeInMainWorld('api', {
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
+  // Main opens types that only show something, by the real file behind a link
+  // (open-outside.js). Anything else can be shown in its folder.
+  canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
+  openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
+  showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
   onFileChanged: (callback) => {
-    ipcRenderer.on('file-changed', (_event, filePath) => callback(filePath));
+    // change: { gone: true } when the file was deleted.
+    ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));
   },
 
   // ── Project file browser + previews ──────────────────────────────────

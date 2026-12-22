@@ -109,12 +109,14 @@ function initFilePanel() {
     onClose: handleClose,
     linkContext: () => ({ sessionId: currentPanelSessionId }),
     openTarget: openLinkInPanel,
+    openFolder: target => openFolderInPanel(currentPanelSessionId, target.filePath),
     history: {
       back: () => navigate('back'),
       forward: () => navigate('forward'),
       folder: openCurrentFolder,
       state: historyState,
     },
+    fileMenu: (anchor, before) => showPanelMenu(anchor, before),
     onDirtyChange: handleDirtyChange,
     showPath,
   });
@@ -237,11 +239,45 @@ function initFilePanel() {
 
 /** The toolbar of the two views that are not the ViewerPanel's. */
 function createPanelToolbar(extra) {
-  const toolbar = window.createViewerToolbar({ back: true, forward: true, close: true, ...extra });
+  const toolbar = window.createViewerToolbar({ back: true, forward: true, close: true, more: true, ...extra });
   toolbar.backBtn.addEventListener('click', () => navigate('back'));
   toolbar.forwardBtn.addEventListener('click', () => navigate('forward'));
   toolbar.closeBtn.addEventListener('click', handleClose);
+  toolbar.moreBtn.addEventListener('click', () => showPanelMenu(toolbar.moreBtn));
   return toolbar;
+}
+
+// ── Menus ───────────────────────────────────────────────────────────
+
+/** The menu of the "..." button, for the file or the folder on screen. */
+function showPanelMenu(anchor, before = []) {
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  const recent = { label: 'Recent files...', hint: `${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+L`,
+    onClick: () => window.RecentFiles.toggle() };
+  if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
+}
+
+function showTabMenu(tab, position, before = [], after = []) {
+  const roots = sessionRoots(currentPanelSessionId);
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after });
+  const folder = tab.path ? below(tab.root, tab.path) : tab.root;
+  return showContextMenu([
+    { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+    { sep: true },
+    ...window.FileMenu.copyItems(folder, roots),
+    after.length ? { sep: true } : null, ...after,
+  ], position);
+}
+
+/** What only a tab of the strip has. */
+function closeItems(tab) {
+  const others = filePanelState.get(currentPanelSessionId).tabs.tabs
+    // Neither unsaved text nor an unanswered diff goes away in passing.
+    .filter(one => one !== tab && !one.dirty && !isUnanswered(one));
+  return [
+    { label: 'Close', icon: window.ICONS.close(14), onClick: () => closeTab(tab) },
+    { label: 'Close the others', disabled: !others.length, onClick: async () => { for (const one of others) await closeTab(one); } },
+  ];
 }
 
 // A link in a previewed file opens as a terminal link does, in a tab of its own.
@@ -356,9 +392,17 @@ function markStripEnds() {
 
 // ── Find ────────────────────────────────────────────────────────────
 
-// For the focus on the panel itself: the views take Ctrl+F on their own.
+// For the focus on the panel itself: the views take Ctrl+F on their own. Escape
+// is the way back to the terminal, when nothing in the panel had a use for it.
 function setupFindInput() {
   filePanelEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat && !e.isComposing) {
+      e.preventDefault();
+      // Held, it would interrupt the session.
+      ignoreHeldKey();
+      focusTerminal();
+      return;
+    }
     const mod = window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
     if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f') return;
     const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
@@ -552,6 +596,7 @@ function rekeyFilePanelState(oldId, newId) {
   if (!state) return;
   filePanelState.delete(oldId);
   filePanelState.set(newId, state);
+  window.RecentFiles.rekey(oldId, newId);
   // app.js makes the new id the active one before it calls this.
   if (currentPanelSessionId === oldId || currentPanelSessionId === newId) switchPanel(newId);
 }
@@ -623,6 +668,7 @@ function moveTabs(newPath) {
     }
     if (state.tabs.rename(newPath) && state === current) redraw = true;
   }
+  window.RecentFiles.rename(newPath);
   return redraw;
 }
 
@@ -727,6 +773,7 @@ function showLoaded(state, tab, result) {
   if (!isOnScreen(state, tab)) return;
   const { ok, content, filePath: _filePath, error, code: _code, ...preview } = result;
   shownTab = tab;
+  window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   showView('file-panel-viewer');
   fpViewerPanel.open(basename(tab.filePath), tab.filePath, content || '', {
     ...preview,
@@ -748,6 +795,7 @@ function showLoaded(state, tab, result) {
  *   `main.js:523` lands on line 523 instead of at the top of the file.
  */
 async function openFileInPanel(sessionId, filePath, target) {
+  if (target?.directory) return openFolderInPanel(sessionId, filePath);
   await openFile(sessionId, filePath, { target });
 }
 
@@ -791,6 +839,12 @@ function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
   loadRoots(sessionId);
 }
 
+/** List an absolute folder: below the session's folder that holds it, else on its own. */
+function openFolderInPanel(sessionId, folder) {
+  const crumb = window.FileBrowser.breadcrumbFor(folder, sessionRoots(sessionId), window.api.platform);
+  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus: true });
+}
+
 /** The folder of the file on screen, or the launch folder. */
 function openCurrentFolder() {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
@@ -805,17 +859,30 @@ function lastShownFile() {
   return files.sort((a, b) => b.shownAt - a.shownAt)[0]?.filePath || null;
 }
 
+/** The file the session's panel shows, or null. */
+function fileOnScreen(sessionId) {
+  const tabs = filePanelState.get(sessionId)?.tabs;
+  return (tabs?.visible && tabs.active?.type === 'file' && tabs.active.filePath) || null;
+}
+
+/** The keyboard goes to what the panel shows, so that the arrows move in it. */
+function focusPanel() {
+  if (shownTab && fpViewerPanel.editorView && !fpViewerPanel.previewMode) fpViewerPanel.editorView.focus();
+  else if (shownTab && fpViewerPanel.previewMode) fpViewerPanel.previewEl.focus();
+  else filePanelEl.focus();
+}
+
 function focusTerminal() {
   if (typeof openSessions !== 'undefined') openSessions.get(currentPanelSessionId)?.terminal?.focus();
 }
 
+const below = (folder, relativePath) => (folder.includes('\\')
+  ? `${folder}\\${relativePath.replace(/\//g, '\\')}` : `${folder}/${relativePath}`);
+
 // The first read goes through read-project-file, which keeps the path inside
 // the project; its tab is keyed by the absolute path like any other.
 function openProjectFile(sessionId, projectPath, relativePath) {
-  const absolute = projectPath.includes('\\')
-    ? `${projectPath}\\${relativePath.replace(/\//g, '\\')}`
-    : `${projectPath}/${relativePath}`;
-  return openFile(sessionId, absolute, { read: () => window.api.readProjectFile(projectPath, relativePath) });
+  return openFile(sessionId, below(projectPath, relativePath), { read: () => window.api.readProjectFile(projectPath, relativePath) });
 }
 
 // The CLI closed these itself, so there is nothing to answer.
@@ -925,6 +992,7 @@ function showView(id) {
 
 function renderFileTab(state, tab) {
   tab.released = false;
+  if (shownTab === tab || tab.snapshot) window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   if (shownTab === tab) {
     showView('file-panel-viewer');
     const target = takeTarget(tab);
@@ -950,7 +1018,7 @@ function renderMessage(tab) {
   messageBodyEl.replaceChildren();
   // The system's own message ends in the path, which has a line of its own.
   const reason = tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
-  for (const text of [reason || 'Loading...', tab.filePath]) {
+  for (const text of [/^ENOENT\b/.test(reason) ? 'There is no file here (any more).' : reason || 'Loading...', tab.filePath]) {
     const line = document.createElement('div');
     line.className = 'fp-message-line';
     line.textContent = text;
@@ -1052,6 +1120,12 @@ function stripTab(tab, name, shared) {
     if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
     activateTab(tab);
+  });
+  const menu = position => showTabMenu(tab, position, [], closeItems(tab));
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // The menu key has no place of its own.
+    menu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { anchor: el });
   });
   // Middle click closes; its mousedown would start autoscrolling.
   el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
