@@ -482,7 +482,7 @@ test('main wiring: the watcher line, the quit lines and the placement after the 
   const beforeQuit = between("app.on('before-quit', () => {", "app.on('will-quit', () => {");
   assert.match(beforeQuit, /try \{\s+clearTimeout\(tokenUsageInitTimer\);\s+tokenUsage\.shutdown\(\);\s+\} catch \(err\) \{/);
   const willQuit = SRC.slice(SRC.indexOf("app.on('will-quit', () => {"));
-  assert.match(willQuit, /closeDb\(\);\s+try \{ tokenUsage\.close\(\); \} catch \{\}\s+\}\);/);
+  assert.match(willQuit, /closeDb\(\);\s+try \{ tokenUsage\.close\(\); \} catch \{\}\s+folderAccess\.end\(\);\s+\}\);/);
 
   // Required after the electron-reloader line: a module required before it
   // relaunches the app, and kills every session, on every save.
