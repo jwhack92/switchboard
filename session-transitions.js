@@ -13,7 +13,8 @@ const { headLines } = require('./session-head');
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
 let copyHandoffOff;
-let clearFolders = new Map();
+let clearFolders = new Map(); // by folderKey
+let platform = process.platform;
 
 function init(ctx) {
   for (const state of clearFolders.values()) {
@@ -28,6 +29,7 @@ function init(ctx) {
   sendToOwner = ctx.sendToOwner || (() => false);
   rekeyOwner = ctx.rekeyOwner || (() => {});
   log = ctx.log;
+  platform = ctx.platform || process.platform;
   rekeyMcpServer = ctx.rekeyMcpServer;
   copySessionAssignment = ctx.copySessionAssignment || (() => {});
   rekeyPlanLinks = ctx.rekeyPlanLinks || (() => {});
@@ -40,6 +42,16 @@ function init(ctx) {
   now = ctx.now || (() => Date.now());
   setTimer = ctx.setTimer || setTimeout;
   clearTimer = ctx.clearTimer || clearTimeout;
+}
+
+/**
+ * What two names of one project folder have in common. A session's folder name
+ * is worked out from its path, the watcher reports the name on disk, and on
+ * Windows the two can differ in capitals: Claude once started from c:\work
+ * made c--work, and C:\work lands in the same folder.
+ */
+function folderKey(folder) {
+  return platform === 'win32' && typeof folder === 'string' ? folder.toLowerCase() : folder;
 }
 
 /**
@@ -231,7 +243,7 @@ function clearNoteMemo() {
 }
 
 function isClearEligible(session, folder) {
-  return session.projectFolder === folder && !!session.hostToken && !session.exited && !session.isPlainTerminal
+  return folderKey(session.projectFolder) === folderKey(folder) && !!session.hostToken && !session.exited && !session.isPlainTerminal
     && !!session.knownJsonlFiles && !(session.forkFrom && !session.realSessionId);
 }
 
@@ -258,15 +270,15 @@ function walkBack(note, key, priorIds, noteOf) {
 
 function clearPass(folder, currentFiles, noteOf) {
   const eligible = [...activeSessions].filter(([, session]) => isClearEligible(session, folder));
-  let state = clearFolders.get(folder);
+  let state = clearFolders.get(folderKey(folder));
   if (eligible.length === 0) {
     if (state && state.timer) clearTimer(state.timer);
-    clearFolders.delete(folder);
+    clearFolders.delete(folderKey(folder));
     return;
   }
   if (!state) {
     state = { files: new Map(), timer: null };
-    clearFolders.set(folder, state);
+    clearFolders.set(folderKey(folder), state);
   }
   const knownToAll = (file) => eligible.every(([, session]) => session.knownJsonlFiles.has(file));
   const held = (id) => {
@@ -339,7 +351,7 @@ function clearPass(folder, currentFiles, noteOf) {
       let files;
       try {
         files = fs.readdirSync(path.join(PROJECTS_DIR, folder)).filter(f => f.endsWith('.jsonl'));
-      } catch { clearFolders.delete(folder); return; }
+      } catch { clearFolders.delete(folderKey(folder)); return; }
       clearPass(folder, files, clearNoteMemo());
     }, 2000);
   } else if (!waits && state.timer) {
@@ -360,7 +372,7 @@ function detectSessionTransitions(folder) {
   clearPass(folder, currentFiles, noteOf);
 
   for (const [sessionId, session] of [...activeSessions]) {
-    if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || session.projectFolder !== folder) {
+    if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || folderKey(session.projectFolder) !== folderKey(folder)) {
       if (!session.exited && !session.isPlainTerminal && session.forkFrom) {
         log.info(`[fork-detect] skipped session=${sessionId} forkFrom=${session.forkFrom||'none'} reason=${session.exited ? 'exited' : session.isPlainTerminal ? 'terminal' : !session.knownJsonlFiles ? 'noKnown' : 'folderMismatch('+session.projectFolder+' vs '+folder+')'}`);
       }

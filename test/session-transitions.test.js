@@ -977,7 +977,7 @@ const note = (id, tag, clearedFrom = null, extra = {}) => ({
  * move makes, in the order made. init() is called once, here. A pass does not call it again, because
  * init() forgets the files that wait for their note. So: one clearBoot at a time.
  */
-function clearBoot() {
+function clearBoot({ platform } = {}) {
   const h = boot();
   const notes = new Map();     // transcript id -> what readClearOrigin answers for it
   const noteReads = [];        // the ids it was asked for, in order
@@ -991,7 +991,7 @@ function clearBoot() {
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const followUp = (name) => (...args) => { calls.push([name, ...args]); if (throwing.has(name)) throw new Error(name + ' failed'); };
   transitions.init({
-    PROJECTS_DIR: path.dirname(h.dir), activeSessions: h.sessions, log,
+    PROJECTS_DIR: path.dirname(h.dir), activeSessions: h.sessions, log, platform,
     rekeyMcpServer: record('rekeyMcpServer'),
     rekeyOwner: (oldId, newId) => {
       calls.push(['rekeyOwner', oldId, newId]);
@@ -1914,5 +1914,49 @@ test('detector: a fork whose first message holds a large picture is followed, in
   await t.test('a large line after the first message is not read to its end', () => {
     const { h, a } = waitingFork([...forkOf(SOURCE, NEW), userLine(NEW, big)]);
     assert.equal(h.sessions.get(NEW), a);
+  });
+});
+
+// --- one folder, two spellings: "c--work-demo" on disk, "C--work-demo" worked out at launch ---
+
+/** A pass over the folder under another spelling, which it has on disk from then on (so this holds on any file system). */
+function renamedPass(h, folder) {
+  const root = path.dirname(h.dir);
+  const [now] = fs.readdirSync(root);
+  if (now !== folder) fs.renameSync(path.join(root, now), path.join(root, folder));
+  h.pass(folder);
+}
+
+test('detector: on Windows a fork and a /clear are followed when the folder on disk is spelled with other capitals than the session has; elsewhere those are two folders', async (t) => {
+  for (const [platform, follows] of [['win32', true], ['linux', false]]) {
+    await t.test(`${platform}: a fork`, () => {
+      const h = clearBoot({ platform });
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const a = h.session(TEMP, { forkFrom: SOURCE, projectFolder: 'C--work-demo' });
+      h.write(NEW, forkOf(SOURCE, NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : TEMP), a);
+    });
+    await t.test(`${platform}: a /clear whose note comes late, seen under both spellings`, () => {
+      const h = clearBoot({ platform });
+      h.write(LIVE_B, [userLine(LIVE_B)]);
+      const b = h.session(LIVE_B, { hostToken: TAG_B, projectFolder: 'C--work-demo' });
+      h.write(NEW, clearHead(NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(LIVE_B), b, 'no note yet');
+      assert.deepEqual(h.waiting(), follows ? [2000] : []);
+      renamedPass(h, 'C--work-demo');
+      assert.deepEqual(h.waiting(), [2000], 'one folder, one timer');
+      h.notes.set(NEW, note(NEW, TAG_B, LIVE_B));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : LIVE_B), b);
+    });
+  }
+
+  await t.test('a plain terminal, which has no folder, is still passed over', () => {
+    const h = clearBoot({ platform: 'win32' });
+    const plain = h.session(LIVE, { isPlainTerminal: true, projectFolder: null });
+    assert.doesNotThrow(() => h.pass());
+    assert.equal(h.sessions.get(LIVE), plain);
   });
 });
