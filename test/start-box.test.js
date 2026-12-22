@@ -119,6 +119,16 @@ test('Ctrl+Enter starts it and stays: no view changes, and the keyboard goes bac
   assert.equal(at.note(), 'Started in harbor. It is in the list.');
 });
 
+test('the row of one that starts behind the screen does not wait for the pointer to leave the list', async () => {
+  const at = boot();
+  at.window.SidebarMotion = { letGo: () => at.calls.push(['let go']) };
+  at.box.open();
+  at.type('sweep');
+  at.press('Enter', { ctrlKey: true });
+  await settle();
+  assert.deepEqual(at.calls.map(([what]) => what).filter((what) => what !== 'exists'), ['let go', 'launch']);
+});
+
 test('Shift+Enter, a held Enter and the Enter of an input method start nothing', async () => {
   const at = boot();
   at.box.open();
