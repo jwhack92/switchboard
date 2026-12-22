@@ -760,6 +760,10 @@ async function runChecks(run, out, results) {
     page, header: await headerOf(run.harbor), here: SESSIONS.ends, other: SESSIONS.dashed, picture,
   }));
 
+  await check('all groups of the list and all folders of the tree fold and unfold at once', () => smallGets.checkFoldAll({
+    page, session: SESSIONS.ends, picture,
+  }));
+
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
     const button = '#status-bar-speech button';

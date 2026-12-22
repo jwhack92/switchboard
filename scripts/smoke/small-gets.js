@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { row, shown, rowMenu, choose } = require('./checks');
+const { row, shown, rowMenu, choose, openOlder } = require('./checks');
 
 const transcriptOf = (run, session) => path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), session.id + '.jsonl');
 const pointAt = (page, place) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place });
@@ -62,4 +62,34 @@ async function checkSearchIn({ page, header, here, other, picture }) {
   await page.waitFor('it to go', `!(${shown('#search-in')}) && document.activeElement === searchInput`);
 }
 
-module.exports = { checkPulls, checkSearchIn };
+/** The View menu, with a session above the fold and one in it; and the Files tab of a project, with a folder in a folder. */
+async function checkFoldAll({ page, session, picture }) {
+  const pick = async (label) => {
+    await page.click('#view-menu-btn', 'the View menu');
+    await choose(page, label);
+  };
+  const open = '[...sidebarContent.querySelectorAll(".project-group:not(.closed) > .project-header, .worktree-group:not(.closed) > .worktree-header, .older-fold-head")].filter((el) => !el.classList.contains("collapsed")).length';
+  await pick('Fold all groups');
+  await page.waitFor('every group to be folded', `${open} === 0 && !(${shown(row(session))})`);
+  await pick('Unfold all groups');
+  await page.waitFor('them to be open', `${open} > 0 && !sidebarContent.querySelector('.project-group:not(.closed) > .project-header.collapsed')`);
+  await openOlder(page);
+  await page.waitFor('the row again', shown(row(session)));
+
+  const { error, project } = await page.eval(`window.api.createProject({ name: 'Smoke stairs', folders: [] })`);
+  if (error) throw new Error(error);
+  fs.mkdirSync(path.join(project.root, 'stairs', 'upper'), { recursive: true });
+  fs.writeFileSync(path.join(project.root, 'stairs', 'upper', 'step.txt'), 'one\n');
+  await page.eval('document.querySelector(\'.sidebar-tab[data-tab="projects"]\').click(); loadProjects()');
+  await page.eval(`selectProject(${JSON.stringify(project.id)}, { tab: 'files' })`);
+  const has = '[...document.querySelectorAll(".ws-file-row")].some((el) => el.dataset.rel.endsWith("step.txt"))';
+  await page.click('#ws-files-fold', 'the button over the tree');
+  await page.waitFor('the file two folders down', has);
+  await picture();
+  await page.click('#ws-files-fold', 'the button over the tree');
+  await page.waitFor('the folders to be closed', `!(${has}) && document.getElementById('ws-files-fold').title === 'Unfold all folders'`);
+  await page.eval(`window.api.deleteProject(${JSON.stringify(project.id)})`);
+  await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
+}
+
+module.exports = { checkPulls, checkSearchIn, checkFoldAll };

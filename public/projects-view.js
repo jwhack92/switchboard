@@ -2327,6 +2327,7 @@ async function renderFileTree(project, list, state) {
     if (error && rel) rows.push({ note: error, depth });
   }
   await walk('', 0);
+  window.FoldAll?.paintTree(projectViewer?.querySelector('#ws-files-fold'), state);
   if (!list.isConnected || state.renderRequest !== request) return;
   // Asked at every change of a session: rows that are the same stay, with the
   // focus and the scroll place in them.
@@ -2396,7 +2397,7 @@ async function renderFilesTab(project, body) {
   body.innerHTML = `
     <div class="ws-files">
       <div class="ws-files-side">
-        <div class="ws-files-head"><span class="ws-card-title">Project folder</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-files-action" id="ws-files-open" title="Open folder" aria-label="Open folder">${PICONS.open(14)}</button><button type="button" class="ws-ghost ws-files-action" id="ws-files-refresh" title="Refresh files" aria-label="Refresh files">${PICONS.refresh(14)}</button></div>
+        <div class="ws-files-head"><span class="ws-card-title">Project folder</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-files-action" id="ws-files-fold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="fold-in" d="m7 4 5 5 5-5M7 20l5-5 5 5"/><path class="fold-out" d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button><button type="button" class="ws-ghost ws-files-action" id="ws-files-open" title="Open folder" aria-label="Open folder">${PICONS.open(14)}</button><button type="button" class="ws-ghost ws-files-action" id="ws-files-refresh" title="Refresh files" aria-label="Refresh files">${PICONS.refresh(14)}</button></div>
         <div class="ws-files-list" id="ws-files-list"></div>
         <div class="ws-help ws-files-hint">CLAUDE.md is the brief every session reads. The agent creates plan.md, plan-tracker.md, todos.md and memory.md when it needs them. Attached repositories are not listed here.</div>
       </div>
@@ -2412,6 +2413,7 @@ async function renderFilesTab(project, body) {
     const result = await window.api.openPath(project.root);
     if (result?.error) alert(result.error);
   };
+  window.FoldAll?.bindTree(body.querySelector('#ws-files-fold'), project, list, state);
   body.querySelector('#ws-files-refresh').onclick = async () => {
     state.cache.clear();
     await renderFileTree(project, list, state);
