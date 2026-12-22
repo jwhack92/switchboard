@@ -2804,6 +2804,7 @@ function projectSessionSearch(project) {
 
 function updateProjectSessionSearch(project, state) {
   clearTimeout(state.timer);
+  window.api.leaveSearch(project.id);
   const version = ++state.version;
   const query = state.query.trim();
   state.pending = !!query && !state.titlesOnly;
@@ -2846,7 +2847,7 @@ function updateProjectSessionSearch(project, state) {
     try {
       const full = cachedProjectTreeAll?.projects.find(p => p.id === project.id) || project;
       const ids = projectSessionsAll(full).map(s => s.sessionId);
-      const results = ids.length ? await window.api.searchSessionIds(query, ids) : [];
+      const results = ids.length ? await window.api.searchSessionIds(query, ids, project.id) : [];
       if (state.version !== version) return;
       state.ids = new Set(results);
       state.displayQuery = query;

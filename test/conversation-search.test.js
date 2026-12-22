@@ -10,14 +10,14 @@ const no = () => assert.fail('asked');
 
 /** A search over `list`. index: what search-store.js answers, null when there is no worker. */
 function searchOver(list, { answer = null, state = {}, start = () => [], titles = [] } = {}) {
-  const requests = [];
+  const requests = [], signals = [];
   return Object.assign(createConversationSearch({
     index: {
-      query: async (request) => { requests.push(request); return typeof answer === 'function' ? answer(request) : answer; },
+      query: async (request, signal) => { signals.push(signal); requests.push(request); return typeof answer === 'function' ? answer(request) : answer; },
       state: () => ({ ready: false, behind: true, failed: false, done: 0, files: 0, ...state }),
     },
     sessions: () => [...list], titles: () => titles, searchStart: start,
-  }), { requests });
+  }), { requests, signals });
 }
 const READ = { ready: true, behind: false };
 
@@ -86,4 +86,39 @@ test('the index is asked with paths and titles', async () => {
     { answer: { places: [], passages: [] }, state: READ, titles: [{ id: 'a', title: 'Red CAFE\u0301' }, { id: 'b', title: 'a red boat' }, { id: 'gone', title: 'red' }] });
   await search.search('caf\u00e9 red x');
   assert.deepEqual(search.requests, [{ words: ['caf\u00e9', 'red', 'x'], paths: ['G/b', 'F/a'], inTitle: [[1], [0, 1], []], passages: 200 }]);
+});
+
+test('a search nobody waits for any more ends, and the old index is not asked in its place', async () => {
+  const resolvers = [];
+  const search = searchOver([session('a', 1)], { answer: () => new Promise((resolve) => resolvers.push(resolve)), state: READ, start: no });
+  const cancelled = () => search.signals.map((s) => s.aborted);
+  const box = { window: 1, page: '' }, otherWindow = { window: 2, page: '' }, project = { window: 1, page: 'p1' }, otherProject = { window: 1, page: 'p2' };
+  const asked = [search.search('one', false, box), search.search('two', false, otherWindow), search.within('three', ['a'], project), search.within('four', ['a'], otherProject)];
+  assert.deepEqual(cancelled(), [false, false, false, false]);
+
+  asked.push(search.search('newer', false, box));
+  assert.deepEqual(cancelled(), [true, false, false, false, false], 'only the older one of the same box');
+  resolvers[0](null);
+  assert.deepEqual(await asked[0], { ids: [], shown: 200, words: ['one'], cancelled: true });
+
+  search.leave(1, 'p1');
+  assert.deepEqual(cancelled(), [true, false, true, false, false]);
+  resolvers[2](null);
+  assert.deepEqual(await asked[2], []);
+
+  search.leave(1);
+  assert.deepEqual(cancelled(), [true, false, true, true, true], 'the window is gone');
+  resolvers[1]({ places: [0], passages: [null] });
+  assert.deepEqual((await asked[1]).ids, ['a']);
+  search.leave(2);
+  assert.equal(cancelled()[1], false, 'it had its answer');
+});
+
+test('an empty box and titles only end the older search too', async () => {
+  for (const next of [['', false], ['x', true]]) {
+    const search = searchOver([], { answer: () => new Promise(() => {}), state: READ });
+    search.search('one', false, { window: 1, page: '' });
+    await search.search(...next, { window: 1, page: '' });
+    assert.deepEqual(search.signals.map((s) => s.aborted), [true]);
+  }
 });

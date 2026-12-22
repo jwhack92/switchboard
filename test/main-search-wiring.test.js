@@ -8,15 +8,15 @@ const fs = require('fs');
 const { ROOT, cut, load } = require('../test-support/source-cut');
 
 function boot({ env = {}, global = {} } = {}) {
-  const handlers = {}, sent = [], asked = [];
+  const handlers = {}, sent = [], asked = [], signals = [];
   let made = null;
   load(cut('main.js', '// --- IPC: search ---', '// --- IPC: settings ---'), {
     file: 'main.js',
     globals: {
       require: (name) => (name === './search-store'
-        ? { createSearchStore: (options) => { made = options; return { query: async (request) => { asked.push(request); return null; }, state: () => ({ ready: false }) }; } }
+        ? { createSearchStore: (options) => { made = options; return { query: (request, signal) => { asked.push(request); signals.push(signal); return new Promise((resolve) => { setImmediate(resolve, null); }); }, state: () => ({ ready: false }) }; } }
         : require(path.join(ROOT, name))),
-      ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+      ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on: (name, fn) => { handlers[name] = fn; } },
       path, os: { homedir: () => path.join(path.sep, 'home', 'x') }, process: { env }, __dirname: path.join(path.sep, 'app'),
       PROJECTS_DIR: '/projects', log: {}, registry: { broadcast: (...args) => sent.push(args) },
       getSetting: () => global,
@@ -29,7 +29,7 @@ function boot({ env = {}, global = {} } = {}) {
       dbModule: { getSearchTitles: () => [] },
     },
   });
-  return { made, sent, asked, call: (name, ...args) => handlers[name]({}, ...args) };
+  return { made, sent, asked, signals, from: (id, name, ...args) => handlers[name]({ sender: { id } }, ...args), call: (name, ...args) => handlers[name]({ sender: { id: 1 } }, ...args) };
 }
 
 test('the search file follows the data folder', () => {
@@ -52,6 +52,20 @@ test('a bad request answers empty, and hidden folders are not searched', async (
   assert.deepEqual([...asked[0].paths], ['F/a']);
   assert.deepEqual([...await call('search-session-ids', 'x', ['a', 'b'])].sort(), ['a', 'b'], 'the page of a project names its own');
   assert.deepEqual([...(await call('search', 'plan', 'x')).ids], ['p']);
+});
+
+test('who asks: the box of a window, or the page of a project in it', async () => {
+  const { from, signals } = boot();
+  const all = [from(1, 'search', 'session', 'x'), from(2, 'search', 'session', 'x'), from(1, 'search-session-ids', 'x', ['a'], 'p1'), from(1, 'search-session-ids', 'x', ['a'], 'p2')];
+  const cancelled = () => signals.map((s) => (s.aborted ? 1 : 0)).join('');
+  assert.equal(cancelled(), '0000');
+  from(1, 'search-leave');
+  assert.equal(cancelled(), '1000');
+  from(1, 'search-leave', 'p2');
+  assert.equal(cancelled(), '1001');
+  all.push(from(1, 'search-session-ids', 'xy', ['a'], 'p1'));
+  assert.equal(cancelled(), '10110');
+  await Promise.all(all);
 });
 
 test('the lines in main that nothing runs in a test', () => {

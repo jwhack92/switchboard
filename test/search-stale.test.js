@@ -28,13 +28,14 @@ function boot() {
   const get = (id) => (byId[id] ||= element());
   const tabs = ['sessions', 'projects', 'plans', 'stats', 'memory'].map((tab) => Object.assign(element(), { dataset: { tab } }));
   const requests = [];
+  const left = [];     // for each time the page said that it waits no more: how many searches there were
   const shown = {};   // what each list was last drawn with; null = everything
   let timer = null;
   const nothing = () => {};
   const globals = {
     document: { getElementById: get, querySelectorAll: () => tabs },
     window: { api: {
-      getSetting: async () => null, setSetting: async () => {}, onSearchState() {},
+      getSetting: async () => null, setSetting: async () => {}, onSearchState() {}, leaveSearch: () => { left.push(requests.length); },
       search: (type, query) => new Promise((resolve, reject) => {
         requests.push({ type, query, answer: (...ids) => resolve({ ids, shown: 200, words: [query], coverage: 'whole' }), fail: () => reject(new Error('no')) });
       }),
@@ -57,7 +58,7 @@ function boot() {
     'placeholder', 'terminalHeader', 'terminalArea', 'gridViewer', 'planViewer', 'memoryViewer', 'settingsViewer', 'statsViewer']) globals[name] = element();
   const context = load(PAGE, { file: APP, globals });
   return {
-    context, requests, shown,
+    context, requests, shown, left,
     /** Types the text and lets the 200 ms pass. */
     type(text, { wait = true } = {}) {
       globals.searchInput.value = text;
@@ -128,4 +129,32 @@ test('a tab switch empties the box, so the filtered session list is drawn in ful
   h.tab('plans');
   h.tab('sessions');
   assert.equal(h.shown.sessions, null);
+});
+
+test('main is told at once when nobody waits for a search any more', () => {
+  for (const leave of [(h) => h.type('abcd', { wait: false }), (h) => h.clear(), (h) => h.tab('plans')]) {
+    const h = boot();
+    h.type('abc');
+    leave(h);
+    assert.equal(h.left.at(-1), 1);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test('the page of a project ends its older search, and names itself, so that another page keeps its own', async () => {
+  const said = [], timers = [];
+  const { updateProjectSessionSearch } = load(cut('public/projects-view.js', 'function updateProjectSessionSearch(', 'function buildSessionPaneList('), {
+    file: 'public/projects-view.js',
+    globals: {
+      window: { api: { leaveSearch: (id) => said.push(['leave', id]), searchSessionIds: async (query, ids, id) => { said.push([query, ids.join(), id]); return []; } } },
+      setTimeout: (fn) => timers.push(fn), clearTimeout() {},
+      projectsUi: {}, cachedProjectTreeAll: null, projectSessionsAll: () => [{ sessionId: 's' }],
+    },
+  });
+  const state = { query: 'one', version: 0 };
+  updateProjectSessionSearch({ id: 'p1' }, state);
+  await timers.pop()();
+  updateProjectSessionSearch({ id: 'p1' }, Object.assign(state, { query: '' }));
+  assert.deepEqual(said, [['leave', 'p1'], ['one', 's', 'p1'], ['leave', 'p1']]);
+  assert.equal(timers.length, 0);
 });

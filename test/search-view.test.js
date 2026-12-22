@@ -100,7 +100,7 @@ function searchPage(globals = {}) {
       setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
       clearTimeout: (id) => timers.delete(id),
       window: { api: {
-        onSearchState: (fn) => { onState.fn = fn; },
+        onSearchState: (fn) => { onState.fn = fn; }, leaveSearch() {},
         getSetting: async () => false, setSetting: async () => {},
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },

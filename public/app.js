@@ -1069,11 +1069,17 @@ function showSessionsFound() {
   if (searchShown) showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
 }
 
-/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
-function forgetSearch() {
+/** The answer of a search that is on its way is not wanted any more. */
+function leaveSearch() {
   searchVersion++;
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
+  window.api.leaveSearch();
+}
+
+/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
+function forgetSearch() {
+  leaveSearch();
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
@@ -1099,8 +1105,7 @@ searchClear.addEventListener('click', () => {
 searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
-  searchVersion++;
-  clearTimeout(searchDebounceTimer);
+  leaveSearch();
   searchDebounceTimer = setTimeout(runSearch, 200);
 });
 
