@@ -17,6 +17,7 @@ const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
+const { gaps } = require('./gaps');
 const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
@@ -515,6 +516,8 @@ async function runChecks(run, out, results) {
   });
 
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
+
+  for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

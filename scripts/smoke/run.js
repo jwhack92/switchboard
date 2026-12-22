@@ -161,6 +161,8 @@ async function runChecks(run, out, results) {
     const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
     await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
+    // It has gone up from Older, and the list slides: a click now would meet what stood there before.
+    await second.waitFor('the row to stand still', `!document.getAnimations().some((a) => a.effect?.target?.contains(document.querySelector(${JSON.stringify(pin)})))`);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
   });
