@@ -1,0 +1,214 @@
+// Finding a setting on the Settings page: the filter in its header, the list of groups
+// beside the form (a row above it in a narrow window), and the keys of the two.
+//
+// The form is written anew each time it opens (settings-panel.js), and attach() is told
+// then. The header, the list and the listeners are there once. Nothing runs while the
+// page is closed: scrolling and typing are all that starts something.
+//
+//   SettingsFind.attach({ project, leave })  a new form is on the page. leave(): Escape was pressed
+//   SettingsFind.clear()                     every setting is shown again
+//   SettingsFind.show(id)                    opens the global settings at this control
+//
+// The first functions are pure. The rest reads these when it is called:
+//   settings-list.js: SettingsList; settings-panel.js: openSettingsViewer, returnToSettings
+//   dialog-keys.js: KEY_LAYERS; quick-switcher.js: ignoreHeldKey
+//   grid-view.js: isTextEditingTarget; app.js: isMac
+
+/**
+ * The group the reader is at. tops: where each begins in the form, from top to bottom.
+ * The line that decides is at the top of the page, and moves to its bottom over the last
+ * screen: a short group at the end never gets to the top.
+ */
+function settingsGroupAt(tops, { top, height, full }) {
+  const end = Math.max(0, full - height);
+  const from = Math.max(0, end - height);
+  const line = top + 24 + (end > from ? height * Math.max(0, top - from) / (end - from) : 0);
+  return Math.max(0, tops.findLastIndex((at) => at <= line));
+}
+
+/** 'filter' for Ctrl+F and "/", 'escape' for Escape, else null. typing: the key goes into a field. */
+function settingsKey(e, { mac, typing }) {
+  if (e.isComposing) return null;
+  if (e.key === 'Escape') return 'escape';
+  const mod = mac ? e.metaKey : e.ctrlKey;
+  if (e.key.toLowerCase() === 'f' && mod && !e.shiftKey && !e.altKey) return 'filter';
+  // Where "/" stands on Shift+7 the Shift is held.
+  return e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey ? 'filter' : null;
+}
+
+(function () {
+  if (typeof document === 'undefined') return;
+
+  const viewer = document.getElementById('settings-viewer');
+  const body = document.getElementById('settings-viewer-body');
+  const nav = document.getElementById('settings-groups');
+  const input = document.getElementById('settings-filter');
+  const found = document.getElementById('settings-found');
+
+  let form = null;     // what attach() was told, with its groups
+  let chosen = null;   // { group, top }: gone to with the list, until the page is scrolled on
+  let typed = '';      // what the form is filtered by
+  let before = 0;      // where the page stood when the filter was empty
+  let drawing = false;
+
+  const control = (row) => row.querySelector('.settings-field-control :is(input, select, button):not(:disabled)')
+    || row.querySelector('input:not(:disabled)'); // a project that uses the global value
+
+  function attach({ project = false, leave }) {
+    const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
+      const title = el.querySelector('.settings-section-title');
+      title.tabIndex = -1;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'settings-group-btn';
+      button.textContent = title.textContent;
+      const group = { el, title, button, rows: [...el.querySelectorAll('.settings-field')] };
+      button.addEventListener('click', () => goTo(group));
+      return group;
+    });
+    const nothing = document.createElement('p');
+    nothing.className = 'settings-nothing';
+    nothing.hidden = true;
+    body.querySelector('.settings-foot').before(nothing);
+    nav.replaceChildren(...groups.map((group) => group.button));
+    form = { project, leave, groups, nothing };
+    chosen = null;
+    input.value = typed = '';
+    filter();
+  }
+
+  // --- The groups ---
+
+  const topOf = (el) => el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+
+  function goTo(group) {
+    body.scrollTop = topOf(group.el) - 12;
+    chosen = { group, top: body.scrollTop };
+    showPlace();
+    group.title.focus({ preventScroll: true });
+  }
+
+  /** Marks the group the page is at. */
+  function showPlace() {
+    if (!form) return;
+    if (chosen && Math.abs(body.scrollTop - chosen.top) > 1) chosen = null;
+    const shown = form.groups.filter((group) => !group.el.hidden);
+    const at = chosen?.group
+      || shown[settingsGroupAt(shown.map((group) => topOf(group.el)), { top: body.scrollTop, height: body.clientHeight, full: body.scrollHeight })];
+    for (const { button } of form.groups) {
+      if (button === at?.button) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+    if (!at || nav.scrollWidth <= nav.clientWidth) return;
+    // The row above a narrow page moves sideways to the button.
+    const { left, right } = at.button.getBoundingClientRect();
+    const row = nav.getBoundingClientRect();
+    if (left < row.left) nav.scrollLeft += left - row.left - 12;
+    else if (right > row.right) nav.scrollLeft += right - row.right + 12;
+  }
+
+  body.addEventListener('scroll', () => {
+    if (drawing) return;
+    drawing = true;
+    requestAnimationFrame(() => { drawing = false; showPlace(); });
+  }, { passive: true });
+
+  // --- The filter ---
+
+  /** Everything a row can be found by. The mark is in it: "changed" finds what differs from its default. */
+  function textOf(row, title) {
+    const parts = [...row.querySelectorAll('.settings-label, .settings-description, .settings-mark-text, option')].map((el) => el.textContent);
+    const known = SettingsList.SETTINGS.find(({ id }) => row.querySelector('#' + id));
+    return [title, ...parts, known?.words].join('\n');
+  }
+
+  function filter() {
+    const query = input.value.trim();
+    let count = 0;
+    for (const { el, title, button, rows } of form.groups) {
+      let any = false;
+      for (const row of rows) {
+        row.hidden = !SettingsList.settingMatches(textOf(row, title.textContent), query);
+        if (row.hidden || !row.querySelector('.settings-label')) continue;
+        any = true;
+        count++;
+      }
+      // A row without a name belongs to those above it.
+      for (const row of rows) if (!row.querySelector('.settings-label')) row.hidden = !any;
+      el.hidden = button.hidden = !any;
+    }
+    found.textContent = query ? `${count} found` : '';
+    form.nothing.hidden = count > 0;
+    if (!count) {
+      const elsewhere = form.project ? SettingsList.SETTINGS
+        .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.group} ${one.label} ${one.words}`, query)).map((one) => one.label) : [];
+      form.nothing.textContent = elsewhere.length ? `Not in the settings of a project. In Global Settings: ${elsewhere.join(', ')}.` : 'Nothing matches.';
+    }
+    chosen = null;
+    showPlace();
+  }
+
+  function clear() {
+    if (!input.value) return;
+    const row = body.contains(document.activeElement) && document.activeElement.closest('.settings-field');
+    input.value = typed = '';
+    filter();
+    // Found and in use: it stays in view.
+    if (row) row.scrollIntoView({ block: 'center' }); else body.scrollTop = before;
+  }
+
+  input.addEventListener('input', () => {
+    if (!form) return;
+    if (!typed) before = body.scrollTop;
+    typed = input.value.trim();
+    filter();
+    body.scrollTop = typed ? 0 : before;
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
+    e.preventDefault();
+    const first = form?.groups.flatMap((group) => group.rows).find((row) => !row.hidden && control(row));
+    if (first) control(first).focus();
+  });
+
+  // --- The keys ---
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e._handled || !form || viewer.style.display === 'none') return;
+    if (document.querySelector(`${KEY_LAYERS}, dialog[open]`)) return;
+    const key = settingsKey(e, { mac: isMac, typing: isTextEditingTarget(e.target) && !['checkbox', 'range'].includes(e.target.type) });
+    if (!key) return;
+    const here = viewer.contains(e.target) || e.target === document.body;
+    if (key === 'filter') {
+      if (!here && e.key === '/') return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+      return;
+    }
+    // Escape in the sidebar ends something there.
+    if (!here) return;
+    e.preventDefault();
+    if (input.value) { clear(); return; }
+    if (e.repeat) return; // the one that emptied the filter is still down
+    ignoreHeldKey();
+    form.leave();
+  });
+
+  /** Opens the global settings at a control. What was typed there and not saved stays. */
+  async function show(id) {
+    if (!returnToSettings('global')) await openSettingsViewer('global');
+    const el = document.getElementById(id);
+    if (!el) return;
+    clear();
+    const row = el.closest('.settings-field');
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('help-shown'); // help-view.css
+    row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
+    el.focus({ preventScroll: true });
+  }
+
+  window.SettingsFind = { attach, clear, show };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { settingsGroupAt, settingsKey };
