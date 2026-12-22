@@ -331,6 +331,7 @@ const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
+  onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onStatus: createStatusEffects({
     signals: { // made further down
@@ -2356,7 +2357,7 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
-remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals });
+remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
 
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for

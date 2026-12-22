@@ -307,11 +307,11 @@ function createSessionSignals({
     if (needsYou ? asks(session, sessionId, sig.movedOn) : setNeedsYou(session, false)) changed(sessionId);
   }
 
-  /** remote: { address, cols } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
+  /** remote: { address, cols, fromFile } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
   function noteRemote(session, sessionId, remote) {
     if (!readable(session)) return;
     const sig = sigOf(session);
-    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address) return;
+    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address && sig.remote?.fromFile === remote?.fromFile) return;
     sig.remote = remote;
     changed(sessionId);
   }

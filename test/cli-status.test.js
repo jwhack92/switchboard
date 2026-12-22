@@ -21,16 +21,17 @@ function setup(t, { folder = true, ...options } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
   const dir = path.join(root, 'sessions');
   if (folder) fs.mkdirSync(dir);
-  const sessions = new Map(), said = [], outsiders = [];
+  const sessions = new Map(), said = [], outsiders = [], remotes = [];
   const status = createCliStatus({
     dir, sessions, log: LOG, onOutsiders: () => outsiders.push(1), ...options,
     idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
+    onRemote: (id, _record, remote) => remotes.push([id, remote]),
     onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
   });
   t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   let at = 0;
   return {
-    dir, sessions, said, status, outsiders,
+    dir, sessions, said, status, outsiders, remotes,
     open: (id, extra) => { const r = { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), ...extra }; sessions.set(id, r); return r; },
     put: (pid, sessionId, state, extra) => fs.writeFileSync(path.join(dir, pid + '.json'), JSON.stringify({ pid, sessionId, startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra })),
     says: (what) => until(() => said.at(-1) === what, `${what}, had ${said}`),
@@ -356,4 +357,22 @@ test('versionOf: what the file of the terminal says, if it looks like a version'
   assert.equal(s.status.versionOf(a), '2.1.355');
   s.put(700, 'A', 'busy', { version: 'x\ny' }); await s.says('A busy');
   assert.equal(s.status.versionOf(a), null);
+});
+
+test('Remote Control: told when it is connected, once, and when it is not any more', async (t) => {
+  const s = setup(t);
+  const a = s.open('A'), old = s.open('OLD');
+  s.status.watch();
+  s.put(700, 'OLD', 'idle'); await s.says('OLD idle');
+  assert.equal(s.status.knowsRemote(old), false, 'an older version does not say it');
+  s.put(701, 'A', 'idle', { bridgeSessionId: null }); await s.says('A idle');
+  assert.equal(s.status.knowsRemote(a), true);
+  s.put(701, 'A', 'busy', { bridgeSessionId: 'session_x1' }); await s.says('A busy');
+  s.put(701, 'A', 'idle', { bridgeSessionId: 'session_x1' }); await s.says('A idle');
+  // Nothing else changes in the file.
+  const file = path.join(s.dir, '701.json');
+  const { bridgeSessionId, ...rest } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...rest, bridgeSessionId: null }));
+  await until(() => s.remotes.at(-1)[1] === null && s.remotes.length === 3, `the end of ${bridgeSessionId}`);
+  assert.deepEqual(s.remotes, [['A', null], ['A', 'session_x1'], ['A', null]]);
 });
