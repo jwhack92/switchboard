@@ -348,13 +348,17 @@ registry.init({ log });
 const { createSessionSignals, readTurnMarkerFile } = require('./session-signals');
 const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
+let sessionFiles = null;
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
-  onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
+  onChange: (id, entry) => {
+    registry.broadcast('session-signals', id, entry);
+    if (sessionFiles) sessionFiles.runningChanged();
+  },
 });
 // Its tick is also where main reads the hook's turn markers.
 workflowScanner = createWorkflowScanner({
@@ -364,6 +368,15 @@ workflowScanner = createWorkflowScanner({
   onTick: () => sessionSignals.refreshTurns(),
 });
 workflowScanner.start();
+
+// --- The files of a session, and those two sessions changed (session-files.js) ---
+sessionFiles = require('./session-files').createSessionFiles({
+  projectsDir: PROJECTS_DIR, registry, log, folderOf: getCachedFolder,
+  runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
+    .map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectFolder })),
+});
+sessionFiles.registerIpc(ipcMain);
+app.on('before-quit', () => sessionFiles.shutdown());
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -2974,7 +2987,10 @@ function startProjectsWatcher() {
     log,
     report: (err) => mainFaults.report('internal', err),
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
-    noteTranscript: (filename) => tokenUsage.noteChanged(filename),
+    noteTranscript: (filename) => {
+      tokenUsage.noteChanged(filename);
+      sessionFiles.noteTranscript(filename);
+    },
     refresh: (folder, sessionIds) => {
       detectSessionTransitions(folder);
       return refreshFolder(folder, sessionIds);
@@ -2983,6 +2999,7 @@ function startProjectsWatcher() {
     reindexMemory: memoryIndex.refresh,
     recover: () => {
       tokenUsage.catchUp();
+      sessionFiles.recheck();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
