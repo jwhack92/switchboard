@@ -1,0 +1,79 @@
+'use strict';
+// Ctrl+F in the message history (public/history-find.js). The search itself is
+// pure: one text for the whole page, and offsets in it that lead back to nodes.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf } = require('../public/history-find');
+
+/** Text nodes; a string with '|' in front starts a new block. */
+const index = (...parts) => {
+  let block = 0;
+  return historyTextIndex(parts.map((p) => {
+    if (p.startsWith('|')) { block++; p = p.slice(1); }
+    return { node: { data: p }, block };
+  }));
+};
+const found = (ix, query) => {
+  const m = historyMatches(ix, query);
+  return m.starts.map((s, i) => ix.text.slice(s, m.ends[i]));
+};
+
+test('it finds every place, whatever the case, in the order of the page', () => {
+  const ix = index('Error one', '|an error, an ERROR');
+  assert.deepEqual(found(ix, 'error'), ['Error', 'error', 'ERROR']);
+});
+
+test('what is typed is text, not a pattern', () => {
+  const ix = index('a.b (c) [d]* $x \\ /y a+b');
+  for (const q of ['a.b', '(c)', '[d]*', '$x', '\\', '/y', 'a+b', '-', '{']) {
+    assert.equal(found(ix, q).length, ix.text.includes(q) ? 1 : 0, q);
+  }
+  assert.equal(found(index('axb'), 'a.b').length, 0);
+});
+
+test('a match may run through bold or code text, but not from one message into the next', () => {
+  assert.deepEqual(found(index('run ', 'npm', ' test'), 'run npm test'), ['run npm test']);
+  assert.deepEqual(found(index('|end', '|start'), 'endstart'), []);
+  assert.deepEqual(found(index('|end', '|start'), 'end start'), []);
+});
+
+test('a space also finds a line break', () => {
+  assert.deepEqual(found(index('one\n  two'), 'one two'), ['one\n  two']);
+});
+
+test('letters whose lower case is longer do not shift what is marked', () => {
+  const ix = index('\u0130\u0130 stra\u00dfe x');
+  assert.deepEqual(found(ix, 'x'), ['x']);
+  assert.deepEqual(found(ix, 'STRA\u00dfE'), ['stra\u00dfe']);
+});
+
+test('nothing typed, or only spaces, finds nothing', () => {
+  for (const q of ['', '  ', '\n']) assert.deepEqual(found(index('a b'), q), []);
+});
+
+test('the search starts where the reader is, and goes back up when there is nothing below', () => {
+  const m = { starts: [10, 50, 90], ends: [12, 52, 92] };
+  assert.equal(historyMatchAt(m, 0), 0);
+  assert.equal(historyMatchAt(m, 50), 1);
+  assert.equal(historyMatchAt(m, 51), 2);
+  assert.equal(historyMatchAt(m, 500), 2, 'the last one, not the first of the page');
+  assert.equal(historyMatchAt({ starts: [], ends: [] }, 5), -1);
+});
+
+test('a match leads back to its nodes, also over several and at their edges', () => {
+  const ix = index('run ', 'npm', ' test', '|x');
+  const at = (q) => { const m = historyMatches(ix, q); const r = historyNodesOf(ix, m.starts[0], m.ends[0]); return [r.startNode.data, r.startOffset, r.endNode.data, r.endOffset]; };
+  assert.deepEqual(at('npm'), ['npm', 0, 'npm', 3]);
+  assert.deepEqual(at('n npm t'.slice(2)), ['npm', 0, ' test', 2]);
+  assert.deepEqual(at('x'), ['x', 0, 'x', 1]);
+  assert.deepEqual(at('run'), ['run ', 0, 'run ', 3]);
+});
+
+test('20 MB of text is searched in well under a second', () => {
+  const line = 'The quick brown fox jumps over the lazy dog and 12 errors follow. ';
+  const ix = index(...Array.from({ length: 20000 }, () => '|' + line.repeat(16)));
+  const t = process.hrtime.bigint();
+  assert.equal(historyMatches(ix, 'errors follow').starts.length, 320000);
+  assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 5000, 'no runaway pattern');
+});

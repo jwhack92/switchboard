@@ -2390,6 +2390,26 @@ body { display: flex; flex-direction: column; }
   font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
 }
 
+#history-find-btn {
+  margin-left: auto;
+  padding: 3px 10px;
+  font-size: 11px;
+  color: #b9b9c5;
+  background: none;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#history-find-btn:hover { background: rgba(255,255,255,0.06); color: #ceceda; }
+
+/* Ctrl+F in the message history: the terminal's bar, below the header. */
+#history-find { top: 42px; }
+#history-find[hidden] { display: none; }
+#history-find .terminal-search-count { min-width: 64px; }
+::highlight(history-find) { background-color: #515c6a; color: #fff; }
+::highlight(history-find-now) { background-color: #eaa549; color: #111118; }
+#jsonl-viewer-body:focus { outline: none; }
+
 #jsonl-viewer-body {
   flex: 1;
   overflow-y: auto;
