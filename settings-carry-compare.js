@@ -248,15 +248,18 @@ const orderOf = (settings) => (settings[ORDER_KEY]?.v === 1 && Array.isArray(set
 /** The order with the wanted folders in their sequence, each other one in its place, and every group together. */
 function arranged(order, wanted, groups) {
   const keys = new Set(wanted.map(samePathKey));
-  const known = new Map(order.map((folder) => [samePathKey(folder), folder]));
+  // On Windows the order can have one folder in two spellings (project-order.js): the first one moves, the other stays.
+  const known = new Map();
+  for (const folder of order) if (!known.has(samePathKey(folder))) known.set(samePathKey(folder), folder);
   const next = wanted.map((folder) => known.get(samePathKey(folder)) || folder);
-  const all = [...order, ...next.filter((folder) => !known.has(samePathKey(folder)))].map((folder) => (keys.has(samePathKey(folder)) ? next.shift() : folder));
+  const moves = (folder) => keys.has(samePathKey(folder)) && (known.get(samePathKey(folder)) ?? folder) === folder;
+  const all = [...order, ...next.filter((folder) => !known.has(samePathKey(folder)))].map((folder) => (moves(folder) ? next.shift() : folder));
   const done = new Set();
   return all.flatMap((folder) => {
-    if (done.has(samePathKey(folder))) return [];
+    if (done.has(folder)) return [];
     const group = groups.find((one) => one.folders.some((own) => samePathKey(own) === samePathKey(folder)));
     const together = group ? all.filter((one) => group.folders.some((own) => samePathKey(own) === samePathKey(one))) : [folder];
-    for (const one of together) done.add(samePathKey(one));
+    for (const one of together) done.add(one);
     return together;
   });
 }

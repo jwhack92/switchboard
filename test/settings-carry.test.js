@@ -189,6 +189,7 @@ test('a key that another action has here goes to the one of the file, and two th
 test('the order of the file goes over the folders it has, the others keep their place, and a group stays together', () => {
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a', 'n'], []), ['c', 'x', 'b', 'a', 'n']);
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a'], [{ folders: ['a', 'x'] }]), ['c', 'x', 'a', 'b']);
+  assert.deepEqual(arranged(['C:\\A', 'c:\\a', 'C:\\b'], ['C:\\b', 'C:\\A'], []), ['C:\\b', 'c:\\a', 'C:\\A'], 'one folder in two spellings');
 });
 
 test('folders: the same path, the same name below another root, one beside a known one; never a server that only the file names', async (t) => {
