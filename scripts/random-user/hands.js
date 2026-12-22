@@ -108,11 +108,14 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
     return false;
   }
 
-  /** Puts the row on screen when it is behind "Older" or "show all". */
+  /** Puts the row on screen when a search has left it out, or it is behind "Older" or "show all". */
   async function reveal(page, id) {
     const js = JSON.stringify(rowOf(id));
     const seen = `!!document.querySelector(${js})?.getClientRects().length`;
     if (await page.value(seen)) return true;
+    if (!await page.value(`!!document.querySelector(${js})`) && await page.value('activeTab === "sessions" && !!searchInput.value') && await click(page, '#search-clear')) {
+      if (await until(page, seen)) return true;
+    }
     if (!await page.value(`!!document.querySelector(${js})`)) {
       if (!await click(page, '.older-fold-head.collapsed') || !await until(page, `!!document.querySelector(${js})`)) return false;
       if (await page.value(seen)) return true;
@@ -568,6 +571,19 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
   const PAGES = ['view', 'button', 'gitTab', 'projectTab', 'projectRow', 'away', 'answer', 'startField'];
   const TERMINAL_SEEN = `!!activeSessionId && (${RUNNING})(activeSessionId) && !!openSessions.get(activeSessionId).element.getClientRects().length`;
 
+  const STARTS = ['newSession', 'startField', 'scratch', 'nextToIt', 'schedule'];
+  /** One more would be too many: the user ends one that is not on screen first. */
+  async function makeRoom(page, at) {
+    const ids = openPrograms().map(({ sessionId }) => sessionId);
+    const shown = await Promise.all(windows().map((one) => one.value('activeSessionId').catch(() => null)));
+    const spare = ids.filter((id) => !shown.includes(id));
+    if (!spare.length) return;
+    const id = spare[at % spare.length];
+    noteStopped(id);
+    await page.value(`void window.api.stopSession(${JSON.stringify(id)})`);
+    for (let i = 0; i < 40 && await isFull(); i++) await sleep(50);
+  }
+
   /** What a user does who sees that something is in the way: close it, go to the list, open a session, click into its terminal. */
   async function clearTheWay(page, { kind, at }) {
     if (!IN_LIST.includes(kind) && !AT_TERMINAL.includes(kind) && !PAGES.includes(kind)) return;
@@ -576,6 +592,7 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
       await press(page, 'Esc');
       await sleep(30);
     }
+    if (STARTS.includes(kind) && await isFull()) await makeRoom(page, at);
     if (PAGES.includes(kind)) return;
     if (await page.value('activeTab !== "sessions" || !!document.querySelector("#settings-viewer")?.getClientRects().length')) await viaTab('sessions')(page);
     if (IN_LIST.includes(kind)) {
@@ -588,6 +605,13 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
       const id = await wanted(page, at % SESSIONS.length);
       if (await reveal(page, id)) await click(page, `${rowOf(id)} .session-summary`);
       await until(page, TERMINAL_SEEN, 1500);
+    }
+    if (kind === 'editFile' && !await page.value('!!document.querySelector("#file-panel-viewer .cm-content")?.getClientRects().length') && await filesOpen(page)) {
+      await until(page, '!!document.querySelector("#file-panel-browser [role=option]")');
+      const n = await page.value('[...document.querySelectorAll("#file-panel-browser [role=option]")].filter((el) => el.getClientRects().length).findIndex((el) => /[.](md|js)/.test(el.textContent))');
+      if (n >= 0) await clickNth(page, '#file-panel-browser [role="option"]', n);
+      await until(page, '!!document.querySelector("#file-panel-viewer .cm-content")?.getClientRects().length');
+      return;
     }
     if (['editFile', 'fileButton', 'fileTab'].includes(kind) && !await page.value('!!document.querySelector("#file-panel-tabs .fp-tab")?.getClientRects().length')) {
       await STEPS.openFile(page, { n: at });

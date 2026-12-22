@@ -21,7 +21,9 @@ const LOOK = `(() => {
     }
     return false;
   };
-  const inWindow = (el) => { const box = el.getBoundingClientRect(); return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight; };
+  // In a box that scrolls it can be out of view: the next key brings it back.
+  const scrolls = (el) => { for (let one = el.parentElement; one && one !== document.body; one = one.parentElement) if (one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY)) return true; return false; };
+  const inWindow = (el) => { if (scrolls(el)) return true; const box = el.getBoundingClientRect(); return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight; };
   const open = [...openSessions].map(([id, e]) => ({ id, closed: !!e.closed, opening: !!e.opening, failed: !!e.openFailure, shown: seen(e.element), keyboard: e.terminal.textarea === at }));
   const active = activeSessionId;
   const session = active && (sessionMap.get(active) || openSessions.get(active)?.session);
