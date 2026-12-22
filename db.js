@@ -80,6 +80,12 @@ function openStore() {
 db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
+// Without it every write waits for the disk, on the thread all terminals go through: seven times
+// as long, and seconds while a scan reads. The file stays whole either way. A power cut can take
+// the last changes with it; a crash or a quit of the app cannot.
+db.pragma('synchronous = NORMAL');
+// A long write leaves a large file beside the database, which would stay that large.
+db.pragma('journal_size_limit = 16777216');
 db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
 
 db.exec(`
