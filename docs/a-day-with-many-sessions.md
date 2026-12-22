@@ -19,7 +19,9 @@ A bar offers to reopen the sessions of the last run, in the windows they were in
 
 Do you open the same sessions every morning? Open them once, choose **Start sets**, **Save as a set…** beside the **+**, and start them from there with one click.
 
-Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them.
+Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them. **Color**, under **More** in the menu of a pinned one, tells them apart at a glance.
+
+Rest the pointer on a row to see more of a session. The card also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
 
 ## Go to a session
 
