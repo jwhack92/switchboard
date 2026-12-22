@@ -142,7 +142,11 @@ test('page: an earlier part that runs, is open, on screen or was used later keep
     assert.equal(page.chains.buildMark(sessions[2]).textContent, '3');
   }
   assert.deepEqual(bootPage(three({ a: { modified: '2026-12-20T00:00:00.000Z' } })).rows(), ['a', 'c']);
-  assert.deepEqual(bootPage(three({ a: { starred: 1 } })).rows(), ['c']);
+  assert.deepEqual(bootPage(three({ a: { starred: 1 }, c: { starred: 1 } })).rows(), ['c'], 'the row has the pin');
+});
+
+test('page: an earlier part that is pinned while the newest is not keeps its row, or the filter Pinned would have neither', () => {
+  assert.deepEqual(bootPage(three({ a: { starred: 1 } })).rows(), ['a', 'c']);
 });
 
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {

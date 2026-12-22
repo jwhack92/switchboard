@@ -7,8 +7,8 @@
 // session by its id stays with the part.
 //
 // An earlier part keeps a row of its own while something about it is not
-// settled: it runs, asks, failed, was not read, is set aside, is on screen, or
-// was used again after the newest part.
+// settled: it runs, asks, failed, was not read, is set aside, is on screen, was
+// used again after the newest part, or has a pin that the newest has not.
 //
 // The plain functions are for main and for tests too. The page part is at the end.
 // Depends on: sessionMap, openSessions, activeSessionId, loadProjects (app.js),
@@ -139,6 +139,7 @@
   function keepsRow(part, newest) {
     const id = part.sessionId;
     return id === activeSessionId || openSessions.has(id) || timeOf(part.modified) > timeOf(newest.modified)
+      || (!!part.starred && !newest.starred)
       || isListedAbove({ ...part, starred: 0 });
   }
 
