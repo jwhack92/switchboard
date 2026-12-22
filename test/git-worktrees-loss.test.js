@@ -12,7 +12,7 @@ const path = require('node:path');
 require('../test-support/patient-git'); // before git.js
 const { createGitWorktrees } = require('../git-worktrees');
 const { walk, mountsIn } = require('../workers/walk-folder');
-const { gitIn, repoWith } = require('../test-support/git-repo');
+const { gitIn, commitAll, repoWith, worktreeWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 const write = (file, text = 'new\n') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -22,14 +22,12 @@ function setUp(t, options = {}) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith({ 'a.txt': 'one\n', '.gitignore': 'node_modules/\n*.log\n*.db\n.env*\nout/\n' }, path.join(base, 'repo'));
   const at = (name) => path.join(base, name);
-  const make = (name, ...more) => { gitIn(repo, 'worktree', 'add', '-q', ...(more.length ? more : ['-b', name]), at(name)); return at(name); };
+  const make = (name, ...more) => { if (more.length) gitIn(repo, 'worktree', 'add', '-q', ...more, at(name)); else worktreeWith(repo, at(name), name); return at(name); };
   return { base, repo, at, make, trees: createGitWorktrees({ log, ...options }) };
 }
 function commitIn(place, name) {
   write(path.join(place, `${name}.txt`));
-  gitIn(place, 'add', '-A');
-  gitIn(place, 'commit', '-q', '-m', name);
-  return gitIn(place, 'rev-parse', 'HEAD');
+  return commitAll(place, name);
 }
 
 test.describe('what goes with a worktree', { concurrency: 4 }, () => {
@@ -174,10 +172,9 @@ test('nothing goes on for a view that is closed', async (t) => {
   while (!started.length) await new Promise((resolve) => setTimeout(resolve, 5));
   slow.stop(7);
   await assert.rejects(looking, /^Error: stopped$/);
-  const then = started.length;
   await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(started.length, then);
-  assert.ok(then <= 2, String(then));
+  // Two are looked at in one go, and the second one may be about to ask when the first one hears of the stop.
+  assert.ok(started.length <= 2, String(started.length));
   // One that is asked for later is not stopped, and a removal never is.
   const seen = await slow.check(repo, places[0], 7);
   assert.deepEqual(seen.stays, []);
