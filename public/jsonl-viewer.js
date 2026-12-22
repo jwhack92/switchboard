@@ -766,6 +766,8 @@ async function showJsonlViewer(session, at = null) {
   ]);
   if (mine !== historyRequest || historyScreen() !== before) return;
   hideAllViewers();
+  // The page of a project is none of those. Its strip and its pane stay beside the messages.
+  if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';
