@@ -116,7 +116,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 ![Status Notifications](build/screenshot-notifications.png)
 
 - **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
-- **Up next** — `Ctrl+Shift+J` goes to the session that has waited longest for you, the next one the time after. When none needs you, it goes to those that finished and that you have not read, in the same order.
+- **Up next** — `Ctrl+Shift+J` goes to the session that has waited longest for you, the next one the time after. When none needs you, it goes to those of this window that finished and that you have not read, in the same order. A window does not know what is unread in another one.
 - **Set aside** — **Set aside…** in the menu of a session, or in the quick switcher for the session on screen, is for a question that can wait: for an hour, until tomorrow, until a time you pick, or until the session does something new. Until then the session is in no count, not in **Needs you**, and has no notifications and no voice. Its row stays in the list and says until when. A new question brings it back sooner, unless you turn that off in the box. **Bring back** in the same menu, or on the row, ends it at once. It outlasts a restart of the app.
 - **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details: among them the folder it works in, when that is another one than it stands under, and the memory its programs use.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
@@ -196,7 +196,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | Key | Mac | What it does | Where |
 |-----|-----|--------------|-------|
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
-| `Ctrl+Shift+J` | | **Up next**: go to the session that has waited longest for you; when none needs you, to the one that finished first and is not read | Everywhere, but not over a dialog |
+| `Ctrl+Shift+J` | | **Up next**: go to the session that has waited longest for you; when none needs you, to the one of this window that finished first and is not read | Everywhere, but not over a dialog |
 | `Ctrl+Shift+A` | | Open or close **Needs you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
 | `Ctrl+Shift+S` | | Open or close **Since you were away**: what each session did since you last looked at it | Everywhere, but not over a dialog |
 | `Ctrl+Shift+Y` | | Open or close **Message all sessions** | Everywhere, but not over a dialog |

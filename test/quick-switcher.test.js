@@ -515,7 +515,7 @@ test('a session that is active but not on screen can be gone to like any other',
   const seen = from(false);
   seen.needsYou.add('here');
   seen.press('KeyJ');
-  assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you, and none is unread');
+  assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you, and none is unread in this window');
 });
 
 test('History and the process view close before a session is shown', async () => {
@@ -644,7 +644,7 @@ test('after those that need you it goes to the finished ones that are not read, 
 test('with nothing waiting it says so and leaves the keyboard alone', () => {
   const h = harness([session('a')]);
   h.press('KeyJ'); h.press('KeyJ');
-  assert.deepEqual(h.byClass('quick-switch-note').map(el => el.textContent), ['No session needs you, and none is unread']);
+  assert.deepEqual(h.byClass('quick-switch-note').map(el => el.textContent), ['No session needs you, and none is unread in this window']);
   assert.equal(h.document.activeElement, h.terminal);
   assert.deepEqual(h.calls, []);
 });
