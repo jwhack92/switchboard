@@ -92,7 +92,7 @@ test('in a repository ignored and deleted files are left out; new ones are there
 test('elsewhere the folder is walked, without node_modules', async () => {
   const root = tree('plain', ['a/b.js', 'node_modules/b.js']);
   assert.deepEqual((await thread().ask(root, 'b.js')).items.map((one) => one.path), ['a/b.js']);
-  assert.match((await thread().ask(path.join(outer, 'none'), '')).error, /ENOENT/);
+  assert.deepEqual(await thread().ask(path.join(outer, 'none'), ''), { type: 'completed', id: 1, items: [], error: 'This folder no longer exists.' });
 });
 
 test('a link that leads out of the folder is not offered', { skip: process.platform === 'win32' && 'links need rights there' }, async () => {
