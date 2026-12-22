@@ -13,6 +13,7 @@ const path = require('path');
 const os = require('os');
 const net = require('net');
 const { readTextFile } = require('./text-file');
+const folderAccess = require('./folder-access');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
 
@@ -197,8 +198,27 @@ function dropDiffsOf(entry, ws) {
   }
 }
 
+/** Whether the file may be read now. If its share does not answer, the CLI is told; it asks in the terminal too. */
+async function mayRead(entry, rpcId, filePath, log) {
+  const { ws } = entry;
+  const there = await folderAccess.answers(filePath);
+  if (entry.ws !== ws) return false;   // nobody is there to be answered
+  if (there) return true;
+  log.warn(`[mcp] session=${entry.sessionId} ${folderAccess.whyNot(filePath)}`);
+  sendError(entry, rpcId, -32000, folderAccess.whyNot(filePath));
+  return false;
+}
+
 async function handleOpenDiff(entry, rpcId, args, log) {
   const { old_file_path, new_file_contents, tab_name } = args;
+
+  // The question can be answered in the terminal while the share is asked.
+  const asked = { tabName: tab_name, closed: false };
+  entry.asked.add(asked);
+  const there = await mayRead(entry, rpcId, old_file_path, log);
+  entry.asked.delete(asked);
+  if (!there) return;
+  if (asked.closed) { sendResult(entry, rpcId, { content: [{ type: 'text', text: 'TAB_CLOSED' }] }); return; }
 
   // Read the current file from disk
   let oldContent = '';
@@ -249,6 +269,7 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 
 async function handleOpenFile(entry, rpcId, args, log) {
   const { filePath, preview, startText, endText } = args;
+  if (!await mayRead(entry, rpcId, filePath, log)) return;
 
   let text = { content: '' };
   try {
@@ -276,6 +297,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
   const { tab_name } = args;
   log.debug(`[mcp] session=${entry.sessionId} close_tab: ${tab_name}`);
 
+  for (const asked of entry.asked) if (asked.tabName === tab_name) asked.closed = true;
   // Find the pending diff by tab_name
   for (const [diffId, pending] of entry.pendingDiffs) {
     if (pending.tabName === tab_name) {
@@ -298,6 +320,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
 async function handleCloseAllDiffTabs(entry, rpcId, log) {
   log.debug(`[mcp] session=${entry.sessionId} closeAllDiffTabs`);
 
+  for (const asked of entry.asked) asked.closed = true;
   // Resolve all pending diffs as TAB_CLOSED
   for (const [diffId, pending] of entry.pendingDiffs) {
     pending.resolve({ action: 'accept' });
@@ -369,6 +392,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
     mainWindow,
     ws: null,
     pendingDiffs: new Map(),
+    asked: new Set(),   // diffs whose share is being asked: { tabName, closed }
   };
 
   wss.on('connection', (ws, req) => {
