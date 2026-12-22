@@ -13,7 +13,10 @@ const OPEN_SESSION = cut('public/app.js', 'async function openSession(session, c
 const MODULES = ['public/view-turn.js', 'public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
 
 class El {
-  constructor(tag) { Object.assign(this, { tagName: tag, className: '', id: '', style: {}, attrs: {}, kids: [], heard: {}, text: '', disabled: false, parent: null }); }
+  constructor(tag) {
+    Object.assign(this, { tagName: tag, className: '', id: '', style: {}, attrs: {}, kids: [], heard: {}, text: '', disabled: false, parent: null });
+    this.classList = { contains: (name) => this.className.split(' ').includes(name), add: (name) => { this.className = `${this.className} ${name}`.trim(); } };
+  }
   get textContent() { return this.text + this.kids.map((k) => k.textContent).join(''); }
   set textContent(value) { this.text = String(value); this.kids = []; }
   set innerHTML(_value) { throw new Error('no markup from a message'); }
@@ -370,6 +373,31 @@ test('a session that opens late stays behind the one the user has gone to since'
   await slow;
   assert.deepEqual(page.calls.shown, ['s1', 's2'], 'or what is typed into s2 goes on into s1');
   assert.deepEqual(fitted, ['s1'], 'and it has its size when it is shown');
+});
+
+test('one that has ended and is opened again behind the screen, by a start set for example', async () => {
+  const again = async (more, ended = null) => {
+    const page = boot();
+    const carded = [], fitted = [];
+    Object.assign(page.ctx, { activeSessionId: 's1', wrapInGridCard: (id) => carded.push(id), updateGridCount() {}, fitAndScroll: (entry) => fitted.push(entry), fitUnseen() {}, ...more });
+    page.ctx.document.body = new El('body');
+    El.focused = page.ctx.document.body;
+    if (ended !== null) Object.assign(page.ctx.createTerminalEntry(S1), { closed: true }).element.className = ended;
+    await page.ctx.openSession(S1, null, { focus: false });
+    const entry = page.openSessions.get('s1');
+    return { page, carded, entry, isShown: entry.element.classList.contains('visible'), isFitted: fitted.includes(entry), hasKeys: El.focused === entry.element.kids[0] };
+  };
+  // In the grid its card went when it was stopped, and it is still the active one.
+  const { carded, page } = await again({ gridViewActive: true });
+  assert.deepEqual(carded, ['s1'], 'it gets a card');
+  assert.deepEqual(page.calls.shown, []);
+  // It died on screen, and what it had written stood there until now.
+  const died = await again({}, 'terminal-container visible');
+  assert.deepEqual([died.isShown, died.isFitted, died.hasKeys], [true, true, true], 'the new terminal is where the old one was');
+  assert.deepEqual(died.page.calls.shown, [], 'and no view is changed for it');
+  // Something else is there, a task log for example.
+  const behind = await again({}, 'terminal-container');
+  assert.deepEqual([behind.isShown, behind.hasKeys], [false, false]);
 });
 
 test('a session that fails to open late says so in its own place, and one that was clicked twice is shown', async () => {

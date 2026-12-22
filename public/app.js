@@ -2012,6 +2012,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   // Claude Code has deleted it: there is nothing to start, but its copy can be read (session-keep.js).
   if (focus && session.onlyCopy && !openSessions.has(sessionId)) return showJsonlViewer(session);
 
+  // It has ended on screen, and is opened again behind it: the new terminal comes where the old one was.
+  let inPlace = false;
+
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
@@ -2019,6 +2022,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     // To be read. Started again, it could make a second cloud session: that is done on the page of them.
     if (entry.closed && session.cloud) { if (focus) showSession(sessionId); return; }
     if (entry.closed) {
+      inPlace = !focus && !gridViewActive && activeSessionId === sessionId && entry.element.classList.contains('visible');
       destroySession(sessionId);
       if (session.type === 'terminal') {
         launchTerminalSession({ projectPath: session.projectPath });
@@ -2035,6 +2039,11 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   // click seemed lost and what was typed went to the session before.
   entry.opening = true;
   if (focus) showSession(sessionId);
+  else if (inPlace) {
+    entry.element.classList.add('visible');
+    fitAndScroll(entry);
+    if (document.activeElement === document.body) focusSessionView(entry); // the old one had the keyboard
+  }
 
   // Open terminal in main process
   entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
@@ -2077,11 +2086,12 @@ function placeOpened(entry, show) {
   const { sessionId } = entry.session;
   if (show) {
     showSession(sessionId);
-  } else if (activeSessionId === sessionId || gridCards.has(sessionId)) {
+  } else if (gridCards.has(sessionId) || (activeSessionId === sessionId && !gridViewActive)) {
     // Shown while it was opening, so it was fitted before there was a PTY to
     // tell, and xterm does not report the same size again.
     window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
   } else if (gridViewActive) {
+    // Also the active one: it stays that when it is stopped, and its card goes.
     wrapInGridCard(sessionId);
     updateGridCount();
     fitAndScroll(entry);
