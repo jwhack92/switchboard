@@ -142,6 +142,8 @@
     /** Runs one action of main and says what went wrong. */
     async function act(action, then) {
       problem.textContent = '';
+      const undo = [...notice.childNodes];
+      const hadFocus = notice.contains(document.activeElement) && document.activeElement;
       notice.replaceChildren();
       try {
         const reply = await action();
@@ -149,7 +151,11 @@
         if (isOpen) then?.(reply);
         return true;
       } catch (err) {
-        if (isOpen) problem.textContent = err.message;
+        if (isOpen) {
+          problem.textContent = err.message;
+          notice.replaceChildren(...undo); // the text of a deleted message is nowhere else
+          if (hadFocus) hadFocus.focus();
+        }
         return false;
       }
     }

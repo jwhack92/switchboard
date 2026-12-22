@@ -35,6 +35,19 @@ async function checkPanel(page, second, id) {
   // Go on stands where Pause was.
   await page.eval(twice(`[...document.querySelectorAll('.nm-bar button')].find((el) => el.textContent === 'Go on')`));
   if (!(await list('list')).paused) throw new Error('the second click of a double click on Pause let the list go on');
+
+  // Undo has no room any more: it says so, and is still there when there is.
+  await page.eval(`${tool(1, 'delete')}.focus()`);
+  await page.enter();
+  await page.waitFor('Undo', `document.activeElement?.textContent === 'Undo'`);
+  const more = [];
+  for (let n = (await list('list')).count; n < 50; n++) more.push((await list('add', 'to fill it')).itemId);
+  await page.enter();
+  await page.waitFor('why not', `document.querySelector('.nm-problem').textContent.includes('50 next messages')`);
+  if (!await page.eval(`document.activeElement.textContent === 'Undo'`)) throw new Error('Undo is gone, and the message with it');
+  for (const itemId of more) await list('remove', itemId);
+  await page.enter();
+  await page.waitFor('the message to be back', `document.querySelectorAll('.nm-text')[1]?.textContent === 'step two'`);
 }
 
 async function checkNextMessages({ page, second, open, picture, session }) {
