@@ -1414,6 +1414,7 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   padding-left: 6px;
   border-left: 1px solid rgba(255,255,255,0.08);
+  flex-shrink: 100; /* before the name */
 }
 
 #terminal-header-id {
