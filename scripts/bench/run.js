@@ -9,11 +9,14 @@
 //   --json <file>     where the numbers go as well (default: switchboard-bench.json in the temporary folder)
 //   --profile <dir>   also write processor profiles there
 //   --only sessions   one start, then only what the sessions do: about a minute
+//   --only grid       one start, then only typing beside busy sessions: with one on screen, and with all of them
+//                     in the grid. Ten of them: --sessions 11 --printing 10
 //   --only main       two starts, then what holds the main process up, part by part (main-thread.js): some minutes.
 //                     The measurement of the heaviest use: --transcripts 2000 --projects 60 --big-mb 100
 //                     --subagents 3000 --sessions 20 --printing 3 --writing 20 --idle-seconds 120
 //   --runs 3  --projects 25  --transcripts 1200  --big 3  --big-mb 60  --subagents 300  --memories 300
 //   --sessions 8  --printing 4  --writing 4  --work-seconds 30  --idle-seconds 20
+//   --print-every 16  milliseconds between two prints of 12 lines: 16 is a flood, 200 a session that writes an answer
 //
 // Like the smoke check, whose parts it uses, it has temporary folders only,
 // invented transcripts, and a stand-in for claude: the real one never runs. It
@@ -70,6 +73,9 @@ class Numbers {
   }
   list() { return [...this.byName.values()]; }
 }
+
+/** What a whole run does with the sessions. */
+const ORDER = ['changes', 'sessions', 'watch', 'work', 'histories', 'searches'];
 
 /** Also what the error says when the run is cut off. */
 function phase(run, name) {
@@ -242,6 +248,53 @@ async function runAll(run, options, data, numbers) {
     await pauses(`in ${workSeconds} s of work`, from, to, 3);
   }
 
+  /** One key into the prompt of this session, until it stands there. */
+  async function typeKey(id, key, name) {
+    await numbers.measure(name, 'ms', async () => {
+      const now = `__bench.promptLine(${quoted(id)}).trimEnd()`; // spaces can be left behind it
+      const line = await page.value(now);
+      await page.value(`__bench.after('keydown', () => ${now} === ${quoted(line + key)}, 5000)`);
+      await page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: key });
+      return page.eval('__bench.waiting', 6000);
+    });
+  }
+
+  /** The same typing three times: alone on screen, in the grid, and alone again, so that a change over the time shows. */
+  async function grid() {
+    const { id } = sessions[options.printing];
+    const keyboard = `activeSessionId === ${quoted(id)} && !!document.activeElement.closest('.terminal-container')`;
+    const typing = async (where) => {
+      phase(run, `typing, ${where}`);
+      await page.waitFor('the terminal to have the keyboard', keyboard);
+      await sleep(3000);
+      const from = Date.now();
+      const used = async () => (await app.processes()).reduce((sum, p) => sum + p.cpuSeconds, 0);
+      const before = await used();
+      for (let i = 0; i < workSeconds * 4; i++) {
+        if (i % 40 === 0) { // a new line, or it would break. Its first letter cannot be told from the space before it
+          await page.key('Enter', { code: 'Enter', keyCode: 13, text: '\r' });
+          await sleep(500);
+          await page.key('x', { code: 'KeyX', keyCode: 88, text: 'x' });
+          await sleep(500);
+        }
+        await typeKey(id, 'abcdefgh'[i % 8], `key to its echo, ${where}`);
+        await sleep(100 + (i * 37) % 90); // not in step with what the others print
+      }
+      numbers.add(`processor use of all processes, ${where}`, '%', 100 * 1000 * (await used() - before) / (Date.now() - from));
+      await sleep(SETTLE_MS);
+      await pauses(where, from, Date.now(), 5);
+    };
+    await show(sessions[options.printing]);
+    await typing('one on screen');
+    await page.value(`toggleGridView(); focusGridCard(${quoted(id)})`);
+    const cards = await page.value('document.querySelectorAll(".grid-card").length');
+    if (cards !== options.sessions) throw new Error(`${cards} cards in the grid instead of ${options.sessions}`);
+    await typing('all in the grid');
+    await memory('with all in the grid');
+    await page.value('toggleGridView()');
+    await typing('one on screen again');
+  }
+
   async function histories() {
     phase(run, 'the histories');
     for (const transcript of byRole('big')) {
@@ -286,7 +339,7 @@ async function runAll(run, options, data, numbers) {
     await measureMain({ run, options, data, start, phase });
     return;
   }
-  const onlySessions = options.only === 'sessions';
+  const onlySessions = options.only === 'sessions' || options.only === 'grid';
   if (onlySessions) await startAndSettle('empty database');
   for (let i = 0; i < runs && !onlySessions; i++) {
     for (const dir of [run.data, run.userData]) fs.rmSync(dir, { recursive: true, force: true });
@@ -304,8 +357,8 @@ async function runAll(run, options, data, numbers) {
     await app.stopSampling();
     await idle();
   } else await app.stopSampling();
-  const parts = [['changes', changes], ['sessions', openSessions], ['watch', watch], ['work', work], ['histories', histories], ['searches', searches]]
-    .filter(([name]) => !onlySessions || ['sessions', 'watch', 'work'].includes(name));
+  const parts = [['changes', changes], ['sessions', openSessions], ['watch', watch], ['work', work], ['grid', grid], ['histories', histories], ['searches', searches]]
+    .filter(([name]) => (options.only === 'grid' ? ['sessions', 'grid'] : onlySessions ? ['sessions', 'watch', 'work'] : ORDER).includes(name));
   for (const [name, part] of parts) {
     await profiler.begin('main', app.main);
     await profiler.begin('page', page);
@@ -363,7 +416,7 @@ async function main() {
     const data = writeData(options, run, Date.now());
     if (options.only === 'main') prepareMain(data, run, Date.now());
     const printers = data.transcripts.filter((t) => t.role === 'session')
-      .map((t, i) => [t.id, { file: t.file, prints: i < options.printing, writes: i < Math.max(options.printing, options.writing) }]);
+      .map((t, i) => [t.id, { file: t.file, prints: i < options.printing, writes: i < Math.max(options.printing, options.writing), every: options.printEvery }]);
     fs.writeFileSync(path.join(run.runDir, 'printers.json'), JSON.stringify(Object.fromEntries(printers)));
     const about = {
       app: appDir, commit: commitOf(appDir), when: new Date(from).toISOString(), platform: process.platform,
