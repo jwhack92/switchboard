@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseOptions, DEFAULTS } = require('../scripts/bench/options');
 const { summarize, longestPerWindow, quietAt, formatTable } = require('../scripts/bench/numbers');
+const { holdsOf, groupHolds } = require('../scripts/bench/holds');
 const { planData, transcriptChunks, seededRandom, RARE_WORD } = require('../scripts/bench/data');
 
 test('bench options: the defaults are those of a heavy user, and a number replaces one', () => {
@@ -24,6 +25,7 @@ test('bench options: what is unknown, no number or does not fit together is refu
   assert.throws(() => parseOptions(['--runs', '0']), /at least 1/);
   assert.equal(parseOptions(['--only', 'sessions']).only, 'sessions');
   assert.throws(() => parseOptions(['--only', 'search']), /--only can be: sessions/);
+  assert.throws(() => parseOptions(['--writing', '9']), /not more than --sessions/);
   assert.throws(() => parseOptions(['--printing', '9']), /not more than --sessions/);
   assert.throws(() => parseOptions(['--transcripts', '10', '--big', '3', '--sessions', '8']), /--transcripts/);
 });
@@ -120,4 +122,28 @@ test('bench data: the random numbers are those of the seed', () => {
   const drawn = Array.from({ length: 50 }, a);
   assert.deepEqual(drawn, Array.from({ length: 50 }, b));
   assert.ok(drawn.every((n) => n >= 0 && n < 1) && new Set(drawn).size > 45);
+});
+
+test('bench holds: a stretch without a break is one hold, with the app code that led to it', () => {
+  const node = (id, functionName, url, children = []) => ({ id, callFrame: { functionName, url, lineNumber: id * 10 - 1 }, children });
+  const profile = {
+    nodes: [node(1, '(root)', '', [2, 3, 6]), node(2, '(idle)', ''), node(3, 'onRead', 'file:///app/main.js', [4, 5]),
+      node(4, 'all', '/app/node_modules/sqlite/index.js'), node(5, 'sort', '/app/list.js'), node(6, '(program)', '')],
+    //            idle  onRead  all   sort  sort  program  sort  idle
+    samples: /**/[2, /**/3, /**/4, /**/5, /**/5, /**/6, /**/5, /**/2],
+    timeDeltas: [0, 1000, 2000, 3000, 4000, 5000, 1000, 6000],
+  };
+  const holds = holdsOf(profile, { fromMs: 8, appDir: '/app' });
+  assert.equal(holds.length, 1, 'what comes after the break is too short');
+  assert.deepEqual([holds[0].at, holds[0].ms], [1, 14]);
+  assert.deepEqual(holds[0].path, ['main.js:30 onRead', 'list.js:50 sort']);
+  assert.deepEqual(holds[0].self, ['list.js:50 sort 9.0', 'all 3.0', 'main.js:30 onRead 2.0']);
+  assert.equal(holdsOf(profile, { fromMs: 5, appDir: '/app' }).length, 2);
+});
+
+test('bench holds: the same work is one line, what costs most in all comes first', () => {
+  const hold = (what, ms) => ({ ms, path: [what], self: [`${what} ${ms}`] });
+  const [first, second] = groupHolds([hold('a', 30), hold('b', 20), hold('b', 25)]);
+  assert.deepEqual([first.what, first.count, first.total, first.longest, first.self], ['b', 2, 45, 25, ['b 25']]);
+  assert.equal(second.what, 'a');
 });
