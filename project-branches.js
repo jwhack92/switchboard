@@ -43,10 +43,13 @@ async function unmergedBranches(dir) {
   if (!merged.length) return { base: null, branches: [], more: 0 };
 
   // A name and a subject hold no NUL and no line break.
+  // Asked for each of the two: older versions of git take --no-merged once.
+  const open = merged.length > 1 && merged[1] !== merged[0]
+    ? new Set(linesOf(await read(['for-each-ref', `--no-merged=${merged[1]}`, '--format=%(refname:lstrip=2)', 'refs/heads'], dir))) : null;
   const found = linesOf(await read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
     '--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)', 'refs/heads'], dir))
     .map((line) => line.split('\0')).map(([name, hash, at, subject]) => ({ name, hash, ms: Number(at) * 1000, subject }))
-    .filter(({ name }) => name !== base);
+    .filter(({ name }) => name !== base && (!open || open.has(name)));
   const branches = found.slice(0, BRANCHES_MAX);
   const waiting = [...branches];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
