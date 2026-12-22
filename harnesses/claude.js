@@ -164,7 +164,7 @@ function applyLine(line, st, folder, sessionId) {
   if (isText(entry.entrypoint)) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
-  st.pulls = withLine(st.pulls, entry);
+  st.pulls = withLine(st.pulls, entry, sessionId);
   if (!st.forkedFrom) st.forkedFrom = sourceOf(entry, sessionId);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;

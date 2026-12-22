@@ -27,13 +27,14 @@
       + (sessions ? ` ${plural(sessions, 'session')} of the project stay${sessions === 1 ? 's' : ''} in it.` : '');
   }
 
+  const questionText = (from, to, count) => `${from}\nis now\n${to}\n\n${countText(count)} Switchboard cannot take this back.\n\nThe sessions of the old folder stay listed under it, and open only when there is a folder there. No file is moved or changed on the disk, but for the CLAUDE.md and AGENTS.md of a project, which name its folders.`;
+
   async function choose(from) {
     const chosen = await window.api.browseFolder();
     if (!chosen) return;
     const asked = await window.api.countFolderMoved(from, chosen);
     if (!asked.ok) { await alertDialog(asked.error, { title: 'Nothing was changed' }); return; }
-    const question = `${from}\nis now\n${asked.to}\n\n${countText(asked.count)}\n\nThe sessions of the old folder stay listed under it. No file is moved or changed on the disk, but for the CLAUDE.md and AGENTS.md of a project, which name its folders.`;
-    if (!await confirmDialog(question, { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;
+    if (!await confirmDialog(questionText(from, asked.to, asked.count), { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;
     const done = await window.api.folderMoved(from, chosen);
     if (!done.ok) { await alertDialog(done.error, { title: 'Nothing was changed' }); return; }
     // The new folder gets a group in the list, also while it has no session.
@@ -51,6 +52,7 @@
 
   const api = {
     countText,
+    questionText,
     goneFolder,
     /** reason: what the panel says. button(className, label, onClick) adds one to it. */
     async offer(reason, button) {

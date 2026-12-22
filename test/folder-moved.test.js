@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
+const { cut, load } = require('../test-support/source-cut');
 const { mover, registerFolderMoved } = require('../folder-moved');
 
 const APP_DIR = path.join(__dirname, '..');
@@ -122,6 +123,8 @@ test('refused: a folder that is back, a file, a relative path, a drive that is n
   assert.match(await ask(gone, path.parse(dir).root), /whole drive/);
   projects = [{ name: 'Boats', root: here }, { name: 'Old', root: gone }];
   assert.match(await ask(gone, here), /project Boats already/);
+  projects = [{ name: 'Boats', root: path.join(here, 'app') }, { name: 'Old', root: path.join(gone, 'app') }];
+  assert.match(await ask(gone, here), /project Boats already/, 'one below it');
   assert.deepEqual(calls, []);
   projects = [];
   assert.equal((await handlers['count-folder-moved'](null, gone, here)).ok, true);
@@ -144,4 +147,35 @@ test('the button: for a folder that is gone, not for a worktree that was removed
   assert.equal(countText({ settings: 1, schedules: 2, prompts: 0, projects: 1, sessions: 1 }),
     'This goes along: its place in the list, its settings, 2 scheduled tasks and the folder of 1 project. The tasks that are on run in the new folder from now on. 1 session of the project stays in it.');
   delete global.window;
+});
+
+test('what is told after the move can fail: the folder was changed all the same', async (t) => {
+  const here = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-moved-')));
+  t.after(() => fs.rmSync(here, { recursive: true, force: true }));
+  const handlers = {}, errors = [];
+  registerFolderMoved({
+    ipcMain: { handle: (name, run) => { handlers[name] = run; } }, log: { info() {}, error: (...args) => errors.push(args) }, listProjects: () => [],
+    moveFolderData: () => ({ settings: 1 }), done: async () => { throw new Error('a window is gone'); },
+  });
+  assert.deepEqual(await handlers['folder-moved'](null, path.join(here, 'gone'), here), { ok: true, to: here, count: { settings: 1 } });
+  assert.equal(errors.length, 1);
+});
+
+test('after a move every window hears of the saved prompts too', async () => {
+  const sent = [];
+  let wired = null;
+  load(cut('main.js', "require('./folder-moved').registerFolderMoved({", '// Asked before a session is started there'), { file: 'main.js', globals: {
+    require: (name) => (name === './folder-moved' ? { registerFolderMoved: (deps) => { wired = deps; } } : {}),
+    ipcMain: {}, log: {}, projects: { refreshPlanWatchers() {}, syncAllProjectBriefs: async () => {} }, projectOrder: { get: () => ['/w/new'] },
+    registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
+  } });
+  await wired.done('/w/old', '/w/new');
+  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['projects']]);
+});
+
+test('the question says that the sessions still need the old folder, and that there is no way back', () => {
+  const { questionText } = require('../public/folder-moved');
+  const text = questionText('/w/old "one"', '/w/new \u{1F6A2}', { settings: 0, schedules: 0, prompts: 0, projects: 0, sessions: 0 });
+  assert.ok(text.startsWith('/w/old "one"\nis now\n/w/new \u{1F6A2}\n\nThis goes along: its place in the list. Switchboard cannot take this back.\n\n'), text);
+  assert.match(text, /stay listed under it, and open only when there is a folder there\./);
 });

@@ -536,6 +536,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   entry.session.sessionId = newId;
+  entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
@@ -1686,6 +1687,7 @@ async function loadProjectsNow({ resort, reason }) {
   }
   if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
   refreshSidebar({ resort, reason });
+  window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   projectsLoadedOnce = true;
   window.FirstStart?.show();

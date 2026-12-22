@@ -24,12 +24,16 @@
   function linkOf(url) {
     if (typeof url !== 'string' || url.length > 500) return null;
     const found = ADDRESS.exec(url);
+    // "a/b/../../c/d" would name one repository and open another.
+    if (found && found[2].split('/').some((part) => part === '.' || part === '..')) return null;
     return found ? { number: Number(found[3]), url, repo: found[2].replace(/(?:\/-)?\/$/, '') } : null;
   }
 
-  /** The kept addresses as one text, with that of a line of the transcript as the newest. Unchanged for any other line. */
-  function withLine(kept, entry) {
-    const link = entry?.type === 'pr-link' && linkOf(entry.prUrl);
+  /** The kept addresses as one text, with that of a line of the transcript of `ownId` as the newest. Unchanged for any other line. */
+  function withLine(kept, entry, ownId) {
+    // A fork begins with the lines of its source, which name that session.
+    const copied = ownId && typeof entry?.sessionId === 'string' && entry.sessionId !== ownId;
+    const link = entry?.type === 'pr-link' && !copied && linkOf(entry.prUrl);
     if (!link) return kept;
     return JSON.stringify([...addresses(kept).filter((url) => url !== link.url), link.url].slice(-KEPT));
   }
@@ -52,7 +56,9 @@
 
   window.PullRequests = api;
   const of = (id) => linksOf(sessionMap.get(id)?.pulls);
-  const titleOf = (link) => `Open pull request #${link.number} of ${link.repo} in the browser`;
+  /** The repository, with the site when it is not GitHub: the address is what a transcript says. */
+  const placeOf = (link) => { const host = ADDRESS.exec(link.url)[1].toLowerCase(); return host === 'github.com' ? link.repo : `${link.repo} on ${host}`; };
+  const titleOf = (link) => `Open pull request #${link.number} of ${placeOf(link)} in the browser`;
 
   async function open(url) {
     const link = linkOf(url);
@@ -65,9 +71,9 @@
   /** Two repositories can have the same number. */
   function menuItems(id) {
     const links = of(id);
-    const several = new Set(links.map((link) => link.repo)).size > 1;
+    const several = new Set(links.map(placeOf)).size > 1;
     return links.map((link) => ({
-      label: `Open pull request #${link.number}`, icon: PICONS.open(14), hint: several ? link.repo : '', title: titleOf(link), onClick: () => open(link.url),
+      label: `Open pull request #${link.number}`, icon: PICONS.open(14), hint: several || placeOf(link) !== link.repo ? placeOf(link) : '', title: titleOf(link), onClick: () => open(link.url),
     }));
   }
 

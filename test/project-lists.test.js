@@ -278,3 +278,10 @@ test('preload hands the reason of a change on to the page', () => {
   listeners.get('projects-changed')({}, 'sessions');
   assert.deepEqual(got, [['sessions']]);
 });
+
+test('a session without pull requests and without a source says so: a window lays the answer over what it has', (t) => {
+  cacheOf(t, { rows: [row('plain', '/a', 10), { ...row('fork', '/a', 30), pulls: '["x"]', forkedFrom: 'plain' }] });
+  const [{ sessions: [fork, plain] }] = sessionCache.buildProjectLists().projects;
+  assert.deepEqual([fork.pulls, fork.forkedFrom], ['["x"]', 'plain']);
+  assert.deepEqual([plain.pulls, plain.forkedFrom], [null, null]);
+});

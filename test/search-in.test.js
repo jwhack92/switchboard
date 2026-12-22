@@ -32,7 +32,8 @@ function boot() {
     window: h.window, searchInput: h.input, searchBar: h.bar, activeTab: 'sessions', samePathKey, WORKTREE_PATH,
     runSearch: () => { h.searches++; }, listedFolderName: (p) => p.split('\\').slice(-2).join('/'), SidebarModel,
     projectForSession: (session) => (session.sessionId === 'filed' ? { project: { id: 'p1' } } : null),
-    cachedAllProjects: PROJECTS.map(([projectPath, sessionId]) => ({ sessions: [{ sessionId, projectPath }] })),
+    cachedAllProjects: PROJECTS.map(([projectPath, sessionId]) => ({ projectPath, sessions: [{ sessionId, projectPath }] })),
+    cachedProjectTreeAll: { projects: [{ id: 'p1', name: 'Site' }] },
     ResizeObserver: class { observe() {} },
     document: { createElement: element, getElementById: element, querySelector: () => ({ click: () => { h.app.activeTab = 'sessions'; h.window.SearchIn.paint(); } }) },
   } });
@@ -79,4 +80,29 @@ test('on another tab the word is not there and limits nothing, and is back with 
   h.app.activeTab = 'projects';
   h.window.SearchIn.folder(HARBOR);
   assert.equal(h.app.activeTab, 'sessions', 'from the menu of a project');
+});
+
+test('a limit follows a new name, and goes with its project or folder: else nothing would be found', () => {
+  const h = boot();
+  const { SearchIn } = h.window;
+  SearchIn.project({ id: 'p1', name: 'Site' });
+  h.input.value = 'gate';
+  h.app.cachedProjectTreeAll = { projects: [{ id: 'p1', name: 'Boats' }] }; // renamed, here or in another window
+  SearchIn.refresh();
+  assert.deepEqual([h.word(), h.bar.children[0].title, h.searches], ['Boats', 'Only sessions of Boats are searched. Click to search all.', 0]);
+  h.app.cachedProjectTreeAll = { projects: [] };
+  SearchIn.refresh();
+  assert.deepEqual([h.word(), h.ids(), h.searches], [null, null, 1]);
+
+  SearchIn.folder(HARBOR);
+  const all = h.app.cachedAllProjects;
+  h.app.cachedAllProjects = [];
+  SearchIn.refresh();
+  assert.equal(h.word(), 'harbor', 'the index is being built');
+  h.app.cachedAllProjects = all.slice(2);
+  SearchIn.refresh();
+  assert.equal(h.word(), 'harbor', 'a worktree of it is listed');
+  h.app.cachedAllProjects = all.slice(3);
+  SearchIn.refresh();
+  assert.equal(h.word(), null);
 });
