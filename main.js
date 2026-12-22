@@ -782,6 +782,11 @@ projects.initPlanWatch({
   send: (channel, ...args) => registry.broadcast(channel, ...args),
 });
 
+// --- Saved prompts ---
+require('./saved-prompts').registerSavedPromptsIpc({
+  ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
+});
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.

@@ -140,6 +140,10 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-plan-changed', (_event, projectId) => callback(projectId));
   },
 
+  // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
+  savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
+  onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),
+
   // ── Scheduled tasks (DB-backed; see projects.js) ─────────────────────
   // These replace the file-based trio above for everything except the legacy
   // schedule-*.md files, which main imports into this table once per launch.
