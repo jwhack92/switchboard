@@ -112,6 +112,27 @@ test('what is another file than the one on screen stays, also when it is written
   assert.match(leftOf(await run(repo, before))['a.txt'], /changed after the list/);
 });
 
+test('what a session writes while new files go into the bin stays too', needsGit, async (t) => {
+  const text = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+  const repo = makeRepo(t, { 'a.txt': 'a\n', 'c.txt': 'c\n', 'old.txt': text });
+  write(repo, 'a.txt', 'seen\n');
+  write(repo, 'c.txt', 'seen\n');
+  gitIn(repo, 'add', 'c.txt');
+  gitIn(repo, 'mv', 'old.txt', 'renamed.txt');
+  write(repo, 'new.txt', 'new\n');
+  const trash = async (file) => {
+    await trashOf(repo)(file);
+    if (file.endsWith('new.txt')) for (const name of ['a.txt', 'c.txt', 'old.txt']) write(repo, name, 'written meanwhile\n');
+  };
+  const answer = await run(repo, await seenIn(repo), { trash });
+  assert.deepEqual(['a.txt', 'c.txt', 'old.txt'].map((name) => read(repo, name)), Array(3).fill('written meanwhile\n'));
+  const left = leftOf(answer);
+  assert.deepEqual(Object.keys(left).sort(), ['a.txt', 'c.txt', 'renamed.txt']);
+  assert.match(left['a.txt'], /changed after the list/);
+  assert.match(left['renamed.txt'], /old\.txt.*is in the recycle bin/);
+  assert.equal(binned(repo)['renamed.txt'], text);
+});
+
 test('a conflict, a repository inside and what has something else in its place are left alone', needsGit, async (t) => {
   const repo = makeRepo(t, { 'a.txt': 'a\n', 'd/one': '1\n', 'ig.txt': 'i\n', '.gitignore': '' });
   gitIn(repo, 'init', '-q', 'inner');

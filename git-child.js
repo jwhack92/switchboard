@@ -26,8 +26,10 @@ const MAX_STDERR = 64 * 1024;
 const END_LIMIT_MS = 5_000;
 // What git wrote just before its end is read within this time.
 const LAST_OUTPUT_MS = 1_000;
-// A git that was asked to end has this long.
-const ASKED_MS = 2_000;
+// A git that was asked to end, and what it runs, have this long; asked once more, this long again.
+const ASKED_MS = 5_000;
+const ASKED_AGAIN_MS = 2_000;
+const GONE_LOOK_MS = 50;
 
 /** The `ps` of the Git for Windows that git belongs to, or null. */
 function groupLister(git, exists = fs.existsSync) {
@@ -72,6 +74,23 @@ async function endWindowsTree(git, pid) {
     // The oldest first: a shell whose program ends goes on to its next one. All in one
     // call: each taskkill can take two seconds, and the program runs on meanwhile.
     await end([...new Set(left.sort((a, b) => a.pid - b.pid).map(row => row.windowsPid))]);
+  }
+}
+
+/**
+ * Asks git and what it runs to end, as Ctrl+C in a terminal does, and resolves when all are gone or
+ * their time is over. git takes its lock files away then, and is gone before its hooks are: one that
+ * has put files aside brings them back meanwhile.
+ */
+async function askToEnd(pid) {
+  for (const [signal, ms] of [['SIGINT', ASKED_MS], ['SIGTERM', ASKED_AGAIN_MS]]) {
+    try {
+      process.kill(-pid, signal);
+      for (const until = Date.now() + ms; Date.now() < until;) {
+        await new Promise((resolve) => setTimeout(resolve, GONE_LOOK_MS));
+        process.kill(-pid, 0);
+      }
+    } catch { return; } // nobody is left
   }
 }
 
@@ -154,10 +173,7 @@ function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = '
     const end = () => { endNow(); settle(Object.assign(new Error(''), { code: null, killed: true })); };
     // taskkill goes by number, and only while git runs can nobody else have it.
     if (hooks && !windows && child.pid && child.signalCode === null) {
-      // git takes its own lock files away then.
-      child.once('exit', end);
-      setTimeout(end, ASKED_MS).unref();
-      try { process.kill(-child.pid, 'SIGTERM'); } catch { end(); }
+      askToEnd(child.pid).then(end);
       return;
     }
     if (!windows || child.signalCode !== null) { end(); return; }
