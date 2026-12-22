@@ -1,0 +1,358 @@
+'use strict';
+// The box of "Message all sessions" (public/message-all-view.js), its list and
+// the words of its chip. The file runs whole in a small page, with the real
+// holding of the keyboard (public/dialog-keys.js). What that cannot show, and
+// the app has to: how it looks, and that Chromium moves the focus as the fake
+// does.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const { cut, load } = require('../test-support/source-cut');
+const { keyPage } = require('../test-support/key-page');
+const { messageCopyText, isMessageAllKey, MESSAGE_PRESETS } = require('../public/message-all-view');
+
+const FILE = path.join(__dirname, '..', 'public', 'message-all-view.js');
+const chord = (more = {}) => ({ type: 'keydown', code: 'KeyY', key: 'Y', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, repeat: false, ...more });
+const signals = (more = {}) => ({ live: true, isTerminal: false, ...more });
+
+/** `reply`: what main answers to a message; a function is asked each time. */
+function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ ok: true, id: 1, count: ids.length }), mac = false } = {}) {
+  const page = keyPage();
+  const calls = [];
+  const terminal = page.make('textarea', { className: 'xterm-helper-textarea' });
+  const chip = page.make('button', { id: 'message-all-chip' });
+  chip.hidden = true;
+  page.document.getElementById = (id) => page.document.body.querySelector('#' + id);
+  Object.defineProperty(Object.getPrototypeOf(page.document.body), 'innerHTML', { set() { throw new Error('innerHTML must not be used here'); } });
+  const ctx = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
+    file: 'public/dialog-keys.js',
+    globals: {
+      ...page.globals,
+      console,
+      isMac: mac,
+      messageAllList: [],
+      sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
+      sessionMap: new Map(Object.entries(sessions).map(([id, name]) => [id, { sessionId: id, name, projectPath: 'C:\\work\\' + id }])),
+      cleanDisplayName: (name) => name,
+      shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
+      ignoreHeldKey: () => calls.push(['held key']),
+      closeOpenMenus: () => calls.push(['close menus']),
+      restoreFocusAfterAppDialog: (previous) => { if (previous.isConnected) previous.focus(); },
+    },
+  });
+  page.window.api = {
+    messageAllCreate: async (text, ids) => { calls.push(['create', text, [...ids]]); return reply(text, ids); },
+    messageAllCancel: async (messageId, copyId) => { calls.push(['cancel', messageId, copyId]); return { ok: true }; },
+  };
+  vm.runInContext(cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS', '// Not isSessionRunning'), ctx);
+  vm.runInContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
+  terminal.focus();
+
+  const all = (name) => page.document.body.querySelectorAll('.' + name);
+  const one = (name) => all(name)[0];
+  const field = () => one('message-all-text');
+  return {
+    ...page, ctx, calls, terminal, chip, all, one, field,
+    texts: (name) => all(name).map((el) => el.textContent),
+    open: () => ctx.openMessageAll(),
+    isOpen: () => !!one('message-all'),
+    type: (text) => { field().value = text; page.dispatch(field(), { type: 'input' }); },
+    tick: (at, on) => { const box = all('message-all-recipient')[at].children[0]; box.checked = on; page.dispatch(box, { type: 'change' }); },
+    send: () => one('message-all-send'),
+    sent: () => calls.filter(([what]) => what === 'create'),
+    preset: (at) => all('message-all-preset')[at].click(),
+    paint: (list) => { ctx.messageAllList = list; ctx.paintMessageAll(); },
+    settle: () => new Promise(setImmediate),
+  };
+}
+
+const copy = (copyId, sessionId, state, reason = null) => ({ copyId, sessionId, state, reason });
+const message = (copies, id = 7) => ({ id, text: 'stop and write your notes', atMs: 0, copies });
+
+test('every live Claude session is listed and ticked, in a dialog with the keyboard in the field', () => {
+  const h = boot();
+  h.ctx.sessionSignals.set('shell', signals({ isTerminal: true }));
+  h.ctx.sessionSignals.set('gone', signals({ live: false }));
+  h.open();
+  assert.deepEqual(h.texts('message-all-name'), ['Alpha', 'Beta']);
+  assert.deepEqual(h.texts('message-all-folder'), ['work/a', 'work/b']);
+  assert.deepEqual(h.all('message-all-recipient').map((row) => row.children[0].checked), [true, true]);
+  assert.equal(h.document.activeElement, h.field());
+  assert.ok(h.one('message-all-overlay').classList.contains('modal-overlay'), 'the page counts it as a dialog');
+  const box = h.one('message-all');
+  assert.equal(box.getAttribute('role'), 'dialog');
+  assert.equal(box.getAttribute('aria-modal'), 'true');
+  assert.equal(box.getAttribute('aria-labelledby'), h.one('message-all-title').id);
+  assert.equal(h.send().disabled, true, 'nothing is written yet');
+});
+
+test('with no Claude session it says so and cannot send', () => {
+  const h = boot({ sessions: {} });
+  h.open();
+  assert.deepEqual(h.texts('message-all-none'), ['No Claude session is running.']);
+  h.type('carry on');
+  assert.equal(h.send().disabled, true);
+  h.press('Enter', { ctrlKey: true });
+  assert.deepEqual(h.sent(), []);
+});
+
+test('unticked sessions get nothing', async () => {
+  const h = boot();
+  h.open();
+  h.type('carry on');
+  assert.equal(h.send().textContent, 'Send to 2 sessions');
+  h.tick(1, false);
+  assert.equal(h.send().textContent, 'Send to 1 session');
+  h.send().click();
+  await h.settle();
+  assert.deepEqual(h.sent(), [['create', 'carry on', ['a']]]);
+  h.type('again');
+  h.tick(0, false);
+  assert.equal(h.send().disabled, true);
+});
+
+test('Ctrl+Enter sends once, Enter does not, nor does a held Ctrl+Enter', async () => {
+  for (const more of [{ ctrlKey: true }, { metaKey: true }]) {
+    const h = boot();
+    h.open();
+    h.type('carry on');
+    h.press('Enter', more);
+    h.press('Enter', more);
+    assert.equal(h.send().disabled, true, 'while it is on its way');
+    await h.settle();
+    h.type('and more');
+    h.press('Enter');
+    h.press('Enter', { ...more, repeat: true });
+    await h.settle();
+    assert.equal(h.sent().length, 1);
+  }
+});
+
+test('a box closed and opened again while a message is on its way does not send it twice', async () => {
+  let answer;
+  const h = boot({ reply: () => new Promise((resolve) => { answer = resolve; }) });
+  h.open();
+  h.type('carry on');
+  h.press('Enter', { ctrlKey: true });
+  h.press('Escape');
+  h.open();
+  assert.equal(h.field().value, 'carry on');
+  h.press('Enter', { ctrlKey: true });
+  assert.equal(h.send().disabled, true);
+  assert.equal(h.sent().length, 1);
+  answer({ ok: true, id: 1, count: 2 });
+  await h.settle();
+  assert.equal(h.field().value, '', 'the box on screen is told');
+  h.press('Escape');
+  h.open();
+  assert.equal(h.field().value, '');
+});
+
+test('a refusal keeps the text, and a call that fails does not claim that nothing was taken', async () => {
+  const h = boot({ reply: () => ({ ok: false, error: 'no' }) });
+  h.open();
+  h.type('carry on');
+  h.send().click();
+  await h.settle();
+  assert.equal(h.one('message-all-error').textContent, 'no');
+  assert.equal(h.one('message-all-error').getAttribute('role'), 'alert');
+  assert.equal(h.field().value, 'carry on');
+  assert.equal(h.send().disabled, false);
+
+  const failed = boot({ reply: () => { throw new Error('gone'); } });
+  failed.open();
+  failed.type('carry on');
+  failed.send().click();
+  await failed.settle();
+  assert.match(failed.one('message-all-error').textContent, /is not known/);
+  assert.equal(failed.field().value, 'carry on');
+});
+
+test('after sending the field is empty, the ticks stay and the list shows the message', async () => {
+  const h = boot({ reply: () => ({ ok: true, id: 7, count: 1 }) });
+  h.open();
+  h.tick(1, false);
+  h.type('stop and write your notes');
+  h.send().click();
+  await h.settle();
+  assert.equal(h.field().value, '');
+  assert.equal(h.one('message-all-error').textContent, '');
+  assert.deepEqual(h.all('message-all-recipient').map((row) => row.children[0].checked), [true, false]);
+  h.paint([message([copy(8, 'a', 'waiting')], 6), message([copy(9, 'b', 'sent')], 7)]);
+  assert.deepEqual(h.texts('message-all-message-text'), ['stop and write your notes', 'stop and write your notes']);
+  assert.deepEqual(h.all('message-all-copy').map((row) => row.children[0].textContent), ['Beta', 'Alpha'], 'the newest message first');
+});
+
+test('sessions that ended meanwhile are counted', async () => {
+  for (const [count, words] of [[1, 'One of the ticked sessions no longer runs.'], [0, '2 of the ticked sessions no longer run.']]) {
+    const h = boot({ reply: () => ({ ok: true, id: 7, count }) });
+    h.open();
+    h.type('carry on');
+    h.send().click();
+    await h.settle();
+    assert.equal(h.one('message-all-error').textContent, words);
+  }
+});
+
+test('a preset replaces a preset and goes below text of your own', () => {
+  const h = boot();
+  h.open();
+  const [[, first], [, second]] = MESSAGE_PRESETS;
+  h.preset(0);
+  assert.equal(h.field().value, first);
+  assert.equal(h.send().disabled, false);
+  h.preset(1);
+  assert.equal(h.field().value, second);
+  assert.equal(h.document.activeElement, h.field());
+  h.type('mine\n');
+  h.preset(1);
+  assert.equal(h.field().value, 'mine\n' + second);
+});
+
+test('unsent text is kept, however the box is closed, and the keyboard goes back', () => {
+  const h = boot();
+  const ways = [() => h.press('Escape'), () => h.one('message-all-close').click(), () => h.dispatch(h.one('message-all-overlay'), { type: 'mousedown' })];
+  for (const [i, close] of ways.entries()) {
+    h.open();
+    assert.equal(h.field().value, i ? 'half ' + (i - 1) : '');
+    h.type('half ' + i);
+    close();
+    assert.equal(h.isOpen(), false);
+    assert.equal(h.document.activeElement, h.terminal);
+  }
+});
+
+test('the list says why, and cancels one copy or all that wait', () => {
+  const h = boot();
+  h.open();
+  h.paint([message([copy(8, 'a', 'waiting', 'question'), copy(9, 'b', 'sent')])]);
+  assert.deepEqual(h.texts('message-all-state'), ['Waiting: a question is open', 'Sent']);
+  const [every, single, ...rest] = h.all('message-all-cancel');
+  assert.equal(rest.length, 0, 'a sent copy has no Cancel');
+  assert.equal(every.textContent, 'Cancel 1 waiting');
+  assert.equal(single.getAttribute('aria-label'), 'Cancel the message to Alpha');
+  every.click();
+  single.click();
+  assert.deepEqual(h.calls.filter(([what]) => what === 'cancel'), [['cancel', 7, null], ['cancel', 7, 8]]);
+});
+
+test('a list drawn anew keeps the keyboard in the box', () => {
+  const h = boot();
+  h.open();
+  h.paint([message([copy(8, 'a', 'waiting', 'draft')])]);
+  h.all('message-all-cancel')[1].focus();
+  h.paint([message([copy(8, 'a', 'canceled')])]);
+  assert.equal(h.document.activeElement, h.field());
+});
+
+test('an unchanged list is not drawn again', () => {
+  const h = boot();
+  h.open();
+  h.paint([message([copy(8, 'a', 'waiting')])]);
+  const row = h.one('message-all-copy');
+  h.paint([message([copy(8, 'a', 'waiting')])]);
+  assert.equal(h.one('message-all-copy'), row);
+});
+
+test('the chip counts the copies that wait, and a click opens the box', () => {
+  const h = boot();
+  h.paint([message([copy(8, 'a', 'sent'), copy(9, 'b', 'sending')])]);
+  assert.equal(h.chip.hidden, true);
+  h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'sent')])]);
+  assert.equal(h.chip.hidden, false);
+  assert.equal(h.chip.textContent, '✉ 1 waiting');
+  assert.equal(h.chip.title, '1 message waits to be typed. Click for the list.');
+  h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'waiting')])]);
+  assert.equal(h.chip.textContent, '✉ 2 waiting');
+  assert.equal(h.chip.title, '2 messages wait to be typed. Click for the list.');
+  h.chip.click();
+  assert.equal(h.isOpen(), true);
+  assert.equal(h.all('message-all-copy').length, 2);
+});
+
+test('the keyboard stays in the box, and Tab goes round in it', () => {
+  const h = boot();
+  h.open();
+  h.terminal.focus();
+  assert.equal(h.document.activeElement, h.field());
+  h.press('Tab', { shiftKey: true });
+  assert.equal(h.document.activeElement, h.one('message-all-close'), 'Send is off: Close is the last');
+  h.press('Tab');
+  assert.equal(h.document.activeElement, h.field());
+});
+
+test('keys pressed in the box are no shortcuts of the page underneath', () => {
+  const h = boot();
+  h.open();
+  const reached = [];
+  h.document.addEventListener('keydown', (e) => reached.push(e.key));
+  h.press('g', { ctrlKey: true, shiftKey: true });
+  h.press('Escape');
+  assert.deepEqual(reached, []);
+});
+
+test('the shortcut opens and closes, a held key does neither', () => {
+  const h = boot();
+  const press = (more) => { const e = chord(more); e.preventDefault = () => { e.prevented = true; }; return Object.assign(e, { handled: h.ctx.handleMessageAllKey(e) }); };
+  const first = press();
+  assert.deepEqual([first.handled, first.prevented, first._handled], [true, true, true]);
+  assert.equal(h.isOpen(), true);
+  assert.ok(h.calls.some(([what]) => what === 'close menus'), 'a small menu lies above every box');
+  assert.equal(press({ repeat: true }).handled, true);
+  assert.equal(press({ type: 'keyup' }).handled, true);
+  assert.equal(h.isOpen(), true);
+  press();
+  assert.equal(h.isOpen(), false);
+  assert.equal(press({ code: 'KeyM' }).handled, false, 'that one starts a session');
+  h.open();
+  h.press('Y', { code: 'KeyY', ctrlKey: true, shiftKey: true });
+  assert.equal(h.isOpen(), false, 'from inside the box too');
+});
+
+test('the shortcut has exactly the key of the platform and Shift', () => {
+  assert.equal(isMessageAllKey(chord(), false), true);
+  assert.equal(isMessageAllKey(chord({ ctrlKey: false, metaKey: true }), true), true);
+  assert.equal(isMessageAllKey(chord(), true), false, 'Ctrl on a Mac');
+  assert.equal(isMessageAllKey(chord({ shiftKey: false }), false), false, 'Ctrl+Y belongs to the shell');
+  assert.equal(isMessageAllKey(chord({ altKey: true }), false), false, 'AltGr');
+});
+
+test('not over a dialog, and not over the quick switcher', () => {
+  for (const name of ['modal-overlay', 'add-project-overlay app-dialog-overlay', 'quick-switch-overlay']) {
+    const h = boot();
+    h.make('div', { className: name });
+    assert.equal(h.ctx.handleMessageAllKey({ ...chord(), preventDefault() {} }), true, 'still kept from the shell');
+    assert.equal(h.isOpen(), false, name);
+  }
+});
+
+test('every state and reason of a copy has words', () => {
+  const waiting = [null, 'question', 'draft', 'typing', 'screen', 'starting', 'settling', 'stopping', 'hidden'];
+  const dropped = ['ended', 'unsent', 'stuck', 'lost'];
+  const words = [
+    ...waiting.map((reason) => messageCopyText({ state: 'waiting', reason })),
+    ...dropped.map((reason) => messageCopyText({ state: 'dropped', reason })),
+    ...['sending', 'sent', 'canceled'].map((state) => messageCopyText({ state, reason: null })),
+  ];
+  for (const text of words) assert.ok(text && !text.includes('undefined'), text);
+  assert.equal(new Set(words).size, words.length, 'no two alike');
+  assert.equal(messageCopyText({ state: 'waiting', reason: 'new one' }), 'Waiting');
+  assert.equal(messageCopyText({ state: 'dropped', reason: 'new one' }), 'Not sent');
+});
+
+test('names and messages are shown as text', () => {
+  const h = boot({ sessions: { a: '<b>x</b>' } });
+  h.open();
+  h.paint([{ ...message([copy(8, 'a', 'waiting')]), text: '<i>y</i>' }]);
+  assert.deepEqual(h.texts('message-all-name'), ['<b>x</b>', '<b>x</b>']);
+  assert.deepEqual(h.texts('message-all-message-text'), ['<i>y</i>']);
+});
+
+test('the style sheet of the box is loaded', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.equal(html.split('href="message-all-view.css"').length, 2);
+});

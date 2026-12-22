@@ -15,6 +15,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { quickSwitchKey } = require('../public/quick-switcher');
 const { isScratchKey } = require('../public/view-menu');
 const { viewHistoryStep } = require('../public/view-history');
+const { isMessageAllKey } = require('../public/message-all-view');
 
 const rows = KEY_GROUPS.flatMap((group) => group.keys);
 const keysOfRow = (key) => (key.match(/`[^`]+`/g) || []).map((one) => one.slice(1, -1));
@@ -115,7 +116,7 @@ test('the keys that work everywhere are the listed ones, with their modifiers', 
       for (let bits = 0; bits < 16; bits++) {
         const e = { type: 'keyup', key, code, ctrlKey: !!(bits & 1), shiftKey: !!(bits & 2), altKey: !!(bits & 4), metaKey: !!(bits & 8), preventDefault() {} };
         if (e.ctrlKey && e.metaKey) continue; // the handlers do not look at the other one of the two
-        const acts = helpKey(e, isMac) || quickSwitchKey(e, isMac) || viewHistoryStep(e) || isScratchKey(e, isMac) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e);
+        const acts = helpKey(e, isMac) || quickSwitchKey(e, isMac) || viewHistoryStep(e) || isScratchKey(e, isMac) || isMessageAllKey(e, isMac) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e);
         const names = [e.metaKey && 'Cmd', e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && (isMac ? 'Option' : 'Alt'), name];
         if (acts) pressed.add(names.filter(Boolean).join('+'));
       }
