@@ -236,8 +236,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onProcessExited: (callback) => {
     // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
-      callback(sessionId, exitCode, signal, userStopped, startError));
+    // `endReason`: what the exit code does not say of one that had started.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError, endReason) =>
+      callback(sessionId, exitCode, signal, userStopped, startError, endReason));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));

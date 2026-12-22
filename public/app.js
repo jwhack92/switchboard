@@ -586,7 +586,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   pollActiveSessions();
 });
 
-window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {
+window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError, endReason) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
   if (entry) entry.closed = true;
@@ -607,7 +607,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // error is readable. Cleanup is deferred to openSession, which destroys the
   // closed entry when the user re-clicks the session. The sidebar row stays
   // put too, so there's somewhere to relaunch from.
-  if (session?.type !== 'terminal' && !intentional) {
+  // A plain terminal does so only when something of Switchboard's took it down.
+  if ((session?.type !== 'terminal' || endReason) && !intentional) {
     if (entry) {
       try {
         // The last output waits for the next frame, and what the banner is there
@@ -619,6 +620,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
         if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
+        if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }

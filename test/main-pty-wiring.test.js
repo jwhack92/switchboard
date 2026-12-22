@@ -1524,7 +1524,13 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     const a = h.window();
     const { proc } = await start(h, env, a, 's1');
     proc.emitExit({ exitCode: 1, lost: true });
-    assert.match(got(a, 'process-exited')[0][5], /that keeps sessions running has ended/);
+    const [, , , , , notStarted, reason] = got(a, 'process-exited')[0];
+    assert.equal(notStarted, null, 'it had started: its text has to stay');
+    assert.match(reason, /that keeps sessions running has ended/);
+    const early = await start(h, env, a, 's2');
+    early.proc.pid = 0;
+    early.proc.emitExit({ exitCode: 1, lost: true });
+    assert.match(got(a, 'process-exited')[1][5], /that keeps sessions running has ended/);
   });
 
   await t.test('the record and the owner are cleared and its MCP server is shut down; the session next to it is untouched', async () => {

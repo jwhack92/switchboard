@@ -2705,7 +2705,9 @@ function listenTo(sessionId, session, ptyProcess) {
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
-    if (lost) session.startError = 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.';
+    const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
+    // Only one whose program had not come yet did not open. The text of the others stays.
+    if (lost && !ptyProcess.pid) session.startError = lostWith;
     session.exited = true;
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
@@ -2728,7 +2730,7 @@ function listenTo(sessionId, session, ptyProcess) {
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
     session.startError ||= consoleLimitReason(session, exitCode);
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".
