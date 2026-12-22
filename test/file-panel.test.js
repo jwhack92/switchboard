@@ -1120,6 +1120,20 @@ test('a line that was found opens with the match marked, and the list and the ke
   assert.equal(page.shown('file-panel-viewer'), true);
 });
 
+test('back and forward keep the keyboard in the panel when the button that was pressed goes with its view', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  page.filesButton();
+  await page.open('A', A);
+  page.context.navigate('back');
+  const button = page.panel.all('.viewer-forward-btn').at(-1);
+  page.focused = button;
+  button.getClientRects = () => []; // the folder's toolbar is not shown over a file
+  page.context.navigate('forward');
+  assert.equal(page.shown('file-panel-viewer'), true);
+  assert.equal(page.focused, page.panel);
+});
+
 test('a folder shown while a search covers its list gives the keyboard to the field of the search', async () => {
   const page = await searched();
   page.focused = null;

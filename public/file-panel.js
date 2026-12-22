@@ -354,8 +354,8 @@ function navigate(direction) {
   if (!state.tabs[direction]()) return;
   renderPanel();
   if (focused && state.tabs.active?.type === 'folder') focusFolder(state);
-  // The element that had the focus may be gone; the panel keeps it.
-  else if (focused && !filePanelEl.contains(document.activeElement)) filePanelEl.focus();
+  // The element that had the focus may be gone, or hidden with the view it belongs to; the panel keeps it.
+  else if (focused && (!filePanelEl.contains(document.activeElement) || document.activeElement.getClientRects?.().length === 0)) filePanelEl.focus();
 }
 
 function setupHistoryInput() {
