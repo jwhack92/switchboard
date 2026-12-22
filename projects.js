@@ -2135,6 +2135,8 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
     if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
+    // Not kept: the page asks again as soon as the share is back.
+    if (err.code === 'NOT_REACHABLE') return status;
   }
   gitStatusCache.set(folderPath, { at: Date.now(), status });
   return status;

@@ -122,3 +122,15 @@ test('a share that goes away between the question and the look is not called gon
   t.mock.method(folderAccess, 'noAnswer', () => null);
   assert.match(projects.resolveScheduleLaunch('folder').error, /^Its folder is not there: /);
 });
+
+test('the Git state of a folder whose share was silent is read as soon as it is back, not half a minute later', async (t) => {
+  boot(t);
+  t.mock.method(require('../git'), 'isGitRepo', async () => true);
+  t.mock.method(require('../git'), 'status', async () => ({ branch: 'main' }));
+  const asked = t.mock.method(folderAccess, 'mustAnswer', async () => { throw Object.assign(new Error('silent'), { code: 'NOT_REACHABLE' }); });
+  const folder = path.join(here, 'back');
+  fs.mkdirSync(folder);
+  assert.deepEqual(await projects.folderGitInfo(folder), { git: false });
+  asked.mock.mockImplementation(async () => {});
+  assert.deepEqual(await projects.folderGitInfo(folder), { git: true, branch: 'main' });
+});
