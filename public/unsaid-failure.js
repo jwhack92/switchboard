@@ -18,7 +18,7 @@ function unsaidFailureText(reason, now, actedAt) {
   const message = String(reason?.message ?? reason ?? '');
   if (!/^Error invoking remote method '/.test(message) || now - actedAt > unsaidFailure.FRESH_MS) return null;
   const { text } = plainWords(message);
-  return `What you just did may not have worked. ${text}`;
+  return `That may not have worked. ${text}`;
 }
 
 for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { unsaidFailure.actedAt = performance.now(); }, { capture: true, passive: true });
@@ -26,5 +26,5 @@ for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () 
 window.addEventListener('unhandledrejection', (e) => {
   const text = unsaidFailureText(e.reason, performance.now(), unsaidFailure.actedAt);
   // It stays until it is clicked away, and a second one takes its place.
-  if (text) showStatusNote({ key: 'unsaid-failure', error: true, text, action: { label: 'Details', run: () => showRaw(e.reason.message) } });
+  if (text) showStatusNote({ key: 'unsaid-failure', error: true, text, action: { label: 'Details', run: () => showRaw(e.reason.message, text) } });
 });

@@ -20,7 +20,7 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
 function showStatusNote({ key = null, text, error = false, ms = 0, action = null }) {
   if (key) clearStatusNote(key);
   const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
-  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw) } : null), timer: 0 };
+  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
   statusNotes.push(note);
   armStatusNote(note);
   drawStatusNote();

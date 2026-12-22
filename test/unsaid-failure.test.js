@@ -15,7 +15,7 @@ function boot() {
   const app = { now: 100000, notes, raw };
   load(fs.readFileSync(path.join(ROOT, 'public/unsaid-failure.js'), 'utf8'), {
     file: 'public/unsaid-failure.js',
-    globals: { window: { addEventListener: (type, fn) => { on[type] = fn; } }, performance: { now: () => app.now }, showStatusNote: (note) => notes.push(note), showRaw: (text) => raw.push(text), plainWords },
+    globals: { window: { addEventListener: (type, fn) => { on[type] = fn; } }, performance: { now: () => app.now }, showStatusNote: (note) => notes.push(note), showRaw: (...args) => raw.push(args), plainWords },
   });
   app.press = () => on.pointerdown({});
   app.reject = (message) => on.unhandledrejection({ reason: new Error(message) });
@@ -30,11 +30,11 @@ test('a button whose call failed: said in plain words, stays, and the raw text i
   app.reject(LOCKED);
   assert.equal(app.notes.length, 1);
   const [note] = app.notes;
-  assert.match(note.text, /^What you just did may not have worked\. The data of Switchboard are in use/);
+  assert.match(note.text, /^That may not have worked\. The data of Switchboard is in use/);
   assert.equal(note.error, true);
   assert.equal(note.ms, undefined);
   note.action.run();
-  assert.deepEqual(app.raw, [LOCKED]);
+  assert.deepEqual(app.raw, [[LOCKED, note.text]]);
 });
 
 test('nothing is said of what nobody asked for just now, or of an error in the page itself', () => {

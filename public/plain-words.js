@@ -36,10 +36,10 @@
   const RAW = [
     // "EACCES: permission denied, open 'C:\work\a.txt'", also with "-> 'b'" and, for a copy, two names. A name can have a ' in it.
     [new RegExp(`${PART}(?:Error: )?(${Object.keys(FILE_ERRORS).join('|')}): [a-z][^,'"\\n]*, [a-z]+(?: '([^\\n]*?)'(?: -> '[^\\n]*?')?(?=[.)]?(?:\\s|$)))?\\.?`, 'g'), (_, code, file) => FILE_ERRORS[code](nameOf(file))],
-    [new RegExp(`${PART}(?:SqliteError: )?database is locked\\.?`, 'g'), () => 'The data of Switchboard are in use by another program, such as a backup. Try again in a moment.'],
+    [new RegExp(`${PART}(?:SqliteError: )?database is locked\\.?`, 'g'), () => 'The data of Switchboard is in use by another program, such as a backup. Try again in a moment.'],
     [new RegExp(`${PART}(?:SqliteError: )?database or disk is full\\.?`, 'g'), () => FILE_ERRORS.ENOSPC()],
-    [new RegExp(`${PART}(?:SqliteError: )?attempt to write a readonly database\\.?`, 'g'), () => 'The data of Switchboard can only be read. Its folder may be read-only.'],
-    [new RegExp(`${PART}(?:SqliteError: )?(?:database disk image is malformed|disk I/O error)\\.?`, 'g'), () => 'The data of Switchboard cannot be read here. Restart Switchboard: it looks at them at the start.'],
+    [new RegExp(`${PART}(?:SqliteError: )?attempt to write a readonly database\\.?`, 'g'), () => 'The data of Switchboard can be read but not changed. Its folder may be read-only.'],
+    [new RegExp(`${PART}(?:SqliteError: )?(?:database disk image is malformed|disk I/O error)\\.?`, 'g'), () => 'The data of Switchboard cannot be read here. Restart Switchboard: it checks its data at the start.'],
     [/SqliteError: [^\n]+/g, () => BROKEN],
     [/spawn git ENOENT\.?/g, () => 'Git was not found on this computer. Install it, then restart Switchboard.'],
     [/git ([a-z-]+) timed out after (\d+) ?ms\.?/g, (_, verb, ms) => `Git took longer than ${Math.round(ms / 1000)} seconds for “git ${verb}”, so it was stopped. Try again.`],
@@ -74,8 +74,8 @@
     el.append(' ', more);
   }
 
-  /** What the program said, word for word, to be read or copied. */
-  async function showRaw(raw) { await alertDialog(raw, { title: 'Details', asIs: true }); }
+  /** What the program said, word for word, to be read or copied. said: the whole line before it, when it may have been cut short. */
+  async function showRaw(raw, said = '') { await alertDialog([said, raw].filter(Boolean).join('\n\n'), { title: 'Details', asIs: true }); }
 
   const api = { plainWords, tellIn, showRaw };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

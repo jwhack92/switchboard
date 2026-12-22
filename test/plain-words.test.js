@@ -38,7 +38,7 @@ test('what SQLite, Git, Electron and a fault in the code say', () => {
   for (const [raw, words] of [
     ["Error invoking remote method 'toggle-star': SqliteError: database is locked", /in use by another program/],
     ['database or disk is full', /disk is full/],
-    ['attempt to write a readonly database', /only be read/],
+    ['attempt to write a readonly database', /read but not changed/],
     ['SqliteError: UNIQUE constraint failed: sessions.id', /went wrong in Switchboard/],
     ['spawn git ENOENT', /Git was not found/],
     ['git status timed out after 20000ms', /longer than 20 seconds/],

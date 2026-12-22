@@ -402,7 +402,7 @@ function page(changes, ignore) {
     addEventListener() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
-    append(...els) { this.children.push(...els); }
+    append(...els) { this.children.push(...els.filter((el) => typeof el !== 'string')); }
     replaceChildren(...els) { this.children = els; }
     querySelector(selector) { return (this.found ||= {})[selector] ||= new El('div'); }
     querySelectorAll() { return []; }

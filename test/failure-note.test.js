@@ -31,7 +31,7 @@ test('the box of a failure has the raw reason behind Details, once', async () =>
   const said = [];
   const page = load(source('public/failure-note.js'), { file: 'public/failure-note.js', globals: { alertDialog: async (...args) => said.push(args), plainWords: require('../public/plain-words').plainWords } });
   await page.sayFailure('“api” was not pinned', new Error("Error invoking remote method 'toggle-star': SqliteError: database is locked"), '');
-  assert.match(said[0][0], /^“api” was not pinned\. The data of Switchboard are in use by another program[^\n]+\.$/);
+  assert.match(said[0][0], /^“api” was not pinned\. The data of Switchboard is in use by another program[^\n]+\.$/);
   assert.equal(said[0][1].raw, 'SqliteError: database is locked.');
 });
 
