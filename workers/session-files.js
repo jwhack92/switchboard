@@ -45,6 +45,8 @@ const RECENT_MS = 60 * 60 * 1000;
 /** And this far back a running session's own changes are looked for at its start. */
 const OWN_MS = 24 * 60 * 60 * 1000;
 const EVENTS_PER_FILE = 50;
+/** Sessions that do not run and that a page asked for: the ones asked for last, for the pages that are still open. */
+const ASKED_KEPT = 4;
 
 function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const sessions = new Map(); // id -> { id, dir, readers: Map(transcript -> reader), looked: read whole for changedBy() }
@@ -61,8 +63,16 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
 
   function sessionOf(id, dir) {
     let session = sessions.get(id);
-    if (!session || session.dir !== dir) sessions.set(id, session = { id, dir, readers: new Map() });
+    if (!session || session.dir !== dir) session = { id, dir, readers: new Map() };
+    sessions.delete(id);
+    sessions.set(id, session); // the one used last at the end
     return session;
+  }
+
+  /** This thread runs for days, and each session it knows is kept with every call it made. */
+  function letGo() {
+    const others = [...sessions.values()].filter((session) => !running.has(session.id) && !session.looked);
+    for (const { id } of others.slice(0, -ASKED_KEPT)) sessions.delete(id);
   }
 
   /** Reads what is new in one transcript. whole: from its beginning. */
@@ -312,14 +322,15 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
       try { post({ type: 'list', ask: msg.ask, list: await answers[msg.type](msg) }); }
       catch (err) { post({ type: 'list', ask: msg.ask, error: err.message }); }
     }
+    letGo();
   }
 
   // One after the other: a message must not meet a session that is half read.
   let last = Promise.resolve();
-  return { handle: (msg) => (last = last.then(() => run(msg))) };
+  return { handle: (msg) => (last = last.then(() => run(msg))), known: () => [...sessions.keys()] };
 }
 
-module.exports = { createFilesOfSessions, RECENT_MS };
+module.exports = { createFilesOfSessions, RECENT_MS, ASKED_KEPT };
 
 if (!isMainThread && parentPort) {
   const { handle } = createFilesOfSessions({ post: (msg) => parentPort.postMessage(msg) });
