@@ -77,7 +77,7 @@ test('the grid that opens on the Projects tab takes the page of the project away
 
 test('the columns of the overview: as many as have room for a card, never more than there are cards', () => {
   const columns = (width, cards) => {
-    const terminalsEl = { clientWidth: width, style: {}, querySelectorAll: () => ({ length: cards }) };
+    const terminalsEl = { clientWidth: width, style: {}, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: cards }) };
     load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
       file: 'public/grid-view.js',
       globals: { gridViewActive: true, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
@@ -87,4 +87,13 @@ test('the columns of the overview: as many as have room for a card, never more t
   // 1043 px is what a 1400 px window has left at 125 % beside the sidebar.
   assert.deepEqual([400, 1007, 1008, 1043, 1501, 1502].map((width) => columns(width, 7)), [1, 1, 2, 2, 2, 3]);
   assert.deepEqual([0, 1, 2].map((cards) => columns(2600, cards)), [1, 1, 2]);
+});
+
+test('the headings of the projects are shown unless they cost a row of cards', () => {
+  const { headingsFit } = load(cut('public/grid-view.js', 'function headingsFit(', '// initGridObservers is called'), { file: 'public/grid-view.js' });
+  assert.equal(headingsFit([1, 1, 1], 2), false, 'one card in each row, and an empty column');
+  assert.equal(headingsFit([1, 1, 1], 1), true);
+  assert.equal(headingsFit([4, 2], 2), true);
+  assert.equal(headingsFit([3, 3], 2), false);
+  assert.equal(headingsFit([], 3), true);
 });

@@ -775,6 +775,7 @@ async function showJsonlViewer(session, at = null) {
 
   historyFind.reset();
   historySeek.reset();
+  HistoryLeft.reset();
   historyAgents.start(session.sessionId, agents);
   historySessionId = session.sessionId;
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
@@ -783,7 +784,8 @@ async function showJsonlViewer(session, at = null) {
   writeHistory(result, agents, read);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
   if (at && historyPage) historyFind.openAt(at);
-  else jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
+  else HistoryLeft.goBack(session.sessionId);
+  if (!at) jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
@@ -795,7 +797,7 @@ let historyPage = null; // the page that is shown (history-page.js), or null
 function writeHistory(result, agents, read) {
   historyPage = null;
   const body = jsonlViewerBody;
-  body.onscroll = () => { if (historyPage) historyPage.readOn(); };
+  body.onscroll = () => { if (historyPage) historyPage.readOn(); HistoryLeft.scrolled(); };
   if (result.error) {
     body.innerHTML = '<div class="plans-empty">The messages could not be read: ' + escapeHtml(result.error) + '</div>';
     return;
@@ -850,7 +852,7 @@ function writeHistory(result, agents, read) {
       }
     } : null,
     near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
-    all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || historyJump.needs(page),
+    all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page),
     written: () => historyJump.written(page),
   });
   body.replaceChildren(page.el);

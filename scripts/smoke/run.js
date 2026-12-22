@@ -12,6 +12,10 @@
 //
 // Something else: 20 busy sessions for that long, and what grows (endurance.js).
 //
+//   npm run smoke -- --day [--out <dir>]
+//
+// A day with 30 sessions, and how long each click took (day.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // A built app instead of this folder, in a copy without resources/app-update.yml:
@@ -30,15 +34,17 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { App, waitFor, sleep } = require('./app');
+const { execFileSync, spawn } = require('child_process');
+const { App, Page, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
+const day = require('./day');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow } = require('./looks');
+const { checkSettings } = require('./settings');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -142,6 +148,23 @@ async function runChecks(run, out, results) {
     await page.waitFor('the first window to let go of it', `!window._openSessions.has(${JSON.stringify(newId)})`);
     await talk(second, newId, 'still here');
     await picture(second);
+    if (!isAlive(pid)) throw new Error('the program was started again');
+  });
+
+  await check('a window that is reloaded, and one that is closed and opened again, have their sessions back', async () => {
+    const { pid } = await programOf(run, newId);
+    await second.eval('window.beforeReload = true');
+    await second.send('Page.reload');
+    await second.waitFor('the new page', 'typeof openSessions !== "undefined" && !window.beforeReload', 15000);
+    await says(second, newId, 'heard: still here', 15000);
+    const known = app.pages.filter((p) => p !== second);
+    await app.closeWindow(second);
+    await page.waitFor('the line about it', 'document.getElementById("status-bar-note")?.textContent.includes("Its session keeps running")');
+    await picture();
+    await page.click('#status-bar-note button', 'Open the window again');
+    second = (await app.windows(2)).find((p) => !known.includes(p));
+    await second.waitFor('its session', `typeof openSessions !== "undefined" && window._openSessions.has(${JSON.stringify(newId)})`, 15000);
+    await talk(second, newId, 'back again');
     if (!isAlive(pid)) throw new Error('the program was started again');
   });
 
@@ -479,6 +502,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });
 
+  await check('a setting is found with the keyboard, put back to its default, and found by the quick switcher', () => checkSettings({ page, project: run.harbor, picture }));
+
   await check('in a narrow window every setting and every button of a file is in reach', () => checkNarrow({
     page, session: short, file: path.join(run.harbor, 'README.md'), picture,
   }));
@@ -543,7 +568,62 @@ async function runChecks(run, out, results) {
     }
   });
 
+  /** Another program has the right to write to the database until free() is called. */
+  const holdDatabase = async () => {
+    // Electron as Node: the database module is built for it.
+    const holder = spawn(require('electron'), ['-e', `
+      const db = new (require('better-sqlite3'))(process.argv[1]); db.exec('BEGIN IMMEDIATE'); console.log('held');
+      process.stdin.on('end', () => process.exit(0)).resume();`, path.join(run.data, 'switchboard.db')],
+    { cwd: path.join(__dirname, '..', '..'), env: { ...run.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => holder.once('exit', resolve));
+    await Promise.race([new Promise((resolve) => holder.stdout.once('data', resolve)), ended.then(() => { throw new Error('the database could not be held'); })]);
+    return { free: () => { holder.stdin.end(); return ended; } };
+  };
+
+  await check('a change that the database does not take is said', async () => {
+    const held = await holdDatabase();
+    try {
+      await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
+      await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
+      await picture();
+    } finally { await held.free(); }
+    await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'db-not-saved').map((f) => window.api.clearMainFault(f.id))))`);
+    await page.eval(`window.api.setSetting('smoke', null)`);
+  });
+
   await check('the second quit ends everything too', quit);
+
+  await check('a start while another program has the database waits, and starts anew when it is free', async () => {
+    const held = await holdDatabase();
+    try {
+      const from = fs.statSync(path.join(out, 'app.log')).size;
+      start();
+      page = null; // it has no window
+      await waitFor('the app to wait for the database', () => {
+        app.assertRunning();
+        return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
+      }, 20000);
+      if ((await app.targets()).length) throw new Error('it opened a window without its database');
+    } catch (err) {
+      await app.kill(); // before the database is free: it would start anew by itself
+      throw err;
+    } finally { await held.free(); }
+    // The new one is no child of this program. Chromium writes its port into the folder main.js gives it.
+    const portFile = path.join(run.data, 'electron', 'DevToolsActivePort');
+    const next = await waitFor('the app to start anew with a window', async () => {
+      const [port] = fs.readFileSync(portFile, 'utf8').split('\n');
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+      return app.exit && list.find((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
+    }, 30000);
+    if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    const other = await new Page(next, () => {}).open();
+    try {
+      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+    } finally {
+      other.send('Page.close').catch(() => {});
+      await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);
+    }
+  });
 }
 
 const SETS = {
@@ -592,7 +672,8 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
-  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.firstStart, out, results);

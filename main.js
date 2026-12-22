@@ -285,7 +285,18 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
-const dbModule = require('./db');
+//
+// A database that is in use, on a full disk or not writable is waited for: this
+// start then only says so, and the app starts anew when it is over.
+const dbTrouble = require('./db-trouble');
+const DB_DIR = process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
+const loadDb = () => require('./db');
+let dbModule;
+try { dbModule = loadDb(); } catch (err) {
+  if (!dbTrouble.waitForDatabase(err, { app, dialog, log, mainFaults, dbPath: path.join(DB_DIR, 'switchboard.db'), load: loadDb })) throw err;
+  return;
+}
+dbModule.onFault((meaning, err) => mainFaults.report('db-not-saved', dbTrouble.faultText(meaning, err, DB_DIR)));
 mainStall.nameMethods(dbModule, { upsertSearchEntries: 'search index write', keepSearchEntries: 'search index write', closeDb: 'close database' });
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
@@ -463,6 +474,13 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown();
 // would race: every writer does read → mutate → write-whole-blob, so two windows
 // saving bounds at the same moment lose one of the updates.
 let layoutTimer = null;
+// From a timer and while a window closes, where nobody can catch it: db.js has
+// told the user already, and the next move or the quit writes it again.
+function storeWindowLayout(layout) {
+  if (!layout.length) return;
+  try { mergeSetting('global', { windowLayout: layout }); } catch {}
+}
+
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
@@ -473,7 +491,7 @@ function saveWindowLayout() {
         const b = w.getBounds();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       });
-    if (layout.length) mergeSetting('global', { windowLayout: layout });
+    storeWindowLayout(layout);
   }, 500);
 }
 
@@ -485,7 +503,7 @@ function flushWindowLayout() {
       const b = w.getBounds();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-  if (layout.length) mergeSetting('global', { windowLayout: layout });
+  storeWindowLayout(layout);
 }
 
 // The record of the open sessions, for the next start (session-restore.js).
@@ -521,6 +539,9 @@ const sessionRestore = createRestoreController({
   onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
 });
 registry.onOwnersChanged(sessionRestore.schedule);
+const windowReturn = require('./window-return').createWindowReturn({
+  find: (sessionId) => resolveLiveSession(sessionId), isShown: (id) => registry.ownerId(id) != null,
+});
 
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
@@ -561,7 +582,7 @@ function nextWindowBounds() {
 // attach to them (restore-after-crash).
 const CRASH_LIMIT = 3;
 const CRASH_SPAN_MS = 2 * 60 * 1000;
-const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+const crashedWindows = new Set(); // ids of windows whose new page, after a crash or a reload, has not asked for its sessions yet
 
 function recoverFromCrashes(win) {
   const id = win.id; // cannot be read any more once the window is destroyed
@@ -573,6 +594,12 @@ function recoverFromCrashes(win) {
   const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
     .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
 
+  // A page after the first one is a reload: it gets the sessions of the window back, as after a crash.
+  let hadPage = false;
+  win.webContents.on('did-navigate', () => {
+    if (hadPage && registry.sessionsOwnedBy(id).length) crashedWindows.add(id); // with none it starts as always
+    hadPage = true;
+  });
   win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
     if (reason === 'clean-exit') return;
     const now = Date.now();
@@ -733,6 +760,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
     if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
     // Closing the last window quits the app (window-all-closed). The record is
@@ -749,6 +777,7 @@ function createWindow(opts = {}) {
       dragProxy.destroy();
     }
     flushWindowLayout();
+    lastPlace = win.isMinimized() ? win.getNormalBounds() : win.getBounds();
   });
   // Its page keeps it open after all.
   win.webContents.on('will-prevent-unload', () => {
@@ -767,6 +796,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
@@ -774,6 +804,7 @@ function createWindow(opts = {}) {
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
+    if (released.length) registry.broadcast('closed-window', windowReturn.last(), true);
   });
 
   registry.broadcast('windows-changed', registry.describeWindows());
@@ -849,8 +880,8 @@ sessionCache.init({
   log,
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
-    deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
@@ -2051,12 +2082,14 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   }
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
-  if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
+  // A key that was taken out counts as its default from now on.
+  const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
+  if (key === 'global' && ('terminalFontSize' in now || 'terminalFontFamily' in now)) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') sessionOutside.settingsSaved(patch);
-  if (key === 'global' && Object.keys(patch).length) registry.broadcast('settings-changed', patch);
+  if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
 
@@ -2139,6 +2172,7 @@ const SETTING_DEFAULTS = {
   preLaunchCmd: '',
   addDirs: '',
   visibleSessionCount: 10,
+  sessionMaxAgeDays: 3,
   sidebarWidth: 340,
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
@@ -2526,8 +2560,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // which the CLI refuses outright: "Session ID <id> is already in use."
   // (verified against claude 2.x on this machine). A caller that knows it laid
   // the transcript down says so, and --resume is used instead.
+  //
+  // It is wrong as well while the first scan after an update runs, which takes
+  // minutes: the cache is empty then. So the disk is asked before a new start.
   let startFresh = isNew;
-  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)) {
+  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)
+      && !sessionRelaunch.hasTranscript(sessionId, PROJECTS_DIR)) {
     log.info(`[open-terminal] ${sessionId} has no transcript; starting a new session instead of resuming`);
     startFresh = true;
   }
@@ -3020,6 +3058,15 @@ function reopenLastRun(firstWindowId) {
   }
 }
 
+// The window that was closed last, with its sessions that still run and that no window shows.
+ipcMain.handle('reopen-closed-window', () => {
+  const ok = windowReturn.reopen((bounds) => createWindow(savedPlace(bounds)));
+  registry.broadcast('closed-window', windowReturn.last(), false);
+  return { ok };
+});
+
+ipcMain.handle('closed-window-sessions', () => windowReturn.last());
+
 ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
 
 // Only the window that is asked can answer: status() is null for every other sender.
@@ -3040,16 +3087,18 @@ ipcMain.handle('restore-forget', (event) => {
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 
 // What a page that replaces a crashed one attaches to: the sessions this window
-// still shows. Null for every other page.
+// still shows. The page after a reload gets them too, and that of a closed window
+// that was opened again (window-return.js). Null for every other page.
 ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (!crashedWindows.delete(windowId)) return null;
-  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+  const reopened = windowReturn.take(windowId);
+  if (!crashedWindows.delete(windowId) && !reopened) return null;
+  const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
     return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
   });
-  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
@@ -3773,7 +3822,8 @@ if (!gotSingleInstanceLock) {
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+    // And for one whose rows have to be read again, or whose scan was cut off.
+    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {

@@ -188,6 +188,7 @@ function focusGridCard(sessionId) {
   document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
   const sidebarItem = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (sidebarItem) sidebarItem.classList.add('active');
+  if (typeof ListPlace !== 'undefined') ListPlace.follow(sessionId);
   // Update visual focus
   document.querySelectorAll('.grid-card').forEach(c => c.classList.remove('focused'));
   const card = gridCards.get(sessionId);
@@ -288,6 +289,27 @@ function updateGridColumns() {
   const cardCount = terminalsEl.querySelectorAll('.grid-card').length;
   const cols = Math.max(1, Math.min(fitCols, cardCount || 1));
   terminalsEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  terminalsEl.classList.toggle('no-headings', !headingsFit(gridGroupSizes(), cols));
+}
+
+/** How many cards each project has, in the order of the grid. */
+function gridGroupSizes() {
+  const sizes = [];
+  for (const el of terminalsEl.children) {
+    if (el.classList.contains('grid-project-heading')) sizes.push(0);
+    else if (el.classList.contains('grid-card')) sizes[Math.max(0, sizes.length - 1)] = (sizes.at(-1) || 0) + 1;
+  }
+  return sizes;
+}
+
+/**
+ * Whether the headings of the projects cost no row of cards. Each begins a new
+ * row, so ten projects with one session each filled one column of a wide window
+ * and left the rest empty. Without them the name on every card says the project.
+ */
+function headingsFit(sizes, cols) {
+  const rows = (cards) => Math.ceil(cards / cols);
+  return sizes.reduce((sum, n) => sum + rows(n), 0) <= rows(sizes.reduce((sum, n) => sum + n, 0));
 }
 
 // initGridObservers is called from app.js after DOM refs are ready

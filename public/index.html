@@ -87,6 +87,7 @@
   <link rel="stylesheet" href="answer-outside.css">
   <link rel="stylesheet" href="find-in-files.css">
   <link rel="stylesheet" href="looks.css">
+  <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="forced-colors.css">
 </head>
 <body>
@@ -161,8 +162,13 @@
     <div id="settings-viewer" style="display:none;">
       <div id="settings-viewer-header">
         <span id="settings-viewer-title">Settings</span>
+        <input type="text" id="settings-filter" placeholder="Find a setting" aria-label="Find a setting" title="Ctrl/Cmd+F or /" spellcheck="false" autocomplete="off">
+        <span id="settings-found" role="status"></span>
       </div>
-      <div id="settings-viewer-body"></div>
+      <div id="settings-viewer-main">
+        <nav id="settings-groups" aria-label="Groups of settings"></nav>
+        <div id="settings-viewer-body"></div>
+      </div>
     </div>
     <div id="jsonl-viewer" style="display:none;">
       <div id="jsonl-viewer-header">
@@ -288,6 +294,9 @@
   <script src="file-panel.js"></script>
   <script src="view-return.js"></script>
   <script src="notify-settings.js"></script>
+  <script src="settings-list.js"></script>
+  <script src="settings-marks.js"></script>
+  <script src="settings-find.js"></script>
   <script src="settings-panel.js"></script>
   <script src="session-config.js"></script>
   <script src="session-config-form.js"></script>
@@ -295,6 +304,9 @@
   <script src="session-state.js"></script>
   <script src="signals-client.js"></script>
   <script src="session-marks.js"></script>
+  <script src="session-recent.js"></script>
+  <script src="window-title.js"></script>
+  <script src="list-place.js"></script>
   <script src="terminal-themes.js"></script>
   <script src="terminal-links.js"></script>
   <script src="file-refs.js"></script>
@@ -324,12 +336,14 @@
   <script src="history-save.js"></script>
   <script src="history-agents.js"></script>
   <script src="history-seek.js"></script>
+  <script src="history-place.js"></script>
   <script src="jsonl-viewer.js"></script>
   <script src="dialog-keys.js"></script>
   <script src="menu-keys.js"></script>
   <script src="press-keys.js"></script>
   <script src="field-names.js"></script>
   <script src="status-note.js"></script>
+  <script src="closed-window.js"></script>
   <script src="open-failure.js"></script>
   <script src="archive-undo.js"></script>
   <script src="dialogs.js"></script>

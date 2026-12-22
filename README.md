@@ -21,7 +21,8 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
-- **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
+- **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group. The global settings are in it too, by their names.
+- **Settings** — `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The list beside the form leads to its groups. A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In the settings of a project, a ticked **Use global default** shows the global value, and what the project has of its own is marked. `Esc` empties the filter, then closes the page.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Waiting for you** — `Ctrl+Shift+A`, or the count in the status bar, lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. Questions that are long, want text or cannot be read for certain have only **Open**.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all projects or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New Session dialog and the scheduled task dialog offer the same list.
@@ -35,11 +36,11 @@ The new window button above the session list opens another window. All windows s
 
 To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
 
-Closing one of several windows does not end its sessions. Click them in another window to see them again. On Windows and Linux, closing the last window quits the app and ends all sessions.
+Closing one of several windows does not end its sessions. The status bar of the others offers **Open the window again** for 20 seconds, and later the quick switcher has **Open the closed window again**: the window comes back with all its sessions that still run. Or click a session in another window to see it there. On Windows and Linux, closing the last window quits the app and ends all sessions.
 
 ## Session Grid Overview
 
-The grid button above the session list shows all sessions open in this window at once, grouped by project.
+The grid button above the session list shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
 
 ![Session Grid Overview](build/screenshot-grid.png)
 
@@ -135,6 +136,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
 | `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
+| `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
@@ -171,7 +173,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its choices | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session |
+| `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 
@@ -204,6 +207,7 @@ npm run smoke      # starts the real app and checks the main things
 ```
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
+- `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute, checks what must not get lost, and says how long each click took. Not part of CI.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.

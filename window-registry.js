@@ -244,6 +244,7 @@ function describeWindows() {
     focused: w.isFocused(),
     minimized: w.isMinimized(),
     sessionCount: sessionsOwnedBy(w.id).length,
+    title: w.getTitle?.() || '',
   }));
 }
 

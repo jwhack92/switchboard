@@ -83,6 +83,9 @@ test('main-fault-notice: the exact headings, lines and buttons of A4, A5, A6 and
   assert.match(M.noticeText(rec({ kind: 'db-damaged', firstLine: 'SqliteError: malformed' }), '').lines[0], /^Quit and start Switchboard/);
   assert.deepEqual(M.noticeText(rec({ kind: 'backup-failed', firstLine: 'Error: ENOSPC' }), '').lines,
     ['Names, settings, projects and schedules were not backed up: Error: ENOSPC']);
+  // db-trouble.js
+  assert.deepEqual(M.noticeText(rec({ kind: 'db-not-saved', firstLine: 'The disk is full.' }), ''), {
+    heading: 'A change may not be saved', lines: ['The disk is full.'], buttons: ['Open log folder', 'Dismiss'] });
   // A kind this page does not know is drawn as an internal error.
   assert.deepEqual(M.noticeText(rec({ kind: 'something-new' }), T), M.noticeText(rec(), T));
   // "Happened N times" belongs to A2 only.

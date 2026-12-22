@@ -129,6 +129,10 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
 }
 
+/* In a narrow window the note gets the place of the counts: a button alone says nothing. */
+@media (max-width: 1000px) {
+  #status-bar-info:has(+ #status-bar-note:not([style*="none"])) { display: none; }
+}
 #status-bar-note {
   display: flex;
   align-items: center;
@@ -1833,6 +1837,7 @@ body { display: flex; flex-direction: column; }
   border-radius: 6px;
   margin-top: 20px;
 }
+#terminals.no-headings .grid-project-heading { display: none; } /* grid-view.js headingsFit */
 .grid-project-heading:first-child {
   margin-top: 0;
 }

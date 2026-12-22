@@ -87,7 +87,8 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
   };
-  const controller = run('controller', shared, { './session-restore': null });
+  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
+  shared.windowReturn = peek(controller, 'windowReturn');
   shared.sessionRestore = peek(controller, 'sessionRestore');
   if (startup) {
     shared.sessionRestore.startup('off');
@@ -691,4 +692,18 @@ test('preload hands the window the six restore calls, each on its own channel', 
   api.restoreForget();
   api.noteActiveSession('a');
   assert.deepEqual(calls, [['restore-status'], ['restore-accept'], ['restore-dismiss'], ['restore-take'], ['restore-forget'], ['send', 'restore-note-active', 'a']]);
+});
+
+test('reopen-closed-window makes the window at its old place, and says what is left for the next one', () => {
+  const h = relaunch([['x']], { mode: 'off' });
+  const first = h.windows[0];
+  const second = h.window({ bounds: { x: 50, y: 60, width: 900, height: 700 } });
+  h.session('a', second);
+  h.session('b', second);
+  second.shut();
+  const before = h.made.length;
+  assert.deepEqual(h.ask('reopen-closed-window', first), { ok: true });
+  assert.deepEqual(h.made.slice(before), [{ bounds: { x: 50, y: 60, width: 900, height: 700 } }]);
+  assert.deepEqual(h.shared.windowReturn.take(h.windows.at(-1).id).sessions, ['a', 'b']);
+  assert.deepEqual(h.ask('reopen-closed-window', first), { ok: false });
 });

@@ -16,6 +16,7 @@ try {
     if (i % 5 === 0 || i === folders.length - 1) {
       parentPort.postMessage({ type: 'progress', text: `Scanning projects (${i + 1}/${folders.length})\u2026` });
     }
+    parentPort.postMessage({ type: 'alive' });
     const result = readFolder(PROJECTS_DIR, folders[i]);
     if (result) results.push(result);
   }

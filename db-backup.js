@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { meaningOf } = require('./db-trouble');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
@@ -94,10 +95,16 @@ function writeBackupFile(dir, tables, reason, at) {
   return file;
 }
 
-/** The backups' file names, newest first. Other files in the folder are not ours and are never touched. */
-function listBackups(dir) {
+/**
+ * The backups' file names, newest first. One from more than a day ahead was made
+ * while the clock was wrong. It comes last, or it would pass for the newest one
+ * until that day. Other files in the folder are not ours and are never touched.
+ */
+function listBackups(dir, at = new Date()) {
+  const ahead = `switchboard-${stamp(new Date(at.getTime() + 86400000))}`;
   try {
-    return fs.readdirSync(dir).filter((f) => NAME.test(f)).sort().reverse();
+    const names = fs.readdirSync(dir).filter((f) => NAME.test(f)).sort().reverse();
+    return [...names.filter((name) => name < ahead), ...names.filter((name) => name >= ahead)];
   } catch {
     return [];
   }
@@ -117,8 +124,8 @@ function backupsToKeep(names) {
   return keep;
 }
 
-function prune(dir) {
-  const names = listBackups(dir);
+function prune(dir, at) {
+  const names = listBackups(dir, at);
   const keep = new Set(backupsToKeep(names));
   for (const name of names) {
     if (!keep.has(name)) { try { fs.unlinkSync(path.join(dir, name)); } catch {} }
@@ -135,7 +142,7 @@ function writeBackup(db, dir, reason, at = new Date()) {
   if (failed.length) throw damageError('the database is damaged in ' + failed.join(', '));
   if (!Object.values(tables).some((rows) => rows.length)) return null;
   const file = writeBackupFile(dir, tables, reason, at);
-  prune(dir);
+  prune(dir, at);
   return file;
 }
 
@@ -152,8 +159,8 @@ function backupBeforeMigration(db, dir) {
 }
 
 /** The newest backup that reads: { name, createdAt, tables }, or null. */
-function newestBackup(dir) {
-  for (const name of listBackups(dir)) {
+function newestBackup(dir, at) {
+  for (const name of listBackups(dir, at)) {
     try {
       const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
       if (data.format === FORMAT && data.tables && typeof data.tables === 'object') return { name, createdAt: data.createdAt, tables: data.tables };
@@ -178,7 +185,8 @@ function restoreTables(db, tables) {
           db.prepare(`INSERT OR REPLACE INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(cols.map((c) => row[c]));
         }
       })();
-    } catch {
+    } catch (err) {
+      if (meaningOf(err)) throw err; // a full disk says nothing about the rows
       failed.push(name);
     }
   }
@@ -200,6 +208,15 @@ function setAside(dbPath, at) {
   return target;
 }
 
+/** The new database could not be made, on a full disk for one: the damaged file goes back to its place, and the next start tries again. */
+function putBack(dbPath, moved, repairMark, mark) {
+  for (const end of ['', '-wal', '-shm']) {
+    fs.rmSync(dbPath + end, { force: true });
+    if (moved && sizeOf(moved + end) >= 0) fs.renameSync(moved + end, dbPath + end);
+  }
+  if (mark === null) fs.rmSync(repairMark, { force: true }); else fs.writeFileSync(repairMark, mark);
+}
+
 /**
  * Read what still reads from the damaged file, and close it.
  *
@@ -209,15 +226,20 @@ function setAside(dbPath, at) {
  */
 function readDamaged(Database, dbPath, closeOpen) {
   let reader = null;
+  let busy = null;
   let found = { tables: {}, failed: TABLES.slice() };
   try {
     if (sizeOf(dbPath) > 0) {
       reader = new Database(dbPath, { readonly: true, fileMustExist: true });
       found = readTables(reader);
     }
-  } catch {}
+  } catch (err) {
+    // In use is not damaged: what cannot be read now is still there in a moment.
+    if (meaningOf(err) === 'busy') busy = err;
+  }
   closeOpen();
   try { if (reader) reader.close(); } catch {}
+  if (busy) throw busy;
   return found;
 }
 
@@ -267,7 +289,7 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
   }
 
   const at = now();
-  const backup = newestBackup(dir);
+  const backup = newestBackup(dir, at);
   // The recovery before this one was cut off: what is here is its new database,
   // half filled, whose empty tables read clean. Everything it had to put in is
   // in the backup.
@@ -297,11 +319,21 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
   // Offered again, or with 'auto' started, they would be ones closed since.
   if (fromBackup.includes('settings')) tables.settings = tables.settings.filter((row) => row.key !== 'sessionRestore');
 
+  let mark = null;
+  try { mark = fs.readFileSync(repairMark, 'utf8'); } catch {}
   const moved = setAside(dbPath, at);
   const aside = cutOff?.aside || moved;
   try { fs.writeFileSync(repairMark, `${FILLING}\n${aside || ''}`); } catch { try { fs.unlinkSync(repairMark); } catch {} }
-  const store = open();
-  const refused = restoreTables(connection(), tables);
+  let store;
+  let refused;
+  try {
+    store = open();
+    refused = restoreTables(connection(), tables);
+  } catch (err) {
+    try { connection()?.close(); } catch {}
+    putBack(dbPath, moved, repairMark, mark);
+    throw err;
+  }
   try { fs.unlinkSync(repairMark); } catch {}
   lost = lost.concat(refused);
   const kept = (names) => names.filter((name) => !refused.includes(name));
