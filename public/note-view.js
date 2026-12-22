@@ -384,6 +384,7 @@ function createNoteReader(container) {
       const { scrollTop } = previewEl;
       open.text = note.content;
       drawNote(previewEl, readOnlyHtml(note.content));
+      for (const image of previewEl.querySelectorAll('img')) image.replaceWith(noteEl('span', 'note-image', `${image.alt || 'Picture'} (not shown here)`));
       window.decorateRendered?.(previewEl); // a panel does it itself (_afterMarkdown)
       previewEl.scrollTop = again ? scrollTop : 0;
     }

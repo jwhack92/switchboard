@@ -77,15 +77,12 @@
 .note-nav {
   display: flex;
   gap: 4px;
-  margin-right: 8px;
   flex-shrink: 0;
 }
 .note-nav button:disabled { opacity: 0.35; cursor: default; }
 
 /* The toolbar gives way at the path, not at the buttons. */
-#memory-viewer .viewer-toolbar-info,
-#plan-viewer .viewer-toolbar-info { flex: 1; }
-#memory-viewer .viewer-toolbar-title { flex-shrink: 0; max-width: 55%; }
+#memory-viewer .viewer-toolbar-title { flex-shrink: 0; max-width: 70%; }
 #memory-viewer .viewer-toolbar-path { flex-shrink: 100; min-width: 0; }
 
 /* The read-only notes are shown in the place of the editor. That one stays as
@@ -106,6 +103,7 @@
   border: 1px solid rgb(var(--c-waiting-tint11) / 0.35);
   border-radius: 8px;
 }
+.note-image { padding: 2px 6px; font-size: 11px; color: var(--c-quiet-79); border: 1px dashed rgb(var(--c-veil) / 0.16); border-radius: 4px; }
 .note-words {
   padding: 8px 16px;
   font-size: 12px;
