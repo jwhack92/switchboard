@@ -3230,6 +3230,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It goes on from another one, or is a fork: in the list the first is one row with it.
   if (startFresh && !isPlainTerminal) {
     try { sessionLinks.started(sessionId, sessionOptions); } catch (err) { log.error('[links] not written', err); }
+    if (sessionOptions?.goesOnFrom && !sessionOptions.forkFrom) planUse.handedOn(sessionOptions.goesOnFrom);
   }
 
   // A session launched from a project is filed there. `session.projectId` is
