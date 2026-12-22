@@ -143,7 +143,8 @@ function createTaskLines() {
     return {
       done: all.filter((task) => task.state === 'completed').length, total: all.length,
       doing: now ? now.doing || now.text : '',
-      turnsSince: Math.min(turnsSince, 2), // two are as old as twenty, and nobody is told of the third
+      // With a new question the last turn is over, and it left the list alone. Two are as old as twenty: nobody is told of the third.
+      turnsSince: Math.min(turnsSince + (turnsSince && isAsked ? 1 : 0), 2),
       list: all.slice(0, LISTED_MOST).map(({ text, state }) => ({ text, state })), more: Math.max(0, all.length - LISTED_MOST),
     };
   }

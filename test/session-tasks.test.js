@@ -122,6 +122,16 @@ test('the turns since it was touched: only what the user typed and Claude answer
   assert.equal(h.of().turnsSince, 0);
 });
 
+test('a list that a whole turn left alone is old from the next question on, not from its answer', async (t) => {
+  const h = rig(t);
+  await h.write(typed('go'), write([todo('Read', 'in_progress')]), answer(), typed('something else'), answer());
+  assert.equal(h.of().turnsSince, 1);
+  await h.write(typed('a third thing')); // it works now, and thinks for a minute before it writes
+  assert.equal(h.of().turnsSince, 2);
+  await h.write(write([todo('Read', 'completed'), todo('Write', 'in_progress')]));
+  assert.equal(h.of().turnsSince, 0);
+});
+
 test('texts are one line and not endless, and a long list is cut but counted', async (t) => {
   const h = rig(t);
   await h.write(write([todo(`<b>a</b>\n\u202e  b\u0007${'\u{1f600}'.repeat(500)}`, 'in_progress', ''), ...Array.from({ length: LISTED_MOST + 9 }, (_, i) => todo(`t${i}`, 'completed'))]));
