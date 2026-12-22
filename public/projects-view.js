@@ -75,6 +75,7 @@
 
 let openProjectPopover = null;
 let openCtxMenu = null;
+let submenuTimer = 0; // the pointer rests on another row (buildMenu)
 
 const projectsUi = {
   selectedProjectId: sessionStorage.getItem('projects.selected') || null,
@@ -3187,6 +3188,7 @@ function renderPanes(project) {
 
 function closeContextMenu() {
   if (!openCtxMenu) return;
+  clearTimeout(submenuTimer);
   const { _keys } = openCtxMenu;
   openCtxMenu.remove();
   openCtxMenu = null;
@@ -3218,9 +3220,31 @@ function placeMenu(menu, { x, y, anchor }) {
   menu.style.top = `${top}px`;
 }
 
+// The way from a row into its submenu leads over the rows below it. They take
+// over only when the pointer rests on one of them.
+const SUBMENU_REST_MS = 400; // as Windows waits
+
+/** Beside its row, right or left. With no room on either side under the row or above it, never over it. */
+function submenuPlace(row, width, height, view) {
+  const end = view.innerHeight - 8;
+  let left = row.right + 2;
+  if (left + width > view.innerWidth - 8) left = row.left - width - 2;
+  if (left >= 8) return { left, top: Math.max(8, Math.min(row.top - 5, end - height)), height: end - 8 };
+  left = Math.max(8, view.innerWidth - width - 8);
+  const below = end - row.bottom - 2;
+  const above = row.top - 2 - 8;
+  if (height <= below || below >= above) return { left, top: row.bottom + 2, height: below };
+  return { left, top: row.top - 2 - Math.min(height, above), height: above };
+}
+
 function buildMenu(items, depth = 0) {
   const menu = document.createElement('div');
   menu.className = 'ctx-menu';
+  const settle = (go) => {
+    clearTimeout(submenuTimer);
+    if (!menu.querySelector('.ctx-item.open')) go();
+    else submenuTimer = setTimeout(() => { if (menu.isConnected) go(); }, SUBMENU_REST_MS);
+  };
   for (const item of items) {
     if (!item) continue;
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
@@ -3236,18 +3260,17 @@ function buildMenu(items, depth = 0) {
       row.setAttribute('aria-expanded', 'false');
       let sub = null;
       const openSub = () => {
+        clearTimeout(submenuTimer);
         if (sub) return;
         menu.querySelectorAll('.ctx-item.open').forEach(o => { if (o !== row) { o.classList.remove('open'); o._closeSub?.(); } });
         sub = buildMenu(item.submenu, depth + 1);
         sub.classList.add('ctx-submenu');
         document.body.appendChild(sub);
-        const rect = row.getBoundingClientRect();
-        let left = rect.right + 2;
-        if (left + sub.offsetWidth > window.innerWidth - 8) left = rect.left - sub.offsetWidth - 2;
-        let top = rect.top - 5;
-        if (top + sub.offsetHeight > window.innerHeight - 8) top = Math.max(8, window.innerHeight - sub.offsetHeight - 8);
-        sub.style.left = `${left}px`;
-        sub.style.top = `${top}px`;
+        sub.onmouseenter = () => clearTimeout(submenuTimer);
+        const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
+        sub.style.left = `${place.left}px`;
+        sub.style.top = `${place.top}px`;
+        sub.style.maxHeight = `${place.height}px`;
         row.classList.add('open');
         row.setAttribute('aria-expanded', 'true');
         row._sub = sub;
@@ -3255,10 +3278,10 @@ function buildMenu(items, depth = 0) {
       };
       row._openSub = openSub;
       row._closeSub = () => { if (sub) { sub.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()); sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
-      row.onmouseenter = openSub;
+      row.onmouseenter = () => (sub ? openSub() : settle(openSub));
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
     } else if (!item.disabled) {
-      row.onmouseenter = () => menu.querySelectorAll('.ctx-item.open').forEach(o => { o.classList.remove('open'); o._closeSub?.(); });
+      row.onmouseenter = () => settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()));
       row.onclick = (e) => { e.stopPropagation(); closeContextMenu(); item.onClick?.(); };
     }
     menu.appendChild(row);
