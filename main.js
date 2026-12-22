@@ -435,8 +435,13 @@ function nextWindowBounds() {
   // Legacy single-slot key from before multi-window.
   const legacy = global.windowBounds ? [global.windowBounds] : [];
   const saved = (layout.length ? layout : legacy)[registry.windowCount()];
+  const placeOf = (w) => (w.isMinimized() ? w.getNormalBounds() : w.getBounds());
+  // The slot goes by the number of windows, so with an earlier window closed it
+  // can be the place of one that is still open.
+  const covered = !!saved && registry.allWindows().map(placeOf)
+    .some(b => Math.abs(b.x - saved.x) <= 20 && Math.abs(b.y - saved.y) <= 20);
 
-  if (saved && saved.width && saved.height) {
+  if (saved && saved.width && saved.height && !covered) {
     const bounds = { width: saved.width, height: saved.height };
     if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
       bounds.x = saved.x;
@@ -445,17 +450,20 @@ function nextWindowBounds() {
     return bounds;
   }
 
-  // No saved slot for this index: cascade off the focused window so a new
+  // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
   if (anchor) {
-    const b = anchor.getBounds();
+    const b = placeOf(anchor);
     const wa = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
+    const x = Math.max(wa.x, Math.min(b.x + 40, wa.x + wa.width - 900));
+    const y = Math.max(wa.y, Math.min(b.y + 40, wa.y + wa.height - 600));
+    // Made smaller rather than moved back: moved, it could cover the anchor again.
     return {
-      x: Math.min(b.x + 40, wa.x + wa.width - 900),
-      y: Math.min(b.y + 40, wa.y + wa.height - 600),
-      width: b.width,
-      height: b.height,
+      x,
+      y,
+      width: Math.min(b.width, wa.x + wa.width - x),
+      height: Math.min(b.height, wa.y + wa.height - y),
     };
   }
   return { width: 1400, height: 900 };
