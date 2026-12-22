@@ -208,6 +208,13 @@ function createSessionSignals({
     changed(sessionId);
   }
 
+  /** The question is gone, whether or not work goes on. */
+  function noteAnswered(session, sessionId) {
+    if (!session.sig || !session.sig.needsYou) return;
+    session.sig.needsYou = false;
+    changed(sessionId);
+  }
+
   /**
    * What the owner window read off an idle session's screen. Only a positive
    * answer counts: 'unknown' leaves needs-you as it was.
@@ -260,7 +267,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteScreen, noteInput, noteExit, dismissExit,
+    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteInput, noteExit, dismissExit,
     refreshTurns, changed, entry, snapshot,
   };
 }

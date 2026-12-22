@@ -630,7 +630,7 @@ test('main.js tells a page what was moved to it once it has loaded, each time un
   const sent = [];
   let loaded = null;
   load(cut('main.js', "win.webContents.on('did-finish-load', () => {", '// Surface renderer errors in the main log.'), { file: 'main.js', globals: {
-    sessionHandover: handover,
+    sessionHandover: handover, sessionOutside: { windowLoaded() {} },
     win: { id: 4, webContents: { on: (_name, fn) => { loaded = fn; }, executeJavaScript: async () => {}, send: (...args) => sent.push(args) } },
   } });
   loaded();

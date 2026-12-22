@@ -51,6 +51,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 - **Needs you** — A session that asks a question or wants a permission is highlighted, and the taskbar button of its window flashes if you are not in that window. The highlight goes when you look at the session.
 - **waiting** — This mark stays on the session, in every window, until you answer.
 - **Working and finished** — Other marks show a session that is working, and one that has finished and that you have not looked at yet.
+- **Outside the app** — **Global Settings** can turn on a system notification when a session needs you, and another when one has finished. Click it to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you; that can be turned off there too.
 - **Voice** — Click **Voice off** in the status bar to turn spoken alerts on. **Global Settings** has the voice, the speed and what is spoken.
 
 ## File Side Panel & IDE Emulation

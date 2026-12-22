@@ -52,9 +52,18 @@ async function runChecks(run, out, results) {
   let second = null;
   let due = 0; // when the schedule runs
   let scheduled = null; // the row of the session it started
+  // What the app would show outside its windows (outside-recorder.js).
+  const outsideDir = path.join(run.home, 'outside');
+  fs.mkdirSync(outsideDir);
+  const outside = () => {
+    try { return fs.readFileSync(path.join(outsideDir, 'log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)); } catch { return []; }
+  };
   const start = async () => {
     if (run.over) throw new Error('the run is over');
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({
+      env: { ...run.env, SMOKE_OUTSIDE: outsideDir }, userData: run.userData, logFile: path.join(out, 'app.log'),
+      extraArgs: ['-r', path.join(__dirname, 'outside-recorder.js')],
+    });
     [page] = await app.windows(1);
     for (const session of Object.values(SESSIONS)) await page.waitFor(`"${session.title}" in the list`, shown(row(session)), 15000);
   };
@@ -233,6 +242,32 @@ async function runChecks(run, out, results) {
     if (await page.eval(chip(SESSIONS.main)) !== 'waiting') throw new Error('looking at it took the mark away');
     await talk(page, SESSIONS.main.id, 'yes');
     await page.waitFor('the mark to go', `${chip(SESSIONS.main)} === ''`);
+  });
+
+  await check('a session that asks out of sight is told outside the app, and a click goes there', async () => {
+    const { id } = SESSIONS.main;
+    const last = (what) => outside().filter((entry) => entry.what === what).at(-1);
+    await page.click('#global-settings-btn', 'the Settings button');
+    await page.click('#sv-notify-example', 'Show an example');
+    await page.waitFor('the answer to it', 'document.getElementById("sv-notify-answer").textContent.startsWith("Shown.")');
+    if (!last('shown')?.title.startsWith('Example')) throw new Error('no example was shown');
+    await page.click('#sv-notifyNeedsYou + .settings-toggle-slider', 'the switch for the notifications');
+    await page.eval('document.getElementById("sv-notify-example").scrollIntoView({ block: "center" })');
+    await picture();
+    await page.click('#sv-save-btn', 'Save');
+    await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
+    await open(SESSIONS.main);
+    await talk(page, id, 'later');
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await hasKeyboard(page, SESSIONS.special.id);
+    const { title, body } = await waitFor('the notification', () => last('shown')?.title.startsWith(SESSIONS.main.title) && last('shown'));
+    if (body !== 'Claude needs your permission') throw new Error(`it says "${title}: ${body}"`);
+    if (last('count')?.n !== 1) throw new Error(`the count is ${last('count')?.n}`);
+    fs.writeFileSync(path.join(outsideDir, 'click'), '');
+    await hasKeyboard(page, id, 'after the click');
+    if (last('closed')?.title !== title) throw new Error('it stayed after the click');
+    await talk(page, id, 'yes');
+    await waitFor('the count to go', () => last('count').n === 0);
   });
 
   await check('a session that ends by itself says so', async () => {

@@ -467,7 +467,7 @@ async function settingsPanel(stored) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-panel.js'), 'utf8'), vm.createContext({
     window, document: { getElementById: el, createElement: () => el('new') },
     escapeHtml: String, shortProjectPath: String, setTimeout() {},
-    TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
+    ...require('../test-support/no-notify-settings'), TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
   await window.openSettingsViewer('global');
   return {

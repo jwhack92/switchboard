@@ -86,6 +86,14 @@ contextBridge.exposeInMainWorld('api', {
   speechSummarize: (text, maxWords) => ipcRenderer.invoke('speech-summarize', text, maxWords),
   speechWarmUp: () => ipcRenderer.invoke('speech-warmup'),
   speechShutdown: () => ipcRenderer.invoke('speech-shutdown'),
+  // Outside the app: a session needs an answer or has finished (session-outside.js)
+  sessionAlert: (alert) => ipcRenderer.send('session-alert', alert),
+  sessionAlertSeen: (sessionId) => ipcRenderer.send('session-alert-seen', sessionId),
+  onUnshownSessionAsks: (callback) => {
+    ipcRenderer.on('unshown-session-asks', (_event, sessionId, text) => callback(sessionId, text));
+  },
+  notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
+  notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   getScheduleCreatorCommand: () => ipcRenderer.invoke('get-schedule-creator-command'),

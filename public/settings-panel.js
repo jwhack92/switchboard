@@ -136,6 +136,7 @@
     const speechVoiceValue = fieldValue('speechVoice', '');
     const speechRateValue = fieldValue('speechRate', 1);
     const speechWindowValue = fieldValue('speechWindowSec', 30);
+    const notifyValues = notifySettings.values(fieldValue);
 
     // What the form is about to be rendered with. Compared against the form's
     // contents on save so an untouched field is not written out as an explicit
@@ -164,6 +165,7 @@
       speechVoice: speechVoiceValue,
       speechRate: speechRateValue,
       speechWindowSec: speechWindowValue,
+      ...notifyValues,
     };
     // min/max on a number input is advisory only, and the other read-backs in
     // this file do no clamping, so an out-of-range value would be stored.
@@ -462,6 +464,7 @@
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-window" min="5" max="300" value="${speechWindowValue}">
           </div>
         </div>
+        ${notifySettings.html(notifyValues)}
 
         <div class="settings-field">
           <div class="settings-field-info">
@@ -532,6 +535,8 @@
       });
     });
 
+    notifySettings.wire(settingsViewerBody);
+
     // Save button
     settingsViewerBody.querySelector('#sv-save-btn').addEventListener('click', async () => {
       let settings = {};
@@ -584,6 +589,7 @@
         settings.speechVoice = settingsViewerBody.querySelector('#sv-speech-voice').value || '';
         settings.speechRate = clampNum(parseFloat(settingsViewerBody.querySelector('#sv-speech-rate').value), 0.5, 3, 1);
         settings.speechWindowSec = clampNum(parseInt(settingsViewerBody.querySelector('#sv-speech-window').value), 5, 300, 30);
+        Object.assign(settings, notifySettings.read(settingsViewerBody));
       }
 
       // An absent setting means "use the app default". Writing every field on

@@ -40,6 +40,7 @@ async function renderPanel(profiles) {
     document: { getElementById: (id) => elements[id] || (elements[id] = fakeEl()) },
     escapeHtml: (s) => String(s),
     shortProjectPath: (p) => String(p),
+    ...require('../test-support/no-notify-settings'),
     TERMINAL_THEMES: {},
     PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null },

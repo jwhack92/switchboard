@@ -1,0 +1,69 @@
+// The part of the global settings about what the app says outside its windows:
+// the notifications and the count on the taskbar button. settings-panel.js puts
+// it below the voice and saves what read() returns with the rest.
+
+const NOTIFY_FIELDS = [
+  { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
+  { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
+  { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you' },
+];
+const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
+const NOTIFY_ANSWERS = {
+  shown: 'Shown. If you do not see it, “Do not disturb” may be on.',
+  refused: NOTIFY_REFUSED,
+  unknown: 'Sent, but the system did not confirm it.',
+};
+
+const notifySettings = {
+  /** What is stored, or the app's default. valueOf(key) is fieldValue of the panel. */
+  values(valueOf) {
+    return Object.fromEntries(NOTIFY_FIELDS.map(({ key }) => [key, valueOf(key, key === 'taskbarCount') === true]));
+  },
+
+  html(values) {
+    const rows = NOTIFY_FIELDS.map(({ key, label, text }) => `
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-${key}-label">${label}</span>
+            <div class="settings-description" id="sv-${key}-text">${text}</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-${key}" aria-labelledby="sv-${key}-label" aria-describedby="sv-${key}-text"${values[key] ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>`);
+    // The example belongs to the two notifications above it, and the count stands last.
+    rows.splice(2, 0, `
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Try a Notification</span>
+            <div class="settings-description" id="sv-notify-answer" role="status">See what one looks like. It works with the two settings above off.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-notify-example" aria-describedby="sv-notify-answer">Show an example</button>
+          </div>
+        </div>`);
+    return rows.join('\n');
+  },
+
+  /** Main is asked once, when the settings open, and at each press of the button. */
+  wire(root) {
+    const button = root.querySelector('#sv-notify-example');
+    const answer = root.querySelector('#sv-notify-answer');
+    if (!button || !answer) return;
+    const say = (text, refused) => {
+      answer.textContent = text;
+      answer.classList.toggle('notify-refused', refused);
+    };
+    window.api.notifyAllowed().then((allowed) => { if (!allowed) say(NOTIFY_REFUSED, true); }, () => {});
+    button.addEventListener('click', async () => {
+      const result = await window.api.notifyExample().catch(() => 'refused');
+      say(NOTIFY_ANSWERS[result] || NOTIFY_ANSWERS.unknown, result === 'refused');
+    });
+  },
+
+  read(root) {
+    return Object.fromEntries(NOTIFY_FIELDS.map(({ key }) => [key, root.querySelector(`#sv-${key}`).checked]));
+  },
+};
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { notifySettings };
