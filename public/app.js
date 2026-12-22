@@ -1461,14 +1461,24 @@ function noteOutputForCheck(sessionId) {
   if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
 }
 
+function showWhoRuns() {
+  updateRunningIndicators();
+  updateTerminalHeader();
+  if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+}
+
+/** Main says of a session that it runs, before the next check has asked (signals-client.js). */
+function noteRunning(sessionId) {
+  activePtyIds.add(sessionId);
+  showWhoRuns();
+}
+
 async function pollActiveSessions(byTimer = false) {
   sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
-    updateRunningIndicators();
-    updateTerminalHeader();
-    if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+    showWhoRuns();
   } catch {}
   try {
     if (typeof window.api.getStopStates === 'function') {

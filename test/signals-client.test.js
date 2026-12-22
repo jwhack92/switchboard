@@ -20,7 +20,7 @@ const sig = (fields = {}) => ({
 });
 
 function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
-  const page = { redraws: [], polls: 0 };
+  const page = { redraws: [], polls: 0, running: [] };
   const api = {
     snapshot: null, asks: 0, listeners: {},
     getSessionSignals: async () => { api.asks += 1; return api.snapshot; },
@@ -41,6 +41,7 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     activePtyIds: new Set(running),
     responseReadySessions: new Set(ready),
     pollActiveSessions: () => { page.polls++; },
+    noteRunning: (id) => { page.running.push(id); globals.activePtyIds.add(id); },
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
@@ -49,18 +50,18 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
 
-test('a session that another window starts is asked for at once, for the next look is seconds away', () => {
-  const first = boot();
-  first.api.listeners.signals('a', sig({ live: true }));
-  assert.equal(first.page.polls, 1);
-  first.api.listeners.signals('a', null);
-  first.api.listeners.signals('a', sig());
-  assert.equal(first.page.polls, 1, 'one that ended is nothing to ask for');
-  const later = boot({ running: ['b'] });
-  later.api.listeners.signals('a', sig({ live: true }));
-  assert.equal(later.page.polls, 1, 'also while others run');
-  later.api.listeners.signals('b', sig({ live: true, busy: true }));
-  assert.equal(later.page.polls, 1, 'one that is known to run is not asked for');
+test('a session that another window starts shows as running at once, for the next look is seconds away', () => {
+  const { api, page, ctx } = boot({ running: ['b'] });
+  api.listeners.signals('a', sig({ live: true }));
+  assert.deepEqual(page.running, ['a']);
+  api.listeners.signals('a', sig({ live: true, busy: true }));
+  api.listeners.signals('b', sig({ live: true, busy: true }));
+  assert.deepEqual(page.running, ['a'], 'one that is known to run is no news');
+  ctx.activePtyIds.delete('a');
+  api.listeners.signals('a', null);
+  api.listeners.signals('a', sig());
+  assert.deepEqual(page.running, ['a'], 'one that ended does not run');
+  assert.equal(page.polls, 0, 'main has said it');
 });
 
 test('the news of a window begin with what main says first, also when session-news.js loads after that or no project is there yet', async () => {

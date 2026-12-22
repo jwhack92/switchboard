@@ -38,7 +38,7 @@ function applySessionSignal(sessionId, entry) {
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
   // Started in another window: the next look at who runs is seconds away (app.js).
-  if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof pollActiveSessions === 'function') pollActiveSessions();
+  if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof noteRunning === 'function') noteRunning(sessionId);
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
