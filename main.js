@@ -17,6 +17,11 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const sessionHandover = require('./session-handover').createSessionHandover();
 
+// Each part of the app listens for the quit and for the end of a page by itself, and by now
+// they are more than the 10 at which Node says that something leaks. A leak still passes 30.
+app.setMaxListeners(30);
+app.on('web-contents-created', (_event, contents) => contents.setMaxListeners(30));
+
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
 // instance its own single-instance lock (requestSingleInstanceLock keys on

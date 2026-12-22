@@ -141,9 +141,11 @@ test('smoke log: a handler that threw, a promise nobody waited for and a missing
   look('12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function\n');
   look('12:00 \u203a [renderer:1] Uncaught TypeError: x is not a function (index.html:1)\n'); // the page has said it
   look('12:00 \u203a [files] Error: not a folder\n');
+  look('(node:7) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 before-quit listeners added\n');
   assert.deepEqual(told, [
     "Error occurred in handler for 'get-project-lists': TypeError: x",
     '12:00 \u203a [main-fault] kind=internal id=f1 origin=unhandledRejection Error: late',
     '12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function',
+    '(node:7) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 before-quit listeners added',
   ]);
 });
