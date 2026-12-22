@@ -123,6 +123,7 @@ const pendingSessions = new Map(); // sessionId → { session, projectPath, fold
 let myWindowId = null;
 let knownWindows = [];
 const sessionOwners = new Map(); // sessionId → windowId | null
+let ownersDrawTimer = null;
 
 function ownerOf(sessionId) {
   const id = sessionOwners.get(sessionId);
@@ -809,8 +810,14 @@ window.api.onReleaseSession((sessionId) => {
 });
 
 window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
+  const wasElsewhere = isOwnedElsewhere(sessionId);
   if (windowId == null) sessionOwners.delete(sessionId);
   else sessionOwners.set(sessionId, windowId);
+  // The row's "open in another window" mark. A window that closes changes many at once.
+  if (isOwnedElsewhere(sessionId) !== wasElsewhere) {
+    clearTimeout(ownersDrawTimer);
+    ownersDrawTimer = setTimeout(() => { if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); }, 50);
+  }
   updateRunningIndicators();
   sessionRestore.check();
 });

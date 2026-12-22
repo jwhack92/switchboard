@@ -599,10 +599,11 @@ function createWindow(opts = {}) {
     // adopt them by clicking them. PTYs are killed only in 'before-quit' — the
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
-    registry.releaseWindow(win.id);
+    const released = registry.releaseWindow(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
+    for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
   });
 
