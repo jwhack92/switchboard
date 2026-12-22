@@ -26,7 +26,7 @@ test('any words in any conversations: the same sessions and the same passages as
         said.set(name, some(below(4) ? below(12) : 25 + below(50), (n) => ({ uuid: name + n, text: some(1 + below(12), () => pick(below(3) ? own : vocabulary)).join(pick([' ', ' ', '\\n', ''])).normalize('NFC') })));
         put(name, ...said.get(name).map((m) => say(pick(['user', 'assistant']), m.text, m.uuid)));
       }
-      const i = make({ many: pick([1, 40, 1e6]), textCost: pick([0.1, 1, 100]) });
+      const i = make({ many: pick([1, 40, 1e6]), textCost: pick([0.1, 1, 100]), atOnce: pick([1, 30, 1e4]) });
       readAll(i);
       const paths = names.concat('f/not read').filter(() => below(8)).sort(() => below(3) - 1);
       for (let n = 0; n < 60; n++) {
@@ -51,6 +51,39 @@ test('any words in any conversations: the same sessions and the same passages as
     return seen;`);
   assert.ok(out.questions > 1000, JSON.stringify(out));
   for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
+});
+
+test('one question to the index is about a part of the messages, so that a search can give way after it', () => {
+  const out = inSearchIndex(`
+    const paths = Array.from({ length: 30 }, (_, s) => 'f/s' + s);
+    paths.forEach((name, s) => put(name, ...Array.from({ length: 10 }, (_, n) => say('user', n ? 'needl eedle threa hread' : 'needle ' + s + ' thread', name + n))));
+    readAll(index);
+    let most = 0, asked = 0;
+    const Database = class extends require('better-sqlite3') {
+      prepare(sql) {
+        const statement = super.prepare(sql);
+        if (/ MATCH /.test(sql)) {
+          const all = statement.all;
+          statement.all = (...args) => { const rows = all.apply(statement, args); asked++; most = Math.max(most, rows.length); return rows; };
+        }
+        return statement;
+      }
+    };
+    const i = make({ Database, atOnce: 40, many: 1e6 });
+    const ask = (q, some) => {
+      const words = wordsOf(q);
+      const steps = i.search({ words, paths: some, inTitle: words.map(() => []), passages: 1 }, () => true);
+      most = asked = 0;
+      let between = 0, before = 0, step;
+      while (!(step = steps.next()).done) { between = Math.max(between, asked - before); before = asked; }
+      return { found: step.value.places.length, most, between, asked };
+    };
+    return { two: ask('needle thread', paths), one: ask('needle', paths), short: ask('ne', paths), few: ask('needle', ['f/s3']) };`);
+  for (const [what, found] of [['two', 30], ['one', 30], ['short', 30], ['few', 1]]) {
+    assert.equal(out[what].found, found, what);
+    assert.ok(out[what].most <= 40 && out[what].between <= 1, what + ' ' + JSON.stringify(out[what]));
+  }
+  assert.equal(out.few.asked, 1, 'messages of other sessions are not asked for');
 });
 
 test('what is read or dropped while a search gives way changes nothing in it', () => {

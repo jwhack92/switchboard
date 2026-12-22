@@ -47,21 +47,28 @@ function isDamage(err) {
   return typeof err?.code === 'string' && /^(SQLITE_CORRUPT|SQLITE_NOTADB|SQLITE_IOERR|Z_)/.test(err.code);
 }
 
-const MOST_TRIGRAMS = 64;   // of a very long word; the check in the text sees the rest
+const MOST_TRIGRAMS = 12;   // in one question: each more costs time and rules out little; the check in the text sees the rest
 
 const MANY = 1e6;           // a short word with more places than this is in the newest messages of nearly every session
 const LOOK_AT_NEWEST = 30;  // messages of a session, for such a word
 const TEXT_COST = 100;      // to read one message costs about as much as this many places in the index
 const FIRST_LOOK = 2;       // messages of a session that are read to find all words in one
+const LONGER_LOOK = 10;     // the same, while at least every third message that is read has them all
+const AT_ONCE = 25000;      // messages the first question about a word asks for, and hits a later one should give
+const MOST_QUESTIONS = 25;  // about one word: in a very large index the questions are larger, not more
 
 const trigrams = (word) => {
   const chars = [...word];
-  return chars.slice(2, 2 + MOST_TRIGRAMS).map((_, i) => chars.slice(i, i + 3).join(''));
+  return chars.slice(2).map((_, i) => chars.slice(i, i + 3).join(''));
 };
-/** The FTS5 query for messages that hold every three characters in a row of these words. The words themselves may still be missing. */
-const mayHold = (words) => [...new Set(words.flatMap(trigrams))].map(quoted).join(' AND ');
+/** The FTS5 query for messages that hold trigrams of these words, taken evenly from all of them. The words themselves may still be missing. */
+function mayHold(words) {
+  const all = [...new Set(words.flatMap(trigrams))];
+  const some = Math.min(all.length, MOST_TRIGRAMS);
+  return Array.from({ length: some }, (_, i) => quoted(all[Math.floor(i * all.length / some)])).join(' AND ');
+}
 
-function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, deflate = createDeflate(), inflate = createInflate(), many = MANY, textCost = TEXT_COST }) {
+function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, deflate = createDeflate(), inflate = createInflate(), many = MANY, textCost = TEXT_COST, atOnce = AT_ONCE }) {
   let db = null;
   let stmts = null;
   let isComplete = false;
@@ -255,9 +262,10 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       // The trigrams, and how many messages hold each. In no file: a view of `words`.
       own.exec("CREATE VIRTUAL TABLE temp.trigrams USING fts5vocab('main', 'words', 'row'); BEGIN");
       return {
-        files: own.prepare('SELECT id, path, messages FROM files'),
+        files: own.prepare('SELECT id, path, messages FROM files ORDER BY id DESC'),
         message: own.prepare('SELECT uuid, text FROM messages WHERE id = ?'),
-        holding: own.prepare('SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC').pluck(),
+        // Upwards: FTS5 begins at the first bound then. Downwards it walks all that is above the last one.
+        holding: own.prepare('SELECT rowid FROM words WHERE words MATCH ? AND rowid BETWEEN ? AND ? ORDER BY rowid').pluck(),
         // A short word is the beginning of a trigram; no character comes after U+10FFFF.
         beginning: own.prepare('SELECT term, doc FROM trigrams WHERE term >= ? AND term < ? || char(1114111)'),
         close: () => own.close(),
@@ -277,8 +285,9 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
    * title or in any message, in the order of `paths`. passages: for the first of them { uuid, find,
    * snippet }: a message, what to look for in it, a line of it. Null when only the title matches.
    *
-   * It yields when isOver() says that its turn is over; one question to SQLite cannot be
-   * interrupted. Whoever stops asking calls return(), which closes its connection.
+   * It yields when isOver() says that its turn is over. One question to SQLite cannot be
+   * interrupted, so holding() asks in parts. Whoever stops asking calls return(), which closes its
+   * connection.
    */
   function* search(request, isOver = () => false) {
     const reader = openReader();
@@ -293,7 +302,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     const placeOf = new Map(paths.map((name, place) => [name, place]));
     const placeOfFile = new Map();   // files.id → place
     const fileAt = new Map();        // place → its row of files
-    for (const file of reader.files.all()) {
+    const files = reader.files.all();
+    for (const file of files) {
       const place = placeOf.get(file.path);
       if (place === undefined) continue;
       placeOfFile.set(file.id, place);
@@ -308,12 +318,42 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     }
     const foldedAt = (id) => fold(messageAt(id).text);
 
+    const part = Math.max(atOnce, files.reduce((sum, file) => sum + file.messages, 0) / MOST_QUESTIONS);
+    /**
+     * The ids for an FTS5 query in the files of these places, the highest first; some may be of files
+     * between them. One question is about a part of the files, a larger part where hits are few.
+     * rows: there are no more hits than this.
+     */
+    function* holding(query, places, rows = Infinity) {
+      const found = [];
+      let most = rows > part * 4 ? part : Infinity;   // few are read sooner in one go
+      for (let next = 0; ;) {
+        let from = null, to = 0, messages = 0, between = 0;
+        for (; next < files.length; next++) {
+          const { id, messages: n } = files[next];
+          if (!places.has(placeOfFile.get(id))) { between += n; continue; }
+          if (from === null) to = id * PER_FILE + PER_FILE - 1;
+          else if (messages + between + n > most) break;
+          else messages += between;
+          from = id * PER_FILE;
+          messages += n;
+          between = 0;
+        }
+        if (from === null) return found;
+        if (isOver()) yield;
+        // As BigInt, see drop().
+        const ids = reader.holding.all(query, BigInt(from), BigInt(to));
+        most = Math.max(most, Math.min(most * 8, messages * atOnce / Math.max(1, ids.length)));
+        for (let i = ids.length - 1; i >= 0; i--) found.push(ids[i]);
+      }
+    }
+
     /** The trigrams that begin with a short word, and in how many places those are. It stops counting after `most`. */
     function* beginning(word, most) {
       const terms = [];
       let inIndex = 0;
       for (const { term, doc } of reader.beginning.iterate(word, word)) {
-        terms.push(term);
+        terms.push({ term, doc });
         inIndex += doc;
         if (inIndex > most) break;
         if (isOver()) yield;
@@ -354,12 +394,11 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
         }
       }
       const wanted = new Set(left);
-      for (const term of wanted.size ? terms : []) {
-        for (const id of reader.holding.all(quoted(term))) {
+      for (const { term, doc } of terms) {
+        for (const id of yield* holding(quoted(term), wanted, doc)) {
           const place = placeAt(id);
           if (wanted.has(place) && !(newest.get(place) >= id)) newest.set(place, id);
         }
-        if (isOver()) yield;
       }
       return newest;
     }
@@ -367,7 +406,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     /** The messages that may hold all of the words, a session's newest first: something to go through again and again. */
     function* candidates() {
       const long = words.filter((w) => !isShort(w));
-      const ids = long.length ? reader.holding.all(mayHold(long)) : null;
+      const ids = long.length ? yield* holding(mayHold(long), all) : null;
       const startOf = new Map();   // files.id → where its messages begin in `held`
       let messages = 0;
       for (const file of fileAt.values()) { startOf.set(file.id, messages); messages += file.messages; }
@@ -376,9 +415,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       let asked = 0;
       for (const { terms, inIndex } of shorts.values()) {
         if (inIndex > many || (ids && ids.length * textCost < inIndex)) continue;   // the text says it
-        for (const term of terms) {
-          if (isOver()) yield;
-          for (const id of reader.holding.all(quoted(term))) if (held[slot(id)] === asked) held[slot(id)]++;
+        for (const { term, doc } of terms) {
+          for (const id of yield* holding(quoted(term), all, doc)) if (held[slot(id)] === asked) held[slot(id)]++;
         }
         asked++;
       }
@@ -390,16 +428,19 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       } };
     }
 
+    const all = new Set(paths.keys());
     const together = new Map();  // place → the newest message that holds every word
     const mayBeTogether = words.length > 1 ? yield* candidates() : [];
-    /** Looks for `together` in these sessions, in at most so many messages of each. */
-    function* lookTogether(places, most) {
+    /** Looks for `together` in these sessions, in at most so many messages of each; in up to `longer` while that finds them. */
+    function* lookTogether(places, most, longer = most) {
       const looked = new Map();
+      let read = 0;
       for (const id of mayBeTogether) {
         const place = placeAt(id);
         if (!places.has(place) || together.has(place)) continue;
         const before = looked.get(place) || 0;
-        if (before === most) continue;
+        if (before >= (together.size * 3 >= read ? longer : most)) continue;
+        read++;
         looked.set(place, before + 1);
         if (isOver()) yield;
         const text = foldedAt(id);
@@ -408,8 +449,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     }
 
     // Words that are nearly everywhere are often in one message: then one text says it for all of them.
-    const all = new Set(paths.keys());
-    yield* lookTogether(all, FIRST_LOOK);
+    yield* lookTogether(all, FIRST_LOOK, LONGER_LOOK);
     let left = new Set([...all].filter((place) => !together.has(place)));
     const hit = new Map();       // place → the newest message with the longest word that is in the text
     for (const word of [...words].sort((a, b) => b.length - a.length)) {
@@ -417,7 +457,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       if (isOver()) yield;
       const inText = isShort(word) ? yield* newestShort(word, left) : new Map();
       if (!isShort(word)) {
-        for (const id of reader.holding.all(mayHold([word]))) {
+        for (const id of yield* holding(mayHold([word]), left)) {
           const place = placeAt(id);
           if (!left.has(place) || inText.has(place)) continue;
           if (isOver()) yield;
