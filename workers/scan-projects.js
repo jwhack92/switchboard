@@ -6,7 +6,8 @@ const PROJECTS_DIR = workerData.projectsDir;
 
 // Scan all folders
 try {
-  const folders = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
+  // No folder yet: Claude Code makes it with its first session. Nothing to index, and no failure.
+  const folders = (fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }) : [])
     .filter(d => d.isDirectory() && d.name !== '.git')
     .map(d => d.name);
 
