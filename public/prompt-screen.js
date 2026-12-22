@@ -64,7 +64,10 @@
       if (boxes.length > 1) return { state: 'unknown', why: 'more than one input box' };
 
       if (boxes.length === 0) {
-        for (let y = Math.max(0, rows.length - 20); y < rows.length; y++) {
+        // From the last written row: in a tall window the program can stand at the top.
+        let end = rows.length;
+        while (end > 0 && blank(rows[end - 1])) end--;
+        for (let y = Math.max(0, end - 20); y < end; y++) {
           if (isQuestion(rows[y])) return { state: 'question', why: 'no input box, question words in row ' + y };
         }
         return { state: 'unknown', why: 'no input box' };

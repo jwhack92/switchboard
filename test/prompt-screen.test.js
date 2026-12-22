@@ -247,3 +247,11 @@ test('prompt-screen: echoSeen is false while a question panel is open above the 
   const plain = ['\u273b Worked for 6s', '', '', '', '', '', '', RULE, P + '\u00a0' + text, RULE, '  status'];
   assert.equal(echoSeen({ rows: plain, cursorY: 8 }, text), true);
 });
+
+test('a question near the top of a tall window is seen: the rows are counted from the last written one', () => {
+  const { promptScreen } = require('../public/prompt-screen');
+  const rows = ['heard: "menu"', '─'.repeat(40), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Enter to confirm · Esc to cancel'];
+  assert.equal(promptScreen({ rows: [...rows, ...Array(50).fill('')], cursorY: 6 }).state, 'question');
+  // One that has scrolled far up is still an old one.
+  assert.equal(promptScreen({ rows: [...rows, ...Array(25).fill('output'), ''], cursorY: 31 }).state, 'unknown');
+});
