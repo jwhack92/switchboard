@@ -402,12 +402,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       const last = written.lastIndexOf(Math.max(...written)); // that of the workflow, if they are the same
       same.forEach((place, i) => { if (i !== last) old.add(place); });
     }
+    for (const { key } of old) known.delete(key);
     return places.filter((place) => !old.has(place));
-  }
-
-  function forgetAllBut(places) {
-    const there = new Set(places.map((place) => place.key));
-    for (const key of known.keys()) if (!there.has(key)) known.delete(key);
   }
 
   function readOne(place) {
@@ -522,7 +518,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   const open = (forMs = 100) => inTurn(async () => {
     const until = now() + forMs;
     const places = await placesNow();
-    forgetAllBut(places);
+    const there = new Set(places.map((place) => place.key));
+    for (const key of known.keys()) if (!there.has(key)) known.delete(key);
     const [whole] = await Promise.all([main.read(() => now() >= until), readSome(places).then(() => readRuns())]);
     if (whole) await readOthers(true);
     if (opened) tell(); else news(); // another window may show the page already
@@ -557,7 +554,6 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       for (const [run, { ended }] of journals) if (!ended) runs.add(run);
     }
     const places = unknown ? await placesNow() : [...known.values()].map(({ place }) => place);
-    if (unknown) forgetAllBut(places);
     await readSome(places.filter(({ key }) => keys.has(key) || !known.has(key)));
     for (const key of keys) {
       const reader = others.get(key);

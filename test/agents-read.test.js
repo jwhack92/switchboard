@@ -332,3 +332,15 @@ test('an agent that was given more to do begins again then, and an old notice do
   await h.agents.changed(['', 'subagents/agent-a1.jsonl']);
   assert.deepEqual(await facts(), [7200, 'done', 'answered']);
 });
+
+test('a folder that cannot be listed for a moment empties no list', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  await h.open();
+  const fsp = require('fs/promises'), { readdir } = fsp;
+  t.after(() => { fsp.readdir = readdir; });
+  fsp.readdir = async () => { throw Object.assign(new Error('busy'), { code: 'EMFILE' }); };
+  await h.agents.changed(['subagents/agent-a2.jsonl']);
+  assert.deepEqual(h.news, []);
+  assert.notEqual(h.agents.fileOf('agent-a1'), null);
+});
