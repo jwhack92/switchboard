@@ -3976,7 +3976,7 @@ body { display: flex; flex-direction: column; }
   height: 100%;
 }
 
-#file-panel-body .cm-merge-view {
+#file-panel-body .cm-mergeView {
   height: 100%;
   overflow: auto;
   font-size: 12.5px;
@@ -4017,7 +4017,8 @@ body { display: flex; flex-direction: column; }
 }
 
 #file-panel-body:hover ~ #file-panel-actions,
-#file-panel-actions:hover {
+#file-panel-actions:hover,
+#file-panel-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
@@ -7975,3 +7976,307 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .token-tooltip-dim { color: #9a9aa8; }
 
 .token-footer .stats-notice { display: block; margin-top: 12px; line-height: 1.5; }
+
+/* ========== FILE VIEWER ========== */
+
+/* The chooser for a file name with several matches. */
+.ctx-menu.file-choice-menu { max-width: min(760px, 92vw); }
+/* A long path is cut on the left, so the file name stays in view; the bdi
+   inside keeps the path itself left to right. */
+.file-choice-menu .ctx-item:not(.disabled) .ctx-label { direction: rtl; text-align: left; white-space: nowrap; }
+.file-choice-menu .ctx-hint { flex-shrink: 0; color: #b0b0be; }
+.file-choice-menu .ctx-head { color: #b0b0be; }
+.file-choice-menu .ctx-item { flex-shrink: 0; }
+.ctx-menu.file-choice-menu { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent; }
+/* What the list leaves out stays in view while it scrolls. */
+.file-choice-menu .ctx-item.disabled,
+.file-choice-menu .ctx-item.disabled:hover { position: sticky; bottom: 0; color: #b0b0be; background: #1b1b26; }
+/* Too narrow to tell two paths apart by their ends: show them whole. */
+@media (max-width: 480px) {
+  .file-choice-menu .ctx-item { height: auto; min-height: 30px; padding-block: 4px; }
+  .file-choice-menu .ctx-item:not(.disabled) .ctx-label { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
+  .file-choice-menu .ctx-item.disabled .ctx-label { white-space: normal; }
+}
+.file-choice-menu .ctx-item:focus { background: rgba(120,130,255,0.14); outline: 1px solid #8ccbff; outline-offset: -1px; }
+
+/* File names in a preview or a message. */
+.file-ref,
+.markdown-preview a.file-ref,
+.jsonl-text a.file-ref,
+.jsonl-text :not(pre) > code.file-ref,
+.markdown-preview code.file-ref,
+.jsonl-tool-summary code.file-ref { color: #8ccbff; text-decoration: underline dotted; cursor: pointer; }
+.file-ref:hover,
+.markdown-preview a.file-ref:hover,
+.jsonl-text a.file-ref:hover { text-decoration: underline; }
+.file-ref:focus-visible { outline: 1px solid #8ccbff; outline-offset: 1px; }
+.file-ref-missing,
+.markdown-preview a.file-ref-missing,
+.jsonl-text a.file-ref-missing { color: #b9b9c5; text-decoration: none; }
+.markdown-preview a.file-ref-missing:hover { text-decoration: none; }
+
+.viewer-notice { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 16px; font-size: 12px; color: #dbcbea; background: #18181f; border-bottom: 1px solid rgba(255,255,255,0.06); overflow-wrap: anywhere; }
+#jsonl-viewer-notice { margin-left: auto; min-width: 0; font-size: 12px; color: #dbcbea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A file opened from a message, over the right side of the messages. */
+#jsonl-file-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(640px, max(75%, 360px)); max-width: 100%; z-index: 3; display: flex; flex-direction: column; background: #111118; border-left: 1px solid rgba(255,255,255,0.08); }
+#jsonl-file-drawer .viewer-panel-editor,
+#jsonl-file-drawer .markdown-preview { flex: 1; min-height: 0; }
+#jsonl-file-drawer .viewer-toolbar-title { flex-shrink: 0; max-width: 50%; }
+
+/* Tabs of the side panel. */
+#file-panel:focus { outline: none; }
+#file-panel-tabs { position: relative; display: flex; flex-shrink: 0; height: 30px; overflow-x: auto; overflow-y: hidden; background: #18181f; border-bottom: 1px solid rgba(255,255,255,0.06); }
+#file-panel-tabs::-webkit-scrollbar { height: 3px; }
+#file-panel-tabs::-webkit-scrollbar-track { background: transparent; }
+#file-panel-tabs::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 2px; }
+/* A thin bar and a faded end say that there are more tabs; the wheel moves them. */
+#file-panel-tabs.more-right { mask-image: linear-gradient(to left, transparent, #000 32px); }
+#file-panel-tabs.more-left { mask-image: linear-gradient(to right, transparent, #000 32px); }
+#file-panel-tabs.more-left.more-right { mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent); }
+.fp-tab { display: flex; flex-shrink: 0; align-items: center; gap: 6px; max-width: 220px; padding: 0 3px 0 10px; font-size: 12px; color: #b9b9c5; border-top: 2px solid transparent; border-right: 1px solid rgba(255,255,255,0.06); cursor: pointer; user-select: none; }
+.fp-tab:hover { background: rgba(255,255,255,0.04); }
+.fp-tab.active { color: #ceceda; background: #111118; border-top-color: #8ccbff; }
+.fp-tab:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }
+.fp-tab-icon { display: inline-flex; flex-shrink: 0; }
+.fp-tab-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-tab-dir { font-size: 11px; color: #9a9aa8; white-space: nowrap; }
+.fp-tab-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: #dbcbea; }
+.fp-tab-close { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; color: #9a9aa8; background: none; border: none; border-radius: 3px; cursor: pointer; }
+.fp-tab-close:hover { color: #f1afbd; background: rgba(224,80,112,0.1); }
+
+.fp-toolbar-btn:disabled,
+.fp-toolbar-btn:disabled:hover { opacity: 0.35; cursor: default; color: #c4c4d0; background: transparent; border-color: rgba(255,255,255,0.08); }
+
+/* A file that is loading or could not be read. */
+#file-panel-message { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.fp-message { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; font-size: 13px; color: #ceceda; text-align: center; overflow-wrap: anywhere; }
+.fp-message-line + .fp-message-line { font-size: 11px; color: #b9b9c5; }
+.fp-message-retry,
+.file-browser-retry { border-color: rgba(255,255,255,0.35); }
+
+.viewer-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.viewer-notice-action { padding: 2px 8px; font: inherit; color: #8ccbff; background: transparent; border: 1px solid rgba(120,130,255,0.3); border-radius: 4px; cursor: pointer; }
+.viewer-notice-action:hover { background: rgba(120,130,255,0.12); }
+
+/* One row of 26px buttons, without borders until hovered: history and folder,
+   path, view, then save and close. */
+.viewer-toolbar { height: 36px; gap: 8px; padding: 0 8px; }
+.viewer-toolbar-info { flex: 1; gap: 4px; }
+.viewer-toolbar-title { margin-left: 4px; }
+#file-panel .viewer-toolbar-title { flex-shrink: 0; max-width: 55%; }
+.viewer-toolbar-controls { gap: 2px; }
+.viewer-toolbar-group { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
+.viewer-toolbar-history:empty,
+.viewer-toolbar-view:empty,
+.viewer-toolbar-end:empty { display: none; }
+/* A divider only between two groups that both show a button. */
+.viewer-toolbar-view:has(> button:not([style*="display: none"])) + .viewer-toolbar-end:has(> button:not([style*="display: none"])) { margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255,255,255,0.08); }
+.viewer-toolbar .fp-toolbar-btn { flex-shrink: 0; height: 26px; border-color: transparent; }
+.viewer-toolbar .fp-icon-btn { width: 26px; }
+.viewer-toolbar .fp-toolbar-btn:hover { border-color: rgba(120,130,255,0.3); }
+.viewer-toolbar .fp-save-btn:hover { border-color: rgba(62,207,90,0.3); }
+.viewer-toolbar .fp-close-btn:hover { border-color: rgba(224,80,112,0.3); }
+.viewer-toolbar .fp-toolbar-btn:disabled:hover { border-color: transparent; }
+.viewer-toolbar .viewer-toolbar-copy-path { width: 26px; height: 26px; }
+.viewer-toolbar .viewer-toolbar-copy-path svg { width: 12px; height: 12px; }
+
+/* The folder list: the toolbar above, the list scrolling on its own. */
+.file-browser { flex: 1; flex-direction: column; min-height: 0; }
+.file-browser-list { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 4px 0; outline: none; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.08) transparent; }
+.file-browser-list:empty { flex: 0; padding: 0; }
+.file-browser-row { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 26px; padding: 0 12px; font-size: 12.5px; color: #ceceda; cursor: pointer; user-select: none; }
+.file-browser-row:hover { background: rgba(255,255,255,0.04); }
+.file-browser-row.fb-selected { background: rgba(120,130,255,0.14); }
+.file-browser-list:focus-visible .file-browser-row.fb-selected { outline: 1px solid #8ccbff; outline-offset: -1px; }
+.file-browser-row.unviewable { opacity: 0.7; }
+.file-browser-row.unviewable .file-browser-size { color: #b9b9c5; }
+.file-browser-row.toggle,
+.file-browser-row.file-browser-up { color: #b9b9c5; }
+.file-browser-row.fb-open .file-browser-name { color: #8ccbff; font-weight: 600; }
+.file-browser-icon { display: inline-flex; flex-shrink: 0; width: 14px; color: #b9b9c5; }
+.file-browser-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-browser-size { flex-shrink: 0; font-size: 11px; color: #9a9aa8; font-variant-numeric: tabular-nums; }
+.file-browser-foot { display: flex; flex-direction: column; flex-shrink: 0; align-items: center; }
+.file-browser-empty,
+.file-browser-error { padding: 20px 16px 10px; font-size: 13px; color: #ceceda; text-align: center; overflow-wrap: anywhere; }
+.file-browser-foot .file-browser-truncated { align-self: stretch; }
+/* Empty and failed: the reason in the middle of what is left. */
+.file-browser-list:has(+ .file-browser-foot > .file-browser-empty) { flex: none; }
+.file-browser-foot:has(> .file-browser-empty),
+.file-browser-foot:has(> .file-browser-error) { flex: 1; justify-content: center; }
+
+/* Breadcrumb, in the place of the toolbar's path. The parts keep their width
+   while fitCrumbs() measures; `tight` lets the last one be cut. */
+.viewer-toolbar.has-crumbs .viewer-toolbar-title { display: none; }
+#file-panel .viewer-toolbar-path.crumbs { display: flex; flex: 1; align-items: center; min-width: 40px; margin-left: 4px; font-family: inherit; font-size: 12px; }
+.crumb-part { display: flex; flex-shrink: 0; align-items: center; min-width: 0; }
+.crumb-sep { padding: 0 1px; color: #9a9aa8; }
+.crumb { box-sizing: border-box; min-width: 0; min-height: 24px; padding: 1px 3px; font: inherit; line-height: 22px; color: #b9b9c5; background: none; border: none; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.crumb { min-width: 24px; text-align: center; cursor: pointer; }
+button.crumb:hover { color: #8ccbff; background: rgba(120,130,255,0.1); }
+button.crumb:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }
+.crumb-last { color: #ceceda; font-weight: 500; }
+.crumb-root.has-menu::after { content: ''; display: inline-block; margin-left: 4px; vertical-align: middle; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; }
+.crumbs-tight .crumb-part { flex-shrink: 1; }
+
+/* A narrow panel keeps the file name; Ctrl+G still goes to a line. */
+#file-panel { container-type: inline-size; }
+@container (max-width: 420px) {
+  .viewer-wrap-btn,
+  .viewer-goto-btn,
+  .viewer-forward-btn:disabled { display: none !important; }
+}
+
+/* The find and go-to-line bars have a row of their own above the text: over it
+   they would cover the match they lead to. */
+.viewer-panel-editor,
+#file-panel-body { display: flex; flex-direction: column; }
+.viewer-panel-editor > .cm-editor,
+#file-panel-body > .cm-editor,
+#file-panel-body > .cm-mergeView { flex: 1 1 0; height: auto; min-height: 0; }
+.find-anchor { flex-shrink: 0; }
+.viewer-panel-editor > .terminal-search-bar,
+#file-panel-body > .terminal-search-bar,
+.find-anchor > .terminal-search-bar { position: static; order: -1; flex-shrink: 0; min-width: 0; padding: 4px 8px; background: #18181f; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.viewer-panel-editor > .terminal-search-bar .terminal-search-input,
+#file-panel-body > .terminal-search-bar .terminal-search-input,
+.find-anchor > .terminal-search-bar .terminal-search-input { flex: 0 1 260px; min-width: 0; }
+.viewer-panel-editor > .terminal-search-bar .terminal-search-count,
+#file-panel-body > .terminal-search-bar .terminal-search-count,
+.find-anchor > .terminal-search-bar .terminal-search-count { margin-right: auto; color: #b9b9c5; white-space: nowrap; }
+.viewer-panel-editor > .terminal-search-bar button,
+#file-panel-body > .terminal-search-bar button,
+.find-anchor > .terminal-search-bar button { flex-shrink: 0; min-width: 24px; min-height: 24px; color: #b9b9c5; }
+::highlight(find-match) { background-color: #515c6a; }
+::highlight(find-match-active) { background-color: #eaa549; color: #111118; }
+
+/* Code is set in one face wherever the viewer and the messages show it. */
+.viewer-panel-editor .cm-editor .cm-scroller,
+#file-panel-body .cm-editor .cm-scroller,
+.markdown-preview code,
+.jsonl-text code,
+.json-reader { font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace; }
+
+/* A rendered document: a column of at most 820px in the middle of the view. */
+.markdown-preview { padding: 20px max(clamp(16px, 5cqw, 36px), calc((100% - 820px) / 2)); line-height: 1.65; overflow-wrap: break-word; }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview h1, .markdown-preview h2, .markdown-preview h3,
+.markdown-preview h4, .markdown-preview h5, .markdown-preview h6 { color: #ececf4; margin: 1.6em 0 0.5em; line-height: 1.3; }
+.markdown-preview h1 { font-size: 1.55em; }
+.markdown-preview h2 { font-size: 1.3em; }
+.markdown-preview h3 { font-size: 1.12em; }
+.markdown-preview h4, .markdown-preview h5, .markdown-preview h6 { font-size: 1em; }
+.markdown-preview :not(pre) > code { background: rgba(255,255,255,0.07); padding: 1px 5px; border-radius: 4px; color: #dbcbea; }
+.markdown-preview pre code { color: #f8f8f2; }
+
+/* A table scrolls in a box of its own and keeps its columns. */
+.markdown-preview table,
+.jsonl-text table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
+.markdown-preview th,
+.jsonl-text th { white-space: nowrap; }
+.markdown-preview td,
+.jsonl-text td { overflow-wrap: normal; word-break: normal; }
+/* A sentence in a cell is not squeezed into a column of single words. */
+.markdown-preview td.long-cell,
+.jsonl-text td.long-cell { min-width: 12em; }
+
+/* Code blocks: the language and a Copy button over the code. */
+.code-block { margin: 0.8em 0; background: #282a36; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden; }
+.code-block-head { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 4px 0 12px; border-bottom: 1px solid rgba(255,255,255,0.06); user-select: none; }
+.code-block-lang::before { content: attr(data-lang); font-size: 11px; color: #9a9aa8; }
+.code-block-copy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; color: #9a9aa8; background: none; border: none; border-radius: 4px; cursor: pointer; }
+.code-block-copy:hover { color: #8ccbff; background: rgba(120,130,255,0.1); }
+.code-block-copy:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }
+.code-block-copy.copied { color: #8ce39d; }
+.markdown-preview .code-block > pre,
+.jsonl-text .code-block > pre { margin: 0; padding: 10px 14px; color: #f8f8f2; background: none; border: none; border-radius: 0; overflow-x: auto; line-height: 1.5; }
+
+/* No language to name: no bar for it, the button lies in the corner. */
+.code-block-plain { position: relative; }
+.code-block-plain > .code-block-head { position: absolute; top: 4px; right: 4px; height: auto; padding: 0; background: #282a36; border: none; border-radius: 4px; }
+.markdown-preview .code-block-plain > pre,
+.jsonl-text .code-block-plain > pre { padding-right: 36px; }
+
+/* The editor's colors, for code-highlight.js: Dracula, its comments lighter. */
+.code-keyword { color: #ff79c6; }
+.code-name { color: #f8f8f2; }
+.code-function { color: #50fa7b; }
+.code-string { color: #f1fa8c; }
+.code-constant { color: #bd93f9; }
+.code-type { color: #8be9fd; }
+.code-comment { color: #9aa7d0; }
+.code-heading { color: #bd93f9; font-weight: 700; }
+.code-invalid { color: #ff5555; }
+.code-strong { font-weight: 700; }
+.code-emphasis { font-style: italic; }
+
+/* Boxes that scroll inside a view get the views' thin dark scrollbar. */
+.markdown-preview table,
+.jsonl-text table,
+.markdown-preview .code-block > pre,
+.jsonl-text .code-block > pre,
+.viewer-image-stage { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.16) transparent; }
+
+/* What is not text: images, PDFs, HTML and files with no preview. */
+.viewer-panel-media { flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+.viewer-image-stage { display: flex; flex: 1; min-height: 0; overflow: auto; padding: 16px; background-color: #15151d; background-image: conic-gradient(#20202a 25%, transparent 0 50%, #20202a 0 75%, transparent 0); background-size: 16px 16px; }
+.viewer-panel-image { flex-shrink: 0; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+.viewer-image-stage.full .viewer-panel-image { max-width: none; max-height: none; cursor: zoom-out; }
+.viewer-image-size { flex-shrink: 0; min-height: 24px; padding: 4px 8px; font-size: 11px; color: #b9b9c5; text-align: center; font-variant-numeric: tabular-nums; }
+.viewer-panel-frame { flex: 1; width: 100%; min-height: 0; border: 0; }
+.viewer-frame-html { background: #fff; }
+.viewer-panel-unavailable { display: flex; flex: 1; align-items: center; justify-content: center; padding: 20px; font-size: 13px; color: #ceceda; text-align: center; overflow-wrap: anywhere; }
+
+.json-reader-note { margin: 0 0 10px; padding: 0 4px; font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #b9b9c5; }
+/* A JSON file that does not parse: the reason and the way to it, centered. */
+.json-reader-error:has(> .json-reader-jump) { padding: 48px 20px; text-align: center; }
+.json-reader-error > .json-reader-jump { display: block; margin: 12px auto 0; }
+
+/* The JSON reader's rows take hover and focus as folder rows do. */
+.json-reader-node > summary:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; background: rgba(120,130,255,0.14); }
+
+/* Diffs. A short one is one surface down to the bottom. */
+#file-panel-body .cm-mergeView { background: #282a36; }
+#file-panel-body .cm-mergeViewEditors { min-height: 100%; }
+/* Changed characters in one light color: the language's colors are 3:1 on it. */
+#file-panel-body .cm-changedText,
+#file-panel-body .cm-changedText *,
+#file-panel-body .cm-deletedChunk .cm-deletedText,
+#file-panel-body .cm-deletedChunk .cm-deletedText * { color: #f8f8f2; }
+/* The buttons of one change stand above it, in view however far it is scrolled. */
+#file-panel-body .cm-deletedChunk .cm-chunkButtons { position: sticky; left: 6px; display: flex; gap: 6px; width: max-content; padding: 3px 0; }
+#file-panel-body .cm-deletedChunk .cm-chunkButtons button { min-height: 22px; margin: 0; padding: 0 8px; font: 500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; border: 1px solid; border-radius: 4px; }
+#file-panel-body .cm-chunkButtons .cm-chunk-accept { color: #8ce39d; background: #1e2e2b; border-color: rgba(62,207,90,0.4); }
+#file-panel-body .cm-chunkButtons .cm-chunk-accept:hover { background: #26413a; }
+#file-panel-body .cm-chunkButtons .cm-chunk-reject { color: #f1afbd; background: #2b2230; border-color: rgba(224,80,112,0.4); }
+#file-panel-body .cm-chunkButtons .cm-chunk-reject:hover { background: #43283a; }
+
+/* One focus ring for every control of the viewer. */
+.viewer-toolbar button:focus-visible,
+.viewer-notice-action:focus-visible,
+.fp-tab-close:focus-visible,
+.fp-message-retry:focus-visible,
+.file-browser-retry:focus-visible,
+.json-reader-jump:focus-visible,
+.viewer-panel-image:focus-visible,
+#file-panel-actions button:focus-visible,
+.cm-chunkButtons button:focus-visible,
+.viewer-panel-editor > .terminal-search-bar button:focus-visible,
+#file-panel-body > .terminal-search-bar button:focus-visible,
+.find-anchor > .terminal-search-bar button:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }
+
+/* In narrow messages the text flows around the time instead of running under it. */
+#jsonl-viewer-body { container-type: inline-size; }
+@container (max-width: 420px) {
+  .jsonl-ts-msg { position: static; float: right; margin: 0 0 2px 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #file-panel *,
+  #file-panel-resize-handle,
+  .viewer-toolbar *,
+  .markdown-preview *,
+  .json-reader-node > summary::before,
+  #jsonl-file-drawer * { transition: none !important; }
+}

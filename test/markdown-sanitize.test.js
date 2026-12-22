@@ -433,7 +433,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const CONSUMERS = ['viewer-toolbar.js', 'viewer-panel.js', 'jsonl-viewer.js'];
+// viewer-panel.js goes through renderFilePreview, which viewer-toolbar.js builds
+// on renderMarkdownSafe.
+const CONSUMERS = {
+  'viewer-toolbar.js': 'renderMarkdownSafe',
+  'viewer-panel.js': 'renderFilePreview',
+  'jsonl-viewer.js': 'renderMarkdownSafe',
+};
 
 test('the sanitiser is defined in exactly one file under public/', () => {
   const definers = fs.readdirSync(PUBLIC_DIR)
@@ -444,9 +450,9 @@ test('the sanitiser is defined in exactly one file under public/', () => {
 });
 
 test('each consumer calls it instead of carrying its own allowlist', () => {
-  for (const name of CONSUMERS) {
+  for (const [name, call] of Object.entries(CONSUMERS)) {
     const source = fs.readFileSync(path.join(PUBLIC_DIR, name), 'utf8');
-    assert.match(source, /renderMarkdownSafe\s*\(/, `${name} should call renderMarkdownSafe`);
+    assert.match(source, new RegExp(`${call}\\s*\\(`), `${name} should call ${call}`);
     assert.doesNotMatch(source, /ALLOWED_TAGS|DROP_CONTENT_TAGS|SAFE_SCHEMES/,
       `${name} has grown its own copy of the allowlist`);
   }
@@ -478,7 +484,7 @@ test('index.html loads markdown-sanitize.js before every consumer', () => {
   );
   const at = (file) => INDEX_HTML.indexOf(`<script src="${file}"></script>`);
   const sanitiser = at('markdown-sanitize.js');
-  for (const name of CONSUMERS) {
+  for (const name of Object.keys(CONSUMERS)) {
     const consumer = at(name);
     assert.notEqual(consumer, -1, `index.html does not load ${name}`);
     assert.ok(sanitiser < consumer, `${name} is loaded before the sanitiser it needs`);

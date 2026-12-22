@@ -2030,6 +2030,7 @@ function ensureProjectEditor() {
   const panel = new ViewerPanel(host, {
     copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
     onSave: (filePath, content) => saveProjectEditorFile(filePath, content),
+    openTarget: openProjectLink,
   });
   projectEditor = { host, panel, projectId: null, rel: null };
   return projectEditor;
@@ -2049,10 +2050,8 @@ async function saveProjectEditorFile(filePath, content) {
   } else {
     result = await window.api.saveFileForPanel(filePath, content);
   }
-  if (!result || result.error || result.ok === false) {
-    alert(result?.error || 'Could not save the file.');
-    return { ok: false };
-  }
+  // The viewer shows the reason under its toolbar.
+  if (!result || result.error || result.ok === false) return { ok: false, error: result?.error };
   // The brief comes back with its folder block restored when the user had
   // removed it; show what is on disk now.
   if (isBriefFile(ed.rel) && typeof result.content === 'string' && result.content !== content) {
@@ -2066,7 +2065,26 @@ async function saveProjectEditorFile(filePath, content) {
   return { ok: true };
 }
 
-async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {
+/** `file` relative to the project folder, or null when it is not inside it. */
+function projectRelative(root, file) {
+  const forward = value => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fold = value => (window.api.platform === 'win32' ? value.toLowerCase() : value);
+  const base = forward(root) + '/';
+  const target = forward(file);
+  return fold(target).startsWith(fold(base)) ? target.slice(base.length) : null;
+}
+
+// A link in a file of the project opens in the tree's editor. Anything else, and
+// a link that would drop unsaved edits, is shown read-only with a way back.
+function openProjectLink(target) {
+  const ed = projectEditor;
+  const project = findTreeProject(ed.projectId);
+  const rel = project && projectRelative(project.root, target.filePath);
+  if (!rel || ed.panel.isDirty() || ed.panel.viewingLink()) return ed.panel.openLinked(target);
+  return openFileInProjectEditor(project, rel, { target });
+}
+
+async function openFileInProjectEditor(project, rel, { allowExternal = false, target } = {}) {
   const state = filesState(project);
   state.selected = rel;
   const request = state.openRequest = (state.openRequest || 0) + 1;
@@ -2075,9 +2093,14 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   projectViewer.querySelectorAll('.ws-file-row').forEach(r => r.classList.toggle('selected', r.dataset.rel === rel));
   const ed = ensureProjectEditor();
   const filePath = project.root + '/' + rel;
-  // Same file already open: keep the editor and whatever is typed in it.
-  if (ed.projectId === project.id && ed.rel === rel && ed.panel.filePath === filePath) {
+  // Same file already open: keep the editor and whatever is typed in it. The
+  // same goes for the file a link was followed from: a click in the tree goes
+  // back to it, a re-render of the tab leaves the linked file on screen.
+  // Not by path: main answers with a resolved one, which on Windows differs.
+  if (ed.projectId === project.id && ed.rel === rel && ed.panel.filePath) {
     host.replaceChildren(ed.host);
+    if (allowExternal) ed.panel.backToStart();
+    ed.panel.reveal(target);
     return;
   }
   let result;
@@ -2097,6 +2120,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
     state.selected = ed.projectId === project.id ? ed.rel : null;
     projectViewer.querySelectorAll('.ws-file-row').forEach(row => row.classList.toggle('selected', row.dataset.rel === state.selected));
     if (allowExternal) await openUnsupportedFile(result, filePath, project.root);
+    else if (target) ed.panel.showNotice(result.error);
     return;
   }
   if (!result?.ok) {
@@ -2106,7 +2130,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   ed.projectId = project.id;
   ed.rel = rel;
   host.replaceChildren(ed.host);
-  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, result);
+  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, { ...result, target });
 }
 
 async function listProjectDir(project, state, rel) {
@@ -2140,19 +2164,17 @@ async function applyProjectFileAction(change) {
   }
   const ed = projectEditor;
   if (ed?.panel.filePath) {
-    const next = remapFileActionPath(ed.panel.filePath, change);
-    if (next !== ed.panel.filePath) {
-      const project = findTreeProject(ed.projectId);
-      if (next && project) {
-        ed.rel = remapFileActionRelative(project.root, ed.rel, change);
-        await ed.panel.relocate(`${project.name} · ${ed.rel}`, next);
-      } else {
-        ed.panel.destroy();
-        ed.projectId = null;
-        ed.rel = null;
-        const host = projectViewer?.querySelector('#ws-editor');
-        if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
-      }
+    // The file of the tree, and the ones its links led to.
+    const project = findTreeProject(ed.projectId);
+    ed.rel = project ? remapFileActionRelative(project.root, ed.rel, change) : null;
+    if (!ed.rel) ed.projectId = null;
+    const shown = await ed.panel.followMoves(filePath => remapFileActionPath(filePath, change),
+      ed.rel && `${project.name} · ${ed.rel}`);
+    if (!shown) {
+      ed.projectId = null;
+      ed.rel = null;
+      const host = projectViewer?.querySelector('#ws-editor');
+      if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
     }
   }
   const project = selectedProject();

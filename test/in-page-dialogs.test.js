@@ -274,6 +274,8 @@ const QUESTIONS = {
   'ctx-handoff.js': [
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
+  // A panel tab with unsaved edits.
+  'file-panel.js': ["if (!await confirmDialog(…, { title: 'Unsaved changes', confirm: 'Discard', danger: true })) return;"],
   'projects-view.js': [
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
