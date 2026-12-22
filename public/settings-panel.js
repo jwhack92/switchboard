@@ -597,7 +597,7 @@
     });
 
     // Knowledge folders: applied at once, not by Save Settings (knowledge-settings.js).
-    if (!isProject && typeof showKnowledgeFolders === 'function') showKnowledgeFolders(settingsViewerBody.querySelector('#sv-knowledge'));
+    if (!isProject && typeof showKnowledgeFolders === 'function') await showKnowledgeFolders(settingsViewerBody.querySelector('#sv-knowledge'));
 
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
     // (read-ctx-limits / write-ctx-limits, ctx-limits.js). Not part of Save

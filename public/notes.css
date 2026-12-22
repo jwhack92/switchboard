@@ -67,7 +67,8 @@
 .note-nav button:disabled { opacity: 0.35; cursor: default; }
 
 /* The toolbar gives way at the path, not at the buttons. */
-#memory-viewer .viewer-toolbar-info { flex: 1; }
+#memory-viewer .viewer-toolbar-info,
+#plan-viewer .viewer-toolbar-info { flex: 1; }
 #memory-viewer .viewer-toolbar-title { flex-shrink: 1; min-width: 60px; }
 #memory-viewer .viewer-toolbar-path { flex-shrink: 100; min-width: 0; }
 

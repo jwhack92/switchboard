@@ -75,6 +75,19 @@ test('a long hostile text is read in time that grows with its length only', () =
   }
 });
 
+test('a long note is read in steps, with the same answer', () => {
+  const { readLinks } = require('../public/note-markup');
+  const text = Array.from({ length: 20000 }, (_, i) => `- [[n${i}]] \`[[code]]\``).join('\n');
+  const reader = readLinks(text);
+  let steps = 0;
+  let step;
+  for (step = reader.next(); !step.done; step = reader.next()) steps++;
+  assert.ok(steps >= 5);
+  assert.equal(step.value.length, 20000);
+  assert.deepEqual(step.value.at(-1), findLinks(text).at(-1));
+  assert.equal(text.slice(step.value[9999].from, step.value[9999].to), '[[n9999]]');
+});
+
 test('the name, the title and the headings of a note', () => {
   assert.equal(noteName('---\nname: "My note"\ntype: x\n---\n# T'), 'My note');
   assert.equal(noteName('\ufeff---\r\ntype: x\r\nname: plain # not a comment\r\n---\r\n'), 'plain # not a comment');

@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { decodeText } = require('./text-file');
-const { noteName, noteTitle } = require('./public/note-markup');
+const { readLinks, noteName, noteTitle } = require('./public/note-markup');
 const { walkFolder, createHandoffScan, isNote, MAX_BYTES } = require('./knowledge-scan');
 
 const READERS = 2;            // as in memory-index.js
@@ -126,11 +126,17 @@ function createKnowledgeIndex({
       texts.set(file.path, { ...known, parts: 0, error: err.code || err.message, written: true });
       return;
     }
+    const reader = readLinks(content);
+    let step = reader.next();
+    while (!step.done && !isOver()) {
+      await breathe();
+      step = reader.next();
+    }
     if (isOver()) return;
     known.title = noteTitle(content) || noteName(content);
     known.parts = Math.max(1, Math.ceil(content.length / PART));
     texts.set(file.path, known);
-    links.set(kind, file.path, { text: content, title: titleOf(file), where, group });
+    links.set(kind, file.path, { text: content, found: step.value, title: titleOf(file), where, group });
     for (let i = 0; i < known.parts; i++) {
       await breathe();
       if (isOver()) return;

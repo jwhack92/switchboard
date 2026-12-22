@@ -25,6 +25,8 @@
   const MEMORY = /memory:([^\s/<>()[\]`|"']{1,200}\/[^\s/<>()[\]`|"']{1,300}?\.md)(?:#([\w%-]{1,200}))?(?![\w/])/iy;
   const TOKEN = /\\[^\n]|`+|\[|\]|memory:/gi;
   const LONGEST_TARGET = 1000;
+  const PIECE = 64 * 1024;    // what is read in one go
+  const DEEPEST = 200;        // "[" that are open at once
 
   function decode(text) {
     try { return decodeURIComponent(text); } catch { return text; }
@@ -105,7 +107,7 @@
         if (link) {
           next = WIKI.lastIndex;
           add(s[at - 1] === '!' ? at - 1 : at, next, link, link.label);
-        } else open.push({ at, count: links.length });
+        } else if (open.length < DEEPEST) open.push({ at, count: links.length });
       } else if (token === ']') {
         const start = open.pop();
         const to = start && s[next] === '(' ? destination(s, next + 1) : null;
@@ -147,6 +149,14 @@
    * A key of '' is a heading of the note itself.
    */
   function findLinks(source) {
+    const reader = readLinks(source);
+    let step = reader.next();
+    while (!step.done) step = reader.next();
+    return step.value;
+  }
+
+  /** findLinks in steps, for main, which has other things to do in between: it yields after each piece. */
+  function* readLinks(source) {
     const text = String(source ?? '');
     const links = [];
     let block = -1;        // where the lines that are not read yet start
@@ -154,6 +164,7 @@
     let afterBlank = true;
     let inList = false;
     let indentedCode = false;
+    let rested = 0;
     const flush = (to) => {
       if (block >= 0) scanBlock(text.slice(block, to), block, links);
       block = -1;
@@ -164,6 +175,11 @@
       const line = text.slice(from, next).trimEnd();
       const start = from;
       from = next;
+      if (start - rested > PIECE) {
+        flush(start);
+        rested = start;
+        yield;
+      }
       if (fence) {
         if (fence.quoted && !/^\s*>/.test(line)) fence = null; // the quote has ended, and the block with it
         else {
@@ -268,7 +284,7 @@
     return '';
   }
 
-  const api = { findLinks, rewriteLinks, linkHref, parseHref, headingSlug, noteName, noteTitle };
+  const api = { findLinks, readLinks, rewriteLinks, linkHref, parseHref, headingSlug, noteName, noteTitle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NoteMarkup = api;
 })(typeof window !== 'undefined' ? window : globalThis);

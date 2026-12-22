@@ -135,7 +135,7 @@ class Page {
 
 /** One start of the app. errors: what its windows reported since they were last taken. */
 class App {
-  constructor({ env, userData, logFile }) {
+  constructor({ env, userData, logFile, more = [] }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
@@ -147,6 +147,7 @@ class App {
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     ];
+    args.push(...more);
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.

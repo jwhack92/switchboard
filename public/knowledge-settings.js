@@ -73,5 +73,5 @@ function showKnowledgeFolders(field) {
   if (!field) return;
   if (!knowledgeField) window.api.onNotesChanged(() => { if (knowledgeField.isConnected) refreshKnowledgeFolders(knowledgeField); });
   knowledgeField = field;
-  refreshKnowledgeFolders(field);
+  return refreshKnowledgeFolders(field);
 }

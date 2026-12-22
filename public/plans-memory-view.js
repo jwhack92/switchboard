@@ -213,9 +213,7 @@ function drawMemories() {
       button.textContent = 'Choose folders in Settings';
       button.addEventListener('click', async () => {
         await openSettingsViewer('global');
-        const field = document.getElementById('sv-knowledge');
-        field?.scrollIntoView({ block: 'center' });
-        field?.querySelector('button')?.focus();
+        document.querySelector('#sv-knowledge button')?.focus();
       });
       all.appendChild(button);
     }

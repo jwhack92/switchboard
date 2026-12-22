@@ -59,8 +59,11 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
     for (const part of note.keys.keys()) takeFrom(linking, part, note);
   }
 
-  /** `where` says in words where the note is. `group`: the knowledge folder; notes of one group are near. */
-  function set(kind, file, { text = '', title, where, group = '' }) {
+  /**
+   * `where` says in words where the note is. `group`: the knowledge folder; notes of one group are near.
+   * `found`: the links in `text`, when they were read before (readLinks).
+   */
+  function set(kind, file, { text = '', found = findLinks(text), title, where, group = '' }) {
     remove(kind, file);
     const id = idOf(file);
     const inProjects = kind === 'memory' && id.startsWith(projectsId);
@@ -73,7 +76,7 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
       keys: new Map(),
     };
     note.names = new Set([lastPart(note.tail), lastPart(note.name)].filter(Boolean));
-    for (const key of [...new Set(findLinks(text).map((link) => link.key))].slice(0, MOST_KEYS)) {
+    for (const key of [...new Set(found.map((link) => link.key))].slice(0, MOST_KEYS)) {
       if (!key) continue;
       const part = lastPart(nameIn(key));
       if (!note.keys.has(part)) note.keys.set(part, []);

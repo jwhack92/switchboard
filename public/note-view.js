@@ -190,7 +190,8 @@ class NoteLinks {
 function showHeading(previewEl, heading) {
   const slug = window.NoteMarkup.headingSlug(heading);
   const found = slug && [...previewEl.querySelectorAll('h1, h2, h3, h4, h5, h6')].find((h) => window.NoteMarkup.headingSlug(h.textContent) === slug);
-  if (found) found.scrollIntoView({ block: 'start' });
+  // Not scrollIntoView: that also moves the page around the note, and its toolbar out of the window.
+  if (found) previewEl.scrollTop += found.getBoundingClientRect().top - previewEl.getBoundingClientRect().top;
   return !!found;
 }
 
@@ -199,24 +200,30 @@ function chooseNote(anchor, notes, choose) {
   document.querySelector('.note-choice')?.remove();
   const menu = noteEl('div', 'note-choice');
   menu.setAttribute('role', 'menu');
+  let isOpen = true;
+  const close = () => { // taking the button with the keyboard away closes it once more
+    if (!isOpen) return;
+    isOpen = false;
+    menu.remove();
+  };
   menu.setAttribute('aria-label', 'Several notes match this link');
   const buttons = notes.map((note) => {
     const button = noteEl('button', 'note-choice-item', note.title);
     button.type = 'button';
     button.setAttribute('role', 'menuitem');
     button.append(noteEl('span', 'note-choice-where', note.where));
-    button.addEventListener('click', () => { menu.remove(); choose(note); });
+    button.addEventListener('click', () => { close(); choose(note); });
     return button;
   });
   menu.append(...buttons);
   menu.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus();
-    else if (e.key === 'Escape') { menu.remove(); anchor.focus(); } else return;
+    else if (e.key === 'Escape') { close(); anchor.focus(); } else return;
     e.preventDefault();
     e.stopPropagation();
   });
-  menu.addEventListener('focusout', (e) => { if (!menu.contains(e.relatedTarget)) menu.remove(); });
+  menu.addEventListener('focusout', (e) => { if (!menu.contains(e.relatedTarget)) close(); });
   document.body.append(menu);
   const box = anchor.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
@@ -372,7 +379,11 @@ function goToPlace(place, focus) {
     const view = panel.editorView;
     if (view && place?.line) {
       const at = view.state.doc.line(Math.min(place.line, view.state.doc.lines)).from;
-      view.dispatch({ effects: window.CMEditorView.scrollIntoView(at, { y: 'start' }) });
+      // Not the editor's scrollIntoView, which moves the page around it as well. Twice: how high the
+      // lines above are is only guessed until they were drawn.
+      const go = () => { view.scrollDOM.scrollTop = view.lineBlockAt(at).top; };
+      go();
+      requestAnimationFrame(() => { if (panel.editorView === view) go(); });
     }
     if (focus) view?.focus();
     return;
