@@ -266,7 +266,8 @@ async function openMemory(file) {
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
-  const { content, notUtf8 } = await window.api.readMemory(file.filePath);
+  const { content, notUtf8, error } = await window.api.readMemory(file.filePath);
+  if (error) { alert(error); return; }
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 

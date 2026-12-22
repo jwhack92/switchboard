@@ -702,8 +702,9 @@ async function createProject(spec) {
     if (!template) return { error: `Unknown template: ${spec.template}` };
   }
 
-  const slug = uniqueSlug(name);
   const rootDir = projectsRoot();
+  await folderAccess.mustAnswer(rootDir);
+  const slug = uniqueSlug(name);
   const root = path.join(rootDir, slug);
   if (fs.existsSync(root)) {
     return { error: `A folder named "${slug}" already exists in ${rootDir}` };
@@ -939,6 +940,7 @@ function worktreeBranchFor(project, requested) {
  * Switchboard writes no instruction files or ignore rules in the repository.
  */
 async function attachWorktree(project, spec, { notify = true } = {}) {
+  try { await folderAccess.mustAnswer(project.root, spec?.path); } catch (err) { return { error: err.message }; }
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
   if (!source || !isDirectory(source)) return { error: `Not a directory: ${source || spec?.path}` };
   let top;
@@ -988,6 +990,7 @@ async function detachFolder(id, folderPath, opts = {}) {
   const folder = db.listProjectFolders(id).find(f => f.path === folderPath) || null;
   let worktreeRemoved = false;
   if (folder?.mode === 'worktree') {
+    if (opts.removeWorktree) await folderAccess.mustAnswer(folder.path, folder.sourcePath);
     if (opts.removeWorktree && fs.existsSync(folder.path)) {
       try {
         await git.worktreeRemove(folder.sourcePath, folder.path, { force: !!opts.force });
@@ -1364,6 +1367,12 @@ function resolveScheduleLaunch(id) {
   if (context.error) return { ...context, name: row.name };
   if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
   return { schedule: scheduleNode(row), ...context };
+}
+
+/** Where the session of a schedule starts, or null. Only the rows are read. */
+function scheduleFolder(id) {
+  const row = db.getSchedule(id);
+  return (row && resolveScheduleContext(row).target?.projectPath) || null;
 }
 
 // Shared by the dialog's preview and the actual launch. Defaults are resolved
@@ -2111,7 +2120,7 @@ module.exports = {
   listTemplates, templatesRoot, renderTemplateText, editPlanItem,
   listEnvFiles, defaultEnvSelection, copyEnvFiles,
   createTrack, updateTrack, deleteTrack,
-  listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
+  listSchedules, createSchedule, updateSchedule, deleteSchedule, scheduleFolder, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
   // The fire gate is module state, so a test that drives two ticks needs to be
   // able to empty it. The rule itself is public/schedule-time.js's.

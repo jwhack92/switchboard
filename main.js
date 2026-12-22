@@ -946,8 +946,15 @@ function guarded(fn) {
     }
   };
 }
+// The same for what looks at a folder: the drive or share of each path that folders(...args) gives has to answer first.
+const thereFirst = (folders, fn) => guarded(async (...args) => {
+  await folderAccess.mustAnswer(...[].concat(folders(...args)));
+  return fn(...args);
+});
+const rootOf = (id) => dbModule.getProject(id)?.root;
+const cwdIn = (_id, spec) => spec?.cwd;
 ipcMain.handle('create-project', guarded((spec) => projects.createProject(spec || {})));
-ipcMain.handle('update-project', guarded((id, patch) => projects.updateProject(id, patch || {})));
+ipcMain.handle('update-project', thereFirst((_id, patch) => patch?.defaultCwd, (id, patch) => projects.updateProject(id, patch || {})));
 ipcMain.handle('delete-project', guarded((id) => projects.deleteProject(id)));
 ipcMain.handle('attach-project-folder', guarded((id, spec) => projects.attachFolder(id, spec || {})));
 ipcMain.handle('detach-project-folder', guarded((id, folderPath, opts) => projects.detachFolder(id, folderPath, opts || {})));
@@ -967,8 +974,8 @@ ipcMain.handle('set-session-assignment', guarded((sessionId, projectId, trackId)
   }
   return result;
 }));
-ipcMain.handle('create-track', guarded((projectId, spec) => projects.createTrack(projectId, spec || {})));
-ipcMain.handle('update-track', guarded((id, patch) => projects.updateTrack(id, patch || {})));
+ipcMain.handle('create-track', thereFirst(cwdIn, (projectId, spec) => projects.createTrack(projectId, spec || {})));
+ipcMain.handle('update-track', thereFirst(cwdIn, (id, patch) => projects.updateTrack(id, patch || {})));
 ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const track = dbModule.getTrack(id);
   if (!track) return { error: 'Track not found' };
@@ -1001,16 +1008,13 @@ ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => proje
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
-ipcMain.handle('list-env-files', guarded(async (folderPath) => {
-  await folderAccess.mustAnswer(folderPath);
-  return {
-    ok: true,
-    files: projects.listEnvFiles(String(folderPath || '')),
-    defaults: projects.defaultEnvSelection(String(folderPath || '')),
-  };
-}));
-ipcMain.handle('save-project-brief', guarded((id, content, from) => projects.saveBrief(id, content, from)));
-ipcMain.handle('create-project-file', guarded((id, name, content) => projects.createProjectFile(id, name, content)));
+ipcMain.handle('list-env-files', thereFirst((folderPath) => folderPath, (folderPath) => ({
+  ok: true,
+  files: projects.listEnvFiles(String(folderPath || '')),
+  defaults: projects.defaultEnvSelection(String(folderPath || '')),
+})));
+ipcMain.handle('save-project-brief', thereFirst(rootOf, (id, content, from) => projects.saveBrief(id, content, from)));
+ipcMain.handle('create-project-file', thereFirst(rootOf, (id, name, content) => projects.createProjectFile(id, name, content)));
 // Open folder / reveal / rename / move-to-trash for an entry in the file
 // browser. NOT wrapped in guarded(): that helper drops the event, and both the
 // containment check and the confirmation dialog need it.
@@ -1031,6 +1035,7 @@ ipcMain.handle('create-project-file', guarded((id, name, content) => projects.cr
 // modal on a window the user is not looking at.
 ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, action, newName) => {
   try {
+    await folderAccess.mustAnswer(projectPath);
     const result = await manageProjectEntry(projectPath, relativePath, action, newName, {
       shell,
       withoutWatches: fileWatchers.without,
@@ -1057,28 +1062,25 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('add-project-files', guarded((id, sourcePaths) => projects.addProjectFiles(id, sourcePaths)));
-ipcMain.handle('list-recent-project-files', guarded((id) => projects.listRecentProjectFiles(id)));
-ipcMain.handle('get-project-plan', guarded((id) => projects.readProjectPlan(id)));
-ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProjectSideFile(id, name)));
-ipcMain.handle('set-plan-item', guarded((id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
-ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
-ipcMain.handle('edit-plan-item', guarded((id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
-ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
+ipcMain.handle('add-project-files', thereFirst((id, sourcePaths) => [rootOf(id)].concat(sourcePaths), (id, sourcePaths) => projects.addProjectFiles(id, sourcePaths)));
+ipcMain.handle('list-recent-project-files', thereFirst(rootOf, (id) => projects.listRecentProjectFiles(id)));
+ipcMain.handle('get-project-plan', thereFirst(rootOf, (id) => projects.readProjectPlan(id)));
+ipcMain.handle('read-project-side-file', thereFirst(rootOf, (id, name) => projects.readProjectSideFile(id, name)));
+ipcMain.handle('set-plan-item', thereFirst(rootOf, (id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
+ipcMain.handle('append-plan-item', thereFirst(rootOf, (id, kind, text) => projects.appendPlanItem(id, kind, text)));
+ipcMain.handle('edit-plan-item', thereFirst(rootOf, (id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
+ipcMain.handle('adopt-plan', thereFirst(rootOf, (id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
 ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
 
 // --- IPC: scheduled tasks ---
 // The rows only; the tick that fires them is startScheduleTicker, further down.
 ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
-ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec || {})));
+ipcMain.handle('create-schedule', thereFirst((spec) => spec?.cwd, (spec) => projects.createSchedule(spec || {})));
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
 ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
-ipcMain.handle('resolve-schedule-launch', guarded(async (id) => {
-  await folderAccess.mustAnswer(dbModule.getSchedule(id)?.cwd);
-  return projects.resolveScheduleLaunch(id);
-}));
+ipcMain.handle('resolve-schedule-launch', thereFirst((id) => projects.scheduleFolder(id), (id) => projects.resolveScheduleLaunch(id)));
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
 
@@ -1782,7 +1784,10 @@ ipcMain.handle('get-memories', () => memoryIndex.list());
 // --- IPC: read-memory ---
 // Contained like `save-memory` below: only a file the Memory tab listed
 // (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
-ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log }));
+ipcMain.handle('read-memory', async (_event, filePath) => {
+  if (!await folderAccess.answers(filePath)) return { content: '', error: folderAccess.whyNot(filePath) };
+  return readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log });
+});
 
 // --- IPC: save-memory ---
 // Contained to the files the Memory tab itself listed (memoryPaths, seeded by
@@ -1790,8 +1795,9 @@ ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { a
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
 // script into the renderer.
-ipcMain.handle('save-memory', (_event, filePath, content, base) => {
+ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
   try {
+    await folderAccess.mustAnswer(filePath);
     if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
     const resolved = path.resolve(filePath);
     if (!resolved.endsWith('.md')) return { ok: false, error: 'not a .md file' };
