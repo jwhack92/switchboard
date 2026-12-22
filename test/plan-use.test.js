@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPlanUse, AFTER_MS } = require('../plan-use');
-const { paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
+const { againAfter, paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;
@@ -26,10 +26,10 @@ function boot({ saved = null, notice = true } = {}) {
     },
     load: () => h.saved, save: (value) => { h.saved = structuredClone(value); },
     findSession: (id) => ({ id, session: h.map.get(id) || null }),
-    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit.untilMs]); },
+    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
     readLimit: async (id) => h.ends[id] ?? null,
     lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return { sessions: [], hints: [], guessed: [] }; },
-    titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop,
+    titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
     now: () => h.T,
     setTimer: (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; },
     clearTimer: (timer) => { h.timers = h.timers.filter((one) => one !== timer); },
@@ -64,6 +64,9 @@ function boot({ saved = null, notice = true } = {}) {
   };
   h.typed = () => h.sent.filter(([, channel]) => channel === 'plan-go-on').map(([to, , request, id, text]) => ({ to, request, id, text }));
   h.answer = (request, answer, window = 1) => { h.heard.get('plan-went-on')({ window }, request, answer); return settle(); };
+  h.notSent = () => h.sent.filter(([, channel]) => channel === 'plan-use-not-sent').map((one) => one.slice(2));
+  /** The same terminal under another id, as after /clear. */
+  h.rekey = (from, to) => { const one = h.map.get(from); h.map.delete(from); h.map.set(to, one); h.plan.signals(from, null); h.plan.signals(to, { live: true, busy: false }); };
   h.row = (id) => h.plan.state().stopped.find((one) => one.sessionId === id);
   return h;
 }
@@ -118,7 +121,7 @@ test('one that was not typed says why, in the page and in a line', async () => {
   await h.answer(request, { ok: false, why: 'There is text at the prompt already.' });
   assert.equal(h.row('a').said.why, 'There is text at the prompt already.');
   assert.equal(h.row('a').goOn, false);
-  assert.deepEqual(h.sent.filter(([, channel]) => channel === 'plan-use-not-sent').map((one) => one.slice(2)), [['title of a', 'There is text at the prompt already.']]);
+  assert.deepEqual(h.notSent(), [['title of a', 'There is text at the prompt already.', 0]]);
 });
 
 test('no window, the global stop, a window that gives no answer: nothing is typed, or not a second time', async () => {
@@ -144,6 +147,148 @@ test('the user went on by hand, or took the tick off: no message', async () => {
   await h.goTo(T0 + 2 * HOUR);
   assert.deepEqual(h.typed(), []);
   assert.equal(h.plan.setGoOn('a', true).ok, false);
+});
+
+test('another conversation in the same terminal gets nothing, and has stopped at no limit', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.rekey('a', 'b');
+  assert.equal(h.row('b'), undefined);
+  assert.equal(h.plan.waiting(), 0);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+});
+
+test('a /clear that only the program knows of yet: nothing is typed', async () => {
+  const h = boot();
+  h.add('a');
+  h.map.get('a').program = 'a';
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.map.get('a').program = 'new';
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  assert.match(h.row('a').said.why, /another conversation/);
+});
+
+test('a session that was moved to another window loses its tick, and that is said at once', async () => {
+  const h = boot();
+  h.add('a');
+  h.add('b');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.map.get('a').window = 2;
+  h.busy('b', true); // any news of any session
+  assert.equal(h.row('a').goOn, false);
+  assert.match(h.notSent()[0][1], /moved to another window/);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  // Without any news in between it is seen when the time has come.
+  const quiet = boot();
+  quiet.add('a');
+  await quiet.stopAt('a', T0 + HOUR);
+  quiet.plan.setGoOn('a', true);
+  quiet.map.get('a').window = 2;
+  await quiet.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(quiet.typed(), []);
+  assert.equal(quiet.notSent().length, 1);
+});
+
+test('a limit that moved while the message waited for its turn: it waits on', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  h.read([5, T0 + 6 * HOUR], [100, T0 + 30 * HOUR]);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
+  assert.equal(h.row('b').goOn, true);
+  await h.goTo(T0 + 31 * HOUR);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
+});
+
+test('the message about the limit before is not taken for the end of this turn', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.T = T0 + 2 * HOUR;
+  h.busy('a', true);
+  h.T += 1000;
+  h.busy('a', false); // the last line of the transcript is still the old one
+  await h.goTo(h.T + 500);
+  assert.equal(h.row('a'), undefined);
+  h.ends.a = { limit: { which: 'week', atMs: h.T, untilMs: T0 + 50 * HOUR }, atMs: h.T };
+  await h.goTo(h.T + 2500);
+  assert.equal(h.row('a').untilMs, T0 + 50 * HOUR);
+});
+
+test('the request ends when main gives up on it', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  assert.match(h.plan.setGoOn('a', true).error, /on its way/, 'not a second one next to it');
+  const until = h.sent.find(([, channel]) => channel === 'plan-go-on')[5];
+  await h.goTo(until - 1);
+  assert.equal(h.row('a').said, null);
+  await h.goTo(until);
+  assert.match(h.row('a').said.why, /did not answer/);
+  assert.equal(h.plan.setGoOn('a', true).ok, true);
+});
+
+test('what was ticked when the app was closed is said once, and not ticked', async () => {
+  const h = boot();
+  for (const id of ['a', 'b', 'c']) { h.add(id); await h.stopAt(id, T0 + HOUR); }
+  h.plan.setGoOn('a', true);
+  h.plan.setGoOn('b', true);
+  h.plan.shutdown();
+  const next = boot({ saved: h.saved });
+  next.add('a');
+  assert.equal(next.plan.waiting(), 0);
+  next.plan.noteUsage({ kind: 'unknown' }); // a window is there and asks
+  next.read([5, T0 + 5 * HOUR]);
+  assert.equal(next.notSent().length, 1);
+  assert.equal(next.notSent()[0][0], 'title of a');
+  assert.equal(next.notSent()[0][2], 1, 'one more');
+  assert.match(next.notSent()[0][1], /closed/);
+  await next.goTo(T0 + 3 * HOUR);
+  assert.deepEqual(next.typed(), []);
+  const third = boot({ saved: next.saved });
+  third.plan.noteUsage({ kind: 'unknown' });
+  assert.deepEqual(third.notSent(), []);
+});
+
+test('a timer that comes late after sleep gives the network its moment first, whoever is first', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.T = T0 + 5 * HOUR; // the old timer comes now
+  await h.goTo(h.T + 5000);
+  h.read([3, T0 + 9 * HOUR]); // a reading does not hurry it
+  await h.goTo(h.T + 5000);
+  assert.deepEqual(h.typed(), []);
+  h.plan.wake();
+  await h.goTo(h.T + 16000);
+  assert.equal(h.typed().length, 1);
+});
+
+test('a clock set back or forward: once, and not before the time it shows', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  const shift = (ms) => { h.T += ms; for (const timer of h.timers) timer.at += ms; };
+  shift(-30 * MIN);
+  await h.goTo(T0 + HOUR);
+  assert.deepEqual(h.typed(), []);
+  await h.goTo(T0 + HOUR + 2 * MIN);
+  assert.equal(h.typed().length, 1);
+  shift(-HOUR);
+  await h.goTo(T0 + 3 * HOUR);
+  assert.equal(h.typed().length, 1);
 });
 
 test('a computer that slept past the time sends when it wakes', async () => {
@@ -270,6 +415,10 @@ test('the words of the page', () => {
   assert.match(hintText({ kind: 'agents', agents: 12, model: 'Opus 5.5', share: 0.2 }, '').text, /^12 agents .* Opus 5\.5/);
   assert.match(goOnText([], 'continue', T0), /^Tick/);
   assert.match(goOnText([{ dueMs: T0 + MIN }, { dueMs: T0 + HOUR }], 'continue', T0), /^2 sessions get “continue” from /);
+});
+
+test('a long query is asked for less often', () => {
+  assert.deepEqual([0, 80, 2300, 60000].map(againAfter), [10000, 10000, 69000, 5 * MIN]);
 });
 
 test('the line breaks where the limit began anew and where readings are missing', () => {

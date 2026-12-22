@@ -1210,7 +1210,7 @@ function createQueries(db, deps) {
     const { fromMs, toMs } = req;
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return bad('fromMs and toMs must be two instants');
     if (toMs - fromMs > recentPart.MAX_SPAN_MS) return bad('the span is too long');
-    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel) };
+    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs }) };
   }
 
   /**

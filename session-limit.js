@@ -8,6 +8,8 @@
 //   Claude AI usage limit reached|1766412000
 //
 // The mark is needed: the same words in an answer of Claude are talk about it.
+// Words that are not known here count when the line is also marked as a limit
+// (error: "rate_limit") and says when it resets.
 // "Rate limited" for a moment is another thing, and names no time.
 //
 // limitAtEnd() runs in workers/session-files.js, never on the main thread.
@@ -15,9 +17,9 @@
 const { linesFromEnd } = require('./transcript-tail');
 
 const BYTES_MAX = 4 * 1024 * 1024;
-const WORDS = /\bhit your\b[^.\n]{0,40}\blimit\b|\blimit reached\b[^\n]{0,20}\bresets?\b|\busage limit reached\b/i;
+const WORDS = /\bhit your\b[^.\n]{0,40}\blimit\b|\blimit reached\b[^\n]{0,20}\bresets?\b|\busage limit reached\b|\bout of (?:extra )?usage\b/i;
 const EPOCH = /limit reached\|(\d{10})(?!\d)/;
-const RESETS = /\bresets?\s+(?:at\s+|on\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)\n]{1,60})\))?/i;
+const RESETS = /\bresets?\s+(?:at\s+|on\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)\n]{1,60})\))?/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 // Lines the user's commands leave: they start no turn.
 const NO_TURN = /^\s*<(?:local-command-|command-(?:name|message|args)|bash-)/;
@@ -48,7 +50,7 @@ function resetsAt(text, atMs) {
   if (epoch) return Number(epoch[1]) * 1000;
   const found = RESETS.exec(text);
   if (!found) return null;
-  const [, month, day, hourText, minuteText, half, zone] = found;
+  const [, month, day, year, hourText, minuteText, half, zone] = found;
   let hour = Number(hourText);
   if (half ? hour < 1 || hour > 12 : hour > 23 || !minuteText) return null;
   if (half) hour = (hour % 12) + (half.toLowerCase() === 'pm' ? 12 : 0);
@@ -56,10 +58,11 @@ function resetsAt(text, atMs) {
   const timeZone = zone?.trim() || undefined;
   try {
     const here = new Date(wallAt(atMs, timeZone));
-    const at = (year, monthAt, dayAt) => instantsOf(Date.UTC(year, monthAt, dayAt, hour, minute), timeZone).filter((ms) => ms > atMs).at(-1);
+    const at = (yearAt, monthAt, dayAt) => instantsOf(Date.UTC(yearAt, monthAt, dayAt, hour, minute), timeZone).filter((ms) => ms > atMs).at(-1);
     if (month) {
       const monthAt = MONTHS.indexOf(month.toLowerCase());
       if (monthAt < 0) return null;
+      if (year) return at(Number(year), monthAt, Number(day)) ?? null;
       return at(here.getUTCFullYear(), monthAt, Number(day)) ?? at(here.getUTCFullYear() + 1, monthAt, Number(day)) ?? null;
     }
     // A day of the calendar further, not 24 hours: one can have 23 or 25.
@@ -78,9 +81,11 @@ function limitOf(entry) {
   if (entry?.type !== 'assistant' || entry.isApiErrorMessage !== true) return null;
   const text = textOf(entry.message?.content).slice(0, 1000);
   const atMs = Date.parse(entry.timestamp);
-  if (!WORDS.test(text) || !Number.isFinite(atMs)) return null;
+  if (!Number.isFinite(atMs)) return null;
+  const untilMs = resetsAt(text, atMs);
+  if (!WORDS.test(text) && !(entry.error === 'rate_limit' && untilMs !== null)) return null;
   const which = /\bweekly limit\b/i.test(text) ? 'week' : /\b(?:session|5-hour) limit\b/i.test(text) ? 'five' : 'other';
-  return { which, atMs, untilMs: resetsAt(text, atMs) };
+  return { which, atMs, untilMs };
 }
 
 /** What a transcript ends with: { limit, atMs }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. */

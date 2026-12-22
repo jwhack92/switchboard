@@ -587,6 +587,7 @@ planUse = require('./plan-use').createPlanUse({
     return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
   },
   noticeOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).planNotice === true,
+  programId: (session) => cliStatus.idInProgram(session),
   halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
 });
 planUse.registerIpc(ipcMain);

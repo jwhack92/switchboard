@@ -20,6 +20,10 @@ test('the time in the message, in its own zone', () => {
   assert.equal(reset('resets 1am (UTC)', '2026-12-31T22:00:00Z'), '2027-01-01T01:00:00.000Z');
   assert.equal(reset('resets Dec 25, 3pm (UTC)', '2026-12-22T12:00:00Z'), '2026-12-25T15:00:00.000Z');
   assert.equal(reset('resets Jan 2 at 9:30am (UTC)', '2026-12-30T12:00:00Z'), '2027-01-02T09:30:00.000Z');
+  // Near the end of a year it names the next one.
+  assert.equal(reset('resets Jan 2, 2027, 3pm (UTC)', '2026-12-27T12:00:00Z'), '2027-01-02T15:00:00.000Z');
+  assert.equal(reset('resets Jan 2, 2027 at 3:30pm (UTC)', '2026-12-27T12:00:00Z'), '2027-01-02T15:30:00.000Z');
+  assert.equal(reset('resets Jan 2, 2026, 3pm (UTC)', '2026-12-27T12:00:00Z'), null, 'a day that is over');
   assert.equal(reset('Claude AI usage limit reached|1766412000', '2025-12-22T12:00:00Z'), iso(1766412000000));
 });
 
@@ -53,6 +57,11 @@ test('a limit is what Claude Code itself marks as an error, not talk about one',
   assert.equal(iso(hit("You've hit your limit").untilMs), null);
   assert.equal(hit("You've hit your session limit · resets 3pm (UTC)", { isApiErrorMessage: undefined }), null);
   assert.equal(hit('API Error: Rate limit reached'), null);
+  // Other words for it: the kind of the error and the time are enough.
+  assert.equal(iso(hit("You're out of extra usage · resets 3pm (UTC)").untilMs), '2026-12-22T15:00:00.000Z');
+  assert.equal(hit('No more messages for now · resets 3pm (UTC)').which, 'other');
+  assert.equal(hit('No more messages for now · resets 3pm (UTC)', { error: 'server_error' }), null);
+  assert.equal(hit('No more messages for now · resets 3pm (UTC)', { isApiErrorMessage: undefined }), null);
   assert.equal(hit('API Error: 529 Overloaded'), null);
   assert.equal(limitOf(null), null);
 });

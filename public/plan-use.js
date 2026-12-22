@@ -82,7 +82,10 @@
     return lines;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { paceText, hintText, goOnText, linesOf, percent, timeText };
+  /** When who used it is asked for again. 500,000 answers in a week take seconds: at most a thirtieth of the time goes into that. */
+  const againAfter = (tookMs) => Math.max(10000, Math.min(5 * MINUTE, tookMs * 30));
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, hintText, goOnText, linesOf, percent, timeText };
   if (typeof document === 'undefined') return;
 
   const el = makeEl;
@@ -177,7 +180,7 @@
     let range = 'five';
     let showAll = false;
     let gone = false, stale = false, timer = 0;
-    let asks = 0, loads = 0;
+    let asks = 0, loads = 0, tookMs = 0;
 
     async function load() {
       if (document.hidden) { stale = true; return; }
@@ -196,7 +199,9 @@
     async function loadUsed() {
       if (document.hidden) { stale = true; return; }
       const mine = ++asks;
+      const began = performance.now();
       const next = await window.api.planUseSessions(range).catch((err) => ({ error: err.message }));
+      tookMs = performance.now() - began;
       if (gone || mine !== asks) return;
       answer = { range, ...next };
       drawUsed();
@@ -205,8 +210,25 @@
 
     const refresh = () => { load(); loadUsed(); };
 
+    // While a button of the mouse is down nothing is replaced: the click would be lost with what it was on.
+    let isPressed = false;
+    const waiting = new Map(); // part of the page -> what is to be put there
+    const press = () => { isPressed = true; };
+    function release() {
+      if (!isPressed) return;
+      isPressed = false;
+      setTimeout(() => { // after the click
+        if (isPressed || gone) return;
+        const all = [...waiting];
+        waiting.clear();
+        for (const [place, children] of all) put(place, ...children);
+      }, 0);
+    }
+
     /** Draws a part anew, and the keyboard stays on the thing with the same data-key. */
     function put(place, ...children) {
+      waiting.delete(place);
+      if (isPressed) { waiting.set(place, children); return; }
       const had = place.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       place.replaceChildren(...children.filter(Boolean));
       if (had === null || had === undefined) return;
@@ -296,7 +318,7 @@
       put(stopped, el('h3', '', 'Go on when the limit is over'), list, line, status, note(), problem);
     }
 
-    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to be open then, with the session in one of its windows. A session with text at its prompt, or with a question on its screen, gets none.');
+    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to stay open until then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
 
     function drawHints() {
       if (!state || !answer || answer.error) { put(hints); return; }
@@ -399,6 +421,8 @@
         body.append(root);
         body.closest('.gg-panel').classList.add('pu-panel');
         document.addEventListener('visibilitychange', visible);
+        root.addEventListener('pointerdown', press);
+        for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release);
         drawUsed();
         refresh();
       },
@@ -407,12 +431,13 @@
         gone = true;
         clearTimeout(timer);
         document.removeEventListener('visibilitychange', visible);
+        for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, release);
       },
       changed: load,
       /** The sessions go on using tokens: a new answer now and then, not with each line. */
       tokensChanged() {
         if (timer) return;
-        timer = setTimeout(() => { timer = 0; loadUsed(); }, 10000);
+        timer = setTimeout(() => { timer = 0; loadUsed(); }, againAfter(tookMs));
       },
     };
   }
@@ -427,22 +452,30 @@
 
   // --- For main ---
 
-  /** Types the message into the session and sends it, or says why not. */
-  async function goOn(sessionId, text) {
+  let isHalted = false; // main asked before it sent word; this is for a stop since then
+
+  /** Types the message into the session and sends it, or says why not. After untilMs main has given up on it. */
+  async function goOn(sessionId, text, untilMs) {
     const entry = openSessions.get(sessionId);
     if (!entry) return { ok: false, why: 'The session is no longer open in its window.' };
     const target = { id: sessionId, entry };
-    const typed = await window.PromptTyping.typeSlashCommand(target, text); // one line, and only at an empty prompt
+    // The terminal is held by its entry, and that can have another id by now.
+    const stop = () => (isHalted ? 'Everything automatic is stopped.'
+      : openSessions.has(sessionId) || ![...openSessions.values()].includes(entry) ? '' : 'There is another conversation in its terminal now.');
+    const tooLate = () => (Date.now() > untilMs ? 'Its window came to it too late.' : '');
+    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: () => stop() || tooLate() }); // one line, and only at an empty prompt
     if (!typed.typed) return { ok: false, why: typed.why };
-    if (await window.PromptTyping.send(target, text, { before: '' })) return { ok: true };
+    if (await window.PromptTyping.send(target, text, { before: '', stop })) return { ok: true };
+    if (stop()) return { ok: false, why: `It was typed, but not sent. ${stop()}` };
     return { ok: false, why: 'It was typed, but the prompt does not show just this text. Look at it, then press Enter.' };
   }
 
-  window.api.onPlanGoOn((request, sessionId, text) => {
-    goOn(sessionId, text).catch((err) => ({ ok: false, why: err.message })).then((answer) => window.api.planWentOn(request, answer));
+  window.api.onDriverHalted?.((payload) => { isHalted = payload?.halted?.halted === true; });
+  window.api.onPlanGoOn((request, sessionId, text, untilMs) => {
+    goOn(sessionId, text, untilMs).catch((err) => ({ ok: false, why: err.message })).then((answer) => window.api.planWentOn(request, answer));
   });
-  window.api.onPlanUseNotSent((title, why) => {
-    showStatusNote({ key: 'plan-go-on', error: true, text: `“${cleanDisplayName(title) || 'A session'}” did not get the message to go on. ${why}`, action: { label: 'Show', run: open } });
+  window.api.onPlanUseNotSent((title, why, more) => {
+    showStatusNote({ key: 'plan-go-on', error: true, text: `“${cleanDisplayName(title) || 'A session'}”${more ? ` and ${more} more` : ''} did not get the message to go on. ${why}`, action: { label: 'Show', run: open } });
   });
   window.api.onPlanUseEarly(({ key, atMs, resetsAtMs }) => {
     const now = Date.now();
