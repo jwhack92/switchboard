@@ -474,7 +474,8 @@ function buildTimeChip(ts) {
   return el;
 }
 
-function renderJsonlEntry(entry, toolResultMap) {
+/** agentsOf: which agents a tool_use block started (history-agents.js). */
+function renderJsonlEntry(entry, toolResultMap, agentsOf) {
   // Synthetic local command entry from mergeLocalCommandEntries
   if (entry._localCmd) {
     return renderLocalCommand(entry._localCmd);
@@ -591,6 +592,8 @@ function renderJsonlEntry(entry, toolResultMap) {
       div.appendChild(textEl);
     } else if (block.type === 'tool_use') {
       const toolEl = renderToolUse(block);
+      const agentLinks = agentsOf && historyAgents.links(agentsOf(block));
+      if (agentLinks) toolEl.querySelector('.jsonl-tool-header').after(agentLinks);
       // Attach matched tool result into the tool block's content area
       if (block.id && toolResultMap && toolResultMap.has(block.id)) {
         const resultData = toolResultMap.get(block.id);
@@ -622,16 +625,25 @@ function renderJsonlEntry(entry, toolResultMap) {
 }
 
 async function showJsonlViewer(session) {
-  const result = await window.api.readSessionJsonl(session.sessionId);
+  const [result, agents] = await Promise.all([
+    window.api.readSessionJsonl(session.sessionId),
+    window.api.listSessionAgents(session.sessionId).catch(() => []),
+  ]);
   hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';
 
   historyFind.reset();
+  historyAgents.start(session.sessionId, agents);
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
+  writeHistory(result, agents);
+}
+
+/** result: { entries } or { error }, of a session or of one of its agents. */
+function writeHistory(result, agents) {
   jsonlViewerBody.innerHTML = '';
 
   if (result.error) {
@@ -656,9 +668,10 @@ async function showJsonlViewer(session) {
     }
   }
 
+  const agentsOf = agents && agents.length ? historyAgentLookup(agents, entries) : null;
   let rendered = 0;
   for (const entry of entries) {
-    const el = renderJsonlEntry(entry, toolResultMap);
+    const el = renderJsonlEntry(entry, toolResultMap, agentsOf);
     if (el) {
       jsonlViewerBody.appendChild(el);
       rendered++;

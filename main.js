@@ -2205,6 +2205,21 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
   }
 });
 
+// --- IPC: the conversations of a session's agents (session-agents.js) ---
+const { listSessionAgents, readSessionAgent } = require('./session-agents');
+const sessionDirOf = (sessionId) => {
+  const folder = getCachedFolder(sessionId);
+  return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
+};
+ipcMain.handle('list-session-agents', (_event, sessionId) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? listSessionAgents(dir) : [];
+});
+ipcMain.handle('read-session-agent', (_event, sessionId, key) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? readSessionAgent(dir, key) : { error: 'Session not found in cache' };
+});
+
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
