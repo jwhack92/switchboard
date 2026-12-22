@@ -1381,6 +1381,8 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   const entries = [];
   for (const dirent of kept) {
     const absolutePath = path.join(resolved, dirent.name);
+    // Its share can go away on the way: each of up to 2000 entries would then wait for half a minute.
+    await folderAccess.mustAnswer(absolutePath);
     let stat;
     try {
       stat = await fsp.lstat(absolutePath);

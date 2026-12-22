@@ -149,3 +149,24 @@ test('what a task runs is not read, and it is not trusted, while its share does 
   await handlers.get('trust-task')({}, LOCAL, 'build', 'f');
   assert.deepEqual(called, [['trust', LOCAL, 'build', 'f']]);
 });
+
+test('a share that goes away while a folder is listed ends the list with the reason, not after a wait for every file', async () => {
+  let left = 4;   // questions it still answers
+  const looked = [];
+  const names = Array.from({ length: 50 }, (_, i) => `f${i}`);
+  const stat = { isDirectory: () => false, isFile: () => true, size: 1 };
+  const context = load(cut('main.js', 'const MAX_BROWSER_ENTRIES = 2000;', "ipcMain.handle('list-project-directory'"), {
+    file: 'main.js',
+    globals: {
+      path, Intl,
+      fs: { promises: {
+        lstat: async (p) => { looked.push(p); return p === '/share/p' ? { ...stat, isDirectory: () => true } : stat; },
+        readdir: async () => names.map((name) => ({ ...stat, name })),
+      } },
+      folderAccess: { mustAnswer: async () => { if (!left--) throw new Error('share cannot be reached'); } },
+      resolveProjectEntry: () => ({ root: '/share/p', resolved: '/share/p' }), isViewableFile: () => true,
+    },
+  });
+  await assert.rejects(context.listProjectDirectoryAsync('/share/p', ''), /cannot be reached/);
+  assert.equal(looked.length, 4, 'the folder and three files');
+});
