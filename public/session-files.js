@@ -3,7 +3,8 @@
 //
 //   openSessionFiles(sessionId)      the panel over the window: the button in the
 //                                    terminal header, and the menu of a session
-//   showSessionFilesNote(sessionId)  the header is about this session now
+//   showSessionFilesNote(sessionId)  the header is about this session now; also for
+//                                    the note about its last turn (turn-files.js)
 //
 // Main reads it out of the transcripts (session-files.js in the root) and says
 // when there is more. The paths and names come from there: they are only ever
@@ -101,7 +102,11 @@ function createSessionFilesView(sessionId) {
   label.append(only, 'Changed only');
   const count = sessionFilesEl('span', 'sf-count', 'Reading the transcript\u2026');
   count.setAttribute('role', 'status');
-  bar.append(label, count);
+  const review = sessionFilesEl('button', 'gg-btn sf-review', 'Review changes');
+  review.title = 'Show what this session changed in the Changes view of its project';
+  review.hidden = true;
+  review.addEventListener('click', () => reviewSessionFiles(sessionId, files.filter((file) => file.changed).map((file) => file.path)));
+  bar.append(label, count, review);
   const hint = sessionFilesEl('div', 'sf-hint', 'Files changed by a shell command (Bash) are not listed.');
   const listEl = sessionFilesEl('ul', 'sf-list');
   el.append(bar, hint, listEl);
@@ -127,6 +132,7 @@ function createSessionFilesView(sessionId) {
       count.textContent = `The files cannot be listed: ${got.error}`;
     } else {
       files = got.files;
+      review.hidden = !files.some((file) => file.changed);
       agents = named;
       // A row that comes in above would put another file under the pointer, and behind an open file
       // the list would lose its place.
@@ -308,6 +314,7 @@ let sessionFilesBtn = null, sessionFilesNote = null;
 
 function showSessionFilesNote(sessionId) {
   if (!sessionFilesBtn) return;
+  if (typeof showTurnFilesNote === 'function') showTurnFilesNote(sessionId);
   const session = sessionId && (sessionMap.get(sessionId) || openSessions.get(sessionId)?.session);
   // A terminal has no transcript, and a task's log belongs to no session.
   sessionFilesBtn.hidden = !sessionId || session?.type === 'terminal';
