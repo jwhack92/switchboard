@@ -17,6 +17,13 @@ function resolveManagedEntry(projectPath, relativePath) {
   return { root, filePath, stat };
 }
 
+// readme.md → README.md: on Windows and macOS the new name finds the item
+// itself. Its folder lists the new spelling only when it is another item.
+function isOtherSpelling(filePath, newFilePath) {
+  return filePath.toLowerCase() === newFilePath.toLowerCase()
+    && !fs.readdirSync(path.dirname(filePath)).includes(path.basename(newFilePath));
+}
+
 // withoutWatches(filePath, act) runs act() while nothing at or below filePath
 // is watched (file-watch.js `without`): Windows refuses it otherwise.
 async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, confirmTrash, withoutWatches = (_filePath, act) => act() }) {
@@ -37,7 +44,7 @@ async function manageProjectEntry(projectPath, relativePath, action, newName, { 
     // lstat also catches dangling symlinks, which existsSync would miss.
     try {
       fs.lstatSync(newFilePath);
-      throw new Error('A file or folder with that name already exists');
+      if (!isOtherSpelling(filePath, newFilePath)) throw new Error('A file or folder with that name already exists');
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
