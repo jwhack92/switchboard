@@ -670,6 +670,22 @@ function createTaskManager(options = {}) {
     watchers.set(projectPath, projectWatchers);
   }
 
+  /**
+   * The rows of tasks that run but are not in the list: taken out of the file,
+   * renamed, on another branch, or the file cannot be read. Without a row
+   * nobody could stop them.
+   */
+  function leftRunning(projectPath, tasks) {
+    const listed = new Set(tasks.map(task => task.label));
+    return [...runs.values()]
+      .filter(run => run.projectPath === projectPath && run.state === 'running' && !listed.has(run.label))
+      .map(run => ({
+        label: run.label, type: run.type, supported: false, detail: '', commandLine: '',
+        error: 'It runs, but is no longer in tasks.json. You can stop it here.',
+        run: serializeRun(run),
+      }));
+  }
+
   function listTasks(projectPath) {
     ensureWatch(projectPath);
     const parentPath = resolveParent(projectPath);
@@ -678,7 +694,7 @@ function createTaskManager(options = {}) {
       const tasks = loadTasks(projectPath, { parentPath });
       const trust = readTrust();
       return {
-        tasks: tasks.map(task => {
+        tasks: [...tasks.map(task => {
           let fingerprint = null;
           // An unsupported or cyclic task has no runnable graph; it cannot be
           // trusted and does not need to be, because it will never spawn.
@@ -695,12 +711,14 @@ function createTaskManager(options = {}) {
             trusted: isTaskTrusted(trust, projectPath, task.label, fingerprint),
             run: serializeRun(runs.get(taskKey(projectPath, task.label))),
           };
-        }),
+        }), ...leftRunning(projectPath, tasks)],
         error: null,
         hasTaskFile: !!taskSource,
       };
     } catch (error) {
-      return { tasks: [], error: error.message, hasTaskFile: !!taskSource };
+      const running = leftRunning(projectPath, []);
+      for (const row of running) row.error = 'It runs. It can be started again once tasks.json can be read.';
+      return { tasks: running, error: error.message, hasTaskFile: !!taskSource };
     }
   }
 

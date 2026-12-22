@@ -72,3 +72,24 @@ test('Restart after a Stop, and Restart twice, start it once', async () => {
   assert.equal(h.procs.length, 2);
   assert.equal(h.run('server').state, 'running');
 });
+
+test('a task that runs stays in the list when the file no longer has it, or cannot be read', async () => {
+  const tasks = [task('server'), task('build')];
+  const h = await boot();
+  h.manager = createTaskManager({
+    pty: { spawn: () => ({ kill() {}, write() {}, resize() {}, onData() {}, onExit(fn) { h.exit = fn; } }) },
+    loadProjectTasks: () => { if (h.broken) throw new Error('tasks.json: Unexpected token'); return tasks; },
+    baseEnv: {}, log: LOG, getShellProfile: () => ({ path: '/bin/sh', args: [] }),
+  });
+  const rows = () => h.manager.listTasks(PROJECT).tasks.map((row) => [row.label, row.supported, !!row.run?.running]);
+  await (h.manager.startTask(PROJECT, 'server', { confirmed: true }), settle());
+  tasks.shift();
+  assert.deepEqual(rows(), [['build', true, false], ['server', false, true]]);
+  assert.match(h.manager.listTasks(PROJECT).tasks[1].error, /no longer in tasks\.json/);
+  h.broken = true;
+  assert.deepEqual(rows(), [['server', false, true]]);
+  assert.match(h.manager.listTasks(PROJECT).error, /Unexpected token/);
+  h.manager.stopTask(PROJECT, 'server');
+  h.exit({ exitCode: 0 });
+  assert.deepEqual(rows(), []);
+});

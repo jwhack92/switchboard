@@ -214,7 +214,16 @@ async function runChecks(run, out, results) {
     await page.click('.task-confirm-allow-btn', 'Run task');
     await page.waitFor('it to be counted at the folder', `document.querySelector(${JSON.stringify(button)}).textContent.trim() === '1'`);
     await waitFor('the program of the task', () => fs.existsSync(path.join(run.lighthouse, 'lamp.pid')));
+    const file = path.join(run.lighthouse, '.vscode', 'tasks.json');
+    const tasks = fs.readFileSync(file);
+    fs.writeFileSync(file, '{ "tasks": [');
+    await page.waitFor('the mark that the file has an error', `document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
     await page.click(button, 'the tasks again: the click on the question closed them');
+    await page.waitFor('the running task under the error', `(${shown('.task-popover-error')}) && (${shown('.task-popover-row .task-row-action.stop')})`);
+    await picture();
+    fs.writeFileSync(file, tasks);
+    await page.waitFor('the menu to close for the new list', `!document.querySelector('.task-popover') && !document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
+    await page.click(button, 'the tasks once more');
     await page.click('.task-popover-row .task-row-action.stop', 'Stop');
     const pid = Number(fs.readFileSync(path.join(run.lighthouse, 'lamp.pid'), 'utf8'));
     await waitFor('the task to end', () => !isAlive(pid));
