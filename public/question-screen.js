@@ -37,6 +37,8 @@
 
   // One row of hints: "Enter to select · ↑/↓ to navigate · Esc to cancel".
   const HINT = /^(?:[^·]{1,40} · )*esc to cancel(?: · [^·]{1,40})*$/i;
+  const WAY_OUT = /(?:^| · )esc to cancel(?: · |$)/i;
+  const BOX_LINE = /^─{10,}(?: [^─]+ ─+)?$/; // with the name of the session in it, or without
   const FIRST = new RegExp(`^( *)${POINTER} 1\\. +\\S`);
   // The pointer on any choice. A message in the conversation has it too, at the edge and before no number.
   const CHOSEN = new RegExp(`^(?: +${POINTER} |${POINTER} \\d{1,2}\\. )`);
@@ -103,6 +105,9 @@
     const rows = screen.map((row) => row.replace(/\u00a0/g, ' ').trimEnd());
     let end = rows.length;
     while (end > 0 && !rows[end - 1]) end--;
+    // When a change opens beside the terminal, the terminal gets narrower, and
+    // the line over the input box can stay in its very last row.
+    if (end > 1 && end === rows.length && cols >= 20 && rows[end - 1].length >= cols - 2 && BOX_LINE.test(rows[end - 1])) end--;
     return { rows, end, isEdge: (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row) };
   }
 
@@ -124,7 +129,8 @@
     try {
       const { rows, end, isEdge } = partsOf(read);
       const hint = hintAt(rows, end);
-      if (hint < 0) return 'hints';
+      // With a longer hint than HINT takes it is a plan: that one has to be read first.
+      if (hint < 0) return WAY_OUT.test(rows[end - 1].trim()) ? null : 'hints';
       if (!rows.slice(0, hint).some(isEdge)) return 'top';
       const first = rows.findLastIndex((row, i) => i < hint && FIRST.test(row));
       if (first < 0) return rows.slice(0, hint).some((row) => CHOSEN.test(row)) ? null : 'choices';
