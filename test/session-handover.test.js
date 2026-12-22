@@ -246,6 +246,40 @@ test('more than is usually kept is printed while the text of the terminal is mad
   assert.deepEqual(numbers, Array.from({ length: printed }, (_, i) => i + 1));
 });
 
+test('a snapshot that ends inside an escape sequence: the new window gets the whole sequence', async () => {
+  for (const [pieces, wanted] of [
+    [['ok \x1b[3', '1mRED\x1b[0m'], 'ok RED'],
+    [['x \x1b]0;My ti', 'tle\x07done'], 'x done'],
+    [['x \x1b', ']0;My', ' title\x07done'], 'x done'],
+  ]) {
+    for (let reach = 1; reach < pieces.length; reach++) {
+      const h = createSessionHandover();
+      const s = plainTerminal();
+      const from = page();
+      from.open('s');
+      print(h, s, ...pieces.slice(0, reach));
+      pieces.slice(0, reach).forEach((piece, i) => from.receive('s', piece, i + 1));
+      const snapshot = await from.context.snapshotSession('s');
+      print(h, s, ...pieces.slice(reach));
+      h.begin(s, { sessionId: 's', windowId: 2, snapshot });
+      const to = page();
+      to.open('s');
+      for (const [data, mark] of h.attach(s)) to.receive('s', data, mark);
+      assert.deepEqual(await to.lines('s'), [wanted], JSON.stringify(pieces.slice(0, reach)));
+    }
+  }
+});
+
+test('the start of a sequence is not put before output that no longer follows it', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, '\x1b]0;My ti');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'OLD', mark: 1 } });
+  h.note(s, 'tle\x07' + 'x'.repeat(MOVING_MAX));
+  h.note(s, 'later');
+  assert.deepEqual(texts(h.attach(s)), ['OLDlater']);
+});
+
 test('a move that is never asked for: the session goes back to keeping little', (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   const h = createSessionHandover();

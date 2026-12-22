@@ -17,6 +17,8 @@
 // Whoever opens the session gets that, so nothing is lost or doubled when the
 // new window loads slowly, reloads, or is closed before it was ready.
 
+const { unfinishedEscape } = require('./escape-tail');
+
 // Output kept while a session is shown: it has to reach back to the last piece
 // the page has got, which is a moment behind.
 const RECENT_MAX = 1024 * 1024;
@@ -48,10 +50,12 @@ function hold(session) {
   session.heldUntil = Date.now() + HOLD_MS;
 }
 
-/** The output after piece number `mark`, as one text. */
-function outputAfter(session, mark) {
-  const recent = session.recentOutput || [];
-  return recent.slice(Math.max(0, recent.length - ((session.outputMark || 0) - mark))).join('');
+/** Where in recentOutput the output after piece number `mark` begins. Below 0: some of it was dropped. */
+const indexAfter = (session, mark) => (session.recentOutput || []).length - ((session.outputMark || 0) - mark);
+
+/** The sequence piece number `mark` ended in the middle of, or ''. The text of a terminal can't have it. */
+function begunSequence(session, mark) {
+  return unfinishedEscape((session.recentOutput || []).slice(0, Math.max(0, indexAfter(session, mark))).join(''));
 }
 
 /** A snapshot of this very terminal. One of an earlier terminal under the same id can have a higher number. */
@@ -63,7 +67,10 @@ function isUsable(session, snapshot) {
 /** The snapshot and all that came after it. Null when no page had one to give. */
 function movedText(session) {
   const snapshot = session.move && session.move.snapshot;
-  return snapshot ? snapshot.text + outputAfter(session, snapshot.mark) : null;
+  if (!snapshot) return null;
+  const from = indexAfter(session, snapshot.mark);
+  const after = (session.recentOutput || []).slice(Math.max(0, from)).join('');
+  return snapshot.text + (from < 0 ? '' : snapshot.begun) + after;
 }
 
 function createSessionHandover() {
@@ -87,7 +94,7 @@ function createSessionHandover() {
       projectPath: session.projectPath,
       isPlainTerminal: !!session.isPlainTerminal,
       // Moved on before anyone opened it: the snapshot of the first move holds.
-      snapshot: isUsable(session, snapshot) ? snapshot : (before ? before.snapshot : null),
+      snapshot: isUsable(session, snapshot) ? { ...snapshot, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
     };
     moves.add(session.move);
     session.rendererAttached = false;
