@@ -13,6 +13,8 @@ const SESSIONS = {
   agents: { id: '33333333-3333-4333-8333-333333333333', project: 'lighthouse', title: 'Ask a helper about the tide' },
 };
 const LONG_BYTES = 5 * 1024 * 1024;
+// Said once, half way through the long one: only a search of whole conversations finds it.
+const DEEP = { turn: 700, word: 'foghorn', text: 'Who painted the foghorn sea green?' };
 const AGENT = { id: 'a1b2c3d4e5f60718', toolUseId: 'toolu_smoke_01', type: 'Explore', description: 'Look up the tide' };
 
 const FILLER = 'The invented boat came in, unloaded its invented crates and left again. '.repeat(24);
@@ -35,7 +37,7 @@ function makeTranscript({ sessionId, cwd, title, startMs, turns = 2, minBytes = 
     bytes += Buffer.byteLength(line) + 1;
   };
   for (let turn = 1; turn <= turns || bytes < minBytes; turn++) {
-    add('user', turn === 1 ? title : `Question ${turn} about the harbor`);
+    add('user', turn === 1 ? title : minBytes && turn === DEEP.turn ? DEEP.text : `Question ${turn} about the harbor`);
     add('assistant', [{ type: 'text', text: `Answer ${turn}. ${minBytes ? FILLER : ''}` }]);
   }
   for (const [type, content] of blocks) add(type, content);
@@ -65,4 +67,4 @@ function writeTranscripts(home, projects, nowMs) {
     JSON.stringify({ agentType: AGENT.type, description: AGENT.description, toolUseId: AGENT.toolUseId }));
 }
 
-module.exports = { SESSIONS, AGENT, LONG_BYTES, makeTranscript, writeTranscripts };
+module.exports = { SESSIONS, AGENT, DEEP, LONG_BYTES, makeTranscript, writeTranscripts };

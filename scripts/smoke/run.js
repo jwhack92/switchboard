@@ -22,7 +22,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { realFolders, refuseFolders, smokeEnv, accountHomes } = require('./folders');
-const { SESSIONS, AGENT, writeTranscripts } = require('./transcripts');
+const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 
 const TOTAL_MS = 100000;
@@ -219,6 +219,34 @@ async function runChecks(run, out) {
     await picture();
     await backToSession();
     await page.waitFor('it to close', `!(${shown('#jsonl-viewer')})`);
+  });
+
+  await check('a search for a word deep in a conversation finds its session', async () => {
+    await page.click('#search-input', 'the search box');
+    await page.typeLine(DEEP.word);
+    // The conversations are read in the background: the search runs again by itself when all are there.
+    await page.waitFor('all of them to be searched', 'document.getElementById("search-status").textContent === "1 session found."', 20000);
+    const rows = await page.eval('[...document.querySelectorAll("#sidebar-content .session-item")].map((el) => el.dataset.sessionId)');
+    if (rows.join() !== SESSIONS.long.id) throw new Error(`listed: ${rows.join() || 'nothing'}`);
+    const said = await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.long) + ' .session-passage')})?.textContent`);
+    if (said !== DEEP.text) throw new Error(`the line under it: ${said}`);
+  });
+
+  await check('opening the hit shows the message', async () => {
+    // With the keyboard, as someone without a mouse would.
+    await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.long) + ' .session-passage')}).focus()`);
+    await page.enter();
+    await page.waitFor('the place of the match', 'document.querySelector("#history-find .terminal-search-count")?.textContent === "1 of 1"', 20000);
+    await page.waitFor('the message in view', `(() => {
+      const el = [...document.querySelectorAll('.jsonl-entry')].find((e) => e.textContent.includes(${JSON.stringify(DEEP.text)}));
+      const view = document.getElementById('jsonl-viewer-body').getBoundingClientRect(), at = el && el.getBoundingClientRect();
+      return !!at && at.top >= view.top && at.bottom <= view.bottom && CSS.highlights.get('history-find-now').size === 1;
+    })()`);
+    await picture();
+    await page.escape();
+    await page.click('#search-clear', 'Clear search');
+    await page.waitFor('the whole list', `(${shown(row(SESSIONS.agents))}) && document.getElementById('search-status').hidden && !document.querySelector('.session-passage')`);
+    await backToSession();
   });
 
   await check('the conversation of an agent opens from the history', async () => {

@@ -232,7 +232,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     return {
       files: db.prepare('SELECT count(*) FROM files').pluck().get(),
       messages: db.prepare('SELECT count(*) FROM messages').pluck().get(),
-      bytes: fs.statSync(dbPath).size,
+      // Not the size of the file: the newest pages may still be in the journal beside it.
+      bytes: db.pragma('page_count', { simple: true }) * db.pragma('page_size', { simple: true }),
     };
   }
 
