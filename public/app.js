@@ -64,6 +64,7 @@ function setActiveSession(id) {
   activeSessionId = id;
   if (id) sessionStorage.setItem('activeSessionId', id);
   else sessionStorage.removeItem('activeSessionId');
+  if (id) flushWaitingOutput(id);
   // A session and a task log are two modes of the SAME pane, and
   // #terminal-stop-btn carries one handler per mode: this file's, guarded by
   // activeSessionId, and task-runner.js's, guarded by activeTaskView. That is

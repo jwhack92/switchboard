@@ -83,6 +83,7 @@ function boot({ hidden = false, grid = null } = {}) {
       frames.clear();
       due.forEach(cb => cb());
     },
+    framesAsked: () => frames.size,
     advance(ms) {
       const end = time + ms;
       for (;;) {
@@ -104,6 +105,16 @@ test('on screen: chunks are written together on the next frame', () => {
   page.advance(10);
   assert.deepEqual(page.writes, []);
   page.frame();
+  assert.deepEqual(page.writes, ['one two']);
+});
+
+test('a session behind the one on screen is written on a timer: no frame is asked for', () => {
+  const page = boot();
+  page.receive('one ', 's2'); page.receive('two', 's2');
+  assert.equal(page.framesAsked(), 0);
+  page.frame();
+  assert.deepEqual(page.writes, []);
+  page.advance(page.delay);
   assert.deepEqual(page.writes, ['one two']);
 });
 
@@ -194,9 +205,15 @@ test('every pane on screen is repainted and kept at the bottom after a write', (
     const page = boot(options);
     for (const id of ['s1', 's2', 's3']) page.receive('x', id);
     page.frame();
+    page.advance(page.delay);
     assert.equal(page.writes.length, 3);
     return page.settled;
   };
   assert.deepEqual(settledAfterWrites({}), ['s1'], 'single view: the active session');
   assert.deepEqual(settledAfterWrites({ grid: ['s1', 's2'] }), ['s1', 's2'], 'grid: each card, focused or not');
+});
+
+test('a session that comes on screen is written up to date at once, as the active one and as a grid card', () => {
+  assert.match(cut('public/app.js', 'function setActiveSession(id) {', '// Persist slug group expand state'), /if \(id\) flushWaitingOutput\(id\);/);
+  assert.match(cut('public/grid-view.js', '  gridCards.set(sessionId, card);', 'function unwrapGridCards() {'), /flushWaitingOutput\(sessionId\);/);
 });

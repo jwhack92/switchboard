@@ -409,6 +409,7 @@ test('app.js reports the session it shows, and asks again when the windows or th
     globals: {
       activeSessionId: null,
       sessionStorage: { setItem() {}, removeItem() {} },
+      flushWaitingOutput() {},
       window: { api: { noteActiveSession: (id) => sent.push(id) } },
     },
   });

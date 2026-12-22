@@ -617,7 +617,8 @@ function cancelScheduledFlush(buf) {
 
 function scheduleFlush(sessionId, buf) {
   cancelScheduledFlush(buf);
-  if (!windowIsHidden()) {
+  // A session behind the one on screen has no use for a frame, and asking for one draws one.
+  if (!windowIsHidden() && isPaneShown(sessionId)) {
     buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
     return;
   }

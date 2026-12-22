@@ -144,6 +144,7 @@ function wrapInGridCard(sessionId) {
   }
 
   gridCards.set(sessionId, card);
+  flushWaitingOutput(sessionId);
   // Set initial status from the single source of truth
   updateRunningIndicators();
 }
