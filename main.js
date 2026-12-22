@@ -2670,7 +2670,8 @@ ipcMain.handle('restart-task', ifThere(taskManager.restartTask));
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
+const taskReplies = require('./task-replies').createTaskReplies();
+ipcMain.on('task-input', (event, projectPath, label, data) => { if (taskReplies(registry.windowIdOf(event), projectPath, label, data)) taskManager.sendInput(projectPath, label, data); });
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
 // --- IPC: message all sessions ---
