@@ -208,6 +208,21 @@ test('a limit that moved while the message waited for its turn: it waits on', as
   assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
 });
 
+test('the message about the limit before is not taken for the end of this turn', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.T = T0 + 2 * HOUR;
+  h.busy('a', true);
+  h.T += 1000;
+  h.busy('a', false); // the last line of the transcript is still the old one
+  await h.goTo(h.T + 500);
+  assert.equal(h.row('a'), undefined);
+  h.ends.a = { limit: { which: 'week', atMs: h.T, untilMs: T0 + 50 * HOUR }, atMs: h.T };
+  await h.goTo(h.T + 2500);
+  assert.equal(h.row('a').untilMs, T0 + 50 * HOUR);
+});
+
 test('the request ends when main gives up on it', async () => {
   const h = boot();
   h.add('a');

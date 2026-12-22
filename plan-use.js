@@ -146,12 +146,13 @@ function createPlanUse({
     const lookedAt = findId(session);
     const isRest = () => findId(session) === lookedAt && !session.exited && !session.sig?.busy;
     if (lookedAt === null) return;
-    for (const ms of tries) {
+    for (const [i, ms] of tries.entries()) {
       await new Promise((resolve) => { setTimer(resolve, ms); });
       if (!isRest()) return;
       let end = null;
       try { end = await readLimit(lookedAt); } catch (err) { log.warn('[plan] not read:', err.message); }
       if (!end || end.error || !isRest()) return;
+      if (end.limit && end.limit.atMs < sinceMs && i < tries.length - 1) continue; // the one before this turn
       if (end.limit) {
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
