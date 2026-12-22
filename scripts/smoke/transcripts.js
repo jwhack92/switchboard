@@ -89,4 +89,15 @@ function writeMoreTranscripts(home, projects, nowMs) {
   }
 }
 
-module.exports = { MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, LONG_BYTES, makeTranscript, writeTranscripts };
+/** Appends what Claude Code writes when a session has edited a file. */
+function appendEdit(home, projects, session, file, id) {
+  const cwd = projects[session.project];
+  const line = (type, block) => JSON.stringify({
+    type, isSidechain: false, sessionId: session.id, cwd, timestamp: new Date().toISOString(), message: { role: type, content: [block] },
+  }) + '\n';
+  fs.appendFileSync(path.join(home, '.claude', 'projects', encodeProjectPath(cwd), session.id + '.jsonl'),
+    line('assistant', { type: 'tool_use', id, name: 'Edit', input: { file_path: file, old_string: 'red', new_string: 'blue' } })
+    + line('user', { type: 'tool_result', tool_use_id: id, content: 'The file has been updated.' }));
+}
+
+module.exports = { appendEdit, MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, LONG_BYTES, makeTranscript, writeTranscripts };
