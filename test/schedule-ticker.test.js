@@ -10,8 +10,8 @@ const MIN = 60 * 1000;
 const START = new Date(2026, 11, 21, 8, 0).getTime();
 
 /** The ticker against a clock and timers that only move when the test says so. */
-function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }) } = {}) {
-  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, reports: [] };
+function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }), answers = async () => true } = {}) {
+  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, reports: [], halted: false, vetoed: [] };
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
   const context = load('let scheduleTickerStop = null;\n'
     + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
@@ -20,74 +20,111 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
       Date: FakeDate, MAX_TICK_CATCHUP_MINUTES, isSessionBusy: () => false, scheduleHostWindow: () => h.window,
       setTimeout: (fn, ms) => { const timer = { fn, at: h.now + ms }; h.timers.push(timer); return timer; },
       clearTimeout: (timer) => { h.timers = h.timers.filter(t => t !== timer); },
-      driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
+      driverStore: { isHalted: () => ({ halted: h.halted }), appendEvent: (_type, { name }) => h.vetoed.push(name) },
       registry: { sendTo: (_id, _channel, sent) => h.sent.push(sent.schedule.id) },
       projects: {
         dueSchedules: () => h.due.splice(0), missedSchedules: () => { h.asked++; return h.missed.splice(0); },
-        resolveScheduleLaunch: launch,
+        resolveScheduleLaunch: launch, scheduleFolder: (id) => `/work/${id}`,
       },
+      dbModule: { getSchedule: (id) => ({ name: `Task ${id}` }) },
+      folderAccess: { answers, whyNot: (p) => `${p} cannot be reached` },
       mainFaults: { report: (...args) => h.reports.push(args) },
       log: { info() {}, warn() {}, error() {} },
     },
   });
   context.startScheduleTicker();
   /** The clock goes on. A sleep is one jump: every timer that is over by then runs after it. */
-  h.pass = (ms) => {
+  h.pass = async (ms) => {
     h.now += ms;
     for (const timer of h.timers.filter(t => t.at <= h.now).sort((a, b) => a.at - b.at)) {
       if (!h.timers.includes(timer)) continue;
       h.timers = h.timers.filter(t => t !== timer);
       timer.fn();
     }
+    await new Promise(setImmediate);
   };
   return h;
 }
 
-test('a run that fell into the sleep of the computer is caught up when it wakes', () => {
+test('a run that fell into the sleep of the computer is caught up when it wakes', async () => {
   const h = boot();
-  for (let i = 0; i < 5; i++) h.pass(MIN);
+  for (let i = 0; i < 5; i++) await h.pass(MIN);
   assert.equal(h.asked, 1, 'once after the start, and not at an ordinary tick');
   h.missed = ['daily'];
-  h.pass(120 * MIN);
+  await h.pass(120 * MIN);
   assert.deepEqual(h.sent, ['daily']);
-  h.pass(MIN);
+  await h.pass(MIN);
   assert.equal(h.asked, 2, 'once per sleep');
 });
 
-test('a sleep right after the start is caught up once, by the tick or by the start', () => {
+test('a sleep right after the start is caught up once, by the tick or by the start', async () => {
   const h = boot();
   h.missed = ['daily'];
-  h.pass(120 * MIN);
+  await h.pass(120 * MIN);
   h.missed = ['daily'];
-  h.pass(20 * 1000);
-  h.pass(MIN);
+  await h.pass(20 * 1000);
+  await h.pass(MIN);
   assert.deepEqual(h.sent, ['daily']);
 });
 
-test('minutes without a window to launch in are caught up like a sleep', () => {
+test('minutes without a window to launch in are caught up like a sleep', async () => {
   const h = boot();
-  h.pass(MIN);
+  await h.pass(MIN);
   h.window = null;
-  for (let i = 0; i < 30; i++) h.pass(MIN);
+  for (let i = 0; i < 30; i++) await h.pass(MIN);
   h.missed = ['daily'];
   h.window = { id: 2 };
-  h.pass(MIN);
+  await h.pass(MIN);
   assert.deepEqual(h.sent, ['daily']);
 });
 
-test('what the first tick after a sleep starts is not started again as a missed run', () => {
+test('what the first tick after a sleep starts is not started again as a missed run', async () => {
   const h = boot();
-  h.pass(MIN);
+  await h.pass(MIN);
   h.due = ['daily'];
   h.missed = ['daily', 'weekly'];
-  h.pass(120 * MIN);
+  await h.pass(120 * MIN);
   assert.deepEqual(h.sent, ['daily', 'weekly']);
 });
 
-test('a schedule that cannot start is named in a notice, and the others still start', () => {
+test('a schedule that cannot start is named in a notice, and the others still start', async () => {
   const h = boot({ launch: (id) => (id === 'gone' ? { error: 'Not a directory: /gone', name: 'Digest' } : { schedule: { id }, target: {} }) });
   h.due = ['gone', 'daily'];
-  h.pass(MIN);
+  await h.pass(MIN);
   assert.deepEqual(h.sent, ['daily']);
   assert.deepEqual(h.reports, [['schedule', 'Digest: Not a directory: /gone']]);
+});
+
+test('a schedule in a folder that does not answer is not looked at, the others start meanwhile, and a notice names it', async () => {
+  const looked = [];
+  let answer;
+  const h = boot({
+    answers: (p) => (p === '/work/silent' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(true)),
+    launch: (id) => { looked.push(id); return { schedule: { id, name: id }, target: {} }; },
+  });
+  h.due = ['silent', 'daily'];
+  await h.pass(MIN);
+  assert.deepEqual([h.sent, looked], [['daily'], ['daily']]);
+  answer(false);
+  await new Promise(setImmediate);
+  assert.deepEqual([h.sent, looked], [['daily'], ['daily']]);
+  assert.deepEqual(h.reports, [['schedule', 'Task silent: /work/silent cannot be reached']]);
+});
+
+test('the global stop and a closed window count at the moment of the start, after the folder has answered', async () => {
+  const answers = [];
+  const h = boot({ answers: () => new Promise((resolve) => answers.push(resolve)) });
+  h.due = ['a'];
+  await h.pass(MIN);
+  h.halted = true;
+  answers.pop()(true);
+  await h.pass(0);
+  assert.deepEqual([h.sent, h.vetoed], [[], ['schedule:a']]);
+  h.halted = false;
+  h.due = ['b'];
+  await h.pass(MIN);
+  h.window = null;
+  answers.pop()(true);
+  await h.pass(0);
+  assert.deepEqual(h.sent, []);
 });

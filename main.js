@@ -3119,9 +3119,15 @@ function scheduleHostWindow() {
 }
 
 function fireSchedules(ids, reason) {
-  if (!ids.length) return;
+  for (const id of ids) fireSchedule(id, reason).catch((err) => log.error('[schedule] start failed', err));
+}
+
+async function fireSchedule(id, reason) {
+  // Nobody waits for this one, so the look at a share may take its time (a server that wakes up).
+  const folder = projects.scheduleFolder(id);
+  const there = await folderAccess.answers(folder, 60 * 1000);
   const win = scheduleHostWindow();
-  if (!win) return;
+  if (!win) { log.warn(`[schedule] ${id} not started: no window`); return; }
 
   // The global stop has to keep reaching scheduled runs, and after this slice
   // it no longer does on its own. The old path spawned the run from main
@@ -3134,19 +3140,15 @@ function fireSchedules(ids, reason) {
   // runCommand had.
   const gate = driverStore.isHalted();
   if (gate.halted) {
-    for (const id of ids) {
-      log.warn(`[schedule] VETOED ${id} - global stop in force: ${gate.reason}`);
-      try { driverStore.appendEvent('SPAWN_VETOED', { name: `schedule:${id}`, reason: gate.reason }); } catch {}
-    }
+    log.warn(`[schedule] VETOED ${id} - global stop in force: ${gate.reason}`);
+    try { driverStore.appendEvent('SPAWN_VETOED', { name: `schedule:${id}`, reason: gate.reason }); } catch {}
     return;
   }
 
-  for (const id of ids) {
-    const launch = projects.resolveScheduleLaunch(id);
-    if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
-    log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
-    registry.sendTo(win.id, 'schedule-due', launch);
-  }
+  const launch = there ? projects.resolveScheduleLaunch(id) : { name: dbModule.getSchedule(id)?.name, error: folderAccess.whyNot(folder) };
+  if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); return; }
+  log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
+  registry.sendTo(win.id, 'schedule-due', launch);
 }
 
 function startScheduleTicker() {

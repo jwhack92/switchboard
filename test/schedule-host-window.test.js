@@ -30,8 +30,9 @@ function boot(windows, crashedWindows = new Set()) {
       projects: {
         dueSchedules: () => { asked++; return ['s1']; },
         missedSchedules: () => { asked++; return ['s1']; },
-        resolveScheduleLaunch: () => ({ schedule: { name: 'nightly' } }),
+        resolveScheduleLaunch: () => ({ schedule: { name: 'nightly' } }), scheduleFolder: () => '/work',
       },
+      folderAccess: { answers: async () => true },
       driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
       log: { info() {}, warn() {}, error(...args) { throw new Error(args.join(' ')); } },
       setTimeout: (fn) => { timers.push(fn); return timers.length; },
@@ -51,7 +52,7 @@ test('nor is one that shows the crash message, though the page of the message it
   assert.equal(context.scheduleHostWindow().id, 3);
 });
 
-test('only a crashed window: nothing is asked or sent, and both the tick and the catch-up try again', () => {
+test('only a crashed window: nothing is asked or sent, and both the tick and the catch-up try again', async () => {
   const state = { crashed: true };
   const h = boot([win(1, state)]);
   h.context.startScheduleTicker();
@@ -63,5 +64,6 @@ test('only a crashed window: nothing is asked or sent, and both the tick and the
   assert.equal(h.timers.length, 2, 'both are armed again');
   state.crashed = false;
   h.timers[0]();
+  await new Promise(setImmediate);
   assert.deepEqual(h.sent, [[1, 'schedule-due']]);
 });
