@@ -2,8 +2,8 @@
 // What a window types because the user pressed something, against what the app
 // types by itself, both on one session and in both orders. Real: the turns
 // (typing-turns.js), main's half for the windows (typing-turns-page.js), the
-// page's (public/typing-turn.js), the typing (public/prompt-typing.js).
-// Fake: the clock of main, the screen, the program.
+// page's (public/typing-turn.js), the typing (public/prompt-typing.js), the
+// answers (session-answer.js). Fake: the clock of main, the screen, the program.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,6 +12,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createTypingTurns, SENT_MS, BY_HAND_MS } = require('../typing-turns');
 const { createPageTurns, LOST_MS } = require('../typing-turns-page');
+const { createSessionAnswer } = require('../session-answer');
 const { createMessageAll } = require('../message-all');
 const PromptScreen = require('../public/prompt-screen');
 const PromptText = require('../public/prompt-text');
@@ -225,4 +226,45 @@ test('a session that has ended: main grants what cannot do harm, and the window 
   h.session.exited = true;
   h.entry.closed = true;
   assert.match((await h.typing.typeText(h.target, 'fix it')).why, /has ended/);
+});
+
+/** "Needs you" for the session of boot(). */
+function withAnswers(h) {
+  const question = { text: 'rm tide.txt', more: 0, choices: [{ n: 1, label: 'Yes' }], rest: false, key: 'k' };
+  createSessionAnswer({
+    ipcMain: { handle: (name, fn) => { h.heard[name] = fn; }, on: (name, fn) => { h.heard[name] = fn; } },
+    registry: { ownerId: () => 1, windowIdOf: (event) => event.window, sendTo: (_window, channel, request) => { if (channel === 'read-question') queueMicrotask(() => h.heard['question-read']({ window: 1 }, request, question)); } },
+    findSession: (id) => ({ id, session: h.session }), signals: { waitingIds: () => ['a'] }, turns: h.turns,
+    write: (_session, data) => { h.sent.push(data); return true; }, log: { info() {}, warn() {} }, now: () => h.T,
+  });
+  return () => h.heard['answer-question']({}, { sessionId: 'a', key: 'k', n: 1 });
+}
+
+test('an answer first: a text from a window waits for it, and what goes by itself for the rest', async () => {
+  const h = boot();
+  const answer = withAnswers(h);
+  const both = Promise.all([answer(), h.typing.typeText(h.target, 'fix it')]);
+  assert.equal((await both)[0].ok, true);
+  assert.deepEqual(h.sent, ['1', paste('fix it')]);
+  assert.equal(h.turns.take(h.session, 'by itself'), false);
+});
+
+test('an answer second: it waits for the text of the other one, or says why it was not typed', async () => {
+  const h = boot();
+  const answer = withAnswers(h);
+  h.turns.take(h.session, 'by itself');
+  const waits = answer();
+  await settle();
+  assert.deepEqual(h.sent, []);
+  h.turns.give(h.session, 'by itself', { sent: true });
+  assert.deepEqual([await waits, h.sent], [{ ok: true }, ['1']]);
+
+  await h.goOn(SENT_MS);
+  h.turns.take(h.session, 'by itself');
+  const late = answer();
+  await h.goOn(BY_HAND_MS);
+  const { ok, why } = await late;
+  assert.equal(ok, false);
+  assert.match(why, BUSY);
+  assert.deepEqual(h.sent, ['1']);
 });
