@@ -1714,6 +1714,24 @@ test('detector: copyHandoffOff is called once with the old and the new id on a f
   });
 });
 
+test('detector: "Keep a copy" goes along with a clear and an accepted plan, and stays behind with a fork', () => {
+  for (const [kind, head, want] of [
+    ['fork', () => forkOf(LIVE, NEW), []],
+    ['plan', () => [userLine(NEW, { slug: SLUG, planContent: '# Do it' })], [[LIVE, NEW]]],
+    ['clear', () => clearHead(NEW), [[LIVE, NEW]]],
+  ]) {
+    const kept = [];
+    const h = clearBoot({ copyKeepCopy: (...ids) => kept.push(ids) });
+    h.write(LIVE, kind === 'plan' ? planTail(SLUG) : [userLine(LIVE)], 28 * SECOND);
+    h.session(LIVE, { hostToken: TAG_B });
+    h.write(NEW, head());
+    if (kind === 'clear') h.notes.set(NEW, note(NEW, TAG_B, LIVE));
+    h.pass();
+    assert.ok(h.sessions.has(NEW), kind);
+    assert.deepEqual(kept, want, kind);
+  }
+});
+
 test('detector: a copyHandoffOff that throws stops nothing and is logged once', () => {
   const h = handoffOffBoot();
   h.write(LIVE, [userLine(LIVE)]);

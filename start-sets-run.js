@@ -348,7 +348,7 @@ function createStartSetsRun({
     });
   }
 
-  return { registerIpc, actions, start, stop, windowClosed, state, done: () => run?.done };
+  return { registerIpc, actions, start, stop, windowClosed, state, rekey: store.rekey, done: () => run?.done };
 }
 
 /** For main.js: the sets with their store. changed(): the pages read the list again. */

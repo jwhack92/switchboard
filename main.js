@@ -409,6 +409,7 @@ let planUse = null;      // too
 let pullChecks = null;   // too
 let sessionAside = null; // too
 let nextMessages = null; // too
+let startSets = null;    // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -3775,6 +3776,7 @@ sessionTransitions.init({
   // After a /resume it stays with the session that was left, whose work it is, and pauses there.
   rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
+  rekeySets: (oldId, newId) => startSets.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
@@ -3881,7 +3883,7 @@ require('./tidy-sessions').registerTidySessions({
 });
 
 // --- Sets of sessions that start together (start-sets.js, start-sets-run.js) ---
-require('./start-sets-run').registerStartSets({
+startSets = require('./start-sets-run').registerStartSets({
   app, ipcMain, registry, log, getSetting, setSetting,
   links: dbModule.listSessionLinks,
   madeAt: (id) => {

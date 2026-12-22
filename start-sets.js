@@ -261,6 +261,15 @@ function createStartSets({ getSetting, setSetting, links, madeAt, changed = () =
     return {};
   }
 
+  /** A session has another id, and nothing else says that it is the same one: a set that was saved while it was taken over from the cloud. */
+  function rekey(oldId, newId) {
+    const sets = list();
+    const own = sets.flatMap((set) => set.entries).filter((entry) => entry.sessionId === oldId);
+    if (!own.length) return;
+    for (const entry of own) entry.sessionId = newId;
+    write(sets);
+  }
+
   /** The sets with each session as it goes on now. */
   function current() {
     const rows = links();
@@ -270,7 +279,7 @@ function createStartSets({ getSetting, setSetting, links, madeAt, changed = () =
 
   return {
     list, current, follow: (sessionId) => newestPart(sessionId, links(), madeAt),
-    save, rename, remove, removeEntry, moveEntry, addSession, addNew, setEntry, undo,
+    save, rename, remove, removeEntry, moveEntry, addSession, addNew, setEntry, undo, rekey,
   };
 }
 
