@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 
+const { cpuPercents } = require('../process-table');
 const { createProcessSampler, HELPER_SCRIPT, ANSWER_TIMEOUT_MS } = require('../process-sampler');
 
 // Who reads the process list: on Windows one hidden helper that is kept and
@@ -165,7 +166,8 @@ test('windows: stop ends the helper: stdin closed, and killed in case it is busy
 test('elsewhere: one ps per question, in the C locale', async () => {
   const runs = [];
   const sampler = createProcessSampler({
-    platform: 'linux', env: { LANG: 'de_DE.UTF-8' }, now: () => 9000,
+    platform: 'darwin', env: { LANG: 'de_DE.UTF-8' }, now: () => 9000,
+    readFile: () => { throw new Error('no /proc here'); },
     spawn: () => { throw new Error('no helper here'); },
     execFile: (file, args, options, done) => {
       runs.push({ file, args, options });
@@ -177,8 +179,34 @@ test('elsewhere: one ps per question, in the C locale', async () => {
   assert.equal(s.rows[0].startMs, 4000);
   assert.equal(runs[0].file, 'ps');
   assert.deepEqual(runs[0].args, ['-A', '-o', 'pid=,ppid=,etime=,rss=,stat=,time=,comm=']);
+  assert.equal(s.rows[0].cpuMs, 1000);
   assert.equal(runs[0].options.env.LC_ALL, 'C');
   assert.ok(runs[0].options.timeout > 0);
   await assert.rejects(sampler.sample(), /ENOENT/);
   sampler.stop();
+});
+
+test('linux: ps has CPU time in whole seconds only, so it is read from /proc: a steady load stays steady', async () => {
+  let atMs = 0;
+  const used = () => atMs * 0.2; // 20% of one core
+  const sampler = createProcessSampler({
+    platform: 'linux', env: {}, now: () => atMs,
+    execFile: (file, args, options, done) => {
+      const clock = (ms) => `00:00:${String(Math.floor(ms / 1000)).padStart(2, '0')}`;
+      done(null, ` 10 1 ${clock(atMs)} 4 S ${clock(used())} claude\n 11 1 ${clock(atMs)} 4 S 00:00:09 gone\n`);
+    },
+    readFile: async (file) => {
+      if (file !== '/proc/10/stat') throw new Error('ENOENT');
+      return `10 (claude) S 1 10 10 0 -1 4194304 100 0 0 0 ${used() / 10} 0 0 0 20 0 1 0 5 1000 1\n`;
+    },
+  });
+  let before = null;
+  const shown = [];
+  for (; atMs <= 24000; atMs += 3000) {
+    const s = await sampler.sample();
+    assert.equal(s.rows[1].cpuMs, null, 'ended meanwhile: no time, not a coarse one');
+    if (before) shown.push(Math.round(cpuPercents(before, s, 4).get(10) * 10) / 10);
+    before = s;
+  }
+  assert.deepEqual(shown, Array(8).fill(5));
 });

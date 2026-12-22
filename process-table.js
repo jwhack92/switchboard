@@ -73,6 +73,21 @@ function parsePsSample(text, atMs) {
   return { atMs, slackMs: PS_SLACK_MS, rows };
 }
 
+/** /proc counts CPU time in ticks of 1/100 s (USER_HZ, whatever the kernel's own clock). */
+const LINUX_TICK_MS = 10;
+
+/**
+ * CPU time from the text of /proc/<pid>/stat, or null: utime and stime, the
+ * fields 14 and 15. Field 2 is the name in brackets and may hold spaces and
+ * brackets itself, so the count starts after the last one.
+ */
+function linuxCpuMs(text) {
+  const fields = text.slice(text.lastIndexOf(')') + 1).trim().split(/\s+/); // from field 3 on
+  const user = whole(fields[11]);
+  const system = whole(fields[12]);
+  return user === null || system === null ? null : (user + system) * LINUX_TICK_MS;
+}
+
 /**
  * The process rootPid and everything under it, parents before children and the
  * heaviest first among siblings, each with its depth. Empty when the root is
@@ -148,4 +163,4 @@ function measureSessions(sessions, before, now, cores) {
   }).sort((a, b) => (b.memoryBytes ?? -1) - (a.memoryBytes ?? -1));
 }
 
-module.exports = { parseWindowsSample, parsePsSample, processTree, cpuPercents, measureSessions };
+module.exports = { parseWindowsSample, parsePsSample, linuxCpuMs, processTree, cpuPercents, measureSessions };

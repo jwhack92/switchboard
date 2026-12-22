@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { parseWindowsSample, parsePsSample, cpuPercents, processTree, measureSessions } = require('../process-table');
+const { parseWindowsSample, parsePsSample, linuxCpuMs, cpuPercents, processTree, measureSessions } = require('../process-table');
 
 // The pure half of the process view: reading a process list, finding the
 // processes of one session in it, and turning two samples into CPU percent.
@@ -99,6 +99,13 @@ test('tree: a cycle ends', () => {
 });
 
 // --- CPU ---
+
+test('linux: user and system time from /proc/<pid>/stat, whatever the process is called', () => {
+  const rest = 'S 1 10 10 0 -1 4194304 7 8 9 10 123 45 600 700 20 0 1 0 5 1000 1\n';
+  assert.equal(linuxCpuMs(`10 (node) ${rest}`), 1680, 'without the ended children (600 and 700)');
+  assert.equal(linuxCpuMs(`10 (a) b (c 1 2) ${rest}`), 1680);
+  for (const bad of ['', '10 (node) S 1', '10 node S']) assert.equal(linuxCpuMs(bad), null);
+});
 
 test('cpu: share of the whole computer between two samples: 100 is every core busy', () => {
   const before = sample([row(10, 1, 5, { cpuMs: 1000 }), row(11, 1, 5, { cpuMs: 0 })], { atMs: 10 * SEC });

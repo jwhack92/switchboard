@@ -8,12 +8,15 @@
 // outlive the app, however the app ends.
 //
 // On macOS and Linux a ps takes a few ms, so there it is one ps per question.
+// Linux's ps tells CPU time in whole seconds, too coarse for questions 3 s
+// apart, so there it comes from /proc.
 //
 // When to ask and when to stop is up to process-view.js.
 
+const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
-const { parseWindowsSample, parsePsSample } = require('./process-table');
+const { parseWindowsSample, parsePsSample, linuxCpuMs } = require('./process-table');
 
 const ANSWER_TIMEOUT_MS = 20000;
 
@@ -47,7 +50,7 @@ const HELPER_SCRIPT = [
  */
 function createProcessSampler({
   platform = process.platform, env = process.env, now = Date.now,
-  spawn = childProcess.spawn, execFile = childProcess.execFile,
+  spawn = childProcess.spawn, execFile = childProcess.execFile, readFile = fs.promises.readFile,
   setTimer = setTimeout, clearTimer = clearTimeout, onHelperEnded = () => {},
 } = {}) {
   let helper = null;  // the running helper
@@ -130,12 +133,22 @@ function createProcessSampler({
     });
   }
 
+  /** A process whose file cannot be read has ended meanwhile: no CPU time, rather than a coarse one. */
+  async function runPsAndProc() {
+    const sample = await runPs();
+    await Promise.all(sample.rows.map(async (row) => {
+      row.cpuMs = await readFile(`/proc/${row.pid}/stat`, 'utf8').then(linuxCpuMs, () => null);
+    }));
+    return sample;
+  }
+
   function stop() {
     endHelper();
     settle('reject', new Error('stopped'));
   }
 
-  return { sample: platform === 'win32' ? askHelper : runPs, stop };
+  const sample = { win32: askHelper, linux: runPsAndProc }[platform] || runPs;
+  return { sample, stop };
 }
 
 module.exports = { createProcessSampler, HELPER_SCRIPT, ANSWER_TIMEOUT_MS };
