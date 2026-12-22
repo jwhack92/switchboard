@@ -1290,6 +1290,8 @@ async function confirmAndStopSession(sessionId) {
     setActiveSession(null);
     terminalHeader.style.display = 'none';
     placeholder.style.display = '';
+    // It can take seconds to end. Until then its terminal stood there without a name, and took what was typed.
+    openSessions.get(id)?.element.classList.remove('visible');
   }
   refreshSidebar();
 }
@@ -2000,6 +2002,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
     if (!tabName || tabName === activeTab) return;
+    const leftTab = activeTab;
     // Leaving the Projects tab takes its page, strip and pane with it —
     // otherwise the project chrome stays on screen under the next viewer.
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
@@ -2034,6 +2037,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         for (const entry of openSessions.values()) {
           if (!entry.closed) fitAndScroll(entry);
         }
+        // Choosing a project lets go of the session that was active (selectProject), and its card stays marked.
+        if (!activeSessionId && gridCards.has(gridFocusedSessionId)) focusGridCard(gridFocusedSessionId, { focus: false });
       } else if (activeSessionId && openSessions.has(activeSessionId)) {
         showSession(activeSessionId);
       } else {
@@ -2074,6 +2079,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
   });
 });
 
@@ -2251,6 +2257,7 @@ const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentit
   } else if (activeSessionId && !openSessions.has(activeSessionId)) {
     if (isOwnedElsewhere(activeSessionId)) {
       setActiveSession(null);
+      refreshSidebar(); // the list was drawn with its row marked
     } else {
       const session = sessionMap.get(activeSessionId);
       if (session) opening = openSession(session);

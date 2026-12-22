@@ -1,11 +1,19 @@
 const fs = require('fs');
 const path = require('path');
 
+const AHEAD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A time that can be compared. One from more than a day ahead was made while the clock was wrong,
+ * and would pass for the newest one until that day: it counts as very old. Not as 0, which is none.
+ */
+const notAhead = (ms) => (ms > Date.now() + AHEAD_MS ? 1 : ms);
+
 function getFolderIndexMtimeMs(folderPath) {
   let indexMtimeMs = 0;
 
   try {
-    indexMtimeMs = fs.statSync(folderPath).mtimeMs;
+    indexMtimeMs = notAhead(fs.statSync(folderPath).mtimeMs);
   } catch {
     return 0;
   }
@@ -17,7 +25,7 @@ function getFolderIndexMtimeMs(folderPath) {
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
       try {
-        const fileMtimeMs = fs.statSync(path.join(folderPath, entry.name)).mtimeMs;
+        const fileMtimeMs = notAhead(fs.statSync(path.join(folderPath, entry.name)).mtimeMs);
         if (fileMtimeMs > indexMtimeMs) indexMtimeMs = fileMtimeMs;
       } catch {}
     }
@@ -26,4 +34,4 @@ function getFolderIndexMtimeMs(folderPath) {
   return indexMtimeMs;
 }
 
-module.exports = { getFolderIndexMtimeMs };
+module.exports = { getFolderIndexMtimeMs, notAhead };

@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
-const { getFolderIndexMtimeMs } = require('./folder-index-state');
+const { getFolderIndexMtimeMs, notAhead } = require('./folder-index-state');
 const { deriveProjectPath } = require('./derive-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
@@ -104,6 +104,16 @@ function forgetFolder(folder) {
   checkedTimes.delete(folder);
 }
 
+/** The cached row goes last: without it nobody would know of a search row that is left. */
+function forgetSession(sessionId) {
+  deleteSearchSession(sessionId);
+  deleteCachedSession(sessionId);
+}
+
+/** Rows without a transcript, in a folder of no known project. Older versions left them there, and nothing changes in it any more. */
+const holdsGone = (folder) => getCachedByFolder(folder)
+  .some(({ sessionId }) => !fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl')));
+
 /** What the sidebar shows of a cached row. */
 const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle'];
 const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b[field] || null));
@@ -150,18 +160,22 @@ function refreshNow(folder, changedIds = null) {
   // — recording a post-scan mtime would mark it as already done and reconcile
   // would never revisit it.
   let indexMtimeMs = 0;
-  try { indexMtimeMs = fs.statSync(folderPath).mtimeMs; } catch {}
+  let unread = false; // a transcript could not be looked at: the folder is not checked whole
+  try { indexMtimeMs = notAhead(fs.statSync(folderPath).mtimeMs); } catch {}
   const fileMtimes = new Map(); // sessionId → fileMtime ISO string
   const goneIds = new Set();
   for (const sessionId of ids) {
     try {
       const stat = fs.statSync(path.join(folderPath, sessionId + '.jsonl'));
       fileMtimes.set(sessionId, stat.mtime.toISOString());
-      if (stat.mtimeMs > indexMtimeMs) indexMtimeMs = stat.mtimeMs;
+      indexMtimeMs = Math.max(indexMtimeMs, notAhead(stat.mtimeMs));
     } catch (err) {
       if (err.code === 'ENOENT') goneIds.add(sessionId);
+      else unread = true;
     }
   }
+  // Older than any transcript, so that the next check comes back. Not 0: that is a folder no window was told of.
+  if (unread) indexMtimeMs = Math.min(indexMtimeMs, 1);
   // With its last transcript a project leaves the list: a question to the whole folder.
   if (partial && goneIds.size > 0) return refreshNow(folder);
 
@@ -171,6 +185,14 @@ function refreshNow(folder, changedIds = null) {
   const listedPath = (known?.indexMtimeMs && knownPath) || null;
   let changed = projectPath !== listedPath;
   if (!projectPath) {
+    // Its transcripts can be gone while the folder stays, for the notes in it.
+    if (!partial) {
+      for (const { sessionId } of getCachedByFolder(folder)) {
+        if (ids.includes(sessionId)) continue;
+        forgetSession(sessionId);
+        changed = true;
+      }
+    }
     setFolderMeta(folder, null, indexMtimeMs);
     checkedTimes.delete(folder);
     return changed;
@@ -198,7 +220,6 @@ function refreshNow(folder, changedIds = null) {
   const searchEntriesToUpsert = [];
   const namesToSet = [];
   const sessionsToDelete = [];
-  let unread = false;
 
   for (const [sessionId, fileMtime] of fileMtimes) {
     if (cachedMap.has(sessionId) && cachedMap.get(sessionId) === fileMtime) {
@@ -211,7 +232,9 @@ function refreshNow(folder, changedIds = null) {
     // many sessions and only a couple change per flush.
     const prev = cachedRows.has(sessionId) ? cachedRows.get(sessionId) : getCachedSession(sessionId);
     // Not read: the folder stays older than this transcript, so that the next check comes back to it.
+    let wasRead = true;
     const s = readSessionFile(path.join(folderPath, sessionId + '.jsonl'), folder, projectPath, prev, () => {
+      wasRead = false;
       unread = true;
       indexMtimeMs = Math.min(indexMtimeMs, Date.parse(fileMtime) - 1);
     });
@@ -233,6 +256,8 @@ function refreshNow(folder, changedIds = null) {
     } else {
       const emptyPath = emptyProjectPath(path.join(folderPath, sessionId + '.jsonl'), folder, pick);
       if (emptyPath) emptyPaths.add(emptyPath);
+      // Replaced by one without a conversation: there is no session any more.
+      if (wasRead) goneIds.add(sessionId);
     }
   }
 
@@ -244,20 +269,18 @@ function refreshNow(folder, changedIds = null) {
     }
   }
 
-  // Batch all DB writes to reduce lock contention
-  if (sessionsToUpsert.length > 0) {
-    upsertCachedSessions(sessionsToUpsert);
+  // Batch all DB writes to reduce lock contention. The cached rows come last: they say that a
+  // transcript is indexed and its title known. Should a write before them fail, it is all done again.
+  for (const { id, name } of namesToSet) {
+    setName(id, name);
   }
   if (searchEntriesToUpsert.length > 0) {
     upsertSearchEntries(searchEntriesToUpsert);
   }
-  for (const { id, name } of namesToSet) {
-    setName(id, name);
+  if (sessionsToUpsert.length > 0) {
+    upsertCachedSessions(sessionsToUpsert);
   }
-  for (const sessionId of sessionsToDelete) {
-    deleteCachedSession(sessionId);
-    deleteSearchSession(sessionId);
-  }
+  for (const sessionId of sessionsToDelete) forgetSession(sessionId);
 
   if (!partial) {
     // The path the folder is known by may be that of a project whose transcripts are all gone.
@@ -339,7 +362,8 @@ function* reconcileSteps({ recheck = false } = {}) {
         const meta = metaMap.get(folder);
         const newest = getFolderIndexMtimeMs(path.join(PROJECTS_DIR, folder));
         // No index time: the rows were removed (remove-project) or never made, whatever was checked before.
-        if (!meta?.indexMtimeMs || newest > Math.max(meta.indexMtimeMs, checkedTimes.get(folder) || 0)) {
+        if (!meta?.indexMtimeMs || newest > Math.max(notAhead(meta.indexMtimeMs), checkedTimes.get(folder) || 0)
+          || (!meta.projectPath && holdsGone(folder))) {
           refresh(folder);
         } else if (!checkedTimes.has(folder)) {
           checkedTimes.set(folder, newest);
@@ -416,6 +440,10 @@ function buildProjectLists() {
       archived: meta?.archived || 0,
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
+      // Where it was filed (projects.js fileSessions puts it there).
+      projectId: meta?.projectId || null,
+      trackId: meta?.trackId || null,
+      formerTrackName: meta?.formerTrackName || null,
     };
     entry(all, row.projectPath).sessions.push(s);
     if (s.archived) archiveFiltered.add(row.projectPath);
@@ -470,6 +498,7 @@ function buildProjectLists() {
       name: meta?.name || null, starred: meta?.starred || 0, archived: 0, messageCount: 0,
       modified: openedAt, created: openedAt,
       type: 'terminal',
+      ...(session.projectId && { projectId: session.projectId, trackId: session.trackId || null }),
     };
     for (const map of [shown, all]) {
       const { sessions } = entry(map, session.projectPath);
@@ -536,10 +565,18 @@ const ROWS_AT_ONCE = 5; // a search row takes half a millisecond to write, a lon
  */
 function* writeScan(results) {
   // Asked before the cached rows go: they say which titles are new.
-  const typedTitles = new Map();
+  const typedTitles = new Map(); // sessionId → { title, before }: the name it had then
+  const storedName = (sessionId) => getMeta(sessionId)?.name || null;
+  // Writing takes a while. A name the user has given meanwhile is newer than the title.
+  const typedTitle = (sessionId) => {
+    const typed = typedTitles.get(sessionId);
+    return typed?.title && typed.before === storedName(sessionId) ? typed.title : null;
+  };
   for (const { sessions } of results) {
     for (const s of sessions) {
-      if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
+      if (!s.customTitle) continue;
+      const before = storedName(s.sessionId);
+      typedTitles.set(s.sessionId, { title: titleToStore(s, getCachedSession(s.sessionId), before), before });
     }
     yield;
   }
@@ -548,7 +585,7 @@ function* writeScan(results) {
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
       upsertSearchEntries(sessions.slice(i, i + ROWS_AT_ONCE).map(s => {
         // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
-        const name = typedTitles.get(s.sessionId) || getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+        const name = typedTitle(s.sessionId) || storedName(s.sessionId) || s.customTitle || s.aiTitle || '';
         return {
           id: s.sessionId, type: 'session', folder: s.folder,
           title: (name ? name + ' ' : '') + s.summary,
@@ -571,7 +608,8 @@ function* writeScan(results) {
         // Only JSONL custom-title (genuine user title) promotes to the DB name column.
         // AI titles must not — see refreshFolder for the rationale. Before its row, which
         // says from then on that the title is known.
-        if (typedTitles.get(sessionId)) setName(sessionId, typedTitles.get(sessionId));
+        const title = typedTitle(sessionId);
+        if (title) setName(sessionId, title);
       }
       upsertCachedSessions(some);
       if (hasRows) yield;
@@ -655,13 +693,14 @@ function populateCacheViaWorker() {
       if (closed) return;
       populatingCache = false;
       scanned = true;
-      scansFailed = 0;
       await inSlices(reconcileSteps(), { stopped: () => closed }); // what changed during the scan
       if (closed) return;
       keepSearchEntries('session', getAllCached().map((row) => row.sessionId)); // of sessions that are gone
       noteScanWanted(false);
+      scansFailed = 0;
     } catch (err) {
       console.error('Scan could not be stored:', err);
+      scanned = false;
       if (!closed) scanLater(sayScanFailed(err.message));
       return;
     }

@@ -80,12 +80,13 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     },
     setTimeout: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
-    process: { platform },
+    process: { platform, on() {} },
     saveWindowLayout() {},
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
+    consoleLimitReason: () => null,
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');

@@ -114,6 +114,7 @@ if (launchFacts) {
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
 const { closePty, releasePty } = require('./pty-close');
+const { consoleLimitReason } = require('./console-limit');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -2845,6 +2846,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
+    session.startError ||= consoleLimitReason(session, exitCode);
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3750,6 +3752,7 @@ app.on('before-quit', () => {
 
 // The exit after this event waits for every terminal's program.
 app.on('quit', () => pty.endLeft());
+process.on('exit', () => pty.letGo());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
