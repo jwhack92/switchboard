@@ -416,6 +416,17 @@ test('a session that ends is shown by no window any more, and every window is to
     JSON.stringify([['session-owner-changed', { sessionId: 'b', windowId: null }]]));
 });
 
+test('a closed window leaves nothing behind in the record of what each window shows', () => {
+  const h = boot();
+  h.window();
+  const second = h.window();
+  h.controller.noteActive(second.id, 'a');
+  assert.equal(h.controller.activeIn(second.id), 'a');
+  const { id } = second;
+  second.shut();
+  assert.equal(h.controller.activeIn(id), null);
+});
+
 test('a second instance that quits at once never writes its empty list over the record', () => {
   const h = boot({ record: recordOf([['a']]), startup: false });
   const order = [];
