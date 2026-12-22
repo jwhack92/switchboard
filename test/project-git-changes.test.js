@@ -368,6 +368,7 @@ function page(changes, ignore) {
   const calls = [];
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
+    setAttribute() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
     append(...els) { this.children.push(...els); }
@@ -380,6 +381,7 @@ function page(changes, ignore) {
   const ctx = {
     document: { createElement: (tag) => new El(tag), getElementById: (id) => (id === 'git-workspace-view' ? ctx.live : null) },
     live: body,
+    rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
     alertDialog: async (text) => { calls.push(['alert', text]); },

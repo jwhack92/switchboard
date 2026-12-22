@@ -174,9 +174,13 @@ function usageItems(usage) {
     .map(item => ({ ...item, pct: Number.isFinite(item.pct) && item.pct >= 0 ? item.pct : null }));
 }
 
+let usageRefreshHadKeys = false;
+
 function buildUsageSection(usage) {
   // Remove existing usage container if present (for refresh)
   const existing = statsViewerBody.querySelector('.usage-container');
+  const hadKeys = !!usageRefreshHadKeys || !!document.activeElement?.closest?.('.usage-container');
+  usageRefreshHadKeys = false;
   if (existing) existing.remove();
 
   const container = document.createElement('div');
@@ -201,6 +205,7 @@ function buildUsageSection(usage) {
   refreshBtn.setAttribute('aria-label', 'Refresh usage');
   refreshBtn.onclick = async () => {
     refreshBtn.classList.add('usage-refresh-spinning');
+    usageRefreshHadKeys = document.activeElement === refreshBtn; // disabled, it loses them
     refreshBtn.disabled = true;
     let freshUsage;
     try { freshUsage = await window.api.getUsage(); } catch { freshUsage = { _error: true }; }
@@ -229,6 +234,7 @@ function buildUsageSection(usage) {
     const statsNotice = statsViewerBody.querySelector('.stats-notice');
     if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
     else statsViewerBody.appendChild(container);
+    if (hadKeys) refreshBtn.focus();
     return;
   }
 
@@ -277,6 +283,7 @@ function buildUsageSection(usage) {
   const statsNotice = statsViewerBody.querySelector('.stats-notice');
   if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
   else statsViewerBody.appendChild(container);
+  if (hadKeys) refreshBtn.focus();
 }
 
 function buildDailyBarChart(stats) {

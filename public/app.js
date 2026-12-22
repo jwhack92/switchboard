@@ -2052,8 +2052,9 @@ initGridObservers();
   const collapseBtn = document.getElementById('sidebar-collapse-btn');
   const expandBtn = document.getElementById('sidebar-expand-btn');
 
-  collapseBtn.addEventListener('click', () => sidebar.classList.add('collapsed'));
-  expandBtn.addEventListener('click', () => sidebar.classList.remove('collapsed'));
+  // The button that was pressed is gone afterwards: the other one takes the keyboard.
+  collapseBtn.addEventListener('click', () => { sidebar.classList.add('collapsed'); expandBtn.focus(); });
+  expandBtn.addEventListener('click', () => { sidebar.classList.remove('collapsed'); collapseBtn.focus(); });
 }
 
 // --- Sidebar resize ---
