@@ -263,3 +263,26 @@ test('the trash still empties the editor', async () => {
   assert.equal(page.editor().panel.filePath, '');
   assert.equal(page.editor().panel.holdsUnsaved(real('plan.md')), false);
 });
+
+// --- The list of files ---
+
+/** The Files tab over these folders: { [relative path]: what main answers }. */
+async function fileList(folders) {
+  const page = filesTab();
+  page.api.listProjectDirectory = async (_root, rel) => folders[rel];
+  page.window.filesState(page.project).expanded.add('data');
+  await page.render();
+  page.list = () => page.window.projectViewer.querySelector('#ws-files-list');
+  return page;
+}
+const entry = (relativePath, type = 'file') => ({ name: relativePath, relativePath, type, viewable: type === 'file' });
+const data = entry('data', 'directory');
+
+test('a folder that main lists only in part, or cannot read, says so', async () => {
+  const page = await fileList({
+    '': { ok: true, entries: [data], total: 20001, truncated: true },
+    data: { ok: false, error: 'EACCES: permission denied' },
+  });
+  const notes = page.list().children.filter((row) => !row.classList.contains('ws-file-row')).map((row) => row.textContent);
+  assert.deepEqual(notes, ['EACCES: permission denied', `${(20000).toLocaleString()} more are not shown`]);
+});

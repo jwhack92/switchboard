@@ -2179,7 +2179,9 @@ async function listProjectDir(project, state, rel) {
   try { result = await window.api.listProjectDirectory(project.root, rel); } catch (err) { result = { ok: false, error: err.message }; }
   if (generation !== (state.cacheGeneration || 0)) return [];
   const entries = result?.ok ? result.entries : [];
-  state.cache.set(rel, { at: Date.now(), entries, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
+  // Main lists only the first entries of a very full folder.
+  const more = result?.ok && result.truncated ? result.total - entries.length : 0;
+  state.cache.set(rel, { at: Date.now(), entries, more, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
   return entries;
 }
 
@@ -2234,6 +2236,10 @@ async function renderFileTree(project, list, state) {
       rows.push({ entry, depth });
       if (entry.type === 'directory' && state.expanded.has(entry.relativePath)) await walk(entry.relativePath, depth + 1);
     }
+    // A list that is not the whole folder, or not read at all, must not look like one.
+    const { more, error } = state.cache.get(rel) || {};
+    if (more) rows.push({ note: `${more.toLocaleString()} more are not shown`, depth });
+    if (error && rel) rows.push({ note: error, depth });
   }
   await walk('', 0);
   if (!list.isConnected || state.renderRequest !== request) return;
@@ -2241,7 +2247,15 @@ async function renderFileTree(project, list, state) {
   const rootError = state.cache.get('')?.error;
   if (rootError) { list.innerHTML = `<div class="ws-card-text muted">${escapeHtml(rootError)}</div>`; return; }
   if (!rows.length) { list.innerHTML = '<div class="ws-card-text muted">The project folder is empty.</div>'; return; }
-  for (const { entry, depth } of rows) {
+  for (const { entry, depth, note } of rows) {
+    if (note) {
+      const line = document.createElement('div');
+      line.className = 'ws-card-text muted';
+      line.style.paddingLeft = `${10 + depth * 14}px`;
+      line.textContent = note;
+      list.appendChild(line);
+      continue;
+    }
     const isDir = entry.type === 'directory';
     const open = isDir && state.expanded.has(entry.relativePath);
     const row = document.createElement('div');
