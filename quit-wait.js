@@ -77,7 +77,9 @@ function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
       else log.warn(`[quit] ${launches.liveCount()} of ${count} terminals have not ended in ${now() - started} ms`);
     }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).finally(() => {
       state = 'over';
-      app.quit();
+      // Electron does nothing for a quit() in the tick of the will-quit that was held back: with all
+      // programs gone at once the app would stay for good, without a window, and could not be opened again.
+      setImmediate(() => app.quit());
     });
   });
 
