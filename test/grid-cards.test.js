@@ -60,3 +60,17 @@ test('a card whose session got a new id selects and stops that one, not the id i
   header.children.at(-1).onclick({ stopPropagation() {} });
   assert.deepEqual(log.filter((line) => /^(active|stop)/.test(line)), ['active a-new', 'active a-new', 'stop a-new']);
 });
+
+test('going to a card puts away what lies over the grid before the marks of its session go', () => {
+  const { page, log } = boot();
+  page.focusGridCard('a');
+  assert.ok(log.indexOf('viewers away') !== -1 && log.indexOf('viewers away') < log.indexOf('marks away a'), log.join());
+  assert.ok(!log.includes('project page away'), 'the other tabs have none');
+});
+
+test('the grid that opens on the Projects tab takes the page of the project away, also without a session', () => {
+  const { page, log, openSessions } = boot({ tab: 'projects' });
+  openSessions.clear();
+  page.showGridView();
+  assert.deepEqual(log, ['viewers away', 'project page away']);
+});
