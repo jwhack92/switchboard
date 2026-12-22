@@ -1995,7 +1995,11 @@ async function projectGitInfo(projectId) {
     path: folder.path,
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
-    ...(await git.snapshot(folder.path)),
+    // One that cannot be read keeps its place, with what git says about it.
+    ...(await git.snapshot(folder.path).catch((err) => {
+      log.info?.('[projects] git info failed for', folder.path, err.message);
+      return { git: false, error: err.message };
+    })),
   })));
   return { ok: true, repositories };
 }

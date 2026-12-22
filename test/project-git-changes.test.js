@@ -283,6 +283,19 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });
 });
 
+test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
+  const good = makeRepo(t);
+  const bad = makeRepo(t);
+  fs.writeFileSync(path.join(bad, '.git', 'index'), 'not an index\n');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: bad, mode: 'worktree', sourcePath: good }, { path: good }] }, log: {} });
+  const { ok, repositories } = await projects.projectGitInfo('p1');
+  assert.equal(ok, true);
+  const { error, ...rest } = repositories[0];
+  assert.deepEqual(rest, { path: bad, mode: 'worktree', sourcePath: good, git: false });
+  assert.match(error, /index/);
+  assert.deepEqual([repositories[1].path, repositories[1].git, repositories[1].branch, repositories[1].error], [good, true, 'main', undefined]);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
@@ -325,6 +338,19 @@ function page(changes, ignore) {
   const buttons = body.querySelector('#git-file-list').all().filter(el => el.textContent === 'Add to .gitignore');
   return { ctx, calls, buttons, body, El };
 }
+
+test('the page shows the message of the one that cannot be read, and opens with one that can', () => {
+  const { ctx, body } = page([], () => ({}));
+  const repositories = [
+    { path: '/work/bad', git: false, error: 'fatal: index file corrupt' },
+    { path: '/work/plain', git: false },
+    { path: '/work/good', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main' },
+  ];
+  const paint = (selectedRepo) => { ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body); return body.innerHTML; };
+  assert.match(paint(null), /Working tree clean/);
+  assert.match(paint('/work/bad'), /Git information unavailable[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/plain'), /Not a Git repository/);
+});
 
 const change = (name, status) => ({ path: name, oldPath: null, status, indexStatus: ' ', worktreeStatus: 'M' });
 

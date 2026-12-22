@@ -29,8 +29,8 @@
 // Every one of those rejections already has a catcher in projects.js:
 // attachWorktree catches repoRoot (projects.js:893) and worktreeAdd (:910),
 // detachFolder catches worktreeRemove (:944), folderGitInfo catches status
-// (:1904). projectGitInfo/projectGitDiff do not catch snapshot/fileDiff, but
-// they only ever pass a folder row the project has already attached, and
+// (:1904), projectGitInfo catches snapshot. projectGitDiff does not catch
+// fileDiff: `guarded` in main.js does, and only an attached folder gets there.
 // snapshot's isGitRepo guard turns a non-repo into an ordinary
 // `{ git: false }` result rather than a throw.
 //
