@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 04:57
-integ/2026-12-21: e6112d5
-integ/next: e6112d5
+Last round: 2026-12-22 06:07
+integ/2026-12-21: e6112d5c
+integ/next: e6112d5c
 
 ## Rounds, newest first
+- 2026-12-22 06:07 06:08: list views and four reviews merged into the features line; next words-and-order, start-large, odd-paths, hint-wording. Eight cloud runs start 06:12.
 - 2026-12-22 04:57 features 112415a local: + message all, keep history, editor 2, own keys; not pushed
 - 2026-12-22 04:40 04:42: tested line e6112d5; features on origin 86f1457, local fbda307 (from-anywhere, small-gets-2, lazy-start); 15 cloud runs incl. task-list, worktrees; smoke o runs; second computer: program that outlives a stop
 - 2026-12-22 04:36 04:45: tested line e6112d5; features on origin 86f1457 (newer merges local); 15 cloud runs incl. agents-page, one-thread, plan-use; second computer: program that outlives a stop (cause sent)
