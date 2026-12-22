@@ -30,6 +30,7 @@ function rig({ store = new Map() } = {}) {
     registry: {
       ownerId: (id) => h.owners.get(id) ?? null, isOwner: (id, win) => h.owners.get(id) === win, windowIdOf: (event) => event.win,
       sendTo: (win, channel, job) => { h.jobs.push({ win, ...job }); return true; },
+      windowById: (win) => (h.gone === win ? null : { id: win }),
       broadcast: (channel, change) => h.told.push(change), onOwnersChanged: (fn) => h.ownerListeners.push(fn),
     },
     log: { info() {}, error(...args) { h.logged = args; } },
@@ -463,4 +464,58 @@ test('the computer slept while it was typed: an answer that comes late still cou
   await h.call('goOn', 'a');
   await h.pass(1100);
   assert.deepEqual(h.texts(), ['one', 'two']);
+});
+
+const PASTE = (text) => `\x1b[200~${text}\x1b[201~`;
+
+test('the page of the window was loading when a message was due: it is tried again, and the list goes on', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  await h.handlers['next-messages']({ win: 2 }, 'all');
+  await h.pass(3000);
+  assert.equal(h.jobs.length, 1, 'another window that loads has nothing to do with it');
+  await h.call('all'); // the first thing a page asks for
+  assert.equal(await h.why(), '');
+  await h.pass(2100);
+  assert.deepEqual(h.texts(), ['one', 'one']);
+  h.done('sent', '', h.jobs[0]);
+  assert.equal((await h.view()).count, 1, 'the page before has no say any more');
+  h.done('sent');
+  assert.equal((await h.view()).count, 0);
+});
+
+test('the window closes while it types: another one that shows the session gets the message', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.gone = 1;
+  h.owners.delete('a');
+  h.ownerListeners.forEach((fn) => fn());
+  await h.pass(30000);
+  h.owners.set('a', 2);
+  h.ownerListeners.forEach((fn) => fn());
+  await h.pass(1100);
+  assert.deepEqual(h.jobs.map((job) => job.win), [1, 2]);
+});
+
+test('the page is loaded again after the paste: it may stand at the prompt, so the list pauses', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.next.typed('a', PASTE('one'));
+  await h.call('all');
+  assert.match(await h.why(), /while the message was typed/);
+  await h.pass(60000);
+  assert.equal(h.jobs.length, 1);
+});
+
+test('the page is loaded again after the Enter: the message is sent', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.next.typed('a', PASTE('one'));
+  h.next.typed('a', '\r');
+  await h.call('all');
+  assert.deepEqual((await h.view()).items.map((one) => one.text), ['two']);
 });
