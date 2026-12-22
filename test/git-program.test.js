@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+require('../test-support/git-here');
 const git = require('../git');
 const { findGit } = require('../git-program');
 const { heldTimers } = require('../test-support/git-repo');
