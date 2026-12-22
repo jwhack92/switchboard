@@ -141,8 +141,7 @@ function renderProjects(projects, resort) {
   // projects are now in the correct order (data order for resort, preserved order otherwise)
 
   const newSortedOrder = [];
-  sidebarOrder = [];
-  olderSessions.clear();
+  startSidebarRows(projects);
 
   // Process a project's sessions: filter, sort, slug-group, order, and truncate.
   // Returns { filtered, visible, older, sortOrderEntry } or null if project should be skipped.
@@ -578,7 +577,7 @@ function rebindSidebarEvents(projects) {
     }
     header.onclick = (e) => {
       if (e.target.closest('.project-new-btn') || e.target.closest('.project-archive-btn') || e.target.closest('.project-settings-btn') || e.target.closest('.project-schedule-btn') || e.target.closest('.project-task-btn')) return;
-      if (!header.classList.toggle('collapsed')) showHeldRows(header.parentElement, HELD_LISTS);
+      if (!header.classList.toggle('collapsed')) showHeldRows(header.parentElement);
     };
   }
 
@@ -608,7 +607,7 @@ function rebindSidebarEvents(projects) {
     }
     wtHeader.onclick = (e) => {
       if (e.target.closest('.worktree-new-btn') || e.target.closest('.worktree-hide-btn') || e.target.closest('.project-task-btn')) return;
-      if (!wtHeader.classList.toggle('collapsed')) showHeldRows(wtHeader.parentElement, HELD_LISTS);
+      if (!wtHeader.classList.toggle('collapsed')) showHeldRows(wtHeader.parentElement);
     };
   });
 
@@ -651,7 +650,7 @@ function rebindSidebarEvents(projects) {
       olderList.style.display = showing ? 'none' : '';
       moreBtn.classList.toggle('expanded', !showing);
       if (moreLabel) moreLabel.textContent = showing ? `+ ${count} older` : '- hide older';
-      if (!showing) showHeldRows(olderList, HELD_OLDER);
+      if (!showing) showHeldRows(olderList);
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');

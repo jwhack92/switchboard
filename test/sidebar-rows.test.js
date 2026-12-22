@@ -25,13 +25,19 @@ class El {
   }
   appendChild(el) { this.children.push(el); el.parentElement = this; return el; }
   get nextElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) + 1]; }
+  get previousElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) - 1]; }
+  prepend(...els) {
+    this.children = [...els, ...this.children.filter((c) => !els.includes(c))];
+    for (const el of els) el.parentElement = this;
+  }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   set innerHTML(html) {}
-  /** Enough of a selector for this code: .class and .class[attribute], several with commas. */
+  /** Enough of a selector for this code: .class, [attribute] and several with commas. */
   matches(selector) {
     return selector.split(', ').some((one) => {
-      const [, cls, attribute] = /^\.([\w-]+)(?:\[([\w-]+)\])?$/.exec(one) || [];
-      return !!cls && this.classList.contains(cls) && (!attribute || attribute in this.attributes);
+      const [, cls, attribute] = /^(?:\.([\w-]+)|\[([\w-]+)\])$/.exec(one) || [];
+      return cls ? this.classList.contains(cls) : !!attribute && attribute in this.attributes;
     });
   }
   all() { return this.children.flatMap((c) => [c, ...c.all()]); }
@@ -76,11 +82,10 @@ function sidebar(projects, globals = {}) {
     sidebarContent: null, confirmDialog: async () => true, archiveSessionList: async (list) => { archived.push(...list.map((s) => s.sessionId)); },
     nestWorktrees, worktreeName, ...globals,
   } });
-  context.refreshSidebar = () => context.renderProjects(projects, false);
   context.renderProjects(projects, true);
   const click = (id) => byId(id).onclick({ target: new El(), stopPropagation() {} });
   return {
-    context, byId, click, archived,
+    byId, click, archived, redraw: () => context.renderProjects(projects, false),
     rows: () => page.all().filter((e) => e.row).map((e) => e.row),
     order: () => [...peek(context, 'sidebarOrder')],
     label: (path) => byId('older-' + path).querySelector('.sessions-more-label').textContent,
@@ -98,11 +103,11 @@ test('older sessions have no rows until their list is opened, and are counted an
 
   page.click('older-' + SHOP);
   assert.deepEqual(page.rows(), ['a', 'b', 'c', 'd', 'e']);
-  page.context.refreshSidebar();
+  page.redraw();
   assert.deepEqual(page.rows(), ['a', 'b', 'c', 'd', 'e'], 'an open list keeps them in the next redraw');
   page.click('older-' + SHOP);
   assert.equal(page.label(SHOP), '+ 2 older');
-  page.context.refreshSidebar();
+  page.redraw();
   assert.deepEqual(page.rows(), ['a', 'b']);
 });
 
@@ -121,7 +126,7 @@ test('a closed project has no rows, and gets them when its header is clicked, wi
   page.click('ph-' + TREE);
   assert.deepEqual(page.rows(), ['a', 'b', 't']);
   page.click('ph-' + SHOP);
-  page.context.refreshSidebar();
+  page.redraw();
   assert.deepEqual(page.rows(), []);
   page.click('ph-' + SHOP);
   assert.deepEqual(page.rows(), ['a', 'b', 't']);
@@ -136,8 +141,10 @@ test('a session that is open, shown or wants the user keeps its row in a closed 
   });
   assert.deepEqual(page.rows(), ['a', 'b', 'open', 'shown', 'asks', 'done', 'works', 'runs']);
   assert.equal(page.label(SHOP), '+ 7 older');
+  const asks = page.byId('si-asks');
   page.click('older-' + SHOP);
-  assert.equal(page.rows().length, 9);
+  assert.deepEqual(page.rows(), Object.keys(ages), 'in their order');
+  assert.equal(page.byId('si-asks'), asks, 'a row that was there is the same one');
 });
 
 test('a group of sessions counts with all of them', () => {
@@ -152,4 +159,16 @@ test('a search and the filters draw every hit', () => {
   assert.equal(sidebar([project(SHOP, ages)], { searchMatchIds: new Set(['a']) }).rows().length, 4);
   const old = project(SHOP, { a: 9, b: 10, c: 11 }, { a: { starred: 1 }, b: { starred: 1 }, c: { starred: 1 } });
   assert.equal(sidebar([old], { showStarredOnly: true }).rows().length, 3);
+});
+
+test('a project closed while its older list was open has all of it back when it is opened', () => {
+  const page = sidebar([project(SHOP, { a: 0, b: 1, c: 2 })]);
+  page.click('older-' + SHOP);
+  page.click('ph-' + SHOP);
+  page.redraw();
+  assert.deepEqual(page.rows(), []);
+  page.click('ph-' + SHOP);
+  assert.deepEqual(page.rows(), ['a', 'b', 'c']);
+  page.redraw();
+  assert.deepEqual(page.rows(), ['a', 'b', 'c']);
 });
