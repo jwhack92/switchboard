@@ -241,13 +241,14 @@ if (migrations.length > currentDbVersion) {
       db.prepare(wantScan).run();
     })();
   }
-  // The same for rows of a version from before cwd that ran on this database
-  // since: it gives a session the path of its folder, and the head hash says
-  // 'v1:' (hashHead in harnesses/claude.js). They are marked as seen, so that one
-  // the scan does not come to is no reason for a scan at every start. The index
+  // The same for rows an older version wrote: before cwd it gave a session the path
+  // of its folder, and before 'v4:' a title written later counted as its last use. The head
+  // hash says which one it was (hashHead in harnesses/claude.js). They are marked as seen, so
+  // that one the scan does not come to is no reason for a scan at every start. The index
   // holds only such rows; an older version keeps it up to date too.
-  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
+  const olderRow = "headHash >= 'v1:' AND headHash < 'v4:'";
+  db.exec('DROP INDEX IF EXISTS idx_session_cache_older'); // the one for 'v1:' alone
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_before_v4 ON session_cache(headHash) WHERE ${olderRow}`);
   const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
   if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
     db.transaction(() => {
