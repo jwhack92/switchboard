@@ -240,3 +240,19 @@ test('isPidAlive is honest about both cases', () => {
   assert.equal(custody.isPidAlive(-1), false);
   assert.equal(custody.isPidAlive(undefined), false);
 });
+
+test('endChild does not stand still until the child is gone, also for one that ignores the first signal', { timeout: 60000 }, async () => {
+  const h = harness();
+  custody.init({ log: { error() {}, warn() {} } }); // this system, and a real process
+  const { once } = require('node:events');
+  const child = require('node:child_process').spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('up')"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await once(child.stdout, 'data');
+    custody.register({ pid: child.pid, tag: 'helper' });
+    const ended = once(child, 'exit');
+    custody.endChild(child);
+    assert.deepEqual(custody.list().map(({ pid }) => pid), [child.pid], 'a quit still knows of it');
+    await ended;
+    assert.deepEqual(custody.list(), []);
+  } finally { child.kill('SIGKILL'); h.cleanup(); }
+});

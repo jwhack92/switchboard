@@ -214,6 +214,23 @@ function killTree(pid) {
 }
 
 /**
+ * Ends a child of this app that is held as an object, while the windows go on: killTree stands
+ * still until it is gone. It stays in the registry until then, so a quit or a halt ends it as well.
+ */
+function endChild(child) {
+  const { pid } = child;
+  let harder = null;
+  child.once('exit', () => { clearTimeout(harder); unregister(pid); });
+  if (_platform === 'win32') {
+    require('./end-tree').endTree(pid, (error) => { if (error && isPidAlive(pid)) _log.warn?.(`[custody] pid ${pid} did not end:`, error.message); });
+    return;
+  }
+  child.kill('SIGTERM');
+  harder = setTimeout(() => child.kill('SIGKILL'), 3000);
+  harder.unref();
+}
+
+/**
  * Stop one recorded child, safely.
  * A pid that has been reused is dropped from the registry, never killed.
  */
@@ -269,6 +286,7 @@ module.exports = {
   inspect,
   verify,
   killTree,
+  endChild,
   stop,
   reap,
   haltAndReap,

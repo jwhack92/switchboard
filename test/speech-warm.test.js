@@ -81,6 +81,7 @@ function loadModule({ halted = false, startFails = false } = {}) {
       },
       unregister: (pid) => custodyCalls.unregister.push(pid),
       killTree: (pid) => custodyCalls.killTree.push(pid),
+      endChild: ({ pid }) => { custodyCalls.killTree.push(pid); custodyCalls.unregister.push(pid); },
     },
   });
 
