@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { headLines } = require('./session-head');
 
 /**
  * Every change of a live session's id (fork, plan-accept, /clear) goes through one rekey().
@@ -80,40 +81,37 @@ function forgetPriorId(id) {
 
 /** Read first few lines of a new .jsonl to extract signals.
  *  Skips file-history-snapshot lines which can be very large (tens of KB)
- *  and reads up to 512KB to find the first user/assistant entry. */
+ *  and reads on until it has the first user/assistant entry, whole: a pasted
+ *  screenshot makes that one line larger than a block of 512 KB. What follows
+ *  that entry is looked at for a /clear only as far as it is read already. */
 function readNewSessionSignals(filePath, fileId) {
   try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(524288);
-    const bytesRead = fs.readSync(fd, buf, 0, 524288, 0);
-    fs.closeSync(fd);
-    const head = buf.toString('utf8', 0, bytesRead);
-    const lines = head.split('\n').filter(Boolean);
     let forkedFrom = null;
     let planContent = false;
     let slug = null;
     let parentSessionId = null;
     let hasSnapshots = false;
-    for (const line of lines) {
-      const entry = JSON.parse(line);
+    let clearHead = false;
+    let inMessages = false; // the first user or assistant message has been seen
+    let looked = 0;
+    for (const line of headLines(filePath, () => !inMessages)) {
+      if (inMessages && (clearHead || looked >= 40)) break;
+      let entry;
+      try { entry = JSON.parse(line); } catch (err) {
+        if (inMessages) break;
+        throw err; // still being written: no signals yet
+      }
       // Skip snapshot lines — they carry no fork/session signals
-      if (entry.type === 'file-history-snapshot') { hasSnapshots = true; continue; }
+      if (entry && entry.type === 'file-history-snapshot') { if (!inMessages) hasSnapshots = true; continue; }
+      if (++looked <= 40 && marksClear(entry, fileId)) clearHead = true;
+      // Only up to the first user or assistant message
+      if (inMessages) continue;
       if (entry.forkedFrom) forkedFrom = entry.forkedFrom.sessionId;
       if (entry.planContent) planContent = true;
       if (entry.slug && !slug) slug = entry.slug;
       // --fork-session copies messages with original sessionId
       if (entry.sessionId && !parentSessionId) parentSessionId = entry.sessionId;
-      // Stop after finding a user or assistant message
-      if (entry.type === 'user' || entry.type === 'assistant') break;
-    }
-    let clearHead = false;
-    let looked = 0;
-    for (const line of lines) {
-      let entry;
-      try { entry = JSON.parse(line); } catch { break; }
-      if (entry && entry.type === 'file-history-snapshot') continue;
-      if (++looked > 40) break;
-      if (marksClear(entry, fileId)) { clearHead = true; break; }
+      if (entry.type === 'user' || entry.type === 'assistant') inMessages = true;
     }
     return { forkedFrom, planContent, slug, parentSessionId, hasSnapshots, clearHead };
   } catch {

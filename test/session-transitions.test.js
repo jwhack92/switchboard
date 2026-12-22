@@ -1876,3 +1876,43 @@ test('detector: a copyHandoffOff that throws stops nothing and is logged once', 
   assert.deepEqual(h.lines('warn', 'follow-up failed'),
     [`warn [session-transition] follow-up failed name=copyHandoffOff old=${LIVE} new=${NEW} error=copyHandoffOff failed`]);
 });
+
+// --- a first message larger than one block of the reader (512 KB): a pasted screenshot ---
+
+const picture = (length) => ({ message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(length) } }] } });
+
+test('detector: a fork whose first message holds a large picture is followed, in every shape a fork file has', async (t) => {
+  const big = picture(700000);
+  // forkedFrom stands after the message in the line, as a program writes a field it adds to a copy.
+  for (const [what, lines] of [
+    ['forkedFrom on the large line itself', [{ ...userLine(NEW), ...big, forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+    ['a mode record with its own id, a snapshot, the large line', [MODE(NEW), snapshotLine(1), userLine(NEW, big)]],
+    ["the source's own id on the large line", [userLine(SOURCE, big)]],
+    ['a picture of 6 MB', [{ ...userLine(NEW), ...picture(6000000), forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+  ]) {
+    await t.test(what, () => {
+      const { h, a } = waitingFork(lines);
+      assert.equal(h.sessions.get(NEW), a, what);
+      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what);
+    });
+  }
+
+  await t.test('while the large line is still being written the file is held back, then followed', () => {
+    const h = clearBoot();
+    h.write(SOURCE, [userLine(SOURCE)]);
+    const a = h.session(TEMP, { forkFrom: SOURCE });
+    const whole = [MODE(NEW), snapshotLine(1), userLine(NEW, big)].map((line) => JSON.stringify(line) + '\n').join('');
+    h.write(NEW, whole.slice(0, 600000));
+    h.pass();
+    assertNeverMoved(h, a, TEMP);
+    assert.equal(knows(a, NEW), false, 'read again on the next pass');
+    h.write(NEW, whole);
+    h.pass();
+    assert.equal(h.sessions.get(NEW), a);
+  });
+
+  await t.test('a large line after the first message is not read to its end', () => {
+    const { h, a } = waitingFork([...forkOf(SOURCE, NEW), userLine(NEW, big)]);
+    assert.equal(h.sessions.get(NEW), a);
+  });
+});
