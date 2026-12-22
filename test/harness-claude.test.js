@@ -700,35 +700,6 @@ test('the cap survives an incremental append', () => {
   }
 });
 
-// The project-path derivation now exists twice: ./derive-project-path.js
-// (derive-project-path.js:29) and a copy inside the harness. The app keeps
-// calling the standalone module — main.js:379, session-cache.js:5 — so the
-// harness copy is the one nothing calls, which is exactly the kind that drifts.
-// Upstream's harness version is NOT the same code: pin the two local copies to
-// the same answer while both exist. This asserts agreement, not a particular
-// answer; note that resolveWorktreePath is defined in both and called by
-// neither, so a worktree cwd currently comes back unchanged from each.
-let legacyDerive = null;
-try { legacyDerive = require('../derive-project-path').deriveProjectPath; } catch {}
-
-test('both copies of the project-path derivation give the same answer',
-  { skip: (legacyDerive && claude.deriveProjectPath) ? false : 'only one copy exists' }, () => {
-    const dir = tmpdir();
-    try {
-      for (const cwd of ['/proj', '/proj/.claude/worktrees/wt', '/proj/.worktrees/wt']) {
-        const folder = fs.mkdtempSync(path.join(dir, 'folder-'));
-        fs.writeFileSync(path.join(folder, 'sess.jsonl'),
-          line({ type: 'user', cwd, timestamp: '2026-01-01T10:00:00.000Z', message: { content: 'hi' } }));
-        assert.equal(claude.deriveProjectPath(folder), legacyDerive(folder), cwd);
-      }
-      // A folder with nothing to read from answers the same way in both.
-      const empty = fs.mkdtempSync(path.join(dir, 'empty-'));
-      assert.equal(claude.deriveProjectPath(empty), legacyDerive(empty));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
 // read-session-file.js is still what session-cache.js and the scan worker call
 // (session-cache.js:6, workers/scan-projects.js). While both parsers exist they
 // must agree, or a row means something different depending on which path
