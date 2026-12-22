@@ -7,7 +7,8 @@
 const ARCHIVE_UNDO_MS = 6000;
 
 function archivedName(session) {
-  return cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+  const title = typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session);
+  return cleanDisplayName(title) || 'New session';
 }
 
 function archiveRunningQuestion(session) {

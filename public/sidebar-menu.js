@@ -42,9 +42,10 @@
   /**
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
    * act: one function per item. The items are for showContextMenu (projects-view.js).
+   * parts: a menu of the parts of its work (session-chains.js), when there is more than one
    * copyItems: what can be copied of it, the same as on the Projects tab.
    */
-  function sessionItems(session, facts, act, copyItems = [{ label: 'Copy session ID', onClick: act.copyId }]) {
+  function sessionItems(session, facts, act, copyItems = [{ label: 'Copy session ID', onClick: act.copyId }], parts = []) {
     const { alive, dismissible, unread, starred, muted, isTerminal, archived } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
@@ -58,6 +59,7 @@
         { label: 'Rename…', icon: icon.rename, onClick: act.rename },
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
+        parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
         ...asideItems(facts, act),
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },

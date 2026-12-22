@@ -10,6 +10,7 @@
   const SessionState = typeof window !== 'undefined' ? window.SessionState : require('./session-state.js');
   const DETAILS_DELAY_MS = 500;
   const GAP_PX = 8;
+  const CROSSING_MS = 300;
 
   const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
@@ -43,7 +44,7 @@
   }
 
   /** [label, value] for each line that has something to say. */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], place = null, turn = null, nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], place = null, turn = null, tokensUsed = '', nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -62,6 +63,7 @@
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
       ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : ''],
+      ['Tokens', tokensUsed],
       ['Last activity', timeText(session.modified)],
       ['Started', timeText(session.created)],
       ['Messages', session.messageCount ? String(session.messageCount) : ''],
@@ -110,18 +112,21 @@
     };
     ask('place', window.api?.sessionBranch(session.sessionId));
     ask('turn', window.api?.sessionTurnFiles(session.sessionId));
+    ask('used', window.SessionChains?.askTokens(session));
   }
 
   function show() {
+    if (card.matches?.(':active')) return; // a button in it is being pressed
     const row = document.getElementById('si-' + restingOn);
     const session = sessionMap.get(restingOn);
     if (!row || !session) { hide(); return; }
     const lines = detailsLines(session, {
       st: stateForSession(session),
-      name: cleanDisplayName(session.name || session.aiTitle || session.summary),
+      name: cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
       ...asked,
+      tokensUsed: window.SessionChains?.tokensOf(session, asked.used),
       // A narrow row has no room for all of them.
       marks: [
         session.starred && 'Pinned',
@@ -139,6 +144,7 @@
       cell.textContent = text;
       return cell;
     }));
+    window.SessionChains?.addParts(card, session);
     row.setAttribute('aria-describedby', card.id);    // a render takes it off
     card.hidden = false;    // first, for its height
     const lowest = window.innerHeight - card.offsetHeight - GAP_PX;
@@ -160,7 +166,25 @@
 
   const list = document.getElementById('sidebar-content');
   list.addEventListener('pointerover', (e) => restOn(e.target.closest('.session-item')?.dataset.sessionId || null));
-  list.addEventListener('pointerleave', () => restOn(null));
+  // A card with buttons waits for the pointer to come over to it.
+  let leaving = null;
+  const leave = () => {
+    clearTimeout(leaving);
+    if (card.hidden || !card.querySelector?.('button')) restOn(null);
+    else leaving = setTimeout(() => restOn(null), CROSSING_MS);
+  };
+  list.addEventListener('pointerleave', leave);
+  list.addEventListener('pointerenter', () => clearTimeout(leaving));
+  card.addEventListener?.('pointerenter', () => clearTimeout(leaving));
+  card.addEventListener?.('pointerleave', () => restOn(null));
+  // The keyboard stays in the list: leaving it takes the card away, before the press is a click.
+  card.addEventListener?.('mousedown', (e) => e.preventDefault());
+  card.addEventListener?.('click', (e) => {
+    const part = sessionMap.get(e.target.closest('.details-part')?.dataset.part);
+    if (!part) return;
+    restOn(null);
+    showJsonlViewer(part);
+  });
   // The keyboard on a row (sidebar-keys.js): what the row has no room for is to be had without a pointer too.
   list.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) restOn(e.target.closest('.session-item')?.dataset.sessionId || null); });
   list.addEventListener('focusout', () => restOn(null));

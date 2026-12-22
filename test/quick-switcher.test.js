@@ -143,6 +143,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     closeOpenMenus: () => { ctx.menusClosed = (ctx.menusClosed || 0) + 1; }, showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
     confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), openSessionFiles: did('files'), showJsonlViewer: (s) => did('messages')(s.sessionId),
     toggleSessionStar: (s) => did('star')(s.sessionId), toggleSessionMute: (s) => did('mute')(s.sessionId), refreshSidebar() {},
+    SessionChains: require('../test-support/no-session-chains'),
     showPromptDialog: async ({ value }) => { calls.push(['ask name', value]); return typedName; }, saveSessionName: async (s, name) => did('save name')(s.sessionId, name),
     localStorage: { getItem: () => ctx.stored, setItem: (_key, value) => { ctx.stored = value; } }, stored: null,
   };

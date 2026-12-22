@@ -103,7 +103,7 @@ function switcherProjects() {
 
 async function askSessionName(session) {
   // As the text field shows it: without line breaks.
-  const now = String(session.name || session.aiTitle || session.summary || '').replace(/[\r\n]/g, '').trim();
+  const now = String(SessionChains.titleOf(session) || '').replace(/[\r\n]/g, '').trim();
   const typed = await showPromptDialog({ title: 'Rename session', label: 'Name', value: now, confirm: 'Rename' });
   if (!typed || typed === now) return;
   await saveSessionName(session, typed);

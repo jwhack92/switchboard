@@ -63,7 +63,7 @@ function bootCard(t) {
   const described = new Set();
   const answers = { place: [], turn: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
-  const card = { id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
+  const card = { id: 'card', on: {}, buttons: 0, addEventListener(type, fn) { this.on[type] = fn; }, querySelector() { return this.buttons ? {} : null; }, setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
   const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn') } };
@@ -236,4 +236,27 @@ test('details: a hidden window opens no card, asks nothing and closes the one th
   page.wait(1000);
   assert.equal(page.card.hidden, true);
   assert.equal(page.answers.place.length, 1);
+});
+
+test('details: a card with buttons waits for the pointer to come over, keeps the keyboard where it is, and opens the part that is pressed', (t) => {
+  const page = bootCard(t);
+  const read = [];
+  page.ctx.showJsonlViewer = (one) => read.push(one.sessionId);
+  page.card.buttons = 1;
+  const open = () => { page.over('a'); page.wait(500); page.fire('pointerleave'); };
+  open();
+  page.wait(200);
+  assert.equal(page.card.hidden, false);
+  page.card.on.pointerenter();
+  page.wait(5000);
+  assert.equal(page.card.hidden, false, 'the pointer is on it');
+  let kept = false;
+  page.card.on.mousedown({ preventDefault: () => { kept = true; } });
+  assert.equal(kept, true);
+  page.card.on.click({ target: { closest: () => null } });
+  page.card.on.click({ target: { closest: () => ({ dataset: { part: 'a' } }) } });
+  assert.deepEqual([read, page.card.hidden], [['a'], true]);
+  open();
+  page.wait(300);
+  assert.equal(page.card.hidden, true, 'it never came');
 });

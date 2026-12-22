@@ -13,13 +13,13 @@ const DAY = 86400000;
 const labels = (items) => items.map((item) => item.label || (item.sep ? '-' : item.head));
 const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args].join(' ')); } });
 
-test('View menu: four checkboxes, then Session grid Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
+test('View menu: four checkboxes, one row for work with several sessions, then Session grid Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
   const calls = [];
   const items = V.items(OFF, act(calls));
-  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', 'Re-sort now']);
+  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'One row for work that goes on in a new session', '-', 'Session grid', 'New window', 'Re-sort now']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
   for (const item of items) item.onClick?.();
-  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'resort']);
+  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'oneRow', 'overview', 'newWindow', 'resort']);
 });
 
 test('View menu: scripted runs have a line only when there are any, or while they are shown', () => {

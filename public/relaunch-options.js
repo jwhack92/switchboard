@@ -12,7 +12,7 @@
   const PAIRS = [['dangerouslySkipPermissions', 'permissionMode'], ['worktree', 'worktreeName']];
   // What main writes down as soon as the terminal runs. Written twice, a plan
   // item would name the session twice, and a move to another project be undone.
-  const FILED = ['projectId', 'trackId', 'planItem', 'scheduleId', 'scheduleRunId'];
+  const FILED = ['projectId', 'trackId', 'planItem', 'scheduleId', 'scheduleRunId', 'goesOnFrom'];
 
   /** settings() gives the options the settings alone would have given. */
   function remember(options, settings) {

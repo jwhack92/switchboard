@@ -3214,6 +3214,7 @@ function buildMenu(items, depth = 0) {
     row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
+    if (item.title) row.title = item.title;
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');

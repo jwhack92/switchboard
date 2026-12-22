@@ -2179,6 +2179,7 @@ async function handoffContinue(id) {
     // `--effort ultracode` is ultracode on at xhigh (harnesses/claude.js).
     if (ultracodeValue(entry.state, entry.ultraConfirmed) === true) options.effort = 'ultracode';
     options.initialPrompt = continuePrompt(info.path);
+    options.goesOnFrom = entry.id; // one row with it in the list (session-chains.js)
     const name = handoffContinueName(entry.id);
     const newId = await launchNewSession(target, options, { name });
     // Remembered, so that continuing the sibling counts its number up and

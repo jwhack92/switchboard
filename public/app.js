@@ -1020,11 +1020,15 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
+  // One row for work that went on in a new session. What is found in an earlier part is found in that row.
+  const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
+  projects = folded.projects;
+
   if (searchMatchIds !== null) {
     // A filter button narrows the list further on, so it must get every hit.
-    const { ids, shown, newestOnly } = pickSearchHits(projects, searchMatchIds,
+    const { ids, shown, newestOnly } = pickSearchHits(projects, folded.hits,
       { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
-    if (searchShown) Object.assign(searchShown, { shown, newestOnly });
+    if (searchShown) Object.assign(searchShown, { shown, newestOnly, found: folded.hits.size });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -1538,7 +1542,7 @@ async function loadProjectsNow({ resort, reason }) {
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [{ projects: defaultProjects, allProjects, tree, treeAll }] = await Promise.all([
+  const [{ projects: defaultProjects, allProjects, tree, treeAll, oneRow }] = await Promise.all([
     window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
@@ -1546,6 +1550,7 @@ async function loadProjectsNow({ resort, reason }) {
   ]);
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
+  SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
   loadingStatus.style.display = 'none';
@@ -1693,6 +1698,11 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     if (project.trackId) options.trackId = project.trackId;
     session.projectId = project.projectId;
     session.trackId = project.trackId || null;
+  }
+  // It goes on from another session, whose pin it takes over (main does the same).
+  if (options.goesOnFrom) {
+    session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
+    session.starred = sessionMap.get(options.goesOnFrom)?.starred || 0;
   }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.

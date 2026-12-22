@@ -10,6 +10,7 @@
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
 // SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
 // sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
+// SessionChains: one row for work with several parts (session-chains.js),
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
@@ -754,6 +755,9 @@ function rebindSidebarEvents(projects) {
     const pin = item.querySelector('.session-pin');
     if (pin) pin.onclick = (e) => { e.stopPropagation(); toggleSessionStar(session); };
 
+    const parts = item.querySelector('.session-parts');
+    if (parts) parts.onclick = (e) => { e.stopPropagation(); SessionChains.openMenu(session, parts); };
+
     const mute = item.querySelector('.session-mute');
     if (mute) mute.onclick = (e) => { e.stopPropagation(); toggleSessionMute(session); };
 
@@ -860,7 +864,7 @@ function openSessionMenu(session, position) {
     toggleMute: () => toggleSessionMute(session),
     moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     toggleArchive: () => toggleArchiveSession(session),
-  }, copyIdItems(session));
+  }, copyIdItems(session), SessionChains.menuItems(session));
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.
   const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
@@ -962,7 +966,7 @@ function buildSessionItem(session) {
   if (sessionBusyState.get(session.sessionId)) item.classList.add('cli-busy');
   item.dataset.sessionId = session.sessionId;
 
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const displayName = cleanDisplayName(SessionChains.titleOf(session));
 
   const row = document.createElement('div');
   row.className = 'session-row';
@@ -985,6 +989,8 @@ function buildSessionItem(session) {
   if (elsewhereMark) marksEl.append(elsewhereMark);
   const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
   if (remoteMark) marksEl.append(remoteMark);
+  const partsMark = SessionChains.buildMark(session);
+  if (partsMark) marksEl.append(partsMark);
 
   const summaryEl = document.createElement('div');
   summaryEl.className = 'session-summary';
@@ -1070,9 +1076,9 @@ function buildSessionItem(session) {
 
   row.append(dragHandle, buildStateSymbol(), marksEl, summaryEl, buildSessionPill(), dataEl, buildRowActions(session));
   item.appendChild(row);
-  // While a search is on: a second line with the place where it matches.
-  const passage = typeof buildSearchPassage === 'function' ? buildSearchPassage(session.sessionId) : null;
-  if (passage) { item.classList.add('has-passage'); item.append(passage); }
+  // While a search is on: a second line with the place where it matches, and one for an earlier part.
+  const passages = SessionChains.passages(session);
+  if (passages.length) { item.classList.add('has-passage'); item.append(...passages); }
   showSessionState(item, stateForSession(session));
 
   return item;
@@ -1093,7 +1099,7 @@ function startRename(summaryEl, session) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'session-rename-input';
-  input.value = session.name || session.aiTitle || session.summary || '';
+  input.value = SessionChains.titleOf(session) || '';
   // Read back, not kept from above: a text input drops line breaks from what
   // it is given, and it is the box's own text that "unchanged" is judged by.
   const openedWith = input.value;
@@ -1154,7 +1160,7 @@ function startRename(summaryEl, session) {
       input.removeEventListener('blur', save);
       const restored = document.createElement('div');
       restored.className = 'session-summary';
-      restored.textContent = session.name || session.aiTitle || session.summary;
+      restored.textContent = SessionChains.titleOf(session);
       restored.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
         startRename(restored, session);

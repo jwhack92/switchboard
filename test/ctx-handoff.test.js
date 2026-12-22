@@ -2911,7 +2911,7 @@ test('browser: Continue starts one sibling in the same folder, no worktree, told
   assert.equal(h.launches.length, 1);
   assert.deepEqual(JSON.parse(h.launches[0]), {
     target: { projectPath: 'C:\\proj' },
-    options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue' },
+    options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue', goesOnFrom: SID },
   });
   assert.deepEqual(h.sent, [], 'Continue types nothing into the old session');
   assert.equal(h.confirms.length, 0);
@@ -2935,6 +2935,7 @@ test('browser: Continue from an ultracode session starts the sibling in ultracod
     options: {
       model: 'm', effort: 'ultracode',
       initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue',
+      goesOnFrom: SID,
     },
   });
 });
@@ -3218,7 +3219,7 @@ test('browser: a session with nothing to carry over continues unnamed, as before
     assert.equal(h.launches.length, 1, JSON.stringify(fields));
     assert.deepEqual(JSON.parse(h.launches[0]), {
       target: { projectPath: 'C:\\proj' },
-      options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue' },
+      options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue', goesOnFrom: SID },
     });
     assert.equal(h.launchExtras[0].name, null);
     assert.deepEqual(remembered(localStorage), [], 'nothing to remember');
