@@ -55,7 +55,7 @@ function planData(options, nowMs) {
     const [, low, high] = SIZES.find(([share]) => (pick -= share) < 0) || SIZES[0];
     const size = between(low, high);
     return {
-      id: idOf('session', n), project: n % options.projects, role,
+      id: idOf('session', n), project: !role && n < options.oneFolder ? 0 : n % options.projects, role, // oneFolder: that many of them lie in one folder
       title: `${role || 'task'} ${n} ${words(5)}`,
       bytes: role === 'big' ? options.bigMb * MB : role ? between(40e3, 250e3) : size,
       // Two months, more of them recent than old.
