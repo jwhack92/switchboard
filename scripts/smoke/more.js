@@ -19,6 +19,7 @@ const { smallThings } = require('./small-things');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
+const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -884,6 +885,10 @@ async function runChecks(run, out, results) {
     await picture(second);
   });
 
+  await check('a session set aside is counted in no window until it asks something new', () => checkSetAside({
+    page, second, open, picture, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
     page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
   }));
@@ -1232,13 +1237,16 @@ async function runChecks(run, out, results) {
   const early = due - Date.now() < 12000;
   if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
-  await check('a setting changed in one window is there after a quit and a new start', async () => {
+  await check('a setting changed in one window, and a session set aside, are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
     await second.click('#sv-save-btn', 'Save');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
+    await asideOverQuit(page, SESSIONS.dashed);
     await quit();
     await start();
+    await asideStill(page, SESSIONS.dashed);
+    await page.eval(`window.api.takeSessionBack(${JSON.stringify(SESSIONS.dashed.id)})`);
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');
     await picture();
