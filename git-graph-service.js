@@ -318,6 +318,13 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return [from || EMPTY_TREE[(to || '').length] || EMPTY_TREE[40], ...(to ? [to] : [])];
   }
 
+  /** The same for a repository. Without a hash on either side (no commit yet) only git knows how long its hashes are. */
+  async function revsOf(root, from, to) {
+    const revs = sides(from, to);
+    if (from != null || to != null || await textOr(['rev-parse', '--show-object-format'], root, '') !== 'sha256') return revs;
+    return [EMPTY_TREE[64]];
+  }
+
   /** Files git does not know. All of them, or per folder where that is too many. */
   async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
@@ -330,7 +337,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   }
 
   async function changes(root, from, to) {
-    const revs = sides(from, to);
+    const revs = await revsOf(root, from, to);
     const off = to == null ? await noFilters(read, root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
@@ -376,8 +383,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
   /** One file's diff. from and to as in compare; oldPath is where a renamed file was. */
   async function fileDiff(folder, spec) {
     const { from = null, to = null, path: filePath, oldPath = null } = spec || {};
-    const revs = sides(from, to);
+    sides(from, to); // refuse a bad hash before any git runs
     const { root } = await repository(folder);
+    const revs = await revsOf(root, from, to);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
     const off = to == null ? await noFilters(read, root) : [];
     let out = await read([...off, ...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {

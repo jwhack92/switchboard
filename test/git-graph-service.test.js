@@ -566,6 +566,22 @@ test('fileDiff: commit to commit, against nothing, a rename, and nothing but the
   await assert.rejects(service.fileDiff(repo, { from: first, to: second, path: 'a', oldPath: '../outside.txt' }), /path/);
 });
 
+test('the open changes of a repository without a commit, also where hashes are SHA-256', needsGit, async (t) => {
+  for (const format of ['sha1', 'sha256']) {
+    const repo = tmp();
+    t.after(() => rm(repo));
+    const made = spawnSync('git', ['init', '-q', '-b', 'main', `--object-format=${format}`], { cwd: repo, encoding: 'utf8', env: BUILD_ENV });
+    if (made.status !== 0) { t.diagnostic(`this git has no ${format}`); continue; }
+    write(repo, 'staged.txt', 'one\n');
+    gitIn(repo, 'add', 'staged.txt');
+    write(repo, 'new.txt', 'two\n');
+    const { service } = setup();
+    const { files } = await service.compare(repo, null, null);
+    assert.deepEqual(files.map(f => [f.path, f.status]), [['staged.txt', 'added'], ['new.txt', 'untracked']], format);
+    for (const { path: name } of files) assert.match((await service.fileDiff(repo, { path: name })).diff, /\n\+(one|two)/, `${format} ${name}`);
+  }
+});
+
 test('fileDiff: a file git does not know is read only when git lists it as untracked', needsGit, async (t) => {
   const repo = makeRepo(t);
   const head = headOf(repo);
