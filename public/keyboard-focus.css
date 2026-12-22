@@ -30,3 +30,6 @@
 
 /* The box of a switch has no size: its slider shows the focus. */
 .settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid #8ccbff; outline-offset: 2px; }
+
+/* A list to choose from has no text cursor, and its border turned from one dark blue into another. */
+select:focus-visible, .gg-list:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
