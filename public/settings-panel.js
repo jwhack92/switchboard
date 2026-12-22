@@ -129,6 +129,7 @@
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
+    const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
     const speakAlertsValue = fieldValue('speakAlerts', true);
     const speechVoiceValue = fieldValue('speechVoice', '');
@@ -158,6 +159,7 @@
       mcpEmulation: mcpEmulationValue,
       shellProfile: shellProfileValue,
       restoreOnStartup: restoreValue,
+      askBeforeQuit: askBeforeQuitValue,
       speakReplies: speakRepliesValue,
       speakAlerts: speakAlertsValue,
       speechVoice: speechVoiceValue,
@@ -409,6 +411,16 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
+            <div class="settings-description" id="sv-ask-quit-text">Show one question when quitting would stop a session that works or waits for your answer, a terminal with a running program, a task, or would lose text that is not saved.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Speak Replies</span>
             <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarised to fit the window below.</div>
           </div>
@@ -582,6 +594,7 @@
         settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
         settings.shellProfile = settingsViewerBody.querySelector('#sv-shell-profile').value || 'auto';
         settings.restoreOnStartup = settingsViewerBody.querySelector('#sv-restore-startup').value || 'ask';
+        settings.askBeforeQuit = settingsViewerBody.querySelector('#sv-ask-quit').checked;
         settings.speakReplies = settingsViewerBody.querySelector('#sv-speak-replies').value || 'off';
         settings.speakAlerts = settingsViewerBody.querySelector('#sv-speak-alerts').checked;
         settings.speechVoice = settingsViewerBody.querySelector('#sv-speech-voice').value || '';

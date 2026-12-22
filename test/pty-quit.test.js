@@ -181,7 +181,7 @@ test('main.js starts every terminal through the keeper and calls it at the end o
   assert.equal(src.match(/require\('node-pty'\)/g).length, 1);
   const tasks = src.slice(src.indexOf('createTaskManager({'));
   assert.match(tasks.slice(0, tasks.indexOf('\n});')), /^ {2}pty,$/m);
-  const quit = src.slice(src.indexOf("app.on('before-quit', () => {"));
+  const quit = src.slice(src.indexOf("app.on('before-quit', (event) => {"));
   const body = quit.slice(0, quit.indexOf('\n});'));
   assert.ok(body.indexOf('pty.closeAll()') > body.indexOf("ptyGuard.kill(session, '[quit]'"), 'after the sessions, whose stop is logged');
   assert.match(src, /^app\.on\('quit', \(\) => pty\.endLeft\(\)\);$/m);

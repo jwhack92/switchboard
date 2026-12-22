@@ -73,6 +73,7 @@
   <link rel="stylesheet" href="front-matter.css">
   <link rel="stylesheet" href="history-read.css">
   <link rel="stylesheet" href="markdown-diagrams.css">
+  <link rel="stylesheet" href="quit-question.css">
 </head>
 <body>
   <div id="app-container">
@@ -207,6 +208,8 @@
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
   <script src="codemirror-bundle.js"></script>
+  <!-- Early: its key listener has to come before every other one on the window. -->
+  <script src="quit-question.js"></script>
   <script src="icons.js"></script>
   <!-- Must precede viewer-toolbar.js, viewer-panel.js and jsonl-viewer.js: all
        three call renderMarkdownSafe(), and it publishes onto window at load.

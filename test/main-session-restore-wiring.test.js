@@ -20,7 +20,7 @@ const BLOCKS = {
   controller: ['main.js', "const { createRestoreController } = require('./session-restore');", 'function isOnSomeDisplay(x, y) {'],
   mcpStart: ['main.js', 'const started = sessionRestore.noteStarting(sessionId);', '      const ptyEnv = {'],
   windowEvents: ['main.js', "win.on('resize', saveWindowLayout);", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"],
-  beforeQuit: ['main.js', "app.on('before-quit', () => {", "app.on('will-quit', () => {"],
+  beforeQuit: ['main.js', "app.on('before-quit', (event) => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],

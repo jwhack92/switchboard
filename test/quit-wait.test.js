@@ -150,5 +150,5 @@ test('main.js: the wait listens before the handler that closes the databases, an
   const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });");
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
-  assert.ok(src.includes("app.on('before-quit', () => {\n  if (quitWait.begun()) return;\n"));
+  assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));
 });

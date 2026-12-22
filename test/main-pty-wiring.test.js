@@ -1275,7 +1275,7 @@ test("main pty wiring (pin): close-terminal detaches and broadcasts only for the
 BLOCKS.guarded = { file: 'main.js', start: 'function guarded(fn) {', end: "ipcMain.handle('create-project', guarded(", gives: ['guarded'] };
 BLOCKS.deleteTrack = { file: 'main.js', start: "ipcMain.handle('delete-track', guarded((id, options = {}) => {", end: "ipcMain.handle('get-projects-root'" };
 // The two markers test/main-token-wiring.test.js cuts the same block by.
-BLOCKS.beforeQuit = { file: 'main.js', start: "app.on('before-quit', () => {", end: "app.on('will-quit', () => {" };
+BLOCKS.beforeQuit = { file: 'main.js', start: "app.on('before-quit', (event) => {", end: "app.on('will-quit', () => {" };
 
 /** The project folder every terminal of these pins is opened in. */
 const PROJECT = 'C:\\proj';

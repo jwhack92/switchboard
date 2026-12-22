@@ -276,7 +276,7 @@ test('main.js: wired to the live sessions and the stop state, and shut down befo
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   assert.match(main, /createProcessView\(\{ registry, sessions: activeSessions, stopState: ptyGuard\.stopState, log \}\)/);
   assert.match(main, /ipcMain\.handle\('process-view-watch', \(event, mode\) => processView\.watch\(event, mode\)\)/);
-  assert.match(main, /app\.on\('before-quit', \(\) => processView\.shutdown\(\)\)/);
+  assert.match(main, /app\.on\('before-quit', \(e\) => \{ if \(!e\.defaultPrevented\) processView\.shutdown\(\); \}\)/);
   const preload = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
   assert.match(preload, /ipcRenderer\.invoke\('process-view-watch', mode\)/);
   assert.match(preload, /ipcRenderer\.on\('process-view',/);
