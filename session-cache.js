@@ -555,10 +555,18 @@ const ROWS_AT_ONCE = 5; // a search row takes half a millisecond to write, a lon
  */
 function* writeScan(results) {
   // Asked before the cached rows go: they say which titles are new.
-  const typedTitles = new Map();
+  const typedTitles = new Map(); // sessionId → { title, before }: the name it had then
+  const storedName = (sessionId) => getMeta(sessionId)?.name || null;
+  // Writing takes a while. A name the user has given meanwhile is newer than the title.
+  const typedTitle = (sessionId) => {
+    const typed = typedTitles.get(sessionId);
+    return typed?.title && typed.before === storedName(sessionId) ? typed.title : null;
+  };
   for (const { sessions } of results) {
     for (const s of sessions) {
-      if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
+      if (!s.customTitle) continue;
+      const before = storedName(s.sessionId);
+      typedTitles.set(s.sessionId, { title: titleToStore(s, getCachedSession(s.sessionId), before), before });
     }
     yield;
   }
@@ -567,7 +575,7 @@ function* writeScan(results) {
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
       upsertSearchEntries(sessions.slice(i, i + ROWS_AT_ONCE).map(s => {
         // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
-        const name = typedTitles.get(s.sessionId) || getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+        const name = typedTitle(s.sessionId) || storedName(s.sessionId) || s.customTitle || s.aiTitle || '';
         return {
           id: s.sessionId, type: 'session', folder: s.folder,
           title: (name ? name + ' ' : '') + s.summary,
@@ -590,7 +598,8 @@ function* writeScan(results) {
         // Only JSONL custom-title (genuine user title) promotes to the DB name column.
         // AI titles must not — see refreshFolder for the rationale. Before its row, which
         // says from then on that the title is known.
-        if (typedTitles.get(sessionId)) setName(sessionId, typedTitles.get(sessionId));
+        const title = typedTitle(sessionId);
+        if (title) setName(sessionId, title);
       }
       upsertCachedSessions(some);
       if (hasRows) yield;
@@ -674,13 +683,14 @@ function populateCacheViaWorker() {
       if (closed) return;
       populatingCache = false;
       scanned = true;
-      scansFailed = 0;
       await inSlices(reconcileSteps(), { stopped: () => closed }); // what changed during the scan
       if (closed) return;
       keepSearchEntries('session', getAllCached().map((row) => row.sessionId)); // of sessions that are gone
       noteScanWanted(false);
+      scansFailed = 0;
     } catch (err) {
       console.error('Scan could not be stored:', err);
+      scanned = false;
       if (!closed) scanLater(sayScanFailed(err.message));
       return;
     }

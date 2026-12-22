@@ -113,6 +113,28 @@ test('a transcript that could not be looked at is looked at again, also when a n
   assert.match(p.db.search.get('older').body, /missed/);
 });
 
+test('a name given while the full scan is written stays, in the list and in search', async (t) => {
+  const p = projectsFolder(t);
+  p.session(FOLDER, 's1', CWD);
+  p.append(FOLDER, 's1', { type: 'custom-title', customTitle: 'Typed' });
+  const real = p.db.upsertSearchEntries;
+  p.db.upsertSearchEntries = (list) => { real(list); p.db.setName('s1', 'Mine'); };
+  p.reboot();
+  await p.scan();
+  assert.equal(p.db.getMeta('s1').name, 'Mine');
+});
+
+test('a full scan whose last step failed is made again, as the status line says', { timeout: 5000 }, async (t) => {
+  const p = projectsFolder(t);
+  p.session(FOLDER, 's1', CWD);
+  t.mock.method(console, 'error', () => {});
+  failOnce(p, 'keepSearchEntries');
+  p.reboot({ scanAgainMs: 20 });
+  const awake = setInterval(() => {}, 1000); // the app's timer keeps no process alive
+  try { await p.scan(); } finally { clearInterval(awake); }
+  assert.equal(p.db.settings.sessionScanWanted, false);
+});
+
 test('a transcript dated next year, from a wrong clock, does not hide what changed since beside it', (t) => {
   const p = projectsFolder(t);
   p.session(FOLDER, 'ahead', CWD);
