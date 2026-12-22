@@ -646,3 +646,19 @@ test('an npm task with a path runs in that folder, as in VS Code', () => {
   const [plain] = load({ tasks: [{ label: 'client', type: 'npm', script: 'build', path: '', options: { cwd: 'web' } }] });
   assert.equal(plain.cwd, path.join(ROOT, 'web'));
 });
+
+test('one task that is not complete does not take the others of the file away', () => {
+  const tasks = load({ tasks: [
+    { label: 'dev', type: 'shell', command: 'run-dev' },
+    { label: 'half', type: 'shell' },
+    { type: 'shell', command: 'nameless' },
+    { label: 'odd', type: 'shell', command: 'x', args: 'one' },
+    { type: 'npm', script: 'build' },
+    null,
+  ] });
+  assert.deepEqual(tasks.map(t => [t.label, t.supported]),
+    [['dev', true], ['half', false], ['Task 3', false], ['odd', false], ['npm: build', true], ['Task 6', false]]);
+  assert.match(tasks[1].error, /missing its command/);
+  assert.match(tasks[2].error, /"label"/, 'it says what to add');
+  assert.deepEqual(tasks[4].args, ['run', 'build']);
+});

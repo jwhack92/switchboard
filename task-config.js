@@ -249,9 +249,7 @@ function expandString(value, context) {
   return value.replace(/\$\{([^}]+)\}/g, (match, name) => {
     if (Object.prototype.hasOwnProperty.call(variables, name)) return variables[name];
     if (name.startsWith('env:')) return envValue(context, name.slice(4)) ?? '';
-    const error = new Error(`Unsupported task variable ${match}`);
-    error.unsupportedVariable = true;
-    throw error;
+    throw new Error(`Unsupported task variable ${match}`);
   });
 }
 
@@ -348,9 +346,7 @@ function resolveEnvFile(envFile, context) {
       lastError = error;
     }
   }
-  const error = new Error(`Could not read task env file ${allowed[0]}: ${lastError?.message}`);
-  error.envFileUnreadable = true;
-  throw error;
+  throw new Error(`Could not read task env file ${allowed[0]}: ${lastError?.message}`);
 }
 
 // -- (a) resolved command line --------------------------------------------
@@ -389,6 +385,12 @@ function normalizeArgs(args, context) {
   return args.map(arg => String(expandValue(valueOf(arg), context)));
 }
 
+/** VS Code names an npm task without a label after its script. */
+function taskLabel(task) {
+  const label = task?.label || task?.taskName || (task?.type === 'npm' && typeof task.script === 'string' ? `npm: ${task.script}` : null);
+  return typeof label === 'string' ? label : null;
+}
+
 function normalizeTask(rawTask, root, context, key) {
   const platform = key || platformKey();
   const existsSync = context.existsSync || fs.existsSync;
@@ -400,8 +402,8 @@ function normalizeTask(rawTask, root, context, key) {
     presentation: { ...(rootWithPlatform.presentation || {}), ...(task.presentation || {}) },
   };
 
-  const label = task.label || task.taskName;
-  if (!label || typeof label !== 'string') throw new Error('Every task must have a string label');
+  const label = taskLabel(task);
+  if (!label) throw new Error('This task has no name. Give it a "label" in tasks.json.');
 
   const variableContext = {
     ...context,
@@ -519,7 +521,8 @@ function normalizeTask(rawTask, root, context, key) {
 
 // Editor-context variables (${file}, ${relativeFile}, ${lineNumber}, ...) have no
 // value outside a focused editor, so a headless run can never resolve them. Keep
-// that task visible but unrunnable instead of failing the whole file with it.
+// that task visible but unrunnable instead of failing the whole file with it, as
+// any other task that cannot be read.
 function unsupportedTask(rawTask, label, cwd, message) {
   const detail = typeof rawTask?.detail === 'string' && !rawTask.detail.includes('${')
     ? rawTask.detail
@@ -564,13 +567,12 @@ function loadTasksFromText(text, options) {
   };
   const key = platformKey(options.platform);
   context.windows = key === 'windows';
-  const tasks = root.tasks.map(rawTask => {
+  const tasks = root.tasks.map((rawTask, index) => {
     try {
       return normalizeTask(rawTask, root, context, key);
     } catch (error) {
-      const label = rawTask?.label || rawTask?.taskName;
-      // Without a label there is no row to degrade into, so let it fail the file.
-      if (!(error?.unsupportedVariable || error?.envFileUnreadable) || !label || typeof label !== 'string') throw error;
+      // It stays a row that says what is wrong with it. The others can be run.
+      const label = taskLabel(rawTask) || `Task ${index + 1}`;
       return unsupportedTask(rawTask, label, workspaceFolder, error.message);
     }
   });
