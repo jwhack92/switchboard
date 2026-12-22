@@ -1,6 +1,6 @@
 // git.js — the few git commands Switchboard runs itself, for project worktrees.
 //
-// Every call goes through execFile with an argv array and no shell, so a path
+// Every call goes through spawn with an argv array and no shell, so a path
 // or branch name can never be read as shell syntax. Errors carry git's stderr
 // as their message. Nothing here is used unless a project attaches a folder
 // "on a branch".
@@ -15,7 +15,7 @@
 //
 // WHEN THE PATH IS NOT A GIT REPOSITORY — and the same for a path that does
 // not exist, or a machine with no git on PATH, since all three arrive as an
-// execFile error:
+// error of the child:
 //
 //   isGitRepo    → false          (`rev-parse --is-inside-work-tree` throws)
 //   branchExists → false
@@ -41,10 +41,10 @@
 // synchronous fs calls. In an Electron main process both are ways to hang the
 // app on a huge repo or a repo on a network share, so four things changed:
 //
-//  1. TIMEOUTS. Every child carries `timeout` + `killSignal: 'SIGKILL'`:
-//     DEFAULT_TIMEOUT_MS for the read-only commands, WORKTREE_TIMEOUT_MS for
-//     `worktree add`/`worktree remove`, whose checkout of a large repo is
-//     legitimately slow. A killed child rejects with "git <verb> timed out
+//  1. TIMEOUTS. Every child has a time limit, which ends it together with
+//     what it started (git-child.js): DEFAULT_TIMEOUT_MS for the read-only
+//     commands, WORKTREE_TIMEOUT_MS for `worktree add`/`worktree remove`, whose
+//     checkout of a large repo is legitimately slow. A killed child rejects with "git <verb> timed out
 //     after <n>ms" and `err.timedOut === true` instead of upstream's empty
 //     fallback message, and a maxBuffer overflow says that instead. Nothing
 //     here fetches, so a network repo only makes a local command slow — but a
@@ -52,14 +52,12 @@
 //     forever, which is what GIT_TERMINAL_PROMPT=0 and the timeout together
 //     rule out.
 //
-//  2. STDIN CLOSED, NO CONSOLE WINDOW. execFile leaves the child an open stdin
-//     pipe nobody ever writes to, so a git that reads stdin waits for input
-//     that never comes — measured: `git hash-object --stdin` sat there until
-//     the timeout killed it. execFile forwards no `stdio` option to spawn (it
-//     hands spawn only cwd/env/uid/gid/shell/signal/windowsHide/…), so the
-//     pipe is closed on the child object instead, and git gets EOF at once.
-//     `windowsHide: true` — which execFile does forward — keeps a console
-//     window from flashing on Windows on every status poll. Both match this
+//  2. STDIN CLOSED, NO CONSOLE WINDOW. A child has a stdin pipe nobody ever
+//     writes to, so a git that reads stdin waits for input that never comes —
+//     measured: `git hash-object --stdin` sat there until the timeout killed
+//     it. The pipe is closed at once, after `input` where a call has one.
+//     `windowsHide: true` keeps a console window from flashing on Windows on
+//     every status poll. Both match this
 //     fork's other child processes (speech-ipc.js:163, claude-auth.js:33).
 //     Which file is started for "git" is said in git-program.js.
 //
@@ -87,11 +85,11 @@
 // runBounded, read, currentBranch and addToGitignore are this fork's own.
 // Nothing else is changed: same signatures, same return shapes.
 
-const { execFile } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { findGit } = require('./git-program');
+const { runGit } = require('./git-child');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 256 * 1024;
@@ -106,17 +104,15 @@ const UNTRACKED_STAT_BUDGET_MS = 1_500;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
-/** The execFile options every git child shares. */
-function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
+/** The options every git child shares. */
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input } = {}) {
   return {
     cwd,
     maxBuffer,
     timeout,
-    killSignal: 'SIGKILL',
+    input,
     // Never hang on a credential prompt; a worktree add has no reason to ask.
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
-    // No console window flashing on Windows for every status poll.
-    windowsHide: true,
   };
 }
 
@@ -124,26 +120,17 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {} } =
 // git may have moved.
 let program = null;
 
-/**
- * execFile, with the child's stdin closed. execFile passes no stdio option
- * through to spawn, so the child always gets a stdin pipe this side never
- * writes to; a git that reads stdin would wait on it until the timeout kills
- * it. Ending it hands git EOF instead. See FORK NOTE 2.
- */
+/** Starts git. done(err, stdout, stderr), as git-child.js says. */
 function spawnGit(args, cwd, timeout, done, options) {
   program ||= findGit();
   if (!program) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
     return;
   }
-  const child = execFile(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  runGit(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
-  if (child.stdin) {
-    child.stdin.on('error', () => {}); // a child that exits first is not an error here
-    child.stdin.end();
-  }
 }
 
 /** The command in a git argv, after the options that go before it. */
@@ -188,7 +175,7 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
  * run() treats too much output as a failure, this stops git there and hands
  * over what came so far. For git-graph-service.js and read().
  */
-function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, allowExitCodes = [] } = {}) {
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, allowExitCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
     spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
@@ -199,7 +186,7 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
         return;
       }
       resolve({ stdout: String(stdout), truncated });
-    }, { maxBuffer: maxBytes, env });
+    }, { maxBuffer: maxBytes, env, input });
   });
 }
 
