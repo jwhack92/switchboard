@@ -7,7 +7,7 @@
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
 // wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
-// Depends on: shellEscape (utils.js)
+// Depends on: shellEscape (utils.js), focusSessionView (open-failure.js)
 
 // --- Terminal key bindings ---
 // Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
@@ -1270,7 +1270,7 @@ function showSession(sessionId) {
     if (session) showTerminalHeader(session);
     if (entry) {
       entry.element.classList.add('visible');
-      entry.terminal.focus();
+      focusSessionView(entry);
       fitAndScroll(entry);
     }
   }

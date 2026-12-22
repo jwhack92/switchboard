@@ -17,9 +17,9 @@ async function applyBrowserFileAction(change) {
   // Without a pause in between: a tab and the viewer that shows it must never
   // have two different paths. The tabs first: the text of one that gives way
   // to a renamed file is then in the viewer when that learns the new names.
-  moveTabs(newPath);
+  const redraw = moveTabs(newPath);
   for (const panel of ViewerPanel.all) panel.relocate(newPath);
-  renderPanel();
+  if (redraw) renderPanel();
 }
 
 window.api.onProjectEntryRenamed?.((change) => Promise.all([applyProjectFileAction(change), applyBrowserFileAction(change)]));

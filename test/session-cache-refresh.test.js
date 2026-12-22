@@ -25,7 +25,7 @@ function boot(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
   const searchDeletes = [], nameWrites = [];
-  let onBroadcast = () => {};
+  let onBroadcast = () => {}, onSearchRows = () => {};
   sessionCache.init({
     PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {} },
     broadcast: (channel) => onBroadcast(channel),
@@ -36,7 +36,7 @@ function boot(t) {
       upsertCachedSessions(list) { for (const s of list) cache.set(s.sessionId, s); },
       deleteCachedSession: (id) => cache.delete(id),
       deleteSearchFolder() {}, deleteSearchSession: (id) => searchDeletes.push(id),
-      upsertSearchEntries(list) { for (const e of list) search.set(e.id, e); },
+      upsertSearchEntries(list) { onSearchRows(); for (const e of list) search.set(e.id, e); },
       setFolderMeta: (folder, projectPath, indexMtimeMs, emptyPaths = []) => meta.set(folder, { folder, projectPath, indexMtimeMs, emptyPaths }),
       getFolderMeta: (folder) => meta.get(folder) || null,
       getAllFolderMeta: () => meta, getAllCached: () => [...cache.values()],
@@ -58,6 +58,8 @@ function boot(t) {
     },
     refresh: (folder) => sessionCache.refreshFolder(folder),
     listed: () => sessionCache.buildProjectsFromCache(false).map((p) => p.projectPath),
+    slowSearch(fn) { onSearchRows = fn; },
+    onlyIfTold(fn) { onBroadcast = (channel) => { if (channel === 'projects-changed') fn(); }; },
     /** The next time the windows are told of a change. */
     announced: () => new Promise((resolve) => {
       onBroadcast = (channel) => { if (channel === 'projects-changed') resolve(); };
@@ -409,4 +411,59 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   h.append('-w-app', 's1', user('/w/app'));
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.deepEqual(lists.read(), ['/w/app']);
+});
+
+test('the check in the background finds a change nobody reported and tells the windows', async (t) => {
+  const h = bootChecked(t);
+  h.append('G', 'new', user('/g'));   // a folder no event came for
+  const told = h.announced();
+  await sessionCache.reconcileInBackground();
+  await told;
+  assert.deepEqual(h.listed().sort(), ['/g', '/p']);
+  assert.equal(h.report('s1'), false, 'the windows know: the next report says nothing new');
+
+  h.onlyIfTold(() => assert.fail('told without a change'));
+  await sessionCache.reconcileInBackground();
+});
+
+test('while the result of a full scan is written there is no half list, and a quit then leaves none', async (t) => {
+  const h = boot(t);
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) h.append('F', id, user('/p') + title('Name ' + id));
+  let first;
+  const written = new Promise((resolve) => { first = resolve; });
+  h.slowSearch(() => { first(); for (const end = performance.now() + 10; performance.now() < end;); });
+  h.onlyIfTold(() => assert.fail('told of a list that is not there'));
+  sessionCache.populateCacheViaWorker();
+  await written;
+  assert.ok(h.search.size > 0);
+  assert.deepEqual([h.cache.size, h.meta.size, h.names.size], [0, 0, 0], 'the rows come last');
+  assert.equal(sessionCache.hasScanned(), false);
+  assert.equal(sessionCache.refreshFolder('F'), false, 'the scan is not over');
+  sessionCache.close();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([h.cache.size, h.meta.size, h.names.size, h.search.size], [0, 0, 0, 5], 'nothing is written after the close');
+});
+
+test('a full scan written in slices gives every session its row, its search row and its typed name', async (t) => {
+  const h = boot(t);
+  const ids = Array.from({ length: 23 }, (_, i) => 's' + i);
+  for (const id of ids) h.append(id < 's15' ? 'F' : 'G', id, user('/p') + (id === 's7' ? title('Typed') : ''));
+  h.slowSearch(() => { for (const end = performance.now() + 10; performance.now() < end;); });
+  await h.fullScan();
+  assert.deepEqual([...h.cache.keys()].sort(), [...ids].sort());
+  assert.deepEqual([...h.search.keys()].sort(), [...ids].sort());
+  assert.equal(h.names.get('s7'), 'Typed');
+  assert.equal(h.search.get('s7').title, 'Typed hello');
+  assert.equal(sessionCache.hasScanned(), true);
+});
+
+test('a full scan over rows that are on screen replaces them in one go', async (t) => {
+  const h = bootChecked(t);
+  h.slowSearch(() => {
+    for (const end = performance.now() + 10; performance.now() < end;);
+    setImmediate(() => assert.ok(h.cache.size > 0, 'an empty list in between'));
+  });
+  for (let i = 0; i < 12; i++) h.append('F', 'more' + i, user('/p'));
+  await h.fullScan();
+  assert.equal(h.cache.size, 14);
 });

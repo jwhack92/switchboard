@@ -8,8 +8,7 @@
 (function (root) {
   const DRAFT_WAIT_MS = 400;
   // All the ways a text can change: typing, undo by key, paste, drag, and the
-  // buttons Accept and Reject of a single chunk. Those act on the press and are
-  // gone before the click, so there is none.
+  // buttons Accept and Reject of a single chunk, which act on the click.
   const CHANGES = ['input', 'keyup', 'cut', 'paste', 'drop', 'mousedown', 'click'];
 
   /** The text of the diff as it is in the editor now, or null while it has none. */

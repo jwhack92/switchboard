@@ -153,3 +153,20 @@ test('a path that main resolved replaces the one asked for, and merges with an o
   assert.equal(model.back(), real);
   assert.equal(model.forward(), b);
 });
+
+test('a rename moves the folder tab and the folders of the history, also when the root itself moves', () => {
+  const moved = (from, to) => path => (path === from || path.startsWith(from + '/') ? to + path.slice(from.length) : path);
+  const model = createPanelTabs();
+  model.openFolder({ root: '/w', path: 'a/old' });
+  model.openFolder({ root: '/w/', path: 'a/old/sub' });
+  model.openFolder({ root: '/w', path: 'older' });
+  assert.equal(model.rename(moved('/q', '/r')), false);
+  assert.equal(model.rename(moved('/w/a/old', '/w/a/new')), false, 'only the history moved');
+  assert.equal(model.back().path, 'a/new/sub');
+  assert.equal(model.back().path, 'a/new');
+  assert.equal(model.rename(moved('/w/a', '/w/b')), true);
+  assert.deepEqual([model.active.root, model.active.path], ['/w', 'b/new']);
+  assert.equal(model.rename(moved('/w', '/x')), true);
+  assert.deepEqual([model.active.root, model.active.path], ['/x', 'b/new']);
+  assert.equal(model.forward().root, '/x/');
+});

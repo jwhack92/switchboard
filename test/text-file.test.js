@@ -112,6 +112,24 @@ test('reading says when a file is not UTF-8, and only then', () => {
   assert.equal(decodeText(Buffer.from('\uFEFFa')).content, '\uFEFFa');
 });
 
+test('read as text, a page, an SVG and a large file come as their source; a picture and a binary do not', () => {
+  const at = (name, bytes) => { const filePath = path.join(dir, name); fs.writeFileSync(filePath, bytes); return filePath; };
+  const asText = filePath => readPreviewFile(filePath, undefined, { asText: true });
+  for (const [name, kind] of [['p.html', 'html'], ['p.svg', 'image']]) {
+    const filePath = at(name, '<p>');
+    assert.equal(readPreviewFile(filePath).previewType, kind);
+    const { previewType, content, previewUrl } = asText(filePath);
+    assert.deepEqual([previewType, content, previewUrl], ['text', '<p>', undefined]);
+  }
+  const large = at('large.txt', 'x'.repeat(2 * 1024 * 1024 + 1));
+  assert.throws(() => readPreviewFile(large), { code: 'PREVIEW_UNAVAILABLE' });
+  assert.equal(asText(large).content.length, 2 * 1024 * 1024 + 1);
+  assert.equal(asText(file(LATIN1)).notUtf8, true);
+  assert.equal(asText(at('p.png', 'x')).previewType, 'image');
+  assert.throws(() => asText(at('b.dat', 'a\0b')), { code: 'PREVIEW_UNAVAILABLE' });
+  assert.throws(() => asText(dir), error => error.code !== 'PREVIEW_UNAVAILABLE');
+});
+
 test('every save from an editor goes through saveTextFile', () => {
   for (const [start, end] of [
     ["ipcMain.handle('save-file-for-panel'", '// ── File Watching'],

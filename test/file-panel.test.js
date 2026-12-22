@@ -28,8 +28,10 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   terminalArea.appendChild(make('div', 'terminals'));
   root.appendChild(make('div', 'terminal-header-controls')).appendChild(make('button', 'terminal-stop-btn'));
 
-  const answerRead = filePath => {
+  const answerRead = (filePath, options) => {
     const file = page.files[filePath];
+    // A page or a picture that is text, or a text too large for a preview.
+    if (options?.asText && file?.source) return { ok: true, filePath, previewType: 'text', content: file.source };
     if (file === undefined) return { ok: false, error: `ENOENT: no such file, open '${filePath}'` };
     return typeof file === 'string' ? { ok: true, filePath, previewType: 'text', content: file } : { ok: true, filePath, ...file };
   };
@@ -51,11 +53,11 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
     api: {
       platform: 'win32',
       getSessionFileRoots: async () => page.roots,
-      readFileForPanel: filePath => {
+      readFileForPanel: (filePath, options) => {
         page.reads.push(filePath);
         const held = page.held.get(filePath);
-        if (!held) return Promise.resolve(answerRead(filePath));
-        return new Promise(resolve => held.push(() => resolve(answerRead(filePath))));
+        if (!held) return Promise.resolve(answerRead(filePath, options));
+        return new Promise(resolve => held.push(() => resolve(answerRead(filePath, options))));
       },
       readProjectFile: async (projectPath, relativePath) => {
         page.reads.push(`${projectPath}|${relativePath}`);
@@ -308,6 +310,104 @@ test('mcp-open-file reads the path itself and selects the start text', async () 
   await page.open('A', A);
   await page.open('A', image);
   assert.equal(page.reads.length, reads + 2, 'the text is read again, and so is the image, which only keeps its path');
+});
+
+const PAGE = 'C:\\work\\app\\page.html';
+const LOG = 'C:\\work\\app\\big.txt';
+const sourceFiles = () => ({
+  [A]: 'one',
+  [PAGE]: { previewType: 'html', previewUrl: 'switchboard-preview://x', content: '<p>', source: '<p>' },
+  [LOG]: { ok: false, code: 'PREVIEW_UNAVAILABLE', error: 'File is too large to preview', source: 'long' },
+});
+
+test('an HTML page or a large text that Claude opens can be edited and saved, also after a reload and a tab switch', async () => {
+  for (const [file, text] of [[PAGE, '<p>'], [LOG, 'long']]) {
+    const page = panelPage({ files: sourceFiles() });
+    page.show('A');
+    page.mcp.openFile('A', { filePath: file, content: text, startText: '' });
+    await tick();
+    assert.equal(page.text(), text);
+    assert.equal(page.viewer.toolbar.saveBtn.style.display, '');
+
+    page.files[file].source = text + ' new';
+    page.changed(file);
+    await tick();
+    assert.equal(page.text(), text + ' new', 'a change on disk is read the same way');
+
+    page.context.releaseFilePanel('A');
+    await page.open('A', A);
+    page.context.activateTab(page.tabs('A')[0]);
+    await tick();
+    assert.equal(page.text(), text + ' new', 'and so is a tab that kept only its path');
+    page.type('my ');
+    await page.viewer._save();
+    assert.deepEqual(page.saves, [{ filePath: file, content: 'my ' + text + ' new' }]);
+  }
+});
+
+test('a page the user opened is a page, and its source when Claude opens it then', async () => {
+  const page = panelPage({ files: sourceFiles() });
+  page.show('A');
+  await page.open('A', PAGE);
+  assert.ok(page.viewer.mediaEl.querySelector('.viewer-frame-html'));
+  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: 'p' });
+  await tick();
+  assert.equal(page.text(), '<p>');
+  assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 1, head: 2 });
+  assert.equal(page.tabs('A').length, 1);
+
+  // Also while the page is still being read.
+  page.context.closeTab(page.tabs('A')[0]);
+  const held = [];
+  page.held.set(PAGE, held);
+  page.open('A', PAGE);
+  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: '' });
+  for (const answer of held) answer();
+  await tick();
+  assert.equal(page.text(), '<p>');
+});
+
+test('a file Claude opens does not take the keyboard; one the user opens at a line does', async () => {
+  const page = panelPage({ files: { [A]: 'one\ntwo three' } });
+  let focused = 0;
+  const create = page.context.window.createEditableViewer;
+  page.context.window.createEditableViewer = (...args) => Object.assign(create(...args), { focus: () => { focused++; } });
+  page.show('A');
+  const push = async startText => { page.mcp.openFile('A', { filePath: A, content: '', startText }); await tick(); };
+  await push('two');
+  await push('three');
+  assert.equal(focused, 0);
+  const editor = page.viewer.editorView;
+  assert.deepEqual({ ...editor.state.selection }, { anchor: 8, head: 13 });
+
+  // The user types in this very file: the next key must not replace a selection.
+  editor.hasFocus = true;
+  await push('one');
+  assert.deepEqual({ ...editor.state.selection }, { anchor: 8, head: 13 });
+  assert.equal(editor.dispatched.at(-1).effects.position, 0, 'it is scrolled to all the same');
+
+  await page.open('A', A, { line: 1 });
+  assert.equal(focused, 1);
+});
+
+test('a diff that is on screen is not put in again when another one closes', () => {
+  const page = panelPage();
+  page.show('A');
+  page.diff('A', 'd1');
+  page.diff('A', 'd2');
+  const body = page.panel.querySelector('#file-panel-body');
+  const [editor] = body.children;
+  let added = 0;
+  const append = body.appendChild;
+  body.appendChild = child => { added++; return append.call(body, child); };
+  body._cmSearchBar = 'open';
+  page.mcp.closeTab('A', 'd1');
+  assert.equal(added, 0);
+  assert.deepEqual([body.children.length, body.children[0] === editor, body._cmSearchBar], [1, true, 'open']);
+
+  page.diff('A', 'd3');
+  page.mcp.closeTab('A', 'd3');
+  assert.deepEqual([body.children.length, body.children[0] === editor, body._cmSearchBar], [1, true, undefined], 'one that was away is');
 });
 
 test('the tab strip shows from two tabs on, and equal names show their folder', async () => {

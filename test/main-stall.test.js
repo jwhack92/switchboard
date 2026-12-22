@@ -142,6 +142,27 @@ test('main stall: the work of the projects watcher has a name in the line', () =
   assert.deepEqual(steps, ['watcher flush', 'detect app', '/watcher flush', 'watcher recovery', '/watcher recovery']);
 });
 
+test('main stall: what of a memory pass holds the thread has a name in the line', () => {
+  const h = make();
+  let given;
+  load(cut('main.js', 'const inMemoryIndex = ', '// --- IPC: read-memory ---'), {
+    file: 'main.js',
+    globals: {
+      mainStall: h.stall, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
+      CLAUDE_DIR: '/c', PROJECTS_DIR: '/p', getSetting: () => null, log: {}, ipcMain: { handle() {} }, dbModule: {}, upsertSearchEntries() {},
+      getAllFolderMeta: () => { h.now += 300; return 'meta'; },
+      deriveProjectPath: (dir) => { h.now += 200; return dir; },
+      memoryPaths: { surface: () => { h.now += 100; } },
+    },
+  });
+  assert.equal(given.folderMeta(), 'meta');
+  assert.equal(given.deriveProjectPath('x'), 'x');
+  given.surface('f');
+  given.surface('g');
+  h.pass(); h.pass();
+  assert.deepEqual(h.lines, ['info [stall] main thread blocked 700 ms: memory index 700 ms']);
+});
+
 test('main stall: a stall with a sleep in it is logged with its own time only', () => {
   const h = make();
   h.call('work', 2000);

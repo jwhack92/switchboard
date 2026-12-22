@@ -203,6 +203,20 @@ test('db-backup: a catch-up schedule that comes from a backup does not run again
   assert.equal(got.plain, '2026-01-01T12:00:00.000Z', 'the shown last run stays right where nothing depends on it');
 }));
 
+test('db-backup: the list of open sessions does not come back from a backup: some were closed since', () => withDir((dir) => {
+  withDb(dir, `${FILL} db.setSetting('sessionRestore', { windows: ['then'] }); db.backupIfDue(); db.setSetting('sessionRestore', { windows: ['now'] }); db.closeDb();`);
+  const OPEN = `out({ fromBackup: db.recovery && db.recovery.fromBackup, open: db.getSetting('sessionRestore'), global: db.getSetting('global') }); db.closeDb();`;
+  damageTable(dir, 'search_fts_config');
+  assert.deepEqual(withDb(dir, OPEN).open, { windows: ['now'] }, 'the file itself knows what was open last');
+  fs.rmSync(path.join(dir, 'backups'), { recursive: true });
+  withDb(dir, `db.setSetting('sessionRestore', { windows: ['then'] }); db.backupIfDue(); db.closeDb();`);
+  fs.writeFileSync(dbFile(dir), crypto.randomBytes(20000));
+  const got = withDb(dir, OPEN);
+  assert.ok(got.fromBackup.includes('settings'));
+  assert.equal(got.open ?? null, null);
+  assert.deepEqual(got.global, { theme: 'dark' }, 'the other settings do');
+}));
+
 test('db-backup: damage found in a run that ends without a proper quit is repaired at the next start all the same', () => withDir((dir) => {
   withDb(dir, `${FILL} db.backupIfDue(); db.closeDb();`);
   damageTable(dir, 'session_meta');

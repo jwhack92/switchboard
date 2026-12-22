@@ -1,5 +1,6 @@
 'use strict';
 const { fold, wordsOf } = require('./search-text');
+const { newestFirst } = require('./newest-first');
 
 /**
  * The search over sessions, for the sidebar and for the page of a project.
@@ -8,8 +9,6 @@ const { fold, wordsOf } = require('./search-text');
 
 // The sidebar lays out every row it gets while a search is on. More than this are counted, not drawn.
 const SHOWN = 200;
-
-const timeOf = (s) => new Date(s.modified || 0).getTime() || 0;
 
 /**
  * index                              search-store.js: query() and state()
@@ -45,7 +44,7 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
     async search(query, titleOnly = false) {
       const words = wordsOf(query);
       if (!words.length) return { ids: [], shown: SHOWN, words };
-      const list = sessions().filter((s) => s.listed).sort((a, b) => timeOf(b) - timeOf(a));
+      const list = newestFirst(sessions().filter((s) => s.listed));
       if (titleOnly) {
         const found = new Set(searchStart(words, { titleOnly: true }));
         return { ids: list.map((s) => s.sessionId).filter((id) => found.has(id)), shown: SHOWN, words };

@@ -22,7 +22,7 @@ const APP = 'public/app.js';
 // (the session-forked listener stops where this one starts). The helper demands
 // that it is in the file exactly once.
 const EXIT_BLOCK = cut(APP, 'window.api.onProcessExited(', '// ── Session tear-off');
-const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {';
+const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {';
 
 /** The yellow line a dead session's terminal ends with. */
 const MOUSE_OFF = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l'; // the text can be selected then
@@ -336,4 +336,24 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
     assert.equal(grid.sessionMap.has('t1'), false);
     assert.equal(grid.calls.sidebar, 1);
   });
+});
+
+test('app exit: the preload passes the reason of a program that did not start on to the page', () => {
+  const heard = {};
+  let api = null;
+  load(cut('preload.js', 'const { contextBridge', null), {
+    file: 'preload.js',
+    globals: {
+      process: { platform: 'win32' },
+      require: () => ({
+        contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } },
+        ipcRenderer: { invoke() {}, send() {}, on: (channel, fn) => { heard[channel] = fn; } },
+        webUtils: {}, webFrame: {},
+      }),
+    },
+  });
+  const told = [];
+  api.onProcessExited((...args) => told.push(args));
+  heard['process-exited']({}, 's1', 193, undefined, false, 'why');
+  assert.deepEqual(told, [['s1', 193, undefined, false, 'why']]);
 });
