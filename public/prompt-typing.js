@@ -93,15 +93,16 @@
 
   /**
    * Pastes the text at the prompt; what is there stays. wanted(): asked last,
-   * whether the user still wants it. → { typed, why, before }
+   * whether the user still wants it. onScreen: false for a session that was
+   * chosen by its name and need not be the one on screen. → { typed, why, before }
    */
-  async function typeText(target, text, { wanted = () => true } = {}) {
+  async function typeText(target, text, { wanted = () => true, onScreen = true } = {}) {
     const still = await settled(target);
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
     const { text: most } = window.PromptText.LIMITS;
     if (text.length > most) return { typed: false, why: `The text can have ${most} characters. With its values it has ${text.length}.` };
-    const why = still ? whyNot(target) : 'The screen of the session does not come to rest.';
+    const why = still ? whyNot(target, { onScreen }) : 'The screen of the session does not come to rest.';
     if (why) return { typed: false, why };
     const id = liveIdOf(target);
     const before = boxOf(id);

@@ -1290,6 +1290,9 @@ ipcMain.handle('open-external', (_event, url) => {
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
 
+// Paste from the menu of a terminal: the same event as Ctrl+V makes, files and pictures too.
+ipcMain.on('paste-here', (event) => event.sender.paste());
+
 // --- IPC: clipboard write ---
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
 // is flaky-to-dead on Linux/Wayland (Ozone). The main-process clipboard has no such
