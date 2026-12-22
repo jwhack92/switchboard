@@ -173,10 +173,14 @@ async function look(projectPath, relativePath) {
   return found;
 }
 
-async function trash(projectPath, relativePath, id, { shell, withoutWatches }) {
+async function trash(projectPath, relativePath, id, { shell, platform, withoutWatches }) {
   const { filePath } = entryAt(projectPath, relativePath);
   if (typeof id !== 'string') throw new Error('Nobody was asked');
   checkSame(filePath, id);
+  // Git and WSL can make such a name. The shell of Windows leaves the dot away, and would take "notes" for "notes.".
+  if (platform === 'win32' && filePath.split(/[\\/]/).some((part) => /[. ]$/.test(part))) {
+    throw new Refusal(`${quoted(path.basename(filePath))} cannot go to the Recycle Bin: a name in its path ends with a dot or a space. Rename that first.`, 'name');
+  }
   try { await withoutWatches(filePath, () => shell.trashItem(filePath)); } catch (err) {
     // Electron deletes nothing for good here; it says why only in English of its own.
     if (!isThere(filePath)) throw gone(path.basename(filePath));

@@ -277,3 +277,14 @@ test('a recycle bin that says yes and takes nothing is no success', async () => 
   const shell = { trashItem: async (file) => { fs.renameSync(file, path.join(p.outside, 'a.md')); fs.writeFileSync(file, 'new'); } };
   assert.equal((await p.act('a.md', 'trash', id, { shell })).filePath, p.at('a.md'));
 });
+
+test('on Windows an item with a dot or space at the end of its path does not go to the bin: its neighbour would', async () => {
+  const p = project({ 'notes.': 'a', notes: 'b', 'docs./a.md': 'c' });
+  for (const rel of ['notes.', path.join('docs.', 'a.md')]) {
+    const { id } = await p.act(rel, 'look');
+    await assert.rejects(p.act(rel, 'trash', id, { platform: 'win32' }), refused('name', /ends with a dot or a space/), rel);
+    assert.deepEqual(p.binned, []);
+  }
+  await p.act('notes.', 'trash', (await p.act('notes.', 'look')).id, { platform: 'linux' });
+  assert.deepEqual(p.binned, [p.at('notes.')]);
+});
