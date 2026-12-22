@@ -121,4 +121,15 @@ test('one between two cherry-picks stays, and patches half applied are called th
   assert.match((await trees.check(repo, place)).stays.join(), /^A series of patches \(git am\) is not finished in it\.$/);
 });
 
+test('a commit on a tag is not lost', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('loose', '--detach');
+  commitIn(place, 'released');
+  gitIn(place, 'tag', 'v1');
+  const seen = await trees.check(repo, place);
+  assert.deepEqual([seen.stays, seen.only], [[], 0]);
+  await trees.remove(repo, place, seen);
+  assert.equal(gitIn(repo, 'log', '-1', '--format=%s', 'v1'), 'released');
+});
+
 });

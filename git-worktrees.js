@@ -237,10 +237,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     };
   }
 
-  /** How many commits are on no other branch and not pushed. */
+  /** How many commits are on no other branch, on no tag and not pushed. */
   async function onlyHere({ head, branch }, cwd) {
     if (!head) return 0;
-    return Number(await text(['rev-list', '--count', head, '--not', ...(branch ? [`--exclude=${branch}`] : []), '--branches', '--remotes', '--'], cwd));
+    return Number(await text(['rev-list', '--count', head, '--not', ...(branch ? [`--exclude=${branch}`] : []), '--branches', '--remotes', '--tags', '--'], cwd));
   }
 
   /** "HEAD" of a worktree whose folder is gone, as the main folder calls it. */
