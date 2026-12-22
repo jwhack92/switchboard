@@ -18,8 +18,10 @@
 .session-item.active:not(:hover, .has-keyboard, :has(.session-rename-input)) .session-actions { display: flex; opacity: 0.6; }
 .session-item.active:not(:hover, .has-keyboard) .session-actions button:not(.session-more-btn) { display: none; }
 /* Buttons in a row or on a card. */
-.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus,
-.ws-frow .ws-ghost, .ws-item .ws-item-open, .ws-item .ws-item-x { opacity: 0.55; }
+/* Not fainter: a sign needs a contrast of 3 to 1. What has a word needs 4.5, so it is not faint at all. */
+.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-item-start, .pane-row-archive, .pane-sec-plus,
+.ws-frow .ws-ghost, .ws-item .ws-item-x { opacity: 0.75; }
+.ws-phase-start, .ws-item .ws-item-open { opacity: 1; }
 :is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
   :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
 :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }
