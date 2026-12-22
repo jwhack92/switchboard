@@ -414,15 +414,23 @@ test('a window that comes forward closes its own list', () => {
 test('whatever covers the terminals is put away first', async () => {
   const from = async (tab) => { const h = harness([session('a')], { tab }); h.press('KeyP'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
   assert.deepEqual(await from('sessions'), [['uncover'], ['open', 'a']], 'Settings and messages open over the Sessions tab');
-  assert.deepEqual(await from('stats'), [['active', 'a'], ['sessions tab'], ['open', 'a']]);
+  assert.deepEqual(await from('stats'), [['sessions tab'], ['open', 'a']]);
   assert.deepEqual(await from('projects'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
 });
 
-test('from another tab the chosen session is the active one before the Sessions tab shows anything', async () => {
+test('from another tab a session that is open here is the active one before the Sessions tab shows anything', async () => {
   const h = harness([session('old'), session('a')], { active: 'old', tab: 'stats', covered: true });
+  h.openSessions.set('a', { closed: false });
   h.press('KeyP'); h.typeText('a'); h.typeKey('Enter');
   await h.settle();
   assert.deepEqual(h.calls.slice(1), [['active', 'a'], ['sessions tab'], ['open', 'a']], 'or the tab shows the old one and clears its marks');
+  for (const entry of [undefined, { closed: true }]) {
+    const other = harness([session('old'), session('a')], { active: 'old', tab: 'stats' });
+    if (entry) other.openSessions.set('a', entry);
+    other.press('KeyP'); other.typeText('a'); other.typeKey('Enter');
+    await other.settle();
+    assert.deepEqual(other.calls.slice(1), [['sessions tab'], ['open', 'a']], 'until it is open the old terminal is on screen, and the header is its own');
+  }
   const refused = harness([session('old'), session('a')], { active: 'old', tab: 'stats', openReply: { ok: false } });
   refused.press('KeyP'); refused.typeText('a'); refused.typeKey('Enter');
   await refused.settle();
@@ -574,7 +582,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   assert.deepEqual(seen, ['KeyP', 'KeyJ', 'KeyK']);
 });
 
-test('the page\'s session keys stay out of a field, but not out of a terminal', () => {
+test('the page\'s session keys leave the text cursor of a field and the folding of the editor alone, but not a terminal', () => {
   const block = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Warm up xterm.js renderer');
   let listener;
   const moved = [];

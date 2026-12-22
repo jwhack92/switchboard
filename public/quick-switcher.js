@@ -155,19 +155,19 @@ function closeCoveringViews(how) {
 /** Open a session in this window and make sure it can be seen. */
 async function openSessionHere(session) {
   closeCoveringViews({ focus: false });
-  const before = activeSessionId;
   // In grid view a session opens under whatever view is on top of the grid.
   if (activeTab !== 'sessions' && activeTab !== 'projects') {
-    // The tab shows the active session and clears its marks: that has to be this one.
-    setActiveSession(session.sessionId);
+    // The tab shows the active session and clears its marks: that has to be
+    // this one. Until its terminal is open here the old one stays on screen,
+    // and the header with it.
+    const entry = openSessions.get(session.sessionId);
+    if (entry && !entry.closed) setActiveSession(session.sessionId);
     document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
   } else {
     hideAllViewers();
     if (activeTab === 'projects') hideProjectChrome();
   }
-  const reply = await openSession(session);
-  // Not opened: the terminal on screen is still the one from before.
-  if (reply && !reply.ok && activeSessionId === session.sessionId && before !== activeSessionId) setActiveSession(before);
+  await openSession(session);
   if (activeTab === 'projects') onSessionShown(session.sessionId);
 }
 
