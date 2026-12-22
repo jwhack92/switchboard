@@ -223,6 +223,74 @@ test('a terminal has what main.js uses of node-pty, and pty-close.js closes it',
   await until(() => s.holder.terminals.size === 0);
 });
 
+test('leaving: the holder lets go at once, with all it was told, also while a terminal prints without a pause', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  const app = client(t, s.dir);
+  const term = app.spawn('a', []);
+  await until(() => s.ptys.length);
+  const [pty] = s.ptys;
+  const printing = setInterval(() => { if (!pty.paused) pty.print('x'.repeat(1000)); }, 1);
+  t.after(() => clearInterval(printing));
+  await until(() => s.holder.terminals.get(term.key).sent > 5000);
+  const screen = 'S'.repeat(3 * 1024 * 1024);
+  term.setScreen(screen, 7);
+  term.setNote({ last: true });
+  const began = Date.now();
+  await app.leave(20000);
+  assert.ok(Date.now() - began < 5000, `it took ${Date.now() - began} ms`);
+  const kept = s.holder.terminals.get(term.key);
+  assert.deepEqual([kept.note, kept.screen.bytes.length, kept.attached], [{ last: true }, screen.length, false], 'it has got everything');
+});
+
+test('leaving a holder that does not read: the socket is destroyed and never ended, and the wish to end all is left as a file', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  const sockets = [];
+  const connect = (pipe) => {
+    const socket = net.connect(pipe);
+    socket.ends = 0;
+    const { end } = socket;
+    socket.end = (...args) => { socket.ends++; return end.apply(socket, args); };
+    sockets.push(socket);
+    return socket;
+  };
+  for (const ends of [false, true]) {
+    const app = client(t, s.dir, { connect });
+    assert.equal((await app.find()).state, 'ready');
+    const term = app.spawn('a', []);
+    await until(() => s.ptys.length === (ends ? 2 : 1));
+    s.sockets.at(-1).pause();
+    term.setScreen('S'.repeat(1024 * 1024), 0);
+    if (ends) await app.endAll();
+    await app.leave(50);
+    const mine = sockets.at(-1);
+    // Windows waits in a thread for an ended pipe to be read, and Electron waits for its threads.
+    assert.deepEqual([mine.destroyed, mine.ends], [true, 0]);
+    assert.equal(talk.takeEndAsked(s.dir, 'another'), false);
+    assert.equal(talk.takeEndAsked(s.dir, s.pipe), ends);
+    assert.equal(talk.takeEndAsked(s.dir, s.pipe), false, 'once');
+    s.sockets.at(-1).destroy();
+    await until(() => s.log.filter((line) => line === 'the app has gone').length === (ends ? 2 : 1));
+  }
+});
+
+test('all to end at a quit, and the holder does not answer: one try, and the wish is left as a file', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  s.stop();
+  const pipe = talk.newAddress();
+  const server = net.createServer((socket) => socket.on('error', () => {}));
+  server.listen(pipe);
+  await once(server, 'listening');
+  t.after(() => server.close());
+  talk.writeState(s.dir, { ...s.state, pipe });
+  let tries = 0;
+  const app = client(t, s.dir, { greetMs: 50, connect: (name) => { tries++; return net.connect(name); } });
+  const over = app.endAll();
+  app.leave();
+  await over;
+  assert.equal(tries, 1);
+  assert.equal(talk.takeEndAsked(s.dir, pipe), true);
+});
+
 test('a program that cannot be started: onStarted has the reason, and the terminal ends', LIMIT, async (t) => {
   const s = await startHolder(t, { spawn() { throw new Error('File not found: '); } });
   const app = client(t, s.dir);
@@ -397,8 +465,7 @@ test('a holder of another protocol: its terminals are counted, not touched, and 
   assert.deepEqual(await app.ready(), { state: 'other-version', count: 2, terminals: [] });
   assert.deepEqual(heard, ['who', 'app']);
   await app.endAll();
-  await until(() => heard.length === 5);
-  assert.deepEqual(heard.slice(2), ['who', 'app', 'endAll']);
+  assert.deepEqual(heard.slice(2), ['who', 'app', 'endAll', 'leave']);
 });
 
 test('a holder that runs but does not answer is left alone, and no second one is started', LIMIT, async (t) => {
@@ -410,8 +477,36 @@ test('a holder that runs but does not answer is left alone, and no second one is
   await once(server, 'listening');
   t.after(() => server.close());
   talk.writeState(s.dir, { ...s.state, pipe });
-  const { state, reason } = await client(t, s.dir, { greetMs: 50 }).ready();
-  assert.deepEqual([state, reason], ['no-answer', 'It does not answer.']);
+  const app = client(t, s.dir, { greetMs: 50 });
+  for (let i = 0; i < 2; i++) {
+    const { state, reason } = await app.ready();
+    assert.deepEqual([state, reason], ['no-answer', 'It does not answer.']);
+  }
+});
+
+test('a holder that is slow is asked once, however often it is looked for, and found when it answers', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  s.stop();
+  const pipe = talk.newAddress();
+  const waiting = [];
+  const server = net.createServer({ pauseOnConnect: true }, (socket) => waiting.push(socket));
+  server.listen(pipe);
+  await once(server, 'listening');
+  t.after(() => server.close());
+  talk.writeState(s.dir, { ...s.state, pipe });
+  const app = client(t, s.dir, { greetMs: 50 });
+  for (let i = 0; i < 3; i++) assert.equal((await app.find()).state, 'no-answer');
+  assert.equal(waiting.length, 1);
+  s.holder.accept(waiting[0]);
+  waiting[0].resume();
+  await until(() => s.log.includes('the app is here'));
+  assert.equal((await app.find()).state, 'ready');
+  const late = client(t, s.dir, { greetMs: 50 });
+  const looking = late.find();
+  await until(() => waiting.length === 2);
+  await late.leave();
+  await once(waiting[1].resume(), 'close');
+  await looking;
 });
 
 /** readFileSync says this for the state file, `times` times. */

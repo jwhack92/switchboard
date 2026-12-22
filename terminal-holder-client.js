@@ -44,9 +44,24 @@ const talk = require('./terminal-holder-talk');
 const START_MS = 60 * 1000;
 /** A connection that has just broken can still be the one in use, and a busy holder can be slow. */
 const RETRY_AFTER_MS = [100, 400, 1500];
+/** For a holder to read what is on its way to it, when the app leaves. */
+const LEAVE_MS = 2000;
 /** Typed text goes in pieces far below the size of a frame. */
 const TYPED_CHARS = 256 * 1024;
 const LOST = "Switchboard's terminal helper has ended unexpectedly.";
+
+/**
+ * Leaves a holder. It closes the connection when it has read all there is: true then,
+ * false when it has not within ms. Never socket.end(): on Windows a thread waits then
+ * until the other side has read, and the process of the app does not end before that.
+ */
+function part(socket, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { resolve(false); socket.destroy(); }, ms);
+    socket.once('close', () => { clearTimeout(timer); resolve(true); });
+    socket.write(talk.jsonFrame({ type: 'leave' }));
+  });
+}
 
 /** An error of a listener is the app's, as with node-pty. It must not end the connection. */
 function call(listener, value) {
@@ -192,8 +207,10 @@ function createHolderClient({
   let found = new Map();       // key -> what the holder has that this app has not taken over
   let waiting = [];            // frames for the holder, while there is no connection
   let link = null;
+  let asking = null; // the connection to a holder that has not answered yet
   let trying = null;
   let left = false;
+  let toEnd = false; // the last thing it was told is to end all
 
   // --- The connection ---
 
@@ -202,33 +219,48 @@ function createHolderClient({
   }
   const send = (message) => sendFrame(talk.jsonFrame(message));
 
+  /** One try with the holder of a state file. */
+  async function open(state, { endOnly = false } = {}) {
+    const connection = !endOnly && asking?.pipe === state.pipe ? asking : greetHolder(state, endOnly);
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, greetMs, null); });
+    const got = await Promise.race([connection.answer, late]);
+    clearTimeout(timer);
+    if (got) return got;
+    const isThere = talk.isAlive(state.pid);
+    // Else it stays, for whenever the answer comes. A holder that hangs takes only a few
+    // connections, and with one more on the way the process of the app would not end for 30 s.
+    if (endOnly || !isThere) connection.socket.destroy();
+    return isThere ? { state: 'no-answer', reason: 'It does not answer.', isMute: true } : { state: 'none' };
+  }
+
   /**
-   * One try with the holder of a state file. Nothing but the greeting is sent
-   * before it has proven that it knows the secret. endOnly: ends all its terminals
+   * A connection and the promise of what the holder says. Nothing but the greeting is
+   * sent before it has proven that it knows the secret. endOnly: ends all its terminals
    * and goes; that works with every version.
    */
-  function open(state, { endOnly = false } = {}) {
-    return new Promise((resolve) => {
-      const socket = connect(state.pipe);
+  function greetHolder(state, endOnly) {
+    const socket = connect(state.pipe);
+    const made = { socket, pipe: state.pipe, answer: null };
+    if (!endOnly) asking = made;
+    made.answer = new Promise((resolve) => {
       const mine = talk.newNonce();
       let settled = false;
       let proven = false;
-      const made = { socket };
       const reader = talk.createFrameReader((type, payload) => {
         if (settled) onFrame(type, payload); else greet(type === talk.JSON_FRAME ? talk.readJson(payload) : {});
       }, talk.MAX_GREETING);
       const settle = (answer) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        if (asking === made) asking = null;
         resolve(answer);
         if (answer.state === 'ready') return;
         reader.stop();
-        if (answer.state === 'ended') socket.end(); else socket.destroy();
+        if (answer.state !== 'ended') socket.destroy();
       };
       // Who has the name but not the secret has it because its holder has ended.
       const gone = (reason) => settle(talk.isAlive(state.pid) ? { state: 'no-answer', reason } : { state: 'none' });
-      const timer = setTimeout(() => gone('It does not answer.'), greetMs);
 
       function greet(message) {
         if (!proven && message.type === 'holder' && talk.isNonce(message.nonce)) {
@@ -242,7 +274,7 @@ function createHolderClient({
           const count = list.filter((t) => !t.exit).length;
           if (endOnly) {
             socket.write(talk.jsonFrame({ type: 'endAll' }));
-            settle({ state: 'ended', count });
+            settle({ state: 'ended', count, isHeard: part(socket, LEAVE_MS) });
           } else if (message.protocol !== talk.PROTOCOL) settle({ state: 'other-version', count });
           else {
             // Now and not after the promise: the next frame can be in the same piece.
@@ -271,6 +303,7 @@ function createHolderClient({
         if (link === made) onLost();
       });
     });
+    return made;
   }
 
   const pause = (tries) => new Promise((resolve) => { setTimeout(resolve, retryAfterMs[tries]); });
@@ -278,7 +311,7 @@ function createHolderClient({
   async function openPatiently(state, options) {
     for (let tries = 0; ; tries++) {
       const got = await open(state, options);
-      if (!['in-use', 'no-answer'].includes(got.state) || tries === retryAfterMs.length) return got;
+      if (!['in-use', 'no-answer'].includes(got.state) || got.isMute || tries === retryAfterMs.length || left) return got;
       await pause(tries);
     }
   }
@@ -287,7 +320,7 @@ function createHolderClient({
   async function readState() {
     for (let tries = 0; ; tries++) {
       try { return talk.readState(dir); } catch (error) {
-        if (tries === retryAfterMs.length) throw error;
+        if (tries === retryAfterMs.length || left) throw error;
       }
       await pause(tries);
     }
@@ -367,7 +400,7 @@ function createHolderClient({
       found.delete(term.key);
     }
     for (const frame of waiting.splice(0)) link.socket.write(frame);
-    if (left) link.socket.end();
+    if (left) part(link.socket, LEAVE_MS);
   }
 
   function takeUp(term, info) {
@@ -489,6 +522,7 @@ function createHolderClient({
     if (left) { fail('Switchboard is closing.'); return term; }
     if (Buffer.byteLength(JSON.stringify(start)) > talk.MAX_FRAME) { fail('The command is too long.'); return term; }
     starts.set(term.key, start);
+    toEnd = false;
     if (link) send(start);
     else begin(term, fail);
     return term;
@@ -543,20 +577,30 @@ function createHolderClient({
   async function endAll() {
     for (const term of terminals.values()) term._killed = true;
     found.clear();
-    if (link) { send({ type: 'endAll' }); return; }
+    if (link) {
+      send({ type: 'endAll' });
+      toEnd = true;
+      return;
+    }
     const state = await readState();
-    if (state) await openPatiently(state, { endOnly: true });
+    if (!state) return;
+    const got = asking ? { state: 'no-answer' } : await openPatiently(state, { endOnly: true });
+    if (got.state === 'no-answer' || (got.state === 'ended' && !await got.isHeard)) askToEnd(state.pipe);
   }
 
-  function leave(ms = 2000) {
+  function askToEnd(pipe) {
+    log.warn('[terminals] the sessions end when the process that keeps them answers again');
+    try { talk.askToEnd(dir, pipe); } catch (error) { log.warn(`[terminals] and it cannot be told so: ${error.message}`); }
+  }
+
+  async function leave(ms = LEAVE_MS) {
     left = true;
-    if (!link) return Promise.resolve();
-    const { socket } = link;
-    return new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      socket.once('close', () => { clearTimeout(timer); resolve(); });
-      socket.end();
-    });
+    asking?.socket.destroy();
+    if (!link) return;
+    const { socket, pipe } = link;
+    if (await part(socket, ms)) return;
+    log.warn('[terminals] the process that keeps them has not read everything');
+    if (toEnd) askToEnd(pipe);
   }
 
   return { find, ready, spawn, attach, forget, onStarted, endAll, leave };

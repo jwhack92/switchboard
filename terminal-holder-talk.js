@@ -5,7 +5,7 @@
 // files in their folder, <userData>/terminals.
 //
 // The two can be of different versions: a holder that was started before an
-// update goes on. So the greeting, `hello` and `endAll` stay as they are for
+// update goes on. So the greeting, `hello`, `endAll` and `leave` stay as they are for
 // good. Anything else may change with PROTOCOL.
 //
 // A frame: u32 LE length of what follows the type, u8 type, that many bytes.
@@ -169,6 +169,20 @@ function removeState(dir, pipe) {
 }
 
 /**
+ * An app that ends all terminals at its quit cannot wait long for a holder that does
+ * not answer. It leaves this file then, and the holder looks for it when a connection
+ * ends. Of another holder's pipe it means nothing.
+ */
+const endFile = (dir) => path.join(dir, 'end.json');
+const askToEnd = (dir, pipe) => writeJson(endFile(dir), { pipe });
+/** Whether all terminals of the holder at this pipe are to end. Said once. */
+function takeEndAsked(dir, pipe) {
+  if (readJsonFile(endFile(dir))?.pipe !== pipe) return false;
+  try { fs.unlinkSync(endFile(dir)); } catch {}
+  return true;
+}
+
+/**
  * Terminals that ended while no app was there, and whose holder has ended since:
  * [{ key, ..., exit, from, output, screen }]. The app takes them out one by one.
  */
@@ -191,5 +205,5 @@ module.exports = {
   PROTOCOL, JSON_FRAME, OUTPUT_FRAME, SCREEN_FRAME, MAX_FRAME, MAX_GREETING, MAX_NOTE, MAX_SCREEN, GREET_MS,
   jsonFrame, bytesFrame, readBytes, readJson, createFrameReader,
   newSecret, newNonce, isNonce, proofOf, isProof, newAddress,
-  makeFolder, readState, writeState, removeState, readEnded, writeEnded, isAlive,
+  makeFolder, readState, writeState, removeState, askToEnd, takeEndAsked, readEnded, writeEnded, isAlive,
 };

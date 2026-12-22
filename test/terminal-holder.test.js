@@ -416,6 +416,18 @@ test('to end all: each terminal is closed, one that stays is ended, none is kept
   assert.deepEqual(left, []);
 });
 
+test('the app left the wish to end all as a file: it is looked for when a connection ends', LIMIT, async (t) => {
+  let wanted = false;
+  const s = await startHolder(t, { isToEnd: () => wanted });
+  const { peer, pty } = await withTerminal(t, s);
+  peer.socket.destroy();
+  await until(() => s.log.includes('the app has gone'));
+  assert.equal(pty.kills, 0);
+  wanted = true;
+  (await connectRaw(t, s.pipe)).socket.destroy();
+  await until(() => pty.kills === 1);
+});
+
 // --- Files ---
 
 test('files: the state file is for this user alone, and only its own holder removes it', (t) => {

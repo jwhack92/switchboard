@@ -50,13 +50,14 @@ const whereOf = (error) => [error?.name, error?.code, ...String(error?.stack || 
  * createHolder({ spawn, onStarted, secret, version, log, onEnd })
  *   spawn      as node-pty's; onStarted as pty-spawn.js has it
  *   log        (text) => void
+ *   isToEnd    () => boolean: an app that has gone wanted all to end (talk.takeEndAsked)
  *   busy       () => boolean: a terminal that has ended is still being closed
  *   onEnd      (left) => void: nothing is left to do. left: the terminals whose
  *              end no app has taken, as terminal-holder-talk.js writeEnded wants them
  * accept(socket) takes a connection. The others are for the tests.
  */
 function createHolder({
-  spawn, onStarted, secret, version, log, onEnd, busy = () => false, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, keep,
+  spawn, onStarted, secret, version, log, onEnd, isToEnd = () => false, busy = () => false, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, keep,
 }) {
   const terminals = new Map(); // key -> terminal
   let app = null;              // the connection of the app
@@ -243,6 +244,8 @@ function createHolder({
   function onMessage(message) {
     if (message.type === 'spawn') return start(message);
     if (message.type === 'endAll') return endAll();
+    // With all before it read. The connection would stay as long as there is output on its way.
+    if (message.type === 'leave') return leave(app);
     if (!Object.hasOwn(requests, message.type)) return;
     const term = terminals.get(message.key);
     if (term) {
@@ -295,7 +298,11 @@ function createHolder({
     peer.reader.stop();
     clearTimer(peer.timer);
     peer.socket.destroy();
-    if (peer !== app) { strangers--; return; }
+    if (peer !== app) strangers--; else appGone();
+    if (isToEnd()) endAll();
+  }
+
+  function appGone() {
     app = null;
     log('the app has gone');
     for (const term of [...terminals.values()]) {
@@ -376,7 +383,7 @@ function runHolder([dir, version]) {
   const pipe = talk.newAddress();
 
   const holder = createHolder({
-    spawn: keeper.spawn, onStarted: launches.onStarted, busy: () => launches.liveCount() > 0, secret, version, log,
+    spawn: keeper.spawn, onStarted: launches.onStarted, isToEnd: () => talk.takeEndAsked(dir, pipe), busy: () => launches.liveCount() > 0, secret, version, log,
     onEnd(left) {
       try { if (left.length) talk.writeEnded(dir, [...talk.readEnded(dir), ...left].slice(-MAX_LEFT)); } catch (error) { log(`the ended terminals were not written: ${whereOf(error)}`); }
       log('no terminal is left');
@@ -385,6 +392,7 @@ function runHolder([dir, version]) {
   });
   process.on('exit', () => {
     talk.removeState(dir, pipe);
+    talk.takeEndAsked(dir, pipe);
     if (process.platform !== 'win32') fs.rmSync(path.dirname(pipe), { recursive: true, force: true });
     keeper.letGo();
   });
