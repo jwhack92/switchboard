@@ -379,7 +379,7 @@ async function runChecks(run, out, results) {
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
-  }, { known: 'the reason on screen' }); // openSession in public/app.js returns before it shows the terminal with the reason
+  });
 
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
