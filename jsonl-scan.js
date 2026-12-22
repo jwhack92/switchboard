@@ -26,6 +26,12 @@ const CHUNK_BYTES = 256 * 1024;
  * I/O errors propagate: callers must not persist a partial scan as complete.
  */
 function scanLines(filePath, startByte, onLine, endByte) {
+  const done = scanLineBytes(filePath, startByte, (line) => onLine(line.toString('utf8')), endByte);
+  return { ...done, tail: done.tail.toString('utf8') };
+}
+
+/** The same with every line, and the tail, as bytes: for who needs few of the lines as text. */
+function scanLineBytes(filePath, startByte, onLine, endByte) {
   const ownsFd = typeof filePath !== 'number';
   const fd = ownsFd ? fs.openSync(filePath, 'r') : filePath;
   let consumed = startByte;
@@ -48,13 +54,13 @@ function scanLines(filePath, startByte, onLine, endByte) {
         const piece = data.subarray(from, nl);
         // Concatenate once per line, avoiding quadratic copies of long lines.
         const line = pendingBytes
-          ? Buffer.concat([...pending, piece], pendingBytes + piece.length).toString('utf8')
-          : piece.toString('utf8');
+          ? Buffer.concat([...pending, piece], pendingBytes + piece.length)
+          : piece;
         pending = [];
         pendingBytes = 0;
         consumed = pos + nl + 1;
-        if (line && onLine(line) === false) {
-          return { consumed, read, tail: '', stopped: true };
+        if (line.length && onLine(line) === false) {
+          return { consumed, read, tail: Buffer.alloc(0), stopped: true };
         }
         from = nl + 1;
       }
@@ -64,7 +70,7 @@ function scanLines(filePath, startByte, onLine, endByte) {
       }
       pos += n;
     }
-    const tail = pendingBytes ? Buffer.concat(pending, pendingBytes).toString('utf8') : '';
+    const tail = Buffer.concat(pending, pendingBytes);
     return { consumed, read, tail, stopped: false };
   } finally {
     if (ownsFd) fs.closeSync(fd);
@@ -88,4 +94,4 @@ function readHead(filePath, maxBytes) {
   }
 }
 
-module.exports = { scanLines, readHead };
+module.exports = { scanLines, scanLineBytes, readHead };
