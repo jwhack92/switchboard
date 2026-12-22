@@ -211,6 +211,7 @@ function pad2(n) { return String(n).padStart(2, '0'); }
  * is the tree node, for the track picker and the pause label.
  */
 function showScheduleDialog({ schedule = null, projectId = null, trackId = null, cwd = null, project = null } = {}) {
+  const previous = document.activeElement;
   const editing = !!schedule;
   const isProject = editing ? !!schedule.projectId : !!projectId;
   const tracks = (project?.tracks || []).filter(t => t.status !== 'done' || t.id === schedule?.trackId);
@@ -457,7 +458,13 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   weekdaySel.onchange = updateWhenDesc;
   renderPresets();
 
-  function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); }
+  function close() {
+    configVersion++;
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+    ignoreHeldKey(); // quick-switcher.js
+    restoreFocusAfterAppDialog(previous); // dialogs.js
+  }
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
 
   let saving = false;
