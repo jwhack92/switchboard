@@ -11,6 +11,7 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
 
@@ -418,6 +419,20 @@ async function runChecks(run, out, results) {
     await readAgain();
     await countIs('0 of 2 reviewed');
     await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
+    // The list is drawn again when a file comes or goes: the keyboard stays at its row, or goes to what is next.
+    const rowOf = (name) => `[...document.querySelectorAll('.git-file-row')].find((el) => el.title === '${name}')`;
+    const extra = path.join(run.harbor, 'a-new-file.txt');
+    await page.eval(`${rowOf('README.md')}.focus()`);
+    fs.writeFileSync(extra, 'new');
+    await readAgain();
+    await page.waitFor('the new file in the list', `!!${rowOf('a-new-file.txt')}`);
+    if (!await page.eval(`document.activeElement === ${rowOf('README.md')}`)) throw new Error('the keyboard lost its row');
+    await page.eval(`${rowOf('a-new-file.txt')}.click(); ${rowOf('a-new-file.txt')}.focus()`);
+    if (await page.eval(`${rowOf('a-new-file.txt')}.getAttribute('aria-pressed') + ${rowOf('README.md')}.getAttribute('aria-pressed')`) !== 'truefalse') throw new Error('the chosen file is not said');
+    fs.rmSync(extra);
+    await readAgain();
+    await page.waitFor('the file to leave the list', `!${rowOf('a-new-file.txt')}`);
+    if (!await page.eval('!!document.activeElement.closest(".git-file-list")')) throw new Error('the keyboard went with the file');
     await tab('sessions');
   });
 
@@ -915,6 +930,10 @@ async function runChecks(run, out, results) {
     })()`);
     if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
   });
+
+  await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({
+    page, hasKeyboard, folder: run.harbor, id: SESSIONS.special.id, session: `${row(SESSIONS.special)} .session-time`, history: SESSIONS.words.id,
+  }));
 
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {

@@ -10,6 +10,9 @@
 .pane-session .pane-title:focus-visible,
 .memory-item .session-summary:focus-visible { outline: none; }
 
+/* The menus of the + buttons and of moving a session, and the buttons of a panel. */
+.popover-option:focus-visible, .session-move-menu-item:focus-visible, .gg-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+
 /* The page itself, not something to press. */
 #settings-viewer-body:focus { outline: none; }
 
