@@ -64,8 +64,10 @@ function openSessionHistory(sessionId) {
   // it is another session's terminal, the user has moved on: close.
   function onFocusIn(e) {
     if (!e.target.closest || !e.target.closest('#terminals')) return;
-    if (activeSessionId !== sessionId) close({ focus: false });
-    else view.focus();
+    if (activeSessionId !== sessionId) {
+      close({ focus: false });
+      if (document.hasFocus()) sessionOnScreenSeen();
+    } else view.focus();
   }
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });

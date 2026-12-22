@@ -928,6 +928,7 @@ test('another session on screen closes the panel and keeps the focus where the u
   page.terminal.fire('focusin');
   assert.equal(page.byClass('gg-overlay').length, 0);
   assert.equal(page.named('focus back').length, 0);
+  assert.equal(page.named('seen').length, 1, 'that session is on screen now');
 });
 
 test('opened twice there is one panel; a click on the backdrop closes it, one inside does not', () => {
