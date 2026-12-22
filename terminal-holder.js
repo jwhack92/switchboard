@@ -32,7 +32,7 @@ const SEND_AHEAD = 512 * 1024;
 const PAUSE_BEHIND = 1024 * 1024;
 const RESUME_BEHIND = 256 * 1024;
 /** Connections that have not proven themselves yet, at the same time. */
-const MAX_STRANGERS = 8;
+const MAX_STRANGERS = 32;
 /** Of a terminal that ended without an app: what goes on disk when the holder ends too. */
 const LEFT_BYTES = 256 * 1024;
 /** Windows still closes a console, on a thread the exit would wait for: the holder looks again after this. */
@@ -60,7 +60,7 @@ function createHolder({
 }) {
   const terminals = new Map(); // key -> terminal
   let app = null;              // the connection of the app
-  let strangers = 0;
+  const strangers = new Set(); // connections that have not proven themselves, oldest first
   let endTimer = null;
   let endSoon = false;         // all were to end: nobody comes back for them
 
@@ -144,7 +144,7 @@ function createHolder({
     term.exit = { exitCode, signal, endedAt: now() };
     term.pty = null;
     log(`terminal ended, pid ${term.pid}, code ${exitCode}`);
-    if (!app && !term.wanted) terminals.delete(term.key);
+    if (!term.attached && !term.wanted) terminals.delete(term.key);
     pump();
     endIfIdle();
   }
@@ -272,11 +272,12 @@ function createHolder({
       return; // the timer ends it if it stays
     }
     clearTimer(peer.timer);
-    strangers--;
+    strangers.delete(peer);
     app = peer;
     peer.reader.limit = talk.MAX_FRAME;
     log('the app is here');
-    tell({ type: 'hello', protocol: talk.PROTOCOL, version, terminals: [...terminals.values()].map(infoOf) });
+    // Those that are to end are not for it: they would end in its hands, and not be there to reopen.
+    tell({ type: 'hello', protocol: talk.PROTOCOL, version, terminals: [...terminals.values()].filter((term) => term.wanted).map(infoOf) });
     endIfIdle();
   }
 
@@ -297,7 +298,7 @@ function createHolder({
     peer.reader.stop();
     clearTimer(peer.timer);
     peer.socket.destroy();
-    if (peer !== app) strangers--; else appGone();
+    if (peer === app) appGone(); else strangers.delete(peer);
     if (isToEnd()) endAll();
   }
 
@@ -316,9 +317,10 @@ function createHolder({
 
   function accept(socket) {
     socket.on('error', () => {});
-    if (strangers >= MAX_STRANGERS) { socket.destroy(); return; }
-    strangers++;
+    // Anybody can connect and say nothing. An app speaks at once, so it is not the one that goes.
+    if (strangers.size >= MAX_STRANGERS) leave([...strangers].find((one) => !one.nonces) || [...strangers][0]);
     const peer = { socket, nonces: null, closed: false };
+    strangers.add(peer);
     peer.reader = talk.createFrameReader((type, payload) => (peer === app ? onFrame(type, payload) : greet(peer, type, payload)), talk.MAX_GREETING);
     peer.timer = later(() => leave(peer), talk.GREET_MS);
     socket.on('data', (chunk) => {
@@ -433,4 +435,4 @@ if (require.main === module) {
   if (args[0] === '--start') startHolder(args.slice(1)); else runHolder(args);
 }
 
-module.exports = { createHolder, createLog, END_AFTER_MS, FORCE_MS };
+module.exports = { createHolder, createLog, END_AFTER_MS, FORCE_MS, MAX_STRANGERS };

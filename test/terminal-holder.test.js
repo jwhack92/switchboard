@@ -10,7 +10,7 @@ const path = require('path');
 
 const talk = require('../terminal-holder-talk');
 const { createRing } = require('../terminal-holder-ring');
-const { createLog, END_AFTER_MS, FORCE_MS } = require('../terminal-holder');
+const { createLog, END_AFTER_MS, FORCE_MS, MAX_STRANGERS } = require('../terminal-holder');
 const { StandIn, handTimers, startHolder, tempFolder, connectRaw, connectApp, until } = require('../test-support/holder-parts');
 
 const LIMIT = { timeout: 60000 };
@@ -144,20 +144,21 @@ for (const [name, say] of [
   });
 }
 
-test('greeting: who does not finish it is dropped after 5 s, and there are never many of them', LIMIT, async (t) => {
+test('greeting: who does not finish it is dropped after 5 s, and those who say nothing keep no app out', LIMIT, async (t) => {
   const timers = handTimers();
   const s = await startHolder(t, timers);
   const slow = await connectRaw(t, s.pipe);
   slow.send({ type: 'who', nonce: talk.newNonce() });
   await slow.next('holder');
   const others = [];
-  for (let i = 0; i < 7; i++) others.push(await connectRaw(t, s.pipe));
-  await until(() => timers.waiting(talk.GREET_MS).length === 8);
-  const ninth = await connectRaw(t, s.pipe);
-  await ninth.gone();
+  for (let i = 1; i < MAX_STRANGERS; i++) others.push(await connectRaw(t, s.pipe));
+  await until(() => timers.waiting(talk.GREET_MS).length === MAX_STRANGERS);
+  const app = await connectApp(t, s);
+  await others[0].gone();
+  assert.equal(slow.closed, false, 'it has said something, and one that was silent for longer went');
+  assert.equal(timers.waiting(talk.GREET_MS).length, MAX_STRANGERS - 1);
   timers.run(talk.GREET_MS);
   await Promise.all([slow, ...others].map((peer) => peer.gone()));
-  const app = await connectApp(t, s);
   assert.equal(timers.waiting(talk.GREET_MS).length, 0, 'an app that has greeted may stay');
   assert.equal(app.closed, false);
 });
@@ -415,6 +416,24 @@ test('to end all: each terminal is closed, one that stays is ended, none is kept
   assert.equal(pty.kills, 2);
   timers.run(0);
   assert.deepEqual(left, []);
+});
+
+test('an app that comes back while they are being ended gets none of them, and they end all the same', LIMIT, async (t) => {
+  const timers = handTimers();
+  const s = await startHolder(t, timers);
+  const { peer, pty } = await withTerminal(t, s);
+  peer.send({ type: 'endAll' });
+  await until(() => pty.kills === 1);
+  peer.socket.end();
+  await until(() => s.log.includes('the app has gone'));
+  const again = await connectApp(t, s);
+  assert.deepEqual(again.hello.terminals, []);
+  timers.run(FORCE_MS);
+  assert.equal(pty.kills, 2);
+  pty.end(1);
+  assert.equal(s.holder.terminals.size, 0);
+  again.send(spawnMessage('new'));
+  await again.next('started');
 });
 
 test('the app left the wish to end all as a file: it is looked for when a connection ends', LIMIT, async (t) => {
