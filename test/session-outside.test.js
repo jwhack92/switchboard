@@ -8,7 +8,7 @@ const { createSessionOutside } = require('../session-outside');
 const { plainLine } = require('../session-notify');
 
 function boot({ settings = {}, platform = 'win32', supported = true, windows = 2 } = {}) {
-  const h = { notes: [], sent: [], timers: new Map(), listeners: {}, handlers: {}, appEvents: {}, sessions: new Map(), owners: new Map(), reads: 0, focused: [] };
+  const h = { notes: [], sent: [], timers: new Map(), listeners: {}, handlers: {}, appEvents: {}, sessions: new Map(), owners: new Map(), aside: new Set(), reads: 0, focused: [] };
   h.settings = { notifyNeedsYou: true, notifyFinished: true, taskbarCount: true, ...settings };
   class Notification {
     static isSupported() { return supported; }
@@ -45,7 +45,8 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
       for (const [now, session] of h.sessions) if (session.priorIds?.includes(id)) return { id: now, session };
       return { id, session: null };
     },
-    waitingIds: () => [...h.sessions].filter(([, s]) => s.sig?.needsYou).map(([id]) => id),
+    waitingIds: () => [...h.sessions].filter(([id, s]) => s.sig?.needsYou && !h.aside.has(id)).map(([id]) => id),
+    isAside: (id) => h.aside.has(id),
     settings: () => { h.reads++; return { ...h.settings }; },
     log: { info() {}, warn() {} },
     setTimer: (run) => { h.timers.set(++timers, run); return timers; },
@@ -255,4 +256,14 @@ test('the settings are read again only when one of these was saved', () => {
   assert.deepEqual([h.outside.isOn('taskbarCount'), h.reads], [true, 1]);
   h.outside.settingsSaved({ taskbarCount: false });
   assert.deepEqual([h.outside.isOn('taskbarCount'), h.reads], [false, 2]);
+});
+
+test('a session that is set aside: its notification is taken back, and there is none for it, not for a finished turn either', () => {
+  const h = boot();
+  h.session('a'); h.ask('a'); h.pass();
+  assert.equal(h.open().length, 1);
+  h.aside.add('a'); h.outside.changed();
+  assert.equal(h.open().length, 0);
+  h.ask('a'); h.answer('a'); h.finish('a'); h.pass();
+  assert.equal(h.open().length, 0);
 });

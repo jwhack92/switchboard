@@ -216,9 +216,10 @@ function createStatusEffects({ signals, send }) {
       return;
     }
     const notice = { kind: 'attention', text: QUESTION[waitingFor] || ANY_QUESTION };
-    // The question first. The page takes the end of work for a finished turn otherwise.
-    send(id, 'terminal-notification', id, notice.text, notice);
+    // The question before the end of work, which the page takes for a finished turn otherwise. Its
+    // signals first: a new question brings a session that is set aside back, and the page asks that.
     signals.noteNeedsYou(record, id, notice.text);
+    send(id, 'terminal-notification', id, notice.text, notice);
     setBusy(id, record, false);
   };
 }

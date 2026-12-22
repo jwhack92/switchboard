@@ -9,6 +9,7 @@
 const PILL_TITLES = {
   attention: 'Asked you something and has no answer yet',
   long: 'Long turn: how long it has been working on one request',
+  aside: 'Set aside: it calls for you again then',
   workflow: 'Agents finished / started in its running workflows',
 };
 
@@ -49,7 +50,7 @@ function fillSessionPill(pill, st) {
 
 /** For the Projects tab's rows, which say in other ways what is no alarm. */
 function fillAlarmPill(pill, st) {
-  fillSessionPill(pill, st.alarm ? st : { state: '' });
+  fillSessionPill(pill, st.alarm || st.state === 'aside' ? st : { state: '' });
 }
 
 /** Writes a state into a row of the sidebar. */

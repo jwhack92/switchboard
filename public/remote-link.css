@@ -5,7 +5,7 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  color: #b9c7b4;
+  color: var(--c-remote-78);
 }
 
 #remote-mark {
@@ -15,8 +15,8 @@
   padding: 2px 7px;
   border: none;
   border-radius: 4px;
-  background: rgba(185,199,180,0.1);
-  color: #c6d3c1;
+  background: rgb(var(--c-remote-tint) / 0.1);
+  color: var(--c-remote-82);
   font: inherit;
   font-size: 11px;
   line-height: 1.4;
@@ -24,7 +24,7 @@
   cursor: pointer;
 }
 #remote-mark[hidden] { display: none; }
-#remote-mark:hover { background: rgba(185,199,180,0.2); }
+#remote-mark:hover { background: rgb(var(--c-remote-tint) / 0.2); }
 
 /* The sign alone where the header is narrow. */
 @container terminal-header (max-width: 760px) {

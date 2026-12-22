@@ -236,17 +236,17 @@ function effects() {
   return { out, record, to: (status, why) => { out.length = 0; changed('A', record, status, why); return out.slice(); } };
 }
 
-test('a question goes out ahead of the end of work, so it is not taken for a finished turn', () => {
+test('a question goes out ahead of the end of work, so it is not taken for a finished turn, and its signals ahead of both', () => {
   const s = effects();
   assert.deepEqual(s.to('busy'), ['busy:true']);
   assert.ok(Math.abs(Date.now() - s.record._busySince) < 5000, 'when the work began, for a window that gets the session later');
-  assert.deepEqual(s.to('waiting', 'permission prompt'), ['attention:Claude needs your permission', 'waiting:A', 'busy:false']);
+  assert.deepEqual(s.to('waiting', 'permission prompt'), ['waiting:A', 'attention:Claude needs your permission', 'busy:false']);
   assert.deepEqual(s.to('busy'), ['busy:true', 'waiting:']);
-  assert.deepEqual(s.to('waiting', 'input needed'), ['attention:Claude has a question for you', 'waiting:A', 'busy:false']);
+  assert.deepEqual(s.to('waiting', 'input needed'), ['waiting:A', 'attention:Claude has a question for you', 'busy:false']);
   assert.deepEqual(s.to('idle'), ['waiting:'], 'dismissed');
   assert.deepEqual(s.to('busy'), ['busy:true']);
   assert.deepEqual(s.to('idle'), ['busy:false']);
-  assert.equal(s.to('waiting', 'something new')[0], 'attention:Claude Code needs your attention');
+  assert.equal(s.to('waiting', 'something new')[1], 'attention:Claude Code needs your attention');
   assert.equal(s.record._cliBusy, false);
 });
 

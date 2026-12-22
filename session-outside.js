@@ -11,10 +11,11 @@ const SETTINGS = [...Object.values(SETTING_OF), 'taskbarCount'];
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
  * waitingIds()      the sessions that wait for an answer (session-signals.js)
+ * isAside(id)       the user set it aside (session-aside.js)
  * settings()        the global settings with the defaults filled in
  */
 function createSessionOutside({
-  electron: { app, ipcMain, Notification }, registry, findSession, waitingIds, settings, log,
+  electron: { app, ipcMain, Notification }, registry, findSession, waitingIds, isAside = () => false, settings, log,
   platform = process.platform, ...timers
 }) {
   // Asked at every change of a session, so it is not read from the database each time.
@@ -46,7 +47,7 @@ function createSessionOutside({
     ownerOf: (id) => registry.ownerId(id),
     holds(kind, id) {
       const { session } = findSession(id);
-      if (!session || session.exited) return false;
+      if (!session || session.exited || isAside(id)) return false;
       const asks = !!session.sig?.needsYou;
       return kind === 'question' ? asks : !asks && !session._cliBusy;
     },

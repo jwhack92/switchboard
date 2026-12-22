@@ -120,7 +120,7 @@ test('a live record with nothing noted: every field at rest, the spawn time take
   const { s } = rig();
   assert.deepEqual(s.entry('a'), {
     live: true, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
-    spawnedAtMs: START, isTerminal: false, priorIds: [], workflows: null, turn: null,
+    spawnedAtMs: START, isTerminal: false, priorIds: [], workflows: null, turn: null, aside: null,
   });
   assert.equal(s.entry('nobody'), null);
   assert.equal(s.entry(undefined), null);
@@ -162,7 +162,7 @@ test('a kept exit keeps the earlier ids of its record and shows no needs-you, bu
   crash(h, ['a']);
   assert.deepEqual(h.s.entry('a'), {
     live: false, busy: false, busySinceMs: null, needsYou: false, exit: { code: 1, signal: 0, atMs: h.T }, stop: null,
-    faultId: null, spawnedAtMs: START, isTerminal: false, priorIds: ['old'], workflows: null, turn: null,
+    faultId: null, spawnedAtMs: START, isTerminal: false, priorIds: ['old'], workflows: null, turn: null, aside: null,
   });
 });
 
@@ -242,7 +242,7 @@ test('fault link: the newest undismissed fault naming the key, the real id or a 
   h.faults = [{ id: 'f9', sessionId: 'gone', dismissed: false }, { id: 'f8', sessionId: null, dismissed: false }];
   assert.deepEqual(h.s.snapshot().gone, {
     live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: 'f9',
-    spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null,
+    spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, aside: null,
   });
   assert.deepEqual(Object.keys(h.s.snapshot()).sort(), ['a', 'gone']);
 

@@ -20,7 +20,7 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
   const store = { speechEnabled: 'true', speechMutedSessions: '["muted"]' };
   const sessions = [
     { sessionId: 'plain', projectPath: '/work/harbor' }, { sessionId: 'muted' }, { sessionId: 'old', archived: 1 },
-    { sessionId: 'calm', project: 'calm' }, { sessionId: 'woke', project: 'woke' },
+    { sessionId: 'aside' }, { sessionId: 'calm', project: 'calm' }, { sessionId: 'woke', project: 'woke' },
   ];
   let unshown;
   const window = {
@@ -33,11 +33,11 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
     },
   };
   load(QUEUE, { file: 'public/voice-queue.js', globals: { window, setTimeout, clearTimeout } });
-  load(SPEECH, { file: 'public/speech.js', globals: { window } });
+  load(SPEECH, { file: 'public/speech.js', globals: { window, isSessionSetAside: (id) => id === 'aside' } });
   load(ALERTS, {
     file: 'public/session-alerts.js',
     globals: {
-      window, projectSnoozed, Date,
+      window, projectSnoozed, Date, isSessionSetAside: (id) => id === 'aside',
       document: { hasFocus: () => focused },
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       openSessions: new Map(sessions.map((s) => [s.sessionId, { element: { getBoundingClientRect: () => box } }])),
@@ -50,9 +50,9 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
   return { sent, spoken, window, alerts: window.sessionAlerts, unshown: (...args) => unshown(...args) };
 }
 
-test('muted, archived and snoozed sessions are told of neither outside nor aloud; the others are both', async () => {
+test('muted, archived, snoozed sessions and those set aside are told of neither outside nor aloud; the others are both', async () => {
   const page = boot();
-  for (const id of ['plain', 'muted', 'old', 'calm', 'woke']) {
+  for (const id of ['plain', 'muted', 'old', 'aside', 'calm', 'woke']) {
     page.alerts.question(id, 'Which port?');
     page.alerts.finished(id);
     page.window.speech.announceAttention(id, id, 'Claude needs your permission');

@@ -1953,6 +1953,7 @@ function quitFakes({ failing = [] } = {}) {
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },
     quitWait: { begun: () => false },
+    process: { on() {} },
     projects: { stopPlanWatchers: step('projects.stopPlanWatchers') },
     fileNames: { stop: step('fileNames.stop') },
     scheduleTickerStop: step('scheduleTickerStop'),

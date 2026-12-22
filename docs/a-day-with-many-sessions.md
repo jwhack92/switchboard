@@ -34,6 +34,8 @@ You do not have to look through the windows for questions:
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
 
+If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
+
 If one session is too loud, choose **Mute** in the menu of its row: no voice and no notifications from it.
 
 ## Look at what was changed

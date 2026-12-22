@@ -6,6 +6,7 @@
   'use strict';
 
   const STOP_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>';
+  const BACK_ICON = '<svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2 2 4.5 4.5 7M2 4.5h5a2.8 2.8 0 0 1 0 5.6H5"/></svg>';
   const DISMISS_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
   // Asked when a menu is built: projects-view.js, whose glyphs these are, loads later.
@@ -24,12 +25,22 @@
       archive: ICONS.archive(14),
       tasks: PICONS.play(12),
       schedule: ICONS.schedule(14),
+      aside: PICONS.clock(14),
       settings: ICONS.gear(14),
     };
   }
 
+  /** For both menus of a session. aside: 'until 3:00 PM' or 'set aside' for one that is set aside, else ''. */
+  function asideItems({ aside, canSetAside }, act) {
+    const icon = glyphs({}).aside;
+    return [
+      aside && { label: 'Take it back', icon, hint: aside, onClick: act.takeBack },
+      (aside || canSetAside) && { label: aside ? 'Set aside until another time…' : 'Set aside…', icon, onClick: act.setAside },
+    ].filter(Boolean);
+  }
+
   /**
-   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived }
+   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, the same as on the Projects tab.
    */
@@ -48,6 +59,7 @@
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
+        ...asideItems(facts, act),
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
@@ -66,8 +78,9 @@
   }
 
   /** The buttons of a row under the pointer. The menu behind 'more' has the rest. */
-  function rowActions({ alive, dismissible, isTerminal }) {
+  function rowActions({ alive, dismissible, isTerminal, aside }) {
     return [
+      aside && 'back',
       alive ? 'stop' : dismissible && 'dismiss',
       !isTerminal && 'archive',
       'more',
@@ -86,7 +99,7 @@
     ];
   }
 
-  const api = { STOP_ICON, DISMISS_ICON, sessionItems, rowActions, headerItems };
+  const api = { BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

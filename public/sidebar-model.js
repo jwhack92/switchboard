@@ -42,8 +42,8 @@
     return items;
   }
 
-  /** What stands in its project's group: a live session, one that needs you or broke, a pinned one, one not read yet. */
-  const isAboveFold = ({ alive, alarm, starred, unread = false }) => alive || alarm || starred || unread;
+  /** What stands in its project's group: a live session, one that needs you or broke, a pinned one, one not read yet, one set aside until later. */
+  const isAboveFold = ({ alive, alarm, starred, unread = false, aside = false }) => alive || alarm || starred || unread || aside;
 
   /**
    * The paths in the stored order. One that it does not hold yet comes first, or
@@ -145,6 +145,7 @@
   const TRIANGLE = svg('<path d="M6 1 11.5 11H.5z" fill="currentColor"/>');
   const DIAMOND = svg('<path d="M6 .5 11.5 6 6 11.5.5 6z" fill="currentColor"/>');
   const HOURGLASS = svg('<path d="M3 1.2h6M3 10.8h6M3.6 1.2c0 3 4.8 6.6 4.8 9.6M8.4 1.2c0 3-4.8 6.6-4.8 9.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>');
+  const CLOCK = svg('<circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 3.2V6l1.9 1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>');
   const STATE_SYMBOLS = {
     error: TRIANGLE,
     attention: DIAMOND,
@@ -153,6 +154,7 @@
     running: svg('<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="19 6.1" stroke-linecap="round"/>'),
     ready: svg('<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/>'),
     idle: svg('<circle cx="6" cy="6" r="2.5" fill="currentColor"/>'),
+    aside: CLOCK,
   };
   const PILL_SYMBOLS = {
     error: TRIANGLE,
