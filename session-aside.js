@@ -119,7 +119,7 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   return {
     takeBack,
-    /** These ended a turn while the app was closed, and nobody has seen it. */
+    /** These ended a turn while the app was closed or before, and nobody has seen it. */
     noteReturned(ids) { ids.forEach(tellReturned); },
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {

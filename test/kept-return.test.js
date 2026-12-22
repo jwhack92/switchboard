@@ -197,6 +197,18 @@ test('coming back: a turn that ended meanwhile ended then and not now; one that 
   assert.deepEqual(p.sessions.get('done').away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500 });
 });
 
+test('coming back: a turn that ended before the quit and that nobody had looked at is still not looked at', async () => {
+  const p = parts();
+  p.leave('unseen', { session: { away: { doneAt: 3000, stoppedAt: 3000, seenAt: 2000 } } });
+  p.leave('seen', { session: { away: { doneAt: 3000, seenAt: 3500 } } });
+  p.leave('works', { session: { away: { doneAt: 3000, seenAt: 2000, startedAt: 4000 } } });
+  p.cli = () => { p.sessions.get('unseen')._cli = { at: 2900 }; };
+  await come(p);
+  await settle();
+  assert.deepEqual(p.read, [['unseen']]);
+  assert.equal(p.sessions.get('unseen').away.doneAt, 3000, 'main saw that end itself');
+});
+
 test('coming back: the first window does not wait for ever, and a session is not started while it may still come', async () => {
   const p = parts();
   let answer;

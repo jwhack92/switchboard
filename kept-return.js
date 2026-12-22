@@ -52,7 +52,7 @@ async function transcriptsIn(dir) {
  *   projectsDir, home, maxBuffer
  *   onTaken(id, session, note)  a session is there again, and nothing of it has been read yet
  *   isUnreached(id)     it went on, and nobody has seen it since (session-restore.js)
- *   onRead({ finished })        all have been read; finished: the ids of those that ended a turn meanwhile
+ *   onRead({ finished })        all have been read; finished: the ids of those that ended a turn nobody has seen
  */
 function createKeptReturn({
   kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, idOf, takeBackIde, projectsDir, home, maxBuffer, log,
@@ -205,10 +205,11 @@ function createKeptReturn({
     });
   }
 
-  /** Whether the session ended a turn while nobody looked. Then its end was then, and not now. */
+  /** Whether the session has ended a turn that nobody has seen. One that ended without the app ended then, and not now. */
   function correctTurn(session, began) {
     const away = session?.away;
-    if (!away || !(away.doneAt >= began) || session.sig?.needsYou) return false;
+    if (!away || session.sig?.needsYou) return false;
+    if (!(away.doneAt >= began)) return away.doneAt > away.seenAt && !away.startedAt;
     const at = session._cli?.at;
     if (Number.isFinite(at) && at < away.doneAt) {
       away.workedMs = Math.max(0, away.workedMs - (away.doneAt - at));
