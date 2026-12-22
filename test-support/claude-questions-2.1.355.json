@@ -357,5 +357,27 @@
    "  tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
    "  ctrl+g to edit script in $EDITOR"
   ]
+ },
+ "panel": {
+  "cols": 160,
+  "cursorY": -3,
+  "cursorX": 1,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────│",
+   " Bash command                                                                           │",
+   " Run node one-liner printing 13*13                                                      │",
+   "                                                                                        │",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│",
+   " node -e \"console.log(13*13)\"                                                           │",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│",
+   "                                                                                        │",
+   " Do you want to proceed?                                                                │",
+   " ❯ 1. Yes                                                                               │",
+   "   2. Yes, and don’t ask again for: node *                                              │",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you            │",
+   "   4. No                                                                                │",
+   "                                                                                        │",
+   " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel                      │"
+  ]
  }
 }
