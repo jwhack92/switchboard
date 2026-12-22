@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 11:38
+Last round: 2026-12-22 11:41
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 11:41 11:44 preview d502d45d; deciding smoke run on the second computer
 - 2026-12-22 11:38 11:40 vanished text explained (test stand-in); preview 1ce950b2
 - 2026-12-22 11:32 11:35 preview 59467b47, suite f12 running, 8 cloud runs
 - 2026-12-22 11:07 11:14: eleven more branches joined and pushed (f17229c9), whole test run is going, at most 10 cloud sessions from now on
