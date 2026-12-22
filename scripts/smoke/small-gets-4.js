@@ -12,9 +12,17 @@ const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
+// In a folder of their own: in the others something else may run by now. Gone at the end.
+const YARD = [
+  { id: 'e0e0e0e0-0001-4000-8000-000000000001', title: 'Sweep the yard' },
+  { id: 'e0e0e0e0-0002-4000-8000-000000000002', title: 'Lock the yard' },
+];
+
 function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
   const key = (name, modifiers = 0) => now().key(name, { keyCode: 111 + Number(name.slice(1)), modifiers });
   const SHIFT = 8;
+  const yard = path.join(path.dirname(run.harbor), 'yard');
+  const transcriptOf = ({ id }) => path.join(run.home, '.claude', 'projects', encodeProjectPath(yard), `${id}.jsonl`);
 
   return [
     ['F6 goes from the terminal to the list and back, and through the file panel when it is open', async (picture) => {
@@ -113,26 +121,25 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
     ['all sessions of a folder are stopped after one question, and come back out of the archive together', async (picture) => {
       const page = now();
       const { dashed } = SESSIONS;
-      // In a folder of its own: in the others run sessions that later checks go on with, and one of a schedule.
-      const quay = path.join(path.dirname(run.harbor), 'quay');
-      const both = [{ id: '4a111111-1111-4111-8111-111111111111', title: 'Paint the bollards' }, { id: '4a222222-2222-4222-8222-222222222222', title: 'Sweep the quay' }];
-      const kept = path.join(run.home, '.claude', 'projects', encodeProjectPath(quay));
-      for (const dir of [quay, kept]) fs.mkdirSync(dir, { recursive: true });
-      for (const { id, title } of both) fs.writeFileSync(path.join(kept, `${id}.jsonl`), makeTranscript({ sessionId: id, cwd: quay, title, startMs: Date.now() - 3600000 }));
       const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 }); // the list waits while the pointer is on it
+      const both = YARD;
       const menu = async (label) => {
-        await page.click(`${await headerOf(quay)} .project-more-btn`, 'the menu of the folder');
+        await page.click(`${await headerOf(yard)} .project-more-btn`, 'the menu of the folder');
         await choose(page, label);
       };
       await tab('sessions');
+      fs.mkdirSync(yard);
+      fs.mkdirSync(path.dirname(transcriptOf(both[0])), { recursive: true });
+      for (const one of both) fs.writeFileSync(transcriptOf(one), makeTranscript({ sessionId: one.id, cwd: yard, title: one.title, startMs: Date.now() - 3600000 }));
       await away();
-      await page.waitFor('the new rows', both.map((one) => `!!document.querySelector(${JSON.stringify(row(one))})`).join(' && '), 20000);
+      await page.waitFor('both to be known', both.map(({ id }) => `sessionMap.has(${JSON.stringify(id)})`).join(' && '), 15000);
       await openOlder(page);
       for (const session of [dashed, ...both]) await open(session);
       await away();
       await menu('Stop all sessions…');
-      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
-      await page.waitFor('the question with both names', `${named} === ${JSON.stringify(both.map((one) => one.title).sort().join())}`);
+      // A session that a schedule started may run there as well.
+      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0])`;
+      await page.waitFor('the question with both names', `${JSON.stringify(both.map((one) => one.title))}.every((title) => ${named}.includes(title)) && !${named}.includes(${JSON.stringify(dashed.title)})`);
       await picture();
       await page.escape();
       await sleep(300);
@@ -159,10 +166,10 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
 
     ['the card of a session that does not run says how full its context was at the end', async (picture) => {
       const page = now();
-      const { ends } = SESSIONS;
+      const [ends] = YARD;
       if (running(run).some((one) => one.sessionId === ends.id)) throw new Error('it runs');
-      fs.appendFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), `${ends.id}.jsonl`), JSON.stringify({
-        type: 'assistant', isSidechain: false, sessionId: ends.id, cwd: run.harbor, uuid: 'smoke-context-end', timestamp: new Date().toISOString(),
+      fs.appendFileSync(transcriptOf(ends), JSON.stringify({
+        type: 'assistant', isSidechain: false, sessionId: ends.id, cwd: yard, uuid: 'smoke-context-end', timestamp: new Date().toISOString(),
         message: { id: 'msg_smoke_context', role: 'assistant', model: 'claude-smoke', content: [{ type: 'text', text: 'Closed.' }], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, cache_read_input_tokens: 150000, output_tokens: 5 } },
       }) + '\n');
       await tab('sessions');
@@ -173,6 +180,8 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await page.waitFor('the line in the card', `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')].find((el) => el.textContent === 'Context')?.nextSibling.textContent === '152,010 tokens at the end'`);
       await picture();
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 });
+      for (const one of YARD) fs.rmSync(transcriptOf(one), { force: true, maxRetries: 10, retryDelay: 100 });
+      await page.waitFor('them to be gone', YARD.map(({ id }) => `!sessionMap.has(${JSON.stringify(id)})`).join(' && '), 15000);
     }],
 
     ['a session is renamed and forked from its menu on the Projects tab', async (picture) => {
