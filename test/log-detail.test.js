@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const util = require('util');
 const acorn = require('acorn');
 const EventEmitter = require('events');
 const { createLogDetail, withoutContent, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
@@ -93,6 +94,15 @@ test('what an error quotes of a text is taken out, and the rest of the line stay
   assert.equal(cleanMessage({ level: 'error', data: [plain] }).data[0], plain);
   assert.equal(cleanMessage({ level: 'debug', data: ['x'.repeat(5000)] }).data[0].length, 1001);
   assert.equal(withoutContent('a\x1b[31mb'), 'a[31mb');
+});
+
+test('a quoted text with line breaks is taken out too', () => {
+  for (const text of ['my secret\nwords', '{"a":\n secret}', '{"key":"value", "x":\n\n secret and much more text behind it', '[1,2,secret]\n\n']) {
+    let err;
+    try { JSON.parse(text); } catch (one) { err = one; }
+    assert.doesNotMatch(withoutContent(err.message), /secret|words|value/, err.message);
+    assert.doesNotMatch(util.inspect(cleanMessage({ level: 'error', data: [err] }).data[0]), /secret|words|value/);
+  }
 });
 
 test('the size is that of both files, and is said with its limit', async (t) => {

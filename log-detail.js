@@ -20,8 +20,9 @@ const LONGEST_DETAIL = 1000;
 /** A line without what it could have of a text: V8 quotes what it could not parse, and a terminal its escape sequences. */
 function withoutContent(text) {
   return text
-    .replace(/(?:\.\.\.)?"[^\n]*"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
-    .replace(/(Unexpected token )(?:'[^\n]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
+    // It quotes some 40 characters, line breaks and all.
+    .replace(/(?:\.\.\.)?"[^]{0,200}?"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
+    .replace(/(Unexpected token )(?:'[^]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 
