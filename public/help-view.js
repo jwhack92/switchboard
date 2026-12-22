@@ -320,6 +320,7 @@ function helpKey(e, mac) {
     // F1 closes it wherever it is, Ctrl+Shift+H when it is at the keys.
     if (isOpen() && (at === 'news' || view.at() === 'keys')) { panel.close(); return; }
     if (quickSwitcher) quickSwitcher.close();
+    window.RecentFiles?.close();
     open(at);
   }, true);
   // Another window has shown it.

@@ -64,11 +64,13 @@ function keyPage() {
   class Element {
     constructor(tag) {
       Object.assign(this, { tagName: tag.toUpperCase(), className: '', id: '', children: [], parentElement: null, attrs: {}, style: {}, dataset: {}, text: '', hidden: false, disabled: false });
+      if (['INPUT', 'TEXTAREA'].includes(this.tagName)) this.value = '';
       Object.assign(this, listenerApi(this));
       this.classList = {
         contains: (name) => this.className.split(' ').includes(name),
         add: (name) => { if (!this.classList.contains(name)) this.className = `${this.className} ${name}`.trim(); },
         remove: (name) => { this.className = this.className.split(' ').filter((n) => n !== name).join(' '); },
+        toggle: (name, on = !this.classList.contains(name)) => { this.classList[on ? 'add' : 'remove'](name); },
       };
     }
     get isConnected() { return document.body.contains(this); }
@@ -87,6 +89,7 @@ function keyPage() {
     querySelector(list) { return this.querySelectorAll(list)[0] || null; }
     appendChild(child) { child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1); child.parentElement = this; this.children.push(child); return child; }
     append(...all) { for (const child of all) this.appendChild(child); }
+    replaceChildren(...all) { for (const child of [...this.children]) child.remove(); this.append(...all); }
     remove() {
       if (!this.parentElement) return;
       if (this.contains(document.activeElement)) document.activeElement = document.body;

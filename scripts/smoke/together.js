@@ -53,6 +53,28 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
     await back(what);
   }
 
+  // The list of recent files makes room as the quick switcher does.
+  const recent = async () => { await chord('L'); await page.waitFor('the recent files', has('.quick-switch #recent-files-list')); };
+  const noList = `!${has('#recent-files-list')}`;
+  await recent();
+  await chord('P');
+  await page.waitFor('the quick switcher in place of the recent files', `${noList} && ${shown('.quick-switch')}`);
+  await page.escape();
+  await hasKeyboard(page, special.id);
+  await askOver(recent);
+  if (!await page.eval(noList)) throw new Error('the recent files of the other session stayed on top');
+  await hasKeyboard(page, main.id, 'after the recent files');
+  await talk(page, main.id, 'yes');
+
+  // A side button of the mouse on the backdrop: one press closes the layer and does not go back as well.
+  await open(special);
+  await page.click('#process-view-btn', 'the process view');
+  await page.waitFor('the process view', has('.process-view'));
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, button: 'back', clickCount: 1, x: 5, y: 300 });
+  await page.waitFor('it to close', `!${has('.process-view')}`);
+  await sleep(300);
+  await hasKeyboard(page, special.id, 'after a side button on a backdrop');
+
   const plus = `${await headerOf(run.harbor)} .project-new-btn`;
   const menu = async () => { await page.click(plus, 'the + of the folder'); await page.waitFor('its menu with the keyboard', '!!document.activeElement.closest(".new-session-popover")'); };
   await menu();

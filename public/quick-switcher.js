@@ -39,7 +39,7 @@ const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working
 const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
 
 /** Every dialog of the page. The switcher keeps out of their way. */
-const QUICK_SWITCH_DIALOGS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
+const QUICK_SWITCH_DIALOGS = '.quit-question, .modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
 
 // Not isSessionRunning: sidebar.js has a function of that name with another
 // rule, and of two top-level functions the page keeps only the later one.
@@ -195,6 +195,7 @@ async function openSessionHere(session) {
 /** Main brought this window to the front for a session it shows. */
 function showFocusedSession(sessionId) {
   if (quickSwitcher) quickSwitcher.close();
+  window.RecentFiles?.close(); // its files are those of the session before
   window.SavedPrompts?.leaveSession(); // saved-prompts.js
   closeOpenMenus();
   // The Enter that chose it may still be down, and now repeats in this window.
