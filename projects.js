@@ -763,6 +763,8 @@ function updateProject(id, patch) {
   if (patch?.sharedBranch !== undefined) clean.sharedBranch = !!patch.sharedBranch;
   if (patch?.branchName !== undefined) {
     clean.branchName = typeof patch.branchName === 'string' && patch.branchName.trim() ? patch.branchName.trim() : null;
+    // Asked here as when a project is made: else it is "Saved", and every worktree fails later.
+    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: `Invalid branch name: ${clean.branchName}` };
   }
   if (patch?.defaultCwd !== undefined) {
     const cwd = normalizeCwdWithinProject(row, patch.defaultCwd);

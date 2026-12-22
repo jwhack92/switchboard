@@ -79,3 +79,12 @@ test('a worktree deleted outside the app can be attached again, by its project a
   assert.deepEqual(errors, []);
   assert.equal(fs.existsSync(path.join(project.folders[0].path, '.git')), true);
 });
+
+test('a branch name git would refuse is not saved', async (t) => {
+  const { db, make } = setUp(t);
+  const { id } = await make({ name: 'Harbor' });
+  assert.match(projects.updateProject(id, { branchName: 'new pier' }).error, /Invalid branch name/);
+  assert.equal(db.getProject(id).branchName, null);
+  assert.equal(projects.updateProject(id, { branchName: 'feat/pier' }).ok, true);
+  assert.equal(projects.updateProject(id, { branchName: '' }).ok, true);
+});
