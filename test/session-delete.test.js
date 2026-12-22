@@ -88,6 +88,16 @@ test('what the bin does not take is not deleted: without the transcript nothing 
   assert.ok(fs.existsSync(path.join(s.claudeDir, 'file-history', ID)));
 });
 
+test('a project folder reached under two names, a link and its target: nothing is said to be left', async (t) => {
+  const s = setUp(t);
+  fs.symlinkSync(path.join(s.claudeDir, 'projects', 'one'), path.join(s.claudeDir, 'projects', 'two'), 'junction');
+  const { bytes, usedMs } = await s.look(ID);
+  assert.equal(bytes, 60, 'each file counts once');
+  assert.deepEqual(await s.remove(ID, usedMs), { ok: true, left: [] });
+  assert.deepEqual(s.state.deleted, [[ID, ['one', 'two']]], 'both folders are looked at again');
+  assert.ok(fs.existsSync(path.join(s.claudeDir, 'projects', 'one', `${OTHER}.jsonl`)));
+});
+
 test('an id that is none reaches no file', async (t) => {
   const s = setUp(t);
   for (const id of ['', '..', '../projects', `${ID}/..`, null, { toString: () => ID }]) {
