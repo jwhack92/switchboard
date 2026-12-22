@@ -416,3 +416,22 @@ test("with 'off' only the windows of what went on come back, and nothing is aske
   assert.deepEqual(plan.windows.map((w) => [w.kept, w.sessions]), [[['b'], []]]);
   assert.equal(h.controller.status(1), null);
 });
+
+test('sessions that may still run out of reach: nobody is asked about them, and they stay in the record until they are open', () => {
+  const record = recordOf(['a', 'b'], ['c']);
+  record.windows[0].kept = ['a'];
+  record.windows[1].kept = ['c'];
+  const h = make({ record, mode: null });
+  assert.equal(h.controller.startup('ask', { unsure: true }).asking, true);
+  assert.deepEqual([h.controller.status(1), h.controller.unreached()], [{ sessions: 1, windows: 1 }, ['a', 'c']]);
+  assert.deepEqual(h.controller.accept(1), [], 'no window for them alone');
+  assert.deepEqual(h.controller.take(1).sessions.map((e) => e.sessionId), ['b']);
+  h.open('b');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['b', 'a'], ['c']]);
+  assert.deepEqual(h.last().windows.map((w) => w.kept), [['a'], ['c']], 'the next start has the same doubt');
+  h.open('a');
+  h.controller.schedule();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual([h.controller.unreached(), h.last().windows[0].kept], [['c'], undefined]);
+});

@@ -15,6 +15,10 @@ const { noteOf, isSame } = require('./kept-note');
 
 /** A first start copies some 230 MB. A session that waits longer than this starts as one that ends with the app. */
 const READY_MS = 20 * 1000;
+/** And this long after it has not been had once: the process may hang, and every start would wait anew. */
+const AGAIN_MS = 250;
+/** The answers after which sessions of before may still run where this app does not reach them. */
+const UNSURE = new Set(['no-answer', 'late', 'in-use', 'other-version']);
 /** The note of a session that prints all the time is not written for every piece. */
 const NOTE_MS = 250;
 
@@ -28,7 +32,7 @@ const NOTE_MS = 250;
  *   isEnding()   the app is about to end
  *   sessions()   activeSessions
  *   idOf(session)
- *   onTrouble({ state, count } | null)   why sessions cannot go on now or those of before cannot be
+ *   onTrouble({ state, count, isOn } | null)   why sessions cannot go on now or those of before cannot be
  *                had: 'in-use', 'other-version', 'no-answer', 'failed' or 'late' (terminal-holder-client.js); null: nothing is wrong
  *   makeClient   for the tests
  */
@@ -61,18 +65,23 @@ function createKeptSessions({
   /** What starts the next terminal: { spawn }, as node-pty's. */
   async function starter() {
     if (!isOn() || isEnding()) return pty;
-    const got = await within(theClient().ready());
-    noteState(got);
+    const waited = !lastState || lastState === 'ready' || lastState === 'none';
+    const asked = theClient().ready().then((got) => { noteState(got); return got; });
+    const got = await within(asked, waited ? readyMs : AGAIN_MS);
+    if (waited && got.state === 'late') noteState(got); // else what was wrong before still is
     return got.state === 'ready' && !isEnding() ? { spawn } : pty;
   }
+
+  /** Whether sessions of before may still run, although this app has not got them. */
+  const isUnsure = () => UNSURE.has(lastState) && !(lastState === 'other-version' && !trouble);
 
   function noteState({ state, count = 0, reason }) {
     if (state !== lastState) log.info(`[terminals] ${state}${count ? `, ${count} sessions` : ''}${reason ? `: ${reason}` : ''}`);
     lastState = state;
     // With the setting off only sessions of before matter.
-    const isTrouble = state === 'other-version' ? count > 0 : isOn() && !['ready', 'none'].includes(state);
+    const isTrouble = state === 'other-version' ? count > 0 : (isOn() || state === 'no-answer') && !['ready', 'none'].includes(state);
     if (!isTrouble && !trouble) return;
-    trouble = isTrouble ? { state, count } : null;
+    trouble = isTrouble ? { state, count, isOn: isOn() } : null;
     onTrouble(trouble);
   }
 
@@ -97,9 +106,9 @@ function createKeptSessions({
     } catch (error) { log.warn(`[terminals] ${error.message}`); }
   }
 
-  function within(promise) {
+  function within(promise, ms) {
     let limit;
-    const over = new Promise((resolve) => { limit = setTimer(() => resolve({ state: 'late' }), readyMs); });
+    const over = new Promise((resolve) => { limit = setTimer(() => resolve({ state: 'late' }), ms); });
     return Promise.race([promise, over]).finally(() => clearTimer(limit));
   }
 
@@ -190,7 +199,7 @@ function createKeptSessions({
     return (session) => goOn && isKept(session);
   }
 
-  return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, endOlder, tidy, trouble: () => trouble, saveNote, touch, touchAll, quit, leaving: () => gone };
+  return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, endOlder, tidy, trouble: () => trouble, isUnsure, saveNote, touch, touchAll, quit, leaving: () => gone };
 }
 
 function defaultClient({ dir, log }) {
@@ -198,4 +207,4 @@ function defaultClient({ dir, log }) {
   return Object.assign(require('./terminal-holder-client').createHolderClient({ dir, place, log }), { place });
 }
 
-module.exports = { createKeptSessions, READY_MS, NOTE_MS };
+module.exports = { createKeptSessions, READY_MS, AGAIN_MS, NOTE_MS };

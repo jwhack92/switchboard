@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
-const { createKeptReturn, LIMIT_MS, GIVE_UP_MS } = require('../kept-return');
+const { createKeptReturn, LIMIT_MS, GIVE_UP_MS, AGAIN_MS, CLICK_MS } = require('../kept-return');
 const { createSessionHandover } = require('../session-handover');
 const { noteOf } = require('../kept-note');
 const { handTimers, quiet } = require('../test-support/holder-parts');
@@ -20,7 +20,7 @@ class Held extends EventEmitter {
 }
 
 function parts({ left = true } = {}) {
-  const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [], servers: [] };
+  const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [], servers: [], unsure: false, unreached: [] };
   const handover = createSessionHandover();
   p.handover = handover;
   p.listenTo = (id, session, terminal) => {
@@ -31,6 +31,7 @@ function parts({ left = true } = {}) {
     mayHaveLeft: () => left,
     find: () => p.finding || Promise.resolve({ state: 'ready', terminals: p.terminals }),
     takeOver: async (key) => p.held.get(key) || null,
+    isUnsure: () => p.unsure, trouble: () => ({ state: 'no-answer' }),
   };
   p.back = createKeptReturn({
     kept: p.kept, sessions: p.sessions, handover, listenTo: p.listenTo, home: '/home', projectsDir: '/projects', maxBuffer: 256 * 1024, log: quiet,
@@ -38,7 +39,7 @@ function parts({ left = true } = {}) {
     signals: { noteSpawn() {} }, cliStatus: { whenRead: async () => p.cli() }, runs: { resume: (_session, run) => p.resumed.push(run.id) },
     registry: { setOwner: (id, windowId) => p.owners.set(id, windowId) },
     takeBackIde: async (id, _session, known) => { p.servers.push([id, known.port]); },
-    onRead: ({ finished }) => p.read.push(finished),
+    onRead: ({ finished }) => p.read.push(finished), isUnreached: (id) => p.unreached.includes(id),
     now: () => p.clock, setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
     readFolder: async () => (at) => new Set(at > 100 ? ['old.jsonl', 'newer.jsonl'] : ['old.jsonl']),
   });
@@ -226,6 +227,41 @@ test('coming back: a process that never answers does not keep the user from star
   session.rendererAttached = true;
   p.held.get('key-s').terminal.play();
   assert.equal(session.rendererAttached, true);
+});
+
+test('coming back: a process that did not answer is asked again, ever more seldom, and its sessions come back then', async () => {
+  const p = parts();
+  p.unsure = true;
+  p.unreached = ['s'];
+  p.finding = Promise.resolve({ state: 'no-answer', terminals: [] });
+  await p.back.start();
+  await settle();
+  assert.equal(p.back.isBusy(), false, 'nothing waits for it');
+  assert.equal(p.back.waitFor('new'), null);
+  assert.deepEqual([p.back.outOfReach('new'), p.back.outOfReach('s')], [null, { kept: 'no-answer' }]);
+  p.timers.run(AGAIN_MS);
+  await settle();
+  assert.equal(p.timers.waiting(2 * AGAIN_MS).length, 1);
+
+  // A click looks at once, and does not wait for long.
+  let answer;
+  p.finding = new Promise((resolve) => { answer = resolve; });
+  let waited = false;
+  const click = p.back.waitFor('s').then(() => { waited = true; });
+  await settle();
+  p.timers.run(CLICK_MS);
+  await click;
+  assert.ok(waited && p.back.outOfReach('s'));
+
+  const terminal = p.leave('s', { before: 'one', after: ' two' });
+  p.unsure = false;
+  answer({ state: 'ready', terminals: p.terminals });
+  await settle();
+  terminal.play();
+  await settle();
+  assert.equal(p.handover.textOf(p.sessions.get('s')), 'one two');
+  assert.deepEqual([p.back.outOfReach('s'), p.back.waitFor('s'), p.read.length], [null, null, 1]);
+  assert.equal(p.timers.waiting(4 * AGAIN_MS).length, 0, 'and it is not asked any more');
 });
 
 test('coming back: an answer that fails does not stop the start', async () => {

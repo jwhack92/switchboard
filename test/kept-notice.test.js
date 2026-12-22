@@ -21,6 +21,10 @@ test('each trouble has its words, and none names a part of the program', () => {
   assert.match(texts[5], /could not be started/);
   for (const text of texts) assert.doesNotMatch(text, /holder|pipe|pty/i);
   assert.equal(noticeOf(null), null);
+  assert.match(noticeOf({ state: 'no-answer', count: 0 }, 2).text, /^Sessions you start now end .* 2 sessions from last time may still run/);
+  const off = { state: 'no-answer', count: 0, isOn: false };
+  assert.match(noticeOf(off, 1).text, /^The part that keeps sessions running .* 1 session from last time may still run/);
+  assert.equal(noticeOf(off, 0), null, 'nobody wants anything of it');
 });
 
 test('a window that comes later asks, the others are told, and the computer is asked about its limit once', async () => {

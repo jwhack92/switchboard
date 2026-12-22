@@ -153,7 +153,7 @@ const keptSessions = require('./kept-sessions').createKeptSessions({
   sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
   onTrouble: () => keptNotice.changed(),
 });
-const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions });
+const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions, held: () => sessionRestore.unreached().length });
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
 // a folder schedule in the DB. schedule-ipc.js reads them too (see its init
@@ -2784,8 +2784,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   const resumes = !isNew && sessionOptions?.type !== 'terminal' && !sessionOptions?.adopt && !activeSessions.has(sessionId);
   const attachedTo = resumes && sessionOptions?.elsewhere === 'attach' ? sessionElsewhere.attachId(sessionId) : null;
   if (resumes && sessionOptions?.elsewhere !== 'open' && !attachedTo) {
-    const elsewhere = await sessionElsewhere.check(sessionId);
-    if (elsewhere) return { ok: false, error: elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
+    const elsewhere = keptReturn.outOfReach(sessionId) || await sessionElsewhere.check(sessionId);
+    if (elsewhere) return { ok: false, error: elsewhere.kept ? 'it may still run' : elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
   }
 
   // Reattach to existing session
@@ -3473,10 +3473,12 @@ keptReturn = require('./kept-return').createKeptReturn({
   kept: keptSessions, sessions: activeSessions, makeRecord: terminalRecord, listenTo,
   handover: sessionHandover, signals: sessionSignals, cliStatus, runs: scheduleRuns, registry, log,
   projectsDir: PROJECTS_DIR, home: os.homedir(), maxBuffer: MAX_BUFFER_SIZE,
+  isUnreached: (id) => sessionRestore.unreached().includes(id),
   takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
   onRead({ finished }) {
     sessionAside.noteReturned(finished);
     for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
+    keptNotice.changed();
     for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
     sessionWork.recheck();
     keptSessions.touchAll();
@@ -3806,7 +3808,7 @@ if (!gotSingleInstanceLock) {
     }
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
-    const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids() });
+    const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids(), unsure: keptReturn.isBusy() || keptSessions.isUnsure() });
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);

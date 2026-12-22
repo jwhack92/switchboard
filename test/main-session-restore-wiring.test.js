@@ -89,8 +89,8 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     sessionHandover: createSessionHandover(),
     taskbar: { noteWindow() {} },
     consoleLimitReason: () => null,
-    keptSessions: { isKept: (session) => !!session.isKept },
-    keptReturn: { waitFor: () => null, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null },
+    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
+    keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');

@@ -21,6 +21,11 @@ const { keepOutput } = require('./output-tail');
 const LIMIT_MS = 2500;
 /** And nothing waits longer than this for a process that does not answer, or no session could be started any more. */
 const GIVE_UP_MS = 20 * 1000;
+/** So long after a look at a process that did not answer comes the next one, and then twice as long each time. */
+const AGAIN_MS = 5000;
+const MOST_AGAIN_MS = 5 * 60 * 1000;
+/** A click on a session that may still run waits this long for one more look. */
+const CLICK_MS = 1500;
 const PIECE = 16 * 1024;
 
 /**
@@ -45,17 +50,21 @@ async function transcriptsIn(dir) {
  *   takeBackIde(id, session, { port, authToken })   the server its Claude Code is connected to
  *   projectsDir, home, maxBuffer
  *   onTaken(id, session, note)  a session is there again, and nothing of it has been read yet
+ *   isUnreached(id)     it went on, and nobody has seen it since (session-restore.js)
  *   onRead({ finished })        all have been read; finished: the ids of those that ended a turn meanwhile
  */
 function createKeptReturn({
   kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, takeBackIde, projectsDir, home, maxBuffer, log,
-  onTaken = () => {}, onRead = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, readFolder = transcriptsIn,
+  isUnreached = () => false, onTaken = () => {}, onRead = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, readFolder = transcriptsIn,
 }) {
   const returning = new Map(); // id -> a promise, until its old output is read
   const ids = new Set();       // all that came back, also those that have ended
   const ended = new Map();     // id -> what a window shows of one that has ended
   const windows = new Map();   // window id -> the ids it had, until its page asks
   let busy = null;
+  let looking = null; // one more look, for those out of reach
+  let next = null;    // the timer of it
+  let again = AGAIN_MS;
 
   // --- Taking over ---
 
@@ -63,14 +72,38 @@ function createKeptReturn({
   function start() {
     if (!kept.mayHaveLeft()) return null;
     const began = now();
-    const work = takeAll(began).then(() => true, (err) => { log.error('[terminals] the sessions could not be taken over:', err); return true; });
+    return within(takeInTime(kept.find().then(({ terminals = [] }) => takeAll(terminals, began)).finally(lookLater)), LIMIT_MS);
+  }
+
+  /**
+   * A process that did not answer may do so later, and then the sessions come back into the
+   * list. Meanwhile nothing waits for it.
+   */
+  function lookLater() {
+    if (!kept.isUnsure()) return;
+    if (next) clearTimer(next);
+    next = setTimer(lookAgain, again);
+    next.unref?.();
+    again = Math.min(again * 2, MOST_AGAIN_MS);
+  }
+
+  function lookAgain() {
+    looking ??= kept.find()
+      .then(({ terminals = [] }) => terminals.length && takeInTime(takeAll(terminals, now())))
+      .catch((err) => log.error('[terminals] looking again:', err))
+      .finally(() => { looking = null; lookLater(); });
+    return looking;
+  }
+
+  function takeInTime(taking) {
+    const work = taking.then(() => true, (err) => { log.error('[terminals] the sessions could not be taken over:', err); return true; });
     busy = within(work, GIVE_UP_MS).then((isDone) => {
       busy = null;
       if (isDone) return;
       returning.clear();
       log.warn('[terminals] not all sessions are back, and nothing waits for them any more');
     });
-    return within(busy, LIMIT_MS);
+    return busy;
   }
 
   function within(promise, ms) {
@@ -79,8 +112,7 @@ function createKeptReturn({
     return Promise.race([promise, late]).finally(() => clearTimer(limit));
   }
 
-  async function takeAll(began) {
-    const { terminals = [] } = await kept.find();
+  async function takeAll(terminals, began) {
     if (!terminals.length) return;
     const folders = new Map();
     for (const { note } of terminals) {
@@ -184,6 +216,8 @@ function createKeptReturn({
     return true;
   }
 
+  const mayRun = (id) => !sessions.has(id) && kept.isUnsure() && isUnreached(id);
+
   // --- The windows ---
 
   /** This window had these sessions. The running ones are its own again, before its page asks. */
@@ -207,8 +241,13 @@ function createKeptReturn({
     ids: () => [...ids],
     isBusy: () => !!busy,
     /** To be waited for before this session is opened, or null: it may be one of those that come back. */
-    waitFor: (id) => (busy && (returning.has(id) || !sessions.has(id)) ? Promise.race([returning.get(id) || busy, busy]) : null),
+    waitFor: (id) => {
+      if (busy) return returning.has(id) || !sessions.has(id) ? Promise.race([returning.get(id) || busy, busy]) : null;
+      return mayRun(id) ? within(lookAgain(), CLICK_MS) : null;
+    },
+    /** What the page is told instead of the session (session-elsewhere.js), or null: opened here as well it would run twice. */
+    outOfReach: (id) => (mayRun(id) ? { kept: kept.trouble()?.state || 'no-answer' } : null),
   };
 }
 
-module.exports = { createKeptReturn, transcriptsIn, LIMIT_MS, GIVE_UP_MS };
+module.exports = { createKeptReturn, transcriptsIn, LIMIT_MS, GIVE_UP_MS, AGAIN_MS, CLICK_MS };

@@ -201,6 +201,19 @@ test('a click on one that runs elsewhere: open it anyway, look at its messages, 
   }
 });
 
+test('a click on one that went on and may still run: the same question in other words, and no way to attach', async () => {
+  for (const kept of ['no-answer', 'other-version', 'in-use', 'late']) {
+    const { calls, ctx, open } = page(['other'], { kept });
+    const asked = [];
+    const { confirmDialog } = ctx;
+    ctx.confirmDialog = (message, options) => { asked.push(message, options.title); return confirmDialog(message, options); };
+    await open();
+    assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'View messages', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+    assert.match(asked[0], /It went on when Switchboard closed[^]*two programs write into one conversation/);
+    assert.equal(asked[1], 'This session may still run');
+  }
+});
+
 test('a click on a background session: attach, messages, or nothing', async () => {
   const ask = ['ask', 'Pier', 'Attach', 'View messages'];
   for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
