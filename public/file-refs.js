@@ -307,7 +307,7 @@
       if (!target?.filePath && !target?.choices?.length) { notice(`No longer there: ${reference}`); return; }
       const go = ({ label: _label, ...picked }) => {
         if (!picked.directory) return open({ ...picked, ...location, ...(anchor ? { anchor } : {}) }, element);
-        return openFolder ? openFolder(picked, element) : root.api.openPath(picked.filePath);
+        return openFolder ? openFolder(picked, element) : root.FileMenu.openFolder(picked.filePath);
       };
       if (target.choices) choose(event, target, go);
       else go(target);

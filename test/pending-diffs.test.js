@@ -207,6 +207,7 @@ function page() {
       document: { createElement: element },
       diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
       window: {
+        RecentFiles: { rekey() {} },
         TextBase: require('../public/text-base'),
         createUnifiedMergeViewer: make, createMergeViewer: make,
         api: {

@@ -1427,8 +1427,6 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
   }
 });
 
-registerOpenOutside(ipcMain, { shell });
-
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change) });
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
@@ -1438,6 +1436,9 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
+
+// A file of the viewer in its default program or the file manager.
+registerOpenOutside(ipcMain, { shell });
 
 // The first read also picks up folders changed while the app was closed, or never
 // indexed by an older build, so sessions and worktrees don't silently go missing.

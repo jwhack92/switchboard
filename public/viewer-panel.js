@@ -1098,7 +1098,7 @@ class ViewerPanel {
 
   /** The text stays on screen. What the user has to answer is worth more than this. */
   _fileGone() {
-    if (!this.notice.kind || this.notice.kind === 'saved' || this.notice.kind === 'restored') this.notice.show('gone');
+    if (!['changed', 'refused', 'failed'].includes(this.notice.kind)) this.notice.show('gone');
   }
 
   /** `announce`: say so when the file cannot be read. */

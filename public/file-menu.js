@@ -21,13 +21,19 @@
 
   async function run(call, filePath) {
     // The other program takes the focus: a marker for the focus watch.
-    try { root.TermDiag?.focusMark('open-outside'); } catch {}
+    try { window.TermDiag && window.TermDiag.focusMark('open-outside'); } catch {}
     let answer;
     try { answer = await call(filePath); } catch (err) { answer = { ok: false, error: err.message }; }
     if (!answer?.ok) await alertDialog(answer?.error || 'This did not work.', { title: 'Not opened' });
   }
   const open = filePath => run(root.api.openInDefaultProgram, filePath);
   const show = filePath => run(root.api.showFileInFolder, filePath);
+
+  /** A folder in the file manager. Main opens nothing here that is not a folder. */
+  const openFolder = folder => run(async path => {
+    const { error } = await root.api.openPath(path);
+    return { ok: !error, error };
+  }, folder);
 
   /** The path below the deepest of `roots` ([{ path }]) that holds the file, as the system writes it, or null. */
   function relativePath(filePath, roots) {
@@ -79,7 +85,7 @@
     return group;
   }
 
-  const api = { showFileMenu, outsideButtons, relativePath, copyItems };
+  const api = { showFileMenu, openFolder, outsideButtons, relativePath, copyItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileMenu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

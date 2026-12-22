@@ -150,8 +150,8 @@ function readPreviewFile(filePath, projectRoot) {
   }
   if (!isViewableFile(filePath, stat)) {
     const error = new Error(stat.size > previewLimit(filePath)
-      ? 'File is too large to preview'
-      : 'File type cannot be previewed');
+      ? 'This file is too large for a preview.'
+      : 'This kind of file has no preview here.');
     if (stat.isFile()) error.code = 'PREVIEW_UNAVAILABLE';
     throw error;
   }

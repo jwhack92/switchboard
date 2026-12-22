@@ -67,6 +67,10 @@ test('the end of a long file: said, not edited, and followed', async () => {
   await page.write(A, 'the end\nmore\n');
   assert.equal(panel.getContent(), 'the end\nmore\n');
   assert.match(panel.notice.el.textContent, /4000000|3\.8 MB/);
+  await page.gone(A);
+  assert.equal(notice(panel), 'gone');
+  await page.write(A, 'the end\n');
+  assert.equal(notice(panel), 'tail');
 });
 
 test('typed text is not compared with the end of a file that grew too long', async () => {

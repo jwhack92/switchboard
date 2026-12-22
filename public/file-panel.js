@@ -262,7 +262,7 @@ function showTabMenu(tab, position, before = [], after = []) {
   if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
-    { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.api.openPath(folder) },
+    { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
     { sep: true },
     ...window.FileMenu.copyItems(folder, roots),
     after.length ? { sep: true } : null, ...after,
@@ -396,7 +396,7 @@ function markStripEnds() {
 // is the way back to the terminal, when nothing in the panel had a use for it.
 function setupFindInput() {
   filePanelEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat && !e.isComposing) {
       e.preventDefault();
       // Held, it would interrupt the session.
       ignoreHeldKey();
@@ -1004,7 +1004,7 @@ function renderMessage(tab) {
   messageBodyEl.replaceChildren();
   // The system's own message ends in the path, which has a line of its own.
   const reason = tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
-  for (const text of [reason || 'Loading...', tab.filePath]) {
+  for (const text of [/^ENOENT\b/.test(reason) ? 'There is no file here (any more).' : reason || 'Loading...', tab.filePath]) {
     const line = document.createElement('div');
     line.className = 'fp-message-line';
     line.textContent = text;

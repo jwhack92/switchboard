@@ -207,7 +207,7 @@ test('a file that cannot be read gets an error tab, and Retry reads it again', a
   await page.open('A', A);
   assert.equal(page.visible(), true);
   assert.equal(page.shown('file-panel-viewer'), false);
-  assert.match(page.messageText()[0], /ENOENT/);
+  assert.equal(page.messageText()[0], 'There is no file here (any more).');
   const retry = page.message().querySelector('.fp-message-retry');
   assert.equal(retry.textContent, 'Retry');
 
@@ -890,8 +890,8 @@ test('when the session is gone its unedited files keep only their path', async (
 });
 
 test('an error names its path once', async () => {
-  const page = panelPage();
+  const page = panelPage({ files: { [A]: { ok: false, error: `EACCES: permission denied, open '${A}'` } } });
   page.show('A');
   await page.open('A', A);
-  assert.deepEqual(page.messageText(), ['ENOENT: no such file', A]);
+  assert.deepEqual(page.messageText(), ['EACCES: permission denied', A]);
 });
