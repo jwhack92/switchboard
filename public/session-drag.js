@@ -58,7 +58,8 @@ function canDrag(sessionId) {
 function beginPending(e, sessionId) {
   if (active || !sessionId) return;
   if (e.button !== 0) return;
-  if (!canDrag(sessionId)) return;
+  const row = window.ListHand?.canPlace(e.target.closest?.('.session-item'));
+  if (!canDrag(sessionId) && !row) return;
   pending = {
     sessionId,
     startX: e.clientX,
@@ -86,6 +87,8 @@ async function promote() {
   // A marker for the focus watch (focus-watch.js): main is about to track the
   // cursor and float the ghost. finish() marks the other end.
   try { window.TermDiag && window.TermDiag.focusMark('drag-start'); } catch {}
+  // One that does not run can only go to another place in the list (list-hand.js).
+  if (!canDrag(sessionId)) { active.isHere = true; return; }
   const res = await window.api.sessionDragStart(sessionId, label, subtitle);
   if (!res || !res.ok) finish({ cancelled: true });
 }
@@ -98,8 +101,9 @@ function onPointerMove(e) {
     if (dx > DRAG_THRESHOLD_PX || dy > DRAG_THRESHOLD_PX) promote();
     return;
   }
-  // Nothing to do while dragging: the ghost and hit-testing live in the main
-  // process, because they have to work outside this window's bounds.
+  // The ghost and hit-testing live in the main process, because they have to
+  // work outside this window's bounds. Here only the place in the list is marked.
+  if (active && e.pointerId === active.pointerId) window.ListHand?.over(active.sessionId, e.clientX, e.clientY);
 }
 
 async function onPointerUp(e) {
@@ -109,10 +113,14 @@ async function onPointerUp(e) {
   }
   if (!active || e.pointerId !== active.pointerId) return;
 
-  const { sessionId } = active;
+  const { sessionId, isHere } = active;
+  window.ListHand?.over(sessionId, e.clientX, e.clientY);
+  const place = window.ListHand?.end();
   finish({});
+  if (isHere) { place?.(sessionId); return; }
   try {
     const drop = await window.api.sessionDragEnd();
+    if (drop?.noop) place?.(sessionId);    // over this window, and no other lies on top there
     // The snapshot is taken now, not at drag start, so anything the session
     // printed mid-drag comes across too.
     if (drop && drop.ok && !drop.noop) await moveSessionTo(sessionId, drop.targetWindowId, drop.point);
@@ -136,6 +144,7 @@ function finish({ cancelled }) {
     const row = rowFor(active.sessionId);
     if (row) row.classList.remove('dragging');
   }
+  window.ListHand?.end();
   active = null;
   pending = null;
   lastDragEndedAt = Date.now();

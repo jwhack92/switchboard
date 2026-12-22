@@ -36,6 +36,7 @@ function buildSessionPill() {
 
 function fillSessionPill(pill, st) {
   const shown = SessionState.pillFor(st);
+  if (!shown && pill.hidden) return;    // most have none
   pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
   pill.hidden = !shown;
   pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
@@ -62,12 +63,14 @@ function fillAlarmPill(pill, st) {
 
 /** Writes a state into a row of the sidebar. */
 function showSessionState(item, st) {
-  item.dataset.state = st.state;
   const symbol = item.querySelector('.session-state');
   const word = SessionState.stateText(st);
-  stampHtml(symbol, SidebarModel.stateSymbol(st.state));
-  symbol.title = word;
-  symbol.setAttribute('aria-label', word);
+  if (item.dataset.state !== st.state || symbol.title !== word) {
+    item.dataset.state = st.state;
+    stampHtml(symbol, SidebarModel.stateSymbol(st.state));
+    symbol.title = word;
+    symbol.setAttribute('aria-label', word);
+  }
   fillSessionPill(item.querySelector('.session-pill'), st);
 }
 
@@ -75,6 +78,7 @@ function showSessionState(item, st) {
 function paintSessionRow(sessionId) {
   const item = document.getElementById('si-' + sessionId);
   if (item) showSessionState(item, stateForId(sessionId));
+  window.SidebarStrip?.draw();
 }
 
 /** Counts every session main knows of, not the rows: filters and folds hide rows. */

@@ -42,6 +42,9 @@
   #sidebar-content .session-data { gap: 3px; }
 }
 
+/* Nor is a row out of view: a change of one of 200 would lay out all of them. */
+#sidebar-content .session-item:not(.has-passage) { content-visibility: auto; }
+
 /* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
 

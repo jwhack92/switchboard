@@ -41,6 +41,7 @@
     { id: 'sv-speech-window', group: 'Voice', label: 'Longest Spoken Reply (seconds)', words: 'speech length time limit summary sound', only: 'global' },
     { id: 'sv-visible-count', group: 'Sessions', label: 'Max Visible Sessions', words: 'maximum number limit list sidebar older', only: 'global' },
     { id: 'sv-max-age', group: 'Sessions', label: 'Session Max Age (days)', words: 'maximum old hide list sidebar time', only: 'global' },
+    { id: 'sv-sidebar-strip', group: 'Sessions', label: 'Open sessions in the closed sidebar', words: 'strip icons collapsed hidden narrow rail list', only: 'global' },
     { id: 'sv-restore-startup', group: 'Sessions', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start', only: 'global' },
     { id: 'sv-ask-quit', group: 'Sessions', label: 'Ask before quitting', words: 'close exit confirm confirmation warn', only: 'global' },
     { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'sleep standby suspend battery power energy caffeine', only: 'global' },

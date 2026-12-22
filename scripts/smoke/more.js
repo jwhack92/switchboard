@@ -30,6 +30,7 @@ const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
 const { checkTasks, tasksStill } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
+const { checkListViews } = require('./list-views');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -965,6 +966,10 @@ async function runChecks(run, out, results) {
 
   await check('a message to all sessions waits for the ones that ask or have a draft', () => checkMessageAll({
     page, second, picture, idle: SESSIONS.spaced, asks: SESSIONS.special, drafts: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('the list goes by state, by nothing and by hand, and the closed sidebar shows the open sessions', () => checkListViews({
+    page, second, open, picture, asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({

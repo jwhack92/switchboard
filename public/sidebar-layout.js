@@ -100,7 +100,7 @@ function shownFor(row) {
 function alarmItems() {
   const origin = sidebarList.getBoundingClientRect().top - sidebarList.scrollTop;
   const items = [];
-  for (const row of sidebarList.querySelectorAll('.session-item[data-state="error"], .session-item[data-state="attention"]')) {
+  for (const row of SidebarMotion.outline(sidebarList, '.session-item[data-state="error"], .session-item[data-state="attention"]')) {
     const kind = row.dataset.state;
     const shown = shownFor(row);
     const same = items.find((item) => item.shown === shown && item.kind === kind);
@@ -182,7 +182,7 @@ function fitRows({ hold = false } = {}) {
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
+  for (const el of SidebarMotion.outline(sidebarList, '.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
     // First, for it asks nothing of the layout: a row in the Older fold counts for nothing.
     const isRow = el.classList.contains('session-item');
     if (isRow && el.closest('#older-fold')) continue;

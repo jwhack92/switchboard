@@ -11,6 +11,7 @@
   'use strict';
 
   const SidebarModel = typeof window !== 'undefined' ? window.SidebarModel : require('./sidebar-model.js');
+  const { GROUPINGS, ORDERS } = typeof window !== 'undefined' ? window.ListViews : require('./list-views.js');
 
   const LABELS = { running: 'Running', pinned: 'Pinned', today: 'Today', archived: 'Archived' };
   const SCRIPTED = 'Scripted runs';
@@ -18,12 +19,16 @@
   const box = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="1.5" width="11" height="11" rx="2.5" stroke-width="1.2"/>${inside}</svg>`;
   const UNTICKED = box('');
   const TICKED = box('<path d="M4 7.2 6.2 9.4 10 4.9" stroke-width="1.8"/>');
+  const round = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"><circle cx="7" cy="7" r="5.5" stroke-width="1.2"/>${inside}</svg>`;
+  const NOT_CHOSEN = round('');
+  const CHOSEN = round('<circle cx="7" cy="7" r="2.6" fill="currentColor" stroke="none"/>');
   const GRID_ICON = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>';
   const WINDOW_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V9"/></svg>';
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
 
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
+  const tick = (label, checked, onClick) => ({ label, icon: checked ? TICKED : UNTICKED, checked: !!checked, role: 'menuitemcheckbox', onClick });
 
   /**
    * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
@@ -31,15 +36,22 @@
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    * oneRow: session-chains.js
+   * view: { group, order }, how the list is put together (list-views.js).
    */
-  function items(flags, act, { keys = {}, scripted = null, labels = null, oneRow = true, groups = {} } = {}) {
+  function items(flags, act, { keys = {}, scripted = null, labels = null, oneRow = true, groups = {}, view = { group: 'folder', order: 'used' } } = {}) {
+    const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
+      { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
     return [
-      ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
+      ...Object.entries(LABELS).map(([name, label]) => tick(label, flags[name], () => act.toggle(name))),
       ...(scripted && (scripted.count || scripted.shown)
-        ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
-      ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => ({ label: name, icon: labels.on.includes(name) ? TICKED : UNTICKED, onClick: () => act.label(name) })) }] : []),
+        ? [{ ...tick(SCRIPTED, scripted.shown, () => act.scripted()), hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK' }] : []),
+      ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => tick(name, labels.on.includes(name), () => act.label(name))) }] : []),
+      { head: 'Group by' },
+      ...oneOf('group', GROUPINGS),
+      { head: 'Order' },
+      ...oneOf('order', ORDERS),
       { sep: true },
-      { label: ONE_ROW, icon: oneRow ? TICKED : UNTICKED, title: 'After /clear or Hand off, the list has one row: the newest session', onClick: () => act.oneRow() },
+      { ...tick(ONE_ROW, oneRow, () => act.oneRow()), title: 'After /clear or Hand off, the list has one row: the newest session' },
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
@@ -115,7 +127,10 @@
     const on = Object.keys(LABELS).filter((name) => flags[name]).map((name) => LABELS[name]);
     if (scriptedRuns.isShown()) on.push(SCRIPTED);
     viewBtn.classList.toggle('active', on.length > 0);
-    viewBtn.title = 'View' + (on.length ? ': ' + on.join(', ') : '');
+    const { group, order } = window.ListViews.now();
+    const how = [group === 'folder' ? '' : group === 'state' ? 'grouped by state' : 'not grouped',
+      order === 'used' ? '' : order === 'name' ? 'by name' : 'in the order made by hand'].filter(Boolean).join(', ');
+    viewBtn.title = 'View' + (on.length ? ': ' + on.join(', ') : '') + (how ? `. The list is ${how}` : '');
   }
   api.paint = paint;
 
@@ -127,14 +142,16 @@
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED); },
       label: (name) => window.SessionLabels.toggleFilter(name),
       oneRow: () => { SessionChains.toggle(); refreshSidebar({ resort: true }); openViewMenu(ONE_ROW); },
+      choose: (part, name) => { window.ListViews.choose({ [part]: name }); openViewMenu((part === 'group' ? GROUPINGS : ORDERS)[name]); },
       overview: toggleGridView,
       newWindow: () => window.api.newWindow(),
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
+        window.ListViews.forget();
         loadProjects({ resort: true });
       },
       fold: (fold) => window.FoldAll.setGroups(fold),
-    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow(), oneRow: SessionChains.isOn(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow(), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 

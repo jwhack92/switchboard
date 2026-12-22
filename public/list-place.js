@@ -60,7 +60,7 @@ const ListPlace = (() => {
 
   function save() {
     // Empty until the first list was drawn: what was kept stays.
-    if (!headers().length) return;
+    if (!sidebarContent.firstElementChild) return;
     sessionStorage.setItem(KEY, JSON.stringify({
       filters: { showStarredOnly, showRunningOnly, showTodayOnly, showArchived },
       folded: headers().map((h) => [h.id, h.classList.contains('collapsed')]),

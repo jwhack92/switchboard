@@ -58,6 +58,8 @@ function setActiveSession(id) {
   activeSessionId = id;
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  window.ListViews?.screenChanged();
+  window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
@@ -162,6 +164,7 @@ window._applyTerminalTheme = (themeName) => {
 
 /** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
 function useSettings(settings) {
+  window.SidebarStrip?.use(settings);
   const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
   if (count >= 1) visibleSessionCount = Number(count);
   if (days >= 1) sessionMaxAgeDays = Number(days);
@@ -2320,6 +2323,7 @@ const windowIdentityReady = (async () => {
     const info = await window.api.getWindowInfo();
     myWindowId = info && info.windowId != null ? info.windowId : null;
     knownWindows = (info && info.windows) || [];
+    if (myWindowId != null) window.ListViews?.knowWindow(myWindowId, knownWindows);
     const owners = await window.api.getSessionOwners();
     for (const [sid, wid] of Object.entries(owners || {})) sessionOwners.set(sid, wid);
   } catch (e) {

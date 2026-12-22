@@ -86,7 +86,7 @@ test('an empty pane gets the session shown before, but not over another page, in
 /** A list of 100 rows of 50 px in a box of 500 px. */
 function listPage() {
   const store = new Map();
-  const list = { scrollTop: 0, clientHeight: 500, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) };
+  const list = { scrollTop: 0, clientHeight: 500, firstElementChild: {}, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) };
   const header = { id: 'ph-x', on: false, classList: { contains: () => header.on, toggle: (_n, on) => { header.on = on; } } };
   list.querySelector = (selector) => {
     const n = Number(/"(\d+)"/.exec(selector)[1]);
