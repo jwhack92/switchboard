@@ -2243,6 +2243,12 @@ async function renderFileTree(project, list, state) {
   }
   await walk('', 0);
   if (!list.isConnected || state.renderRequest !== request) return;
+  // Asked at every change of a session: rows that are the same stay, with the
+  // focus and the scroll place in them.
+  const shown = JSON.stringify([state.selected, state.cache.get('')?.error, rows.map(({ entry, depth, note }) => (entry
+    ? [entry.relativePath, entry.type, entry.viewable, depth, entry.type === 'directory' && state.expanded.has(entry.relativePath)] : [note, depth]))]);
+  if (list._shown === shown) return;
+  list._shown = shown;
   list.replaceChildren();
   const rootError = state.cache.get('')?.error;
   if (rootError) { list.innerHTML = `<div class="ws-card-text muted">${escapeHtml(rootError)}</div>`; return; }

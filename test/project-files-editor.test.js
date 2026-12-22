@@ -294,3 +294,21 @@ test('a click on a link opens the file it leads to', async () => {
   assert.deepEqual(page.opened, ['plan.md']);
   assert.equal(page.editor().panel.getContent(), 'one\n');
 });
+
+test('the rows stay while the files are the same, and are drawn again when one comes or is chosen', async () => {
+  const folders = { '': { ok: true, entries: [data, entry('plan.md')] }, data: { ok: true, entries: [] } };
+  const page = await fileList(folders);
+  const state = page.window.filesState(page.project);
+  const again = async () => {
+    const before = page.list().children[0];
+    state.cache.clear();
+    await page.window.renderFileTree(page.project, page.list(), state);
+    return page.list().children[0] === before;
+  };
+  assert.equal(await again(), true);
+  folders.data = { ok: true, entries: [entry('new.txt')] };
+  assert.equal(await again(), false);
+  assert.equal(await again(), true);
+  state.selected = 'plan.md';
+  assert.equal(await again(), false);
+});
