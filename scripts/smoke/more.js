@@ -16,6 +16,7 @@ const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
 const { checkAnswers } = require('./answers');
+const { checkWhileAway } = require('./while-away');
 const { checkScheduleRuns } = require('./schedules');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
@@ -860,6 +861,11 @@ async function runChecks(run, out, results) {
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
     page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
+  }));
+
+  await check('back after a while, one line says what happened, and its panel what each session did', () => checkWhileAway({
+    run, page, second, open, picture, here: SESSIONS.spaced, done: SESSIONS.special, asks: SESSIONS.main,
+    changedFile: path.join(run.special, 'gate.js'),
   }));
 
   await check('a page that crashes comes back with its sessions', async () => {
