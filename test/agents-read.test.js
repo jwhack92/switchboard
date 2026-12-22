@@ -252,8 +252,8 @@ test('a file that is written anew under the same id is another agent: its task, 
   h.agent('a1', { description: 'Old' }, user(1, 'Old task'), says(2, text('x'.repeat(500)), { stop_reason: 'end_turn' }));
   await h.open();
   for (const [i, more] of [[1, ''], [2, 'y'.repeat(2000)]]) { // a shorter one, and a longer one in place of it
-    fs.rmSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'), { force: i === 2 });
-    fs.writeFileSync(path.join(h.dir, `keep-${i}`), ''); // so that the new file is not given the number of the old one
+    // Moved and not deleted: the disk can give the number of a deleted file to the new one.
+    fs.renameSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'), path.join(h.dir, `old-${i}`));
     h.agent('a1', { description: `New ${i}` }, user(100 * i, `New task${more}`));
     await h.agents.changed(['subagents/agent-a1.jsonl']);
     const [{ name, startedMs, model }] = h.news.at(-1).agents;

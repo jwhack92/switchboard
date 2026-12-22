@@ -165,7 +165,8 @@ function create(isFolder) {
     const { root, dir } = folderAt(projectPath, relativePath);
     const filePath = path.join(dir, name);
     try {
-      // Both fail when something is there.
+      // Both fail when something is there, but Windows does not see a link that leads nowhere.
+      if (isThere(filePath)) throw taken(name);
       if (isFolder) fs.mkdirSync(filePath);
       else fs.closeSync(fs.openSync(filePath, 'wx'));
     } catch (err) {
@@ -248,6 +249,7 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
       for (const free of namesLike(name, isFolder)) {
         to = path.join(dir, free);
         try {
+          if (isThere(to)) throw Object.assign(new Error('taken'), { code: 'EEXIST', path: to }); // as in create()
           if (isFolder) await copyFolder(from, to, answer);
           else await fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL);
           answer.copied.push(path.relative(root, to));

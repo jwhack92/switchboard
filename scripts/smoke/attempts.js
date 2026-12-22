@@ -96,8 +96,8 @@ async function runChecks(run, out, results) {
     await other.eval('window.close()').catch(() => {});
     await waitFor('the window to close', () => other.closed);
     app.pages = app.pages.filter((one) => one !== other);
-    await page.eval('location.reload()').catch(() => {});
-    await page.waitFor('the group after a reload', `document.querySelectorAll('.attempts-group .session-item').length === 3`, 20000);
+    await page.eval('window.smokeBefore = true; location.reload()').catch(() => {});
+    await page.waitFor('the group after a reload', `!window.smokeBefore && document.querySelectorAll('.attempts-group .session-item').length === 3`, 20000);
     await page.eval(`document.querySelector('.attempts-header').focus()`);
     await page.key('ArrowLeft', { keyCode: 37 });
     await page.waitFor('it to be folded', `document.querySelector('.attempts-header').getAttribute('aria-expanded') === 'false' && !${shown('.attempts-group .session-item')}`);

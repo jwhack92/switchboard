@@ -121,6 +121,9 @@ test('a link that leads nowhere holds its name too', async (t) => {
   if (!link(p.at('nowhere'), p.at('b.md'))) return t.skip('no links here');
   await assert.rejects(p.act('a.md', 'rename', 'b.md'), refused('taken'));
   await assert.rejects(p.act('', 'create-file', 'b.md'), refused('taken'));
+  const source = path.join(p.outside, 'b.md');
+  fs.writeFileSync(source, 'b');
+  assert.deepEqual((await p.act('', 'copy-in', { sources: [source] })).taken, [source]);
   assert.equal(fs.existsSync(p.at('nowhere')), false);
 });
 
