@@ -674,6 +674,7 @@ function buildMenu() {
 const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
+const sessionRelaunch = require('./session-relaunch');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -2400,6 +2401,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   const isPlainTerminal = sessionOptions?.type === 'terminal';
 
+  // The row of a session whose first start failed: the same start again, unless it has a conversation by now.
+  if (sessionOptions?.relaunch) {
+    const othersStart = [...activeSessions.values()].some((s) => s.worktreeLaunch && !s.exited);
+    ({ isNew, sessionOptions } = sessionRelaunch.relaunch({ sessionId, projectPath, projectsDir: PROJECTS_DIR, sessionOptions, othersStart }));
+  }
+
   // A session that belongs to a project starts with that project's root and
   // every attached folder as extra directories, so the brief loads wherever
   // it starts and the agent can edit the repos. A new session says which
@@ -2490,7 +2497,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
-    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+    if (isNew && sessionOptions?.worktree) {
+      for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+      sessionRelaunch.noteWorktrees(sessionId, projectPath);
+    }
 
     // Read slug from the session's jsonl file (for plan-accept detection)
     if (!startFresh) {

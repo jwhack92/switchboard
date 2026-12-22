@@ -1338,6 +1338,7 @@ function spawnFakes() {
     effectiveShellProfileId: () => 'auto',
     resolveShell: () => ({ id: 'auto', path: 'fake-shell', args: [] }),
     isWslShell: () => false,
+    sessionRelaunch: require('../session-relaunch'),
     windowsToWslPath: (p) => p,
     encodeProjectPath: (p) => String(p).replace(/[^A-Za-z0-9]/g, '-'),
     shellArgs: (shell, command, extra) => [...extra, ...(command ? ['-c', command] : [])],
@@ -3426,6 +3427,27 @@ test('main-pty-wiring: open-terminal notes a launch with --worktree on the recor
   // A fork has its own id from the start and does not wait for another.
   assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, undefined);
   assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, undefined);
+});
+
+test('main-pty-wiring: a session whose first start failed is started as a new one again, and only resumed once it has a transcript', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  let answer = { isNew: true, sessionOptions: { worktree: true, projectId: 'p' } };
+  env.globals.getCachedSession = () => null;
+  env.globals.claudeHarness.buildLaunchArgs = (args) => { asked.push(args); return []; };
+  const sessionRelaunch = { relaunch: (given) => { asked.push(given); return answer; }, noteWorktrees: (...args) => { asked.push(args); } };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRelaunch, worktreeTranscripts: () => [] } });
+  const a = h.window();
+  const options = { worktree: true, relaunch: true };
+  const again = await start(h, env, a, 's1', { isNew: false, options });
+  assert.deepEqual({ ...asked[0] }, { sessionId: 's1', projectPath: PROJECT, projectsDir: 'C:\\nowhere\\projects', sessionOptions: options, othersStart: false });
+  assert.deepEqual(asked[1], ['s1', PROJECT], 'the worktrees there are, before claude makes one');
+  assert.equal(asked[2].isNew && asked[2].startFresh, true);
+  assert.equal(again.session.worktreeLaunch, true);
+  answer = { isNew: false, sessionOptions: { hasTranscript: true } };
+  await start(h, env, a, 's2', { isNew: false, options });
+  assert.equal(asked[3].othersStart, true);
+  assert.equal(asked[4].isNew || asked[4].startFresh, false);
 });
 
 // --- The session signals ---
