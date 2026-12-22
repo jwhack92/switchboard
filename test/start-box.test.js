@@ -9,6 +9,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { foldersByLastStart } = require('../public/start-box');
 const { filterQuickSwitchItems } = require('../public/quick-switcher');
 const { WORKTREE_PATH } = require('../public/worktree-groups');
@@ -83,7 +84,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
     launchInView: async (launch) => { calls.push(['in view']); await launch(); },
     launchNewSession: async (target, options, how) => { calls.push(['launch', target.projectPath, options, how]); return started; },
   });
-  vm.runInContext(SOURCE, ctx);
+  vm.runInContext(ELEMENTS + SOURCE, ctx);
   const find = (selector) => document.querySelector(selector);
   const type = (text, el = find('.start-box-text')) => { el.focus(); el.value = text; page.dispatch(el, { type: 'input' }); };
   return {

@@ -17,13 +17,7 @@ function keyRowMatches(text, query) {
 (function () {
   if (typeof document === 'undefined') return;
 
-  const el = (tag, className, props = {}, ...children) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) if (key in node) node[key] = value; else node.setAttribute(key, value);
-    node.append(...children);
-    return node;
-  };
+  const el = (...args) => makeWith(...args); // utils.js
   const NOTE = 'Letters and signs are named as on a US keyboard. The app goes by the place of the key, so on another layout it is the key at that place.';
 
   let table = null; // the one on the page; a form that was closed leaves its own behind

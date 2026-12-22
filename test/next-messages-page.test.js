@@ -11,6 +11,7 @@ const vm = require('vm');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 function boot() {
   const page = keyPage();
@@ -34,7 +35,7 @@ function boot() {
       cleanDisplayName: (name) => name, projectForSession: () => null, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/next-messages.js'), 'utf8'), ctx);
+  vm.runInContext(ELEMENTS + fs.readFileSync(path.join(__dirname, '../public/next-messages.js'), 'utf8'), ctx);
   ctx.window.NextMessages.open('s');
   const field = page.document.activeElement;
   return {

@@ -13,6 +13,7 @@ const { registerAppKeys } = require('../app-keys-ipc');
 const { keyRowMatches } = require('../public/keys-settings');
 const { keyPage } = require('../test-support/key-page');
 const { cut } = require('../test-support/source-cut');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const press = (key, code, held = '', target) => ({
   type: 'keydown', key, code, ctrlKey: held.includes('C'), altKey: held.includes('A'), metaKey: held.includes('M'), shiftKey: held.includes('S'), target,
@@ -218,7 +219,7 @@ function table(platform = 'win32', layout = null) {
   const navigator = layout ? { keyboard: { getLayoutMap: async () => new Map(layout) } } : {};
   const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator, confirmDialog: async () => true, console });
   vm.runInContext(cut('public/quick-switcher.js', 'let ignoringHeldKey = false;', 'let quickSwitcher = null;'), ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
+  vm.runInContext(ELEMENTS + fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
   window.KeysSettings.attach(input);
   const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
   return { page, m, AppKeys, input, row, settle: async () => { for (let i = 0; i < 10; i++) await null; } };

@@ -46,12 +46,7 @@
 
   let lists = 0;
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...args) => makeEl(...args); // utils.js
 
   /** `text` in `node`, with the parts [from, to] of it marked. */
   function marked(node, text, marks) {

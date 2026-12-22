@@ -85,6 +85,25 @@ function makeEl(tag, className, text) {
   return el;
 }
 
+/** The same, at the end of `parent` when there is one. */
+function makeIn(tag, className, parent, text) {
+  const el = makeEl(tag, className, text);
+  parent?.append(el);
+  return el;
+}
+
+/** The same with `props`: what is no property of the element becomes an attribute. A child that is null is left out. */
+function makeWith(tag, className, props = {}, ...children) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  for (const [key, value] of Object.entries(props)) {
+    if (key in el) el[key] = value;
+    else el.setAttribute(key, value);
+  }
+  el.append(...children.filter((child) => child != null));
+  return el;
+}
+
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
