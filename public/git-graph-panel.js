@@ -84,7 +84,9 @@ function openSessionHistory(sessionId) {
 function addHistoryButton() {
   const controls = document.getElementById('terminal-header-controls');
   if (!controls) return;
-  const btn = gitGraphEl('button', 'fp-toolbar-btn', 'History');
+  const btn = gitGraphEl('button', 'fp-toolbar-btn header-icon-btn');
+  btn.append(gitGraphEl('span', 'header-btn-label', 'History')); // hidden in a narrow header
+  btn.setAttribute('aria-label', 'History');
   btn.id = 'terminal-history-btn';
   btn.type = 'button';
   btn.title = 'Git history of this session\'s folder';
