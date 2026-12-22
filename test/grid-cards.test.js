@@ -168,6 +168,25 @@ test('the grid opens at the card with the keyboard, without a slide and before t
   assert.deepEqual(log.filter((entry) => /^(fit|instant|smooth)/.test(entry)), ['instant to b', 'fit a', 'fit b', 'smooth to b']);
 });
 
+test('a card gets the name of its session when the list is read again', () => {
+  const { page } = boot();
+  page.sessionMap.set('a', { sessionId: 'a', projectPath: '/p', summary: 'Terminal' }); // back after a restart
+  page.wrapInGridCard('a');
+  page.wrapInGridCard('b');
+  const names = new Map(page.terminalsEl.children.filter((el) => el.className === 'grid-card').map((card) => {
+    const [name, menu] = ['grid-card-name', 'grid-card-menu-btn'].map((cls) => card.children[0].children.find((el) => el.className === cls));
+    menu.setAttribute = (_attribute, value) => { menu.label = value; };
+    card.querySelector = (selector) => ({ '.grid-card-name': name, '.grid-card-menu-btn': menu }[selector] || null);
+    return [card.dataset.sessionId, { name, menu }];
+  }));
+  assert.equal(names.get('a').name.textContent, 'Terminal');
+  names.get('b').name.textContent = 'Ropes';
+  page.sessionMap.set('a', { sessionId: 'a', projectPath: '/p', summary: 'Terminal', name: 'Tide log' });
+  page.nameGridCards();
+  assert.deepEqual([names.get('a').name.textContent, names.get('a').menu.label], ['Tide log', 'Menu of Tide log']);
+  assert.deepEqual([names.get('b').name.textContent, names.get('b').menu.label], ['Ropes', undefined], 'one that is in no list keeps what it says');
+});
+
 test('the grid opens with the marks of all cards brought up to date once, after the last of them', () => {
   const { page, log } = boot();
   page.showGridView();
