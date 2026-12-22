@@ -160,7 +160,7 @@ function steps({ run, app, windows }) {
       await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && !!${row}`, WAIT_MS);
       await page.click(`#${await page.eval(`${row}.id`)}`, 'README.md');
       await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('The gate')`, WAIT_MS);
-      await page.click('.fp-files-btn', 'Files, back to the list');
+      await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
       await page.waitFor('the list', shown('#file-panel-browser'));
       await page.click('.fp-files-btn', 'Files, to close');
       await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');

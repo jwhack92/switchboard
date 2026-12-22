@@ -110,7 +110,10 @@ function frameCodeBlock(code) {
   copy.title = 'Copy code';
   copy.innerHTML = window.ICONS.copy(12);
   copy.addEventListener('click', async () => {
-    if (!await copyText(code.textContent.replace(/\n$/, ''))) return;
+    const text = code.textContent.replace(/\n$/, '');
+    // Out of a message a command goes without its prompt; out of a file everything as it stands there.
+    const isMessage = code.closest('#jsonl-viewer-body');
+    if (!await copyText(isMessage ? historyCodeText(text, { lang: fenceLanguage(code) }) : text)) return;
     copy.classList.add('copied');
     setTimeout(() => copy.classList.remove('copied'), 1200);
   });

@@ -163,7 +163,7 @@ function drawBox() {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
-    const rows = draft.split('\r');
+    const rows = draft.split(/[\r\n]/);
     // The cursor stands behind the draft, however many rows the terminal makes of it.
     process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, '  status'].join('\r\n')}\x1b8`);
   };

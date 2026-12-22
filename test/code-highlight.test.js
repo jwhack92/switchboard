@@ -268,6 +268,25 @@ test('a block with no language has its Copy button, and no bar for a name', () =
   assert.ok(plain.querySelector('.code-block-copy'));
 });
 
+test('Copy takes a command out of a message without its prompt, and a file as it is', async () => {
+  const copied = [];
+  const { historyCodeText } = require('../public/history-text.js');
+  const context = toolbarPage({ ICONS: { copy: () => '' }, historyCodeText, copyText: async (text) => { copied.push(text); return true; } });
+  vm.runInContext(source('viewer-toolbar.js'), context);
+  for (const id of ['jsonl-viewer-body', 'file-panel-viewer']) {
+    const page = new Element();
+    page.id = id;
+    const code = new Element('code');
+    code.className = 'language-sh';
+    code.textContent = '$ mend lamp\n';
+    page.appendChild(new Element('pre')).appendChild(code);
+    context.frameCodeBlock(code);
+    page.querySelector('.code-block-copy').click();
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(copied, ['mend lamp', '$ mend lamp']);
+});
+
 test('the JSON reader tells the reader nothing about packages', () => {
   const { parseJsonForReader } = require('../public/json-reader.js');
   const answer = parseJsonForReader('{"a": 1}');

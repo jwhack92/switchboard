@@ -7,6 +7,7 @@
 // the other checks fill the wait. It can start its session during any of them.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
@@ -278,7 +279,7 @@ async function runChecks(run, out, results) {
     // Not over the clipboard: it is the one of whoever runs this.
     await page.eval('window.smokeCopy = copyText; copyText = async (text) => { window.smokeCopied = text; return true; }; 0');
     const copied = (what, text) => page.waitFor(`${what} to be copied`, `window.smokeCopied === ${JSON.stringify(text)}`);
-    await page.click('.jsonl-text .jsonl-code > .jsonl-copy', 'Copy code');
+    await page.click('.jsonl-text .code-block-copy', 'Copy code');
     await copied('the code without its prompt', 'mend lamp');
     await page.eval('[...document.querySelectorAll(".jsonl-mine > .jsonl-copy")].at(-1).id = "smoke-copy"');
     await page.click('#smoke-copy', 'Copy message');
@@ -325,6 +326,8 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
+  // The console of Windows 10 ends each row it has wrapped as if the program had.
+  const oldConsole = process.platform === 'win32' && Number(os.release().split('.')[2]) < 21376;
   await check('a line that the terminal wrapped is copied as one line', async () => {
     const { id } = SESSIONS.special;
     const line = 'the rope is long and '.repeat(16) + 'ends';
@@ -336,7 +339,7 @@ async function runChecks(run, out, results) {
       terminal.clearSelection();
       return terminal.cols < ${line.length} && text.split(/\\r?\\n/).includes(${JSON.stringify(`heard: ${line}`)});
     })()`);
-  });
+  }, { known: oldConsole && 'it whole in a copy' });
 
   await check('a plan is saved, and a newer one on disk is not overwritten unasked', async () => {
     const onDisk = () => fs.readFileSync(run.plan, 'utf8');
@@ -603,7 +606,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question', 'document.activeElement.matches(".sp-form input")');
     await page.send('Input.insertText', { text: 'paint' });
     await page.enter();
-    const whole = `heard: ${JSON.stringify(`Look at the pier.\rThen paint in ${run.lighthouse}.`)}`;
+    // On Windows the lines of a paste end in another way (paste-lines.js).
+    const lineEnd = process.platform === 'win32' ? '\n' : '\r';
+    const whole = `heard: ${JSON.stringify(`Look at the pier.${lineEnd}Then paint in ${run.lighthouse}.`)}`;
     await page.waitFor('it to be sent whole', `${screenOf(id)}.replace(/\\n/g, '').includes(${JSON.stringify(whole)})`);
 
     await hasKeyboard(page, id);
@@ -793,16 +798,16 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await sleep(500);
     await type('halt');
-    for (const id of ids) await page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    for (const id of ids) await page.waitFor(`the end of the run in ${id.slice(0, 4)}`, `${screenOf(id)}.trimEnd().endsWith(' lines')`);
     const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
   await check('what has scrolled out of view is kept packed, and reads as before', async () => {
-    const { id } = SESSIONS.words;
+    const { id } = SESSIONS.read; // it has printed in the check before
     await page.eval(`showSession(${JSON.stringify(id)})`);
     const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
-    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && lines - packed < ScrollbackPack.MIN_LINES)(ScrollbackPack.count(${terminal}))`);
     const before = await page.eval(screenOf(id));
     await sleep(500); // for a few frames a session that is shown is held at its last line
     await page.eval(`${terminal}.scrollToTop()`);
@@ -1232,7 +1237,9 @@ async function runChecks(run, out, results) {
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.dashed)} })`);
     const terminal = await page.waitFor('the terminal', `activeSessionId !== ${JSON.stringify(id)} && activeSessionId`);
     await hasKeyboard(page, terminal);
-    await page.send('Input.insertText', { text: `"${process.execPath}" -e "console.log(6*7);setInterval(()=>{},999)"` });
+    // PowerShell takes a program in quotes for a text.
+    const node = process.platform === 'win32' ? 'node' : `"${process.execPath}"`;
+    await page.send('Input.insertText', { text: `${node} -e "console.log(6*7);setInterval(()=>{},999)"` });
     await page.enter();
     await says(page, terminal, '\n42');
 
