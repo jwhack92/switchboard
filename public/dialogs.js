@@ -217,6 +217,11 @@ function readSessionConfig(form, dialog) {
   }
 }
 
+/** Is a dialog up? Then the keyboard is its own, wherever the focus is. */
+function isDialogOpen() {
+  return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
+}
+
 async function showNewSessionDialog(project) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
@@ -260,6 +265,7 @@ async function showNewSessionDialog(project) {
 
   dialog.querySelector('.new-session-cancel-btn').onclick = close;
   dialog.querySelector('.new-session-start-btn').onclick = start;
+  dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
   // Keyboard support
@@ -324,6 +330,7 @@ async function showResumeSessionDialog(session) {
 
   dialog.querySelector('.new-session-cancel-btn').onclick = close;
   dialog.querySelector('.new-session-start-btn').onclick = resume;
+  dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
   function onKey(e) {
