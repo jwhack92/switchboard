@@ -200,6 +200,7 @@ const viewHistory = createViewHistory({
 
 /** step: -1 back, 1 forward. What lies over the page is what "back" leaves first. */
 function goInViewHistory(step) {
+  closeOpenMenus(); // open-menus.js
   if (quickSwitcher) { quickSwitcher.close(); return; }
   if (isDialogOpen()) return;
   if (historyPanel || processView) { if (step < 0) closeCoveringViews(); return; }
