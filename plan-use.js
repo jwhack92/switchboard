@@ -268,6 +268,12 @@ function createPlanUse({
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
+    else if (dueOf(session) > now()) { // another limit is used up since, or the clock was set back
+      goOn.set(session, tickedIn);
+      arm();
+      changed();
+      return;
+    }
     else if (stop) answer = { ok: false, why: `Everything automatic is stopped: ${stop}` };
     else if (windowId == null) answer = { ok: false, why: 'No window shows it.' };
     else if (windowId !== tickedIn && tickedIn != null) answer = { ok: false, why: MOVED };

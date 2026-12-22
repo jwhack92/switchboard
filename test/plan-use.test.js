@@ -196,6 +196,18 @@ test('a session that was moved to another window loses its tick, and that is sai
   assert.equal(quiet.notSent().length, 1);
 });
 
+test('a limit that moved while the message waited for its turn: it waits on', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  h.read([5, T0 + 6 * HOUR], [100, T0 + 30 * HOUR]);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
+  assert.equal(h.row('b').goOn, true);
+  await h.goTo(T0 + 31 * HOUR);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
+});
+
 test('a clock set back or forward: once, and not before the time it shows', async () => {
   const h = boot();
   h.add('a');
