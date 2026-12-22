@@ -248,7 +248,9 @@ const TELLS = ['"name":"Agent"', '"name":"Task"', '"name":"Workflow"', '"resumed
   .map((text) => Buffer.from(text));
 const STARTS = new Set(['Agent', 'Task', 'Workflow']);
 const GOES_ON = new Set(['running', 'pending', 'async_launched']);
-const ENDS = { completed: 'done', failed: 'failed' }; // any other word: stopped
+// Maps: a transcript can say 'constructor', and a function cannot be sent to main.
+const ENDS = new Map([['completed', 'done'], ['failed', 'failed']]); // any other word: stopped
+const JOURNAL = new Map([['started', 'running'], ['result', 'done'], ['failed', 'failed']]);
 /** An answer of the user, not a fault of the agent. */
 const REFUSED = /^(?:The user doesn't want to|\[Request interrupted)/;
 
@@ -279,7 +281,7 @@ function createStartsReader(name) {
     try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
     if (!isRecord(entry)) return;
     const ms = Date.parse(entry.timestamp) || 0;
-    const end = (id, status, tokens) => { if (isText(id)) ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS[status] || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 }); };
+    const end = (id, status, tokens) => { if (isText(id)) ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS.get(status) || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 }); };
     for (const [task, status] of noticesOf(entry)) end(task, status);
     const said = isRecord(entry.toolUseResult) ? entry.toolUseResult : {};
     for (const block of blocksOf(entry)) {
@@ -347,7 +349,7 @@ function readJournal(text) {
     if (!isRecord(entry) || !isText(entry.key)) continue;
     if (entry.type === 'started' && isText(entry.agentId)) byKey.set(entry.key, entry.agentId);
     const id = isText(entry.agentId) ? entry.agentId : byKey.get(entry.key);
-    const state = { started: 'running', result: 'done', failed: 'failed' }[entry.type];
+    const state = JOURNAL.get(entry.type);
     if (id && state) states.set(id, state);
   }
   return states;

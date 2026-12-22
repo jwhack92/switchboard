@@ -211,3 +211,13 @@ test('what a call does, in one line without tricks', () => {
 test('a journal of any shape', () => {
   assert.deepEqual([...readJournal('null\n7\n{"type":"started","key":"k","agentId":"a"}\n{"type":"result","key":"k","agentId":"a"}\n{"type":"resu')], [['a', 'done']]);
 });
+
+test('words of a transcript or a journal that every object knows are only words', async (t) => {
+  const h = boot(t);
+  h.put('', lines(user(3, '<task-notification><task-id>a1</task-id><status>constructor</status></task-notification>')));
+  h.agent('a1', null, user(1, 'Go'));
+  h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_1/journal.jsonl', lines({ type: 'constructor', key: 'k', agentId: 'b1' }));
+  const { agents } = structuredClone(await h.agents.open()); // so it goes to main: what cannot be cloned ends the thread
+  assert.deepEqual(agents.map((a) => a.ended), [{ status: 'stopped', ms: T0 + 3000 }, null]);
+});
