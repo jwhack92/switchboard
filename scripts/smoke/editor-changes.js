@@ -173,13 +173,13 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await letter('o');
     const view = '.git-file-viewer .markdown-preview';
     await page.waitFor('the notes', `document.querySelector('.git-file-viewer .cm-content')?.textContent.includes('part 3')`);
-    if (!await page.eval(shown(view))) await page.click('.git-file-viewer [title="Preview"]', 'the preview');
+    if (!await page.eval(shown(view))) await page.click('.git-file-viewer .viewer-toolbar [title="Preview"]', 'the preview');
     await page.click('.git-file-viewer .viewer-toolbar [title="Back to editor"]', 'the editor');
     await page.eval(`PreviewPlace.showInEditor(${editor}, 9 + 4 * 20)`);
     const topOf = (what) => page.waitFor(what, `(() => { const top = document.querySelector('${view}').getBoundingClientRect().top;
       return [...document.querySelector('${view}').children].find((el) => el.getBoundingClientRect().bottom > top + 1)?.textContent === ${JSON.stringify(what)}; })()`);
     await page.waitFor('the editor at its line', `Math.floor(PreviewPlace.editorLine(${editor})) === 89`);
-    await page.click('.git-file-viewer [title="Preview"]', 'the preview');
+    await page.click('.git-file-viewer .viewer-toolbar [title="Preview"]', 'the preview');
     await topOf('Part 20');
     await page.click('.git-file-viewer .viewer-outline-btn', 'Headings');
     await page.waitFor('the heading that is read, with the keyboard', `document.activeElement.matches('.outline-menu .ctx-item[aria-current]') && document.activeElement.textContent.trim() === 'Part 20'`);

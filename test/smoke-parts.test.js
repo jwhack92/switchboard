@@ -16,6 +16,7 @@ const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
 const { createChecks } = require('../scripts/smoke/checks');
 const { trend } = require('../scripts/smoke/measure');
 const { report } = require('../scripts/smoke/endurance');
+const { createLogErrors } = require('../scripts/smoke/log-errors');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -129,4 +130,20 @@ test('smoke programs: one that has ended is not taken for the program that got i
     fs.utimesSync(record, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
     assert.deepEqual(running({ runDir }), [], 'no sign of life for a minute');
   } finally { fs.rmSync(runDir, { recursive: true, force: true }); }
+});
+
+test('smoke log: a handler that threw, a promise nobody waited for and a missing function are faults, whatever the pieces', () => {
+  const told = [];
+  const look = createLogErrors((line) => told.push(line));
+  look("12:00 \u203a [startup] fine\nError occurred in handler for 'get-pro");
+  look("ject-lists': TypeError: x\n    at one (main.js:1:1)\n");
+  look('\x1b[31m12:00 \u203a [main-fault] kind=internal id=f1 origin=unhandledRejection Error: late\x1b[0m\r\n');
+  look('12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function\n');
+  look('12:00 \u203a [renderer:1] Uncaught TypeError: x is not a function (index.html:1)\n'); // the page has said it
+  look('12:00 \u203a [files] Error: not a folder\n');
+  assert.deepEqual(told, [
+    "Error occurred in handler for 'get-project-lists': TypeError: x",
+    '12:00 \u203a [main-fault] kind=internal id=f1 origin=unhandledRejection Error: late',
+    '12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function',
+  ]);
 });

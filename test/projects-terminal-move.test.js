@@ -32,6 +32,8 @@ test('projects: moving a raw terminal session to a track files it there and refr
   const { context, calls } = boot(cut(FILE, 'function sessionMoveItems(session) {', 'function sessionMenuItems(session, position) {'), {
     projectForSession: () => ({ project }), cachedProjectTreeAll: { projects: [project] }, PICONS: { x: () => '' }, sessionTitle: () => 'Terminal',
   });
+  // A hint beside it took the room of the name.
+  assert.equal(context.sessionMoveItems(session).find((item) => item.label === 'Remove from App…').hint, undefined);
   await context.sessionMoveItems(session).find((item) => item.label === 'Build').onClick();
   assert.deepEqual(calls, [['assign', 't1', 'p1', 'tr1'], ['loadProjects']]);
   assert.equal(session.trackId, 'tr1');

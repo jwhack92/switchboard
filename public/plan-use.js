@@ -318,7 +318,15 @@
       put(stopped, el('h3', '', 'Go on when the limit is over'), list, line, status, note(), problem);
     }
 
-    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to stay open until then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
+    const note = () => {
+      const place = el('div');
+      const choose = el('button', 'pu-link', 'Continue now…');
+      choose.dataset.key = 'continue now';
+      choose.addEventListener('click', () => window.AfterLimit.choose());
+      place.append(choose, noteText());
+      return place;
+    };
+    const noteText = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over: one first, and the others when it works. Switchboard has to stay open until then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
 
     function drawHints() {
       if (!state || !answer || answer.error) { put(hints); return; }
@@ -463,10 +471,11 @@
     const stop = () => (isHalted ? 'Everything automatic is stopped.'
       : openSessions.has(sessionId) || ![...openSessions.values()].includes(entry) ? '' : 'There is another conversation in its terminal now.');
     const tooLate = () => (Date.now() > untilMs ? 'Its window came to it too late.' : '');
-    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: () => stop() || tooLate() }); // one line, and only at an empty prompt
+    const late = () => stop() || tooLate();
+    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: late }); // one line, and only at an empty prompt
     if (!typed.typed) return { ok: false, why: typed.why };
-    if (await window.PromptTyping.send(target, text, { before: '', stop })) return { ok: true };
-    if (stop()) return { ok: false, why: `It was typed, but not sent. ${stop()}` };
+    if (await window.PromptTyping.send(target, text, { before: '', stop: late })) return { ok: true };
+    if (late()) return { ok: false, why: `It was typed, but not sent. ${late()}` };
     return { ok: false, why: 'It was typed, but the prompt does not show just this text. Look at it, then press Enter.' };
   }
 

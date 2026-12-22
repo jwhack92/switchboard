@@ -26,6 +26,10 @@ const MAX_STDERR = 64 * 1024;
 const END_LIMIT_MS = 5_000;
 // What git wrote just before its end is read within this time.
 const LAST_OUTPUT_MS = 1_000;
+// A git that was asked to end, and what it runs, have this long; asked once more, this long again.
+const ASKED_MS = 5_000;
+const ASKED_AGAIN_MS = 2_000;
+const GONE_LOOK_MS = 50;
 
 /** The `ps` of the Git for Windows that git belongs to, or null. */
 function groupLister(git, exists = fs.existsSync) {
@@ -74,8 +78,30 @@ async function endWindowsTree(git, pid) {
 }
 
 /**
+ * Asks git and what it runs to end, as Ctrl+C in a terminal does, and resolves when all are gone or
+ * their time is over. git takes its lock files away then, and is gone before its hooks are: one that
+ * has put files aside brings them back meanwhile.
+ */
+async function askToEnd(pid) {
+  for (const [signal, ms] of [['SIGINT', ASKED_MS], ['SIGTERM', ASKED_AGAIN_MS]]) {
+    try {
+      process.kill(-pid, signal);
+      for (const until = Date.now() + ms; Date.now() < until;) {
+        await new Promise((resolve) => setTimeout(resolve, GONE_LOOK_MS));
+        process.kill(-pid, 0);
+      }
+    } catch { return; } // nobody is left
+  }
+}
+
+/**
  * vars: added to the environment of this process.
  * encoding: of the output, 'base64' for what is not text.
+ * hooks: this git runs programs of the user's, as a commit does. Then the end of
+ * what they print is kept and not the beginning, a program one of them has left
+ * running is not waited for, and git is asked to end before it is ended (not on
+ * Windows, which has no way to ask).
+ * Answers a function that ends git now, as the time limit does.
  * done(err, stdout, stderr) is called once, with what execFile would give:
  * err.code is the exit code, ENOENT for a program that is not there, or
  * ERR_CHILD_PROCESS_STDIO_MAXBUFFER, with the output up to there. err.killed
@@ -83,7 +109,7 @@ async function endWindowsTree(git, pid) {
  * ended by itself by then has not timed out: a program it left running, as a
  * hook of a checkout can, holds its output open. That program is let be.
  */
-function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = 'utf8' }, done) {
+function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = 'utf8', hooks = false }, done) {
   const windows = process.platform === 'win32';
   const child = childProcess.spawn(file, args, { cwd, env: { ...process.env, ...vars }, windowsHide: true, detached: !windows });
   const out = [];
@@ -114,7 +140,14 @@ function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = '
   child.on('error', settle); // not started: then it may have no pipes either
   const ended = (code, signal) => settle(code === 0 ? null : Object.assign(new Error(''), { code, signal }));
   child.on('close', (code, signal) => { if (!over) ended(code, signal); });
+  if (hooks) child.on('exit', (code, signal) => { if (!over) setTimeout(ended, LAST_OUTPUT_MS, code, signal); });
   child.stderr?.on('data', (chunk) => {
+    if (hooks) {
+      errors.push(chunk);
+      errorSize += chunk.length;
+      while (errorSize - errors[0].length >= MAX_STDERR) errorSize -= errors.shift().length;
+      return;
+    }
     if (errorSize < MAX_STDERR) errors.push(chunk.subarray(0, MAX_STDERR - errorSize));
     errorSize += chunk.length;
   });
@@ -129,7 +162,9 @@ function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = '
   child.stdin?.on('error', () => {}); // a child that exits first is not an error here
   child.stdin?.end(input);
 
-  timer = setTimeout(() => {
+  const timeIsUp = () => {
+    if (settled || over) return;
+    clearTimeout(timer);
     if (child.exitCode !== null) {
       timer = setTimeout(ended, LAST_OUTPUT_MS, child.exitCode, null);
       return;
@@ -137,10 +172,16 @@ function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = '
     over = true;
     const end = () => { endNow(); settle(Object.assign(new Error(''), { code: null, killed: true })); };
     // taskkill goes by number, and only while git runs can nobody else have it.
+    if (hooks && !windows && child.pid && child.signalCode === null) {
+      askToEnd(child.pid).then(end);
+      return;
+    }
     if (!windows || child.signalCode !== null) { end(); return; }
     setTimeout(end, END_LIMIT_MS).unref();
     endWindowsTree(file, child.pid).then(end, end);
-  }, timeout);
+  };
+  timer = setTimeout(timeIsUp, timeout);
+  return timeIsUp;
 }
 
 module.exports = { runGit, groupLister, parseGroups, endedGroups };

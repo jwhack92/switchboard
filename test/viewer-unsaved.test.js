@@ -681,3 +681,34 @@ test('unsaved text that is renamed to the deleted file on screen waits its turn'
   assert.equal(panel.getContent(), 'new\nMINE');
   assert.equal(notice(panel), 'changed');
 });
+
+// --- Beside the text before: the editor of a diff in the Git tab ---
+
+test('an editor beside the text before is as safe as the other one, and keeps that text', async () => {
+  const page = viewerPage({ disk: new Map([[A, 'two\n']]) });
+  const panel = page.panel();
+  const against = { text: 'one\n', split: true };
+  panel.open('a.md', A, 'two\n', { against });
+  assert.deepEqual([panel.editorView.original, panel.editorView.split], ['one\n', true]);
+  type(panel, 'MINE');
+  await page.write(A, 'agent\n');
+  assert.equal(notice(panel), 'changed');
+  await panel._save();
+  assert.equal(page.disk.get(A), 'agent\n');
+  assert.equal(notice(panel), 'refused');
+  // It is left, and opened again without the text before: the typed text is back.
+  panel.destroy();
+  panel.open('a.md', A, 'agent\n');
+  assert.equal(panel.editorView.original, undefined);
+  assert.equal(panel.getContent(), 'two\nMINE');
+  press(panel, 'Load the file');
+  // A link is followed from its preview, and Back shows both again.
+  panel.open('a.md', A, 'agent\n', { against });
+  type(panel, 'AGAIN');
+  const snapshot = panel.snapshot();
+  panel._closeText({ discard: true });
+  await panel.restore(snapshot);
+  assert.equal(panel.editorView.original, 'one\n');
+  assert.equal(panel.getContent(), 'agent\nAGAIN');
+  assert.equal(panel.isDirty(), true);
+});

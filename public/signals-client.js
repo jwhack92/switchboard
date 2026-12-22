@@ -29,6 +29,8 @@ async function refreshSessionSignals() {
 function applySessionSignal(sessionId, entry) {
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  // The first session that runs, started in another window: the next look at who runs is up to 30 s away (app.js).
+  if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.size && typeof pollActiveSessions === 'function') pollActiveSessions();
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
@@ -87,8 +89,10 @@ function redrawIfStateChanged() {
   const key = signalsStateKey();
   if (key === signalsDrawnKey) return;
   signalsDrawnKey = key;
+  if (typeof gitCommit !== 'undefined') gitCommit.sessionsChanged();
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
+  if (typeof activeSessionId !== 'undefined') window.ModelChoice?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
   const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
   const atOnce = alarms !== alarmsDrawnKey;

@@ -1,8 +1,8 @@
 // tidy-sessions-model.js: which sessions the page "Tidy up sessions" shows, in which
 // order, and which of them are chosen. No page in here, so node can test it.
 //
-// A session: { id, name, folder, where, used, messages, archived, byProgram, marks }.
-// The page adds what is read later: bytes and usedMs (undefined until then, null when
+// A session: { id, name, folder, where, used, messages, archived, byProgram, marks,
+// fileMs }. The page adds what is read later: bytes and usedMs (undefined until then, null when
 // it cannot be told), gone.
 //
 // One with a mark is only ever chosen by a click or a key on its own row. The marks
@@ -13,6 +13,7 @@
   'use strict';
 
   const FEW_MESSAGES = 3;
+  const SAME_TIME_MS = 1000; // the lists keep whole milliseconds
   /** Of a mark: the word in the row, and what it means. */
   const MARKS = {
     pinned: ['pinned', 'It is pinned'],
@@ -73,6 +74,7 @@
     const chosen = new Map(); // id -> true: by hand, false: with others
     const read = new Set();   // whose files were read, the running ones too
     let toRead = 0;
+    let usedSince = false;    // one was used after the list was read
 
     /** Shows what the filter lets through. A row that goes takes its choice along: nothing is done to what cannot be seen. */
     function refresh() {
@@ -98,6 +100,7 @@
         chosen.clear();
         read.clear();
         toRead = all.length + running.length;
+        usedSince = false;
         refresh();
       },
       get shown() { return shown; },
@@ -128,8 +131,29 @@
           read.add(id);
           const one = byId.get(id);
           if (one) Object.assign(one, { bytes, usedMs });
+          if (one?.fileMs && usedMs > Math.max(one.fileMs + SAME_TIME_MS, one.used)) { one.used = usedMs; usedSince = true; }
           for (const other of points || []) model.mark(other, 'history');
         }
+      },
+      /** What was read can change the order and what a filter lets through: rows move once, when all is read. */
+      settle() {
+        if (usedSince || sort.by === 'size') refresh();
+        usedSince = false;
+      },
+      /**
+       * How some are now (now() of tidy-sessions.js). One that is missing runs or is gone. A mark that was not
+       * in the row yet ends any choice, also one by hand: it was made without it.
+       */
+      update(ids, sessions) {
+        const now = new Map(sessions.map((one) => [one.id, one]));
+        for (const { id, archived, marks } of sessions) {
+          const one = byId.get(id);
+          if (!one) continue;
+          one.archived = archived;
+          for (const name of marks) if (!one.marks.includes(name)) { model.mark(id, name); chosen.delete(id); }
+        }
+        model.remove(ids.filter((id) => !now.has(id)));
+        refresh();
       },
       mark(id, name) {
         const one = byId.get(id);
@@ -152,6 +176,7 @@
         const swept = list.some((one) => chosen.get(one.id) === false);
         return {
           list, archived,
+          toDelete: archived.filter((one) => one.usedMs !== null), // the others have no transcript any more
           listed: list.filter((one) => !one.archived),
           bytes: sum(list),
           sizesKnown: list.every((one) => one.bytes !== undefined),
@@ -167,9 +192,8 @@
         const gone = new Set(ids);
         all = all.filter((one) => !gone.has(one.id));
         for (const id of gone) {
-          if (!byId.delete(id)) continue;
-          toRead--;
-          read.delete(id);
+          // One that was not read yet still is, for what its history names.
+          if (byId.delete(id) && read.delete(id)) toRead--;
         }
       },
     };
@@ -181,14 +205,15 @@
 
   const newestOf = (list) => list.reduce((newest, one) => (one.used > (newest?.used || 0) ? one : newest), null);
 
-  /** The question before some are deleted. notArchived: how many chosen ones stay. */
-  function deleteQuestion(list, { notArchived = 0, sizeText, timeText, bin }) {
+  /** The question before some are deleted. notArchived, missing: how many chosen ones stay, the latter without a transcript. */
+  function deleteQuestion(list, { notArchived = 0, missing = 0, sizeText, timeText, bin }) {
     const newest = newestOf(list);
     const marked = list.filter((one) => one.marks.length).length;
     const bytes = list.reduce((sum, one) => sum + (one.bytes || 0), 0);
     const lines = [sizeText(bytes) + (newest ? `. ${list.length === 1 ? 'It is' : 'The newest of them is'} “${newest.name}”, last used ${timeText(newest.used)}.` : '.')];
     if (marked) lines.push(`${count(marked)} of them ${marked === 1 ? 'has' : 'have'} a mark, such as pinned or named by another session.`);
     if (notArchived) lines.push(`${sessions(notArchived)} you chose ${notArchived === 1 ? 'is' : 'are'} not archived and will stay.`);
+    if (missing) lines.push(`${sessions(missing)} you chose ${missing === 1 ? 'has' : 'have'} no transcript any more and will stay.`);
     return `Delete ${sessions(list.length)}?\n\n${lines.join('\n')}\n\n`
       + `The conversations, those of their agents and what Claude Code keeps to undo their changes go to the ${bin}. The files of your projects stay as they are.`;
   }

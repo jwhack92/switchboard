@@ -90,8 +90,10 @@ function setActiveSession(id) {
   window.AgentsPage?.showButton(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(id);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
+  if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -535,8 +537,16 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
     if (typeof clearName !== 'string' || !clearName.trim()) clearName = null;
   }
 
-  entry.session.sessionId = newId;
-  entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
+  // /resume in the terminal: another conversation, with a row, a name and files of its own.
+  // The one that was left keeps its row as it is.
+  const isOther = reason === 'resume';
+  if (isOther) {
+    if (openSessions.has(newId)) releaseSessionView(newId); // a start of it that failed: main runs no terminal for it
+    entry.session = sessionMap.get(newId) || { sessionId: newId, projectPath: entry.session.projectPath, name: null };
+  } else {
+    entry.session.sessionId = newId;
+    entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
+  }
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
@@ -544,16 +554,18 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   rekeySessionMaps(oldId, newId);
 
   // Re-key file panel state for the new session ID
-  if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
+  if (isOther) {
+    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive);
+  } else if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
 
   // Re-key pending session to newId so sidebar item persists until DB has real data
   const pendingEntry = pendingSessions.get(oldId);
   pendingSessions.delete(oldId);
-  if (pendingEntry) {
+  if (pendingEntry && !isOther) {
     pendingEntry.sessionId = newId;
     pendingSessions.set(newId, pendingEntry);
   }
-  sessionMap.delete(oldId);
+  if (!isOther) sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
   // The header shows the active session's id.
@@ -572,12 +584,13 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   // A /clear starts a new conversation in the same terminal: it gets the name
   // Continue would give (handoffContinueName: the title the session was showing
   // and the next number), asked above under the OLD id, before anything moved.
-  // The cleared conversation keeps its name. Main has to know the name before
+  // The cleared conversation keeps its name. A /resume goes to a conversation
+  // that has its own. Main has to know the name before
   // the reload below, or the row comes back unnamed. Nothing here may stop the
   // re-key. The header title is not written here: syncTerminalHeaderName, at
   // the end of loadProjects, is its only writer.
   if (reason === 'clear') entry.session.name = clearName;
-  const carriedName = entry.session.name;
+  const carriedName = isOther ? null : entry.session.name;
   if (typeof carriedName === 'string' && carriedName.trim()) {
     const notSaved = (err) => console.warn('[fork] the session name was not carried to the new id', err);
     try { Promise.resolve(window.api.renameSession(newId, carriedName)).catch(notSaved); } catch (err) { notSaved(err); }
@@ -623,7 +636,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // error is readable. Cleanup is deferred to openSession, which destroys the
   // closed entry when the user re-clicks the session. The sidebar row stays
   // put too, so there's somewhere to relaunch from.
-  if (session?.type !== 'terminal' && !intentional) {
+  // So does the terminal of a cloud session, whatever its end: it says why it could not attach, or where the new session is.
+  if ((session?.type !== 'terminal' && !intentional) || (session?.cloud && entry && !userStopped)) {
     if (entry) {
       try {
         // The last output waits for the next frame, and what the banner is there
@@ -632,9 +646,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
-        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
-        if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
+        if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }
@@ -1496,20 +1510,25 @@ function updateRunningIndicators() {
   }
 }
 
+/** Asked every 3 s in every window. A text that is written again is drawn again, so only another one is written. */
 function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
   const stopping = running && typeof isStopping === 'function' && isStopping(activeSessionId);
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  terminalHeaderStatus.className = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
-  terminalHeaderStatus.textContent = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  const look = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  if (terminalHeaderStatus.className !== look) terminalHeaderStatus.className = look;
+  const status = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  if (terminalHeaderStatus.textContent !== status) terminalHeaderStatus.textContent = status;
   terminalStopBtn.style.display = running && !stopping ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(activeSessionId);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(activeSessionId);
+  if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1518,7 +1537,7 @@ function updatePtyTitle() {
   if (!activeSessionId || !terminalHeaderPtyTitle) return;
   const entry = openSessions.get(activeSessionId);
   const title = entry?.ptyTitle || '';
-  terminalHeaderPtyTitle.textContent = title;
+  if (terminalHeaderPtyTitle.textContent !== title) terminalHeaderPtyTitle.textContent = title;
   terminalHeaderPtyTitle.style.display = title ? '' : 'none';
 }
 
@@ -1689,6 +1708,7 @@ async function loadProjectsNow({ resort, reason }) {
   refreshSidebar({ resort, reason });
   window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
+  if (!projectsLoadedOnce && typeof listReleasedSessions === 'function') listReleasedSessions();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
   renderDefaultStatus();
@@ -1968,6 +1988,8 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
     if (entry.openFailure) return focus ? showOpenFailure(entry, customOptions) : retryOpen(entry, customOptions);
+    // To be read. Started again, it could make a second cloud session: that is done on the page of them.
+    if (entry.closed && session.cloud) { if (focus) showSession(sessionId); return; }
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {
@@ -2416,7 +2438,8 @@ function renderDefaultStatus() {
   parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
-  statusBarInfo.textContent = parts.join(' \u00b7 ');
+  const text = parts.join(' \u00b7 ');
+  if (statusBarInfo.textContent !== text) statusBarInfo.textContent = text; // the check of every 3 s ends here
 }
 
 window.api.onStatusUpdate((text, type) => {

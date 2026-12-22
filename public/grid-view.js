@@ -10,12 +10,13 @@
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
 // Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
-// focusSessionView (open-failure.js)
+// focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
-function wrapInGridCard(sessionId) {
+/** together: more cards follow at once, and the caller updates the marks of all of them after the last. */
+function wrapInGridCard(sessionId, { together = false } = {}) {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId) || (entry && entry.session);
   if (!session || !entry) return;
@@ -54,6 +55,17 @@ function wrapInGridCard(sessionId) {
     e.stopPropagation();
     confirmAndStopSession(currentId());
   };
+  const menuBtn = document.createElement('button');
+  menuBtn.className = 'grid-card-menu-btn';
+  menuBtn.type = 'button';
+  menuBtn.title = 'Menu of this session';
+  menuBtn.setAttribute('aria-label', `Menu of ${displayName}`);
+  menuBtn.setAttribute('aria-haspopup', 'menu');
+  menuBtn.innerHTML = PICONS.dots(12);
+  const openMenu = (position) => openSessionMenu(sessionMap.get(currentId()) || entry.session, position); // sidebar.js
+  menuBtn.onclick = (e) => { e.stopPropagation(); openMenu({ anchor: menuBtn }); };
+  header.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); };
+  header.appendChild(menuBtn);
   header.appendChild(stopBtn);
 
   // Footer
@@ -155,7 +167,7 @@ function wrapInGridCard(sessionId) {
   // caught up at once: that would parse the output of every card in one go.
   if (typeof terminalWriteBuffers !== 'undefined' && !(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
   // Set initial status from the single source of truth
-  updateRunningIndicators();
+  if (!together) updateRunningIndicators();
 }
 
 function unwrapGridCards() {
@@ -198,7 +210,7 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);
@@ -268,30 +280,39 @@ function showGridView() {
       heading.textContent = shortProjectPath(projectPath);
       terminalsEl.appendChild(heading);
     }
-    wrapInGridCard(sid);
+    wrapInGridCard(sid, { together: true });
     sessionIds.push(sid);
   }
   // The list can leave some out: a search, a filter button, an archived one that
   // still runs. The session on screen could be among them.
   for (const sid of openSet) {
     if (gridCards.has(sid)) continue;
-    wrapInGridCard(sid);
+    wrapInGridCard(sid, { together: true });
     sessionIds.push(sid);
   }
+  // Once: it goes through every row of the list.
+  if (sessionIds.length) updateRunningIndicators();
 
   // Show grid header bar with session count
   gridViewer.style.display = 'block';
   updateGridCount();
+
+  // At the card that gets the keyboard, before the terminals are fitted. Sliding
+  // there, as focusGridCard does, gave every card on the way a WebGL context for a
+  // moment and took it from another.
+  const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
+  updateGridColumns();
+  gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
   for (const sid of sessionIds) {
     const entry = openSessions.get(sid);
     if (entry) fitAndScroll(entry);
   }
-  // Focus active or first (deferred so fitAndScroll's rAF runs first)
+  // Deferred so fitAndScroll's rAF runs first. The active session can be another one by then.
   requestAnimationFrame(() => {
-    const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
-    if (toFocus) focusGridCard(toFocus);
+    const now = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
+    if (now) focusGridCard(now);
   });
 }
 

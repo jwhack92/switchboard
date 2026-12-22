@@ -18,17 +18,27 @@ function caseCounts(words, regex) {
   return typed !== typed.toLowerCase();
 }
 
-/** The pattern for a line, with the flag g. Throws for an expression that is none. */
-function linePattern(words, regex) {
-  const flags = caseCounts(words, regex) ? 'g' : 'gi';
+// A letter or digit of any script, as a class that works with and without the flag u.
+const WORD = '[\\w\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u1FFF\\u2C00-\\u2DFF\\u3040-\\uD7FF\\uF900-\\uFDFF]';
+
+/**
+ * The pattern for a line, with the flag g. Throws for an expression that is none.
+ * matchCase: upper and lower case count, whatever was typed. whole: only whole words.
+ * letters: an expression takes a letter of two places (an emoji) as one, where it can be read so.
+ */
+function linePattern(words, regex, { matchCase = false, whole = false, letters = false } = {}) {
+  const flags = matchCase || caseCounts(words, regex) ? 'g' : 'gi';
+  const around = (source) => (whole ? `(?<!${WORD})(?:${source})(?!${WORD})` : source);
   if (regex) {
-    try { return new RegExp(words, flags); } catch (err) {
+    if (letters) try { return (new RegExp(words, flags + 'u'), new RegExp(around(words), flags + 'u')); } catch {} // "\-" is only one without the u
+    // By itself first: "a)(b" is none, also where brackets around it would make it one.
+    try { return whole ? (new RegExp(words, flags), new RegExp(around(words), flags)) : new RegExp(words, flags); } catch (err) {
       // Without the expression in it, which is in the field.
       throw new SyntaxError(err.message.replace(/: \/[\s\S]*\/\w*: /, ': '));
     }
   }
   // u: 'İ' and other letters whose lower case is longer than they are.
-  return new RegExp(words.replace(SPECIAL, '\\$&'), flags + 'u');
+  return new RegExp(around(words.replace(SPECIAL, '\\$&')), flags + 'u');
 }
 
 /**
@@ -191,9 +201,10 @@ function marksOf(places) {
 /**
  * The paths that have the typed letters, the best first: [{ path, marks }].
  * Words may come in any order. Only when no path has them so, the two halves of
- * a word may change places.
+ * a word may change places. bonus(path): points on top; limit: no more than these;
+ * turned: false leaves out that second look, the slowest one.
  */
-function rankNames(paths, typed) {
+function rankNames(paths, typed, { bonus = () => 0, limit = Infinity, turned = true } = {}) {
   const words = typed.toLowerCase().replace(/\\/g, '/').split(/\s+/).filter(Boolean).map((word) => word.slice(0, 100));
   if (!words.length) return [];
   const pass = (find) => {
@@ -210,16 +221,16 @@ function rankNames(paths, typed) {
         places.push(...at.places);
       }
       // A lower case of another length has its letters elsewhere.
-      if (points !== null) found.push({ path, points: points - path.length / 20, places: small.length === path.length ? places : [] });
+      if (points !== null) found.push({ path, points: points - path.length / 20 + bonus(path), places: small.length === path.length ? places : [] });
     }
     return found;
   };
   let found = pass(wordIn);
-  if (!found.length && words.some((word) => word.length > 2 && word.length <= 40)) {
+  if (turned && !found.length && words.some((word) => word.length > 2 && word.length <= 40)) {
     found = pass((path, name, word) => wordIn(path, name, word) || (word.length > 2 && word.length <= 40 ? turnedIn(path, name, word) : null));
   }
   return found.sort((a, b) => b.points - a.points || a.path.length - b.path.length || (a.path < b.path ? -1 : 1))
-    .map(({ path, places }) => ({ path, marks: marksOf(places) }));
+    .slice(0, limit).map(({ path, places }) => ({ path, marks: marksOf(places) }));
 }
 
 /** The paths an expression matches; those where it is in the file's name first. */

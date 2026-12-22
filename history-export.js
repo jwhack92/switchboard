@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
+const { withoutFolders } = require('./log-detail');
 const {
   historyBlocks, historyMarkdownOf, historyRole, historyTyped, historyWithoutTags,
 } = require('./public/history-text');
@@ -201,7 +202,7 @@ function registerHistoryExport({ ipcMain, dialog, registry, log, sourceOf }) {
       });
       return { messages, name: path.basename(filePath) };
     } catch (err) {
-      log.warn(`[history] export: ${err.message}`);
+      log.warn(`[history] export: ${withoutFolders(err.message)}`);
       return { error: err.message };
     }
   });

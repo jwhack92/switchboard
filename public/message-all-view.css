@@ -55,26 +55,15 @@
 .message-all-text {
   resize: vertical;
   padding: 8px 10px;
-  background: var(--c-raised-20);
-  border: 1px solid rgb(var(--c-veil) / 0.14);
-  border-radius: 7px;
+  background: rgb(var(--c-veil) / 0.05);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  border-radius: 8px;
   color: inherit;
   font: inherit;
 }
-.message-all-btn {
-  flex-shrink: 0;
-  padding: 5px 12px;
-  background: rgb(var(--c-veil) / 0.06);
-  border: 1px solid rgb(var(--c-veil) / 0.14);
-  border-radius: 7px;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.message-all-btn:hover:not(:disabled) { background: rgb(var(--c-veil) / 0.13); }
+.message-all-btn { flex-shrink: 0; cursor: pointer; }
 .message-all-btn:disabled { opacity: 0.5; cursor: default; }
 .message-all :is(button, input, textarea):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
-.message-all-send { background: rgb(var(--c-accent-tint5) / 0.16); color: var(--c-accent-85); }
 .message-all-presets, .message-all-actions, .message-all-message-head { display: flex; align-items: center; gap: 8px; }
 .message-all-presets { flex-wrap: wrap; }
 .message-all-recipients, .message-all-list { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; }

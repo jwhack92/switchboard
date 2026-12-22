@@ -97,6 +97,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
   header.append(els.jsonlViewerTitle);
   const byId = { 'jsonl-viewer-title': els.jsonlViewerTitle, 'jsonl-viewer': els.jsonlViewer, 'jsonl-viewer-body': body, terminals: new El() };
   const timers = [];
+  const heard = {}; // what the document listens to
   let clock = 0;
   // `start` of a page is its number: the page before it ends there.
   const answer = async (from, id, before) => {
@@ -118,7 +119,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
       ...page,
     },
     sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), cleanDisplayName: (name) => name,
-    document: { createElement: () => new El(), addEventListener() {}, getElementById: (id) => byId[id] || new El(), querySelectorAll: () => [] },
+    document: { createElement: () => new El(), addEventListener: (type, fn) => { (heard[type] ||= []).push(fn); }, getElementById: (id) => byId[id] || new El(), querySelectorAll: () => [] },
     MutationObserver: class { observe() {} },
     // Every look at the clock takes 4 ms, so a page is written in slices.
     performance: { now: () => (clock += 4) },
@@ -148,6 +149,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
     page: () => vm.runInContext('historyPage', context),
     step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el)),
     open: (id) => context.showJsonlViewer({ sessionId: id }),
+    key: (key, more) => heard.keydown.forEach((fn) => fn({ key, target: { matches: (selector) => selector === '.xterm-helper-textarea' }, ...more })),
     show: async (id = 's', at) => { await context.showJsonlViewer(sessions.find((one) => one.sessionId === id) || { sessionId: id }, at); await settled(); },
     press: async (button) => { await button.on.click(); await settled(); },
     render: (entry) => context.renderJsonlEntry(entry, context.historyResults([entry])),
@@ -167,6 +169,19 @@ test('the messages take the place of the page of a project', async () => {
   v.els.projectViewer.style.display = 'flex';
   await v.show();
   assert.deepEqual([v.els.projectViewer, v.els.jsonlViewer].map((el) => el.style.display), ['none', 'flex']);
+});
+
+test('who goes on typing in a session while the messages are read keeps the keyboard, and they do not come', async () => {
+  for (const [key, more, comes] of [['w', {}, false], ['w', { target: { matches: () => false } }, true], ['X', { ctrlKey: true }, true], ['Shift', {}, true]]) {
+    const v = viewer([many('a', 3)]);
+    let go;
+    v.gate.wait = new Promise((resolve) => { go = resolve; });
+    const opened = v.open('s');
+    v.key(key, more);
+    go();
+    await opened;
+    assert.equal(v.els.jsonlViewer.style.display === 'flex', comes, `${key} ${JSON.stringify(Object.keys(more))}`);
+  }
 });
 
 test('the last page is shown first, at its end; earlier pages come while the reader is within a screen of the top', async () => {

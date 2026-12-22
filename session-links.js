@@ -88,8 +88,9 @@ function nearestParts(links, isThere) {
  * readNote(id)   the note of a session /clear began, or null
  * isRunning(id)
  * found()        links were added: the lists look different now
+ * pinned(id)     this part has a pin now that the user did not click
  */
-function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, readNote, isRunning, log, found, platform = process.platform, pause = () => new Promise(setImmediate) }) {
+function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
   const seen = new Set(); // sessions whose first message was looked at in this run
   let looking = null, again = false, closed = false, lookedAt = null;
 
@@ -99,7 +100,7 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
   function record(sessionId, from, kind) {
     if (!isId(sessionId) || !isId(from) || sessionId === from) return false;
     db.putSessionLink(sessionId, from, kind);
-    db.copyStar(from, sessionId);
+    if (db.copyStar(from, sessionId)) pinned(sessionId);
     log.info(`[links] ${sessionId} goes on from ${from} (${kind})`);
     return true;
   }

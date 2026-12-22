@@ -749,16 +749,23 @@ function dressHistorySlice(slice) {
 
 let historyRequest = 0;
 
-/** What the window shows. When it has changed by the time a history is read, the user has moved on. */
+// Who goes on typing in a session has gone on too: what comes then would take the keyboard in the middle of a word.
+let typedInTerminals = 0;
+if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => {
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('.xterm-helper-textarea')) typedInTerminals++;
+}, true);
+
+/** What the window shows, and what was typed in it. When it has changed by the time a history is read, the user has moved on. Also for the Agents page. */
 function historyScreen() {
   const views = [...document.querySelectorAll('#main > *')].map((el) => el.id + el.style.display);
-  return [activeSessionId, document.getElementById('terminals').className, ...views].join();
+  return [activeSessionId, document.getElementById('terminals').className, typedInTerminals, ...views].join();
 }
 
 let historySessionId = null; // the session whose messages the view holds
 
 /** at: { uuid, find } of a search result, to open the history there. */
 async function showJsonlViewer(session, at = null) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
   const [result, agents, useMarks] = await Promise.all([
@@ -783,6 +790,7 @@ function enterHistory(session, agents, useMarks) {
   hideAllViewers();
   // The page of a project is none of those. Its strip and its pane stay beside the messages.
   if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';

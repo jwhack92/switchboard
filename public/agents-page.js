@@ -323,6 +323,7 @@
   /** task: the id of an agent, or of the call that started it, as session-work.js has them. */
   async function open(id, { task = null } = {}) {
     if (sessionOf(id).type === 'terminal') return;
+    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const mine = ++request, before = historyScreen();
     opening = true;
     const [got, useMarks] = await Promise.all([

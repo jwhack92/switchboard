@@ -27,7 +27,7 @@ const { encodeProjectPath } = require('../../encode-project-path');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, viewMessages, newWindow, openOlder, programOf, says, hasKeyboard, isAlive } = require('./checks');
 const { makeTranscript, LONG_BYTES } = require('./transcripts');
-const { preparePage, measurePage, measureMain, collectGarbage, trend, middle } = require('./measure');
+const { preparePage, measurePage, measureMain, heapSnapshot, trend, middle } = require('./measure');
 
 const PROJECTS = { harbor: 'harbor', lighthouse: 'lighthouse', pier: 'pier' };
 const COUNT = 20;
@@ -299,15 +299,6 @@ const tidy = (page) => page.eval(`(() => {
   clearSearch();
   hideAllViewers();
 })()`).catch(() => {});
-
-async function heapSnapshot(target, file) {
-  await collectGarbage(target);
-  const out = fs.createWriteStream(file);
-  target.onEvent = (method, params) => { if (method === 'HeapProfiler.addHeapSnapshotChunk') out.write(params.chunk); };
-  await target.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 300000);
-  target.onEvent = null;
-  await new Promise((resolve) => out.end(resolve));
-}
 
 /** { 'main.heapMB': 41.2, 'window 1.nodes': 5120, ... } */
 const flat = (groups) => Object.fromEntries(Object.entries(groups)

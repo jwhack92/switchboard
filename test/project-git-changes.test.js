@@ -413,7 +413,7 @@ function page(changes, ignore) {
     live: body,
     rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
-    gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, // git-changes-view.js, git-file-viewer.js
+    gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, gitCommit: { place() {} }, // git-commit.js, git-changes-view.js, git-file-viewer.js
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
     alertDialog: async (text) => { calls.push(['alert', text]); },
     api: {
@@ -458,6 +458,7 @@ test('the page says in one line which filter was left off', () => {
   const { ctx, body } = page([], () => ({}));
   ctx.escapeHtml = (text) => String(text).replace(/</g, '&lt;');
   const paint = (filtersOff) => {
+    body.found = {}; // each time a new page
     ctx.paintGitRepository({ id: 'p1' }, { repositories: [{ path: '/r', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main', filtersOff }] }, body);
     return (/<div class="git-alert">(.*)<\/div>/.exec(body.innerHTML) || [])[1];
   };

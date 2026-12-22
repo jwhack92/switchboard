@@ -20,7 +20,8 @@ const result = '(document.querySelector(".ts-result-text")?.textContent ?? "")';
 const button = (label) => `[...document.querySelectorAll('.ts-view button')].find((el) => el.textContent.startsWith(${JSON.stringify(label)}))`;
 const rowOf = (title) => `[...document.querySelectorAll('.ts-item')].find((el) => el.querySelector('.ts-title').textContent === ${JSON.stringify(title)})`;
 
-async function checkTidySessions({ run, out, outside, page, picture }) {
+async function checkTidySessions({ run, out, outside, outsideDir, page, picture }) {
+  const binDir = path.join(outsideDir, 'bin');
   const folder = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor));
   const fileOf = (n) => path.join(folder, `${idOf(n)}.jsonl`);
   const press = async (label) => {
@@ -145,7 +146,21 @@ async function checkTidySessions({ run, out, outside, page, picture }) {
 
   await page.escape();
   await page.waitFor('the page to close', '!document.querySelector(".ts-view")');
-  await page.eval(`window.api.toggleStar(${JSON.stringify(idOf(PINNED))})`); // of a pinned one a copy would stay in the lists
+
+  // Each file is in the bin, and put back by hand it is a session again, in the archive as it was.
+  const inBin = (name) => { const found = fs.readdirSync(binDir).filter((one) => one === name || one.endsWith(`-${name}`)); if (found.length !== 1) throw new Error(`${found.length} of ${name} in the bin`); return path.join(binDir, found[0]); };
+  for (let n = 0; n < COUNT; n++) if (!there.includes(n)) inBin(`${idOf(n)}.jsonl`);
+  if (!fs.existsSync(path.join(inBin(idOf(5)), 'subagents', 'agent-1.jsonl'))) throw new Error('its agent is not in the bin');
+  await page.waitFor('it to be out of the lists', `!sessionMap.has('${idOf(5)}')`, 15000);
+  fs.renameSync(inBin(`${idOf(5)}.jsonl`), fileOf(5));
+  fs.renameSync(inBin(idOf(5)), path.join(folder, idOf(5)));
+  await page.waitFor('it to be listed again, in the archive', `!!sessionMap.get('${idOf(5)}')?.archived`, 15000);
+  fs.rmSync(path.join(folder, idOf(5)), { recursive: true });
+  there.push(5);
+
+  // A pinned one has a copy (session-keep.js), and its row would stay without its file.
+  await page.eval(`window.api.toggleStar(${JSON.stringify(idOf(PINNED))})`);
+  await page.waitFor('its copy to be gone', `window.api.sessionKeepInfo(${JSON.stringify(idOf(PINNED))}).then((info) => !info?.copiedAt)`, 15000);
   for (const n of there) fs.unlinkSync(fileOf(n));
   await page.waitFor('the lists to know', `![...sessionMap.keys()].some((id) => id.startsWith('7e57ab1e'))`, 15000);
 }

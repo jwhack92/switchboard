@@ -25,6 +25,7 @@ import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
 import { editorKeys } from './editor-keys-setup.js';
+import { symbolsOf } from './symbols-setup.js';
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: 'calc(12.5px * var(--read-scale, 1))' }, // reading-size.js
@@ -407,42 +408,78 @@ function createReadOnlyViewer(parent, content, filename) {
 
 // ── Editable File Viewer (for file panel) ───────────────────────────
 
-function createEditableViewer(parent, content, filename, { wrap = false, readOnly = false } = {}) {
+/** What such an editor is made of; attach(view) once it is there. */
+function editableParts(content, filename, { wrap, readOnly }) {
   const langExt = getLanguageExt(filename);
   const wrapCompartment = new Compartment();
   const languageCompartment = new Compartment();
+  const extensions = [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    history(),
+    foldGutter(),
+    drawSelection(),
+    indentOnInput(),
+    bracketMatching(),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    editorKeys(content),
+    cmFindKeymap,
+    cmGotoLineKeymap,
+    cmSaveKeymap,
+    cmChangeListener,
+    diskMarksField,
+    cmFloatingSearch(),
+    languageCompartment.of(langExt),
+    editorColors,
+    appThemePatch,
+    EditorState.readOnly.of(readOnly),
+    wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
+  ];
+  const attach = (view) => {
+    view._wrapCompartment = wrapCompartment;
+    loadLanguage(view, filename, languageCompartment);
+    return view;
+  };
+  return { extensions, attach };
+}
 
-  const state = EditorState.create({
-    doc: content,
-    extensions: [
-      lineNumbers(),
-      highlightActiveLineGutter(),
-      highlightSpecialChars(),
-      history(),
-      foldGutter(),
-      drawSelection(),
-      indentOnInput(),
-      bracketMatching(),
-      highlightActiveLine(),
-      highlightSelectionMatches(),
-      editorKeys(content),
-      cmFindKeymap,
-      cmGotoLineKeymap,
-      cmSaveKeymap,
-      cmChangeListener,
-      diskMarksField,
-      cmFloatingSearch(),
-      languageCompartment.of(langExt),
-      editorColors,
-      appThemePatch,
-      EditorState.readOnly.of(readOnly),
-      wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
-    ],
+function createEditableViewer(parent, content, filename, { wrap = false, readOnly = false } = {}) {
+  const { extensions, attach } = editableParts(content, filename, { wrap, readOnly });
+  return attach(new EditorView({ state: EditorState.create({ doc: content, extensions }), parent }));
+}
+
+/**
+ * The same editor with `original` beside it (`split`), or with the lines that went
+ * above those that came. Answers the view of the text that is edited. Its destroy()
+ * takes both away.
+ */
+function createDiffEditor(parent, original, content, filename, { split = false, wrap = false, readOnly = false } = {}) {
+  const { extensions, attach } = editableParts(content, filename, { wrap, readOnly });
+  // The package's own limit makes one block of a file with some hundred changes.
+  const look = { gutter: true, highlightChanges: true, collapseUnchanged: { margin: 3, minSize: 4 }, diffConfig: { scanLimit: 5000, timeout: 200 } };
+  if (!split) {
+    const inline = unifiedMergeView({ ...look, original, syntaxHighlightDeletions: true, mergeControls: false });
+    return attach(new EditorView({ state: EditorState.create({ doc: content, extensions: [extensions, inline] }), parent }));
+  }
+  const before = editableParts(original, filename, { wrap, readOnly: true });
+  let left = null;
+  // The button for wrapping knows one view only.
+  const wrapToo = EditorView.updateListener.of(({ view }) => {
+    if (left && left.lineWrapping !== view.lineWrapping) left.dispatch({ effects: left._wrapCompartment.reconfigure(view.lineWrapping ? EditorView.lineWrapping : []) });
   });
-
-  const view = new EditorView({ state, parent });
-  view._wrapCompartment = wrapCompartment;
-  loadLanguage(view, filename, languageCompartment);
+  const merge = new MergeView({
+    ...look,
+    parent,
+    a: { doc: original, extensions: [before.extensions, EditorView.editable.of(false), EditorView.contentAttributes.of({ 'aria-label': 'Before the change' })] },
+    b: { doc: content, extensions: [extensions, wrapToo, EditorView.contentAttributes.of({ 'aria-label': 'The file now' })] },
+  });
+  left = before.attach(merge.a);
+  const view = attach(merge.b);
+  view._around = merge.dom; // it scrolls, not the editors (viewer-follow.js)
+  const destroy = view.destroy.bind(view);
+  view.destroy = () => { view.destroy = destroy; merge.destroy(); };
   return view;
 }
 
@@ -534,6 +571,7 @@ function createUnifiedMergeViewer(parent, originalContent, modifiedContent, file
 window.createPlanEditor = createPlanEditor;
 window.createReadOnlyViewer = createReadOnlyViewer;
 window.createEditableViewer = createEditableViewer;
+window.createDiffEditor = createDiffEditor;
 window.createMergeViewer = createMergeViewer;
 window.createUnifiedMergeViewer = createUnifiedMergeViewer;
 window.CMEditorView = EditorView;
@@ -544,5 +582,6 @@ window.DiffColors = DiffColors;
 window.cmOpenSearch = openCMSearch;
 // Of a diff: the view of the new side, or the one of an inline diff.
 window.cmGoToChange = (view, way) => (way > 0 ? goToNextChunk : goToPreviousChunk)(view);
+window.cmSymbols = (view) => symbolsOf(view.state);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;

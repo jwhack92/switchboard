@@ -130,7 +130,7 @@ async function retryOpen(entry, newOptions = null) {
   let result;
   try {
     const isTerminal = session.type === 'terminal';
-    const sent = isTerminal ? { type: 'terminal' } : { ...await sessionStartOptions(sessionId, projectPath, options), ...known };
+    const sent = isTerminal ? (session.cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' }) : { ...await sessionStartOptions(sessionId, projectPath, options), ...known };
     entry.closed = false;
     result = await askForTerminal(sessionId, projectPath, isTerminal, sent);
   } catch (err) {

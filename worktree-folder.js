@@ -40,12 +40,15 @@ function worktreeTranscripts(projectsDir, projectFolder) {
  * same time, and a transcript does not say whose it is.
  *   id        the id the terminal has now
  *   files     the transcripts in the folder
+ *   movedTo   the conversation its program has begun since, by its status file, or null
  *   clearedIn file -> the tag of the terminal in which a /clear started it, or null
  */
-function writesHere(session, id, folder, files, clearedIn) {
+function writesHere(session, id, folder, files, clearedIn, movedTo = null) {
   if (!session.worktreeLaunch || session.exited || session.projectFolder === folder) return false;
   if (files.includes(id + '.jsonl')) return true;
-  if (!session.hostToken || !isWorktreeFolderOf(folder, session.projectFolder)) return false;
+  if (!isWorktreeFolderOf(folder, session.projectFolder)) return false;
+  if (movedTo && files.includes(movedTo + '.jsonl')) return true;
+  if (!session.hostToken) return false;
   return files.some((file) => !session.knownJsonlFiles.has(file) && clearedIn(file) === session.hostToken);
 }
 

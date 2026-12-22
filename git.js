@@ -96,6 +96,7 @@ const { runGit } = require('./git-off-main');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
+const { asOlder } = require('./git-status');
 const { picturesOf } = require('./git-pictures');
 const { isOnlineOnly } = require('./cloud-file');
 
@@ -113,13 +114,14 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The options every git child shares. */
-function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding } = {}) {
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding, hooks } = {}) {
   return {
     cwd,
     encoding,
     maxBuffer,
     timeout,
     input,
+    hooks,
     // Beside the environment of the app. Never hang on a credential prompt; a worktree add has no reason to ask.
     vars: { GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
   };
@@ -134,15 +136,15 @@ const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] 
 // git may have moved.
 let program = null;
 
-/** Starts git, off the main thread. done(err, stdout, stderr), as git-child.js says. */
+/** Starts git, off the main thread. done(err, stdout, stderr), as git-child.js says. Answers what ends it early. */
 function spawnGit(args, cwd, timeout, done, options) {
   program ||= findGit();
   if (!program) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
-    return;
+    return () => {};
   }
   const argv = verbOf(args) === 'worktree' ? args : [...LONG_PATHS, ...args];
-  runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  return runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
@@ -188,11 +190,12 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
 /**
  * Run git and keep at most maxBytes of its output: { stdout, truncated }. Where
  * run() treats too much output as a failure, this stops git there and hands
- * over what came so far. For git-graph-service.js and read().
+ * over what came so far. For git-graph-service.js and read(). hooks: as in
+ * git-child.js. onStart(stop) gets what ends it before its time.
  */
-function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, allowExitCodes = [] } = {}) {
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, hooks, onStart, allowExitCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
-    spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
+    const stop = spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
       // A killed child is never an allowed exit code: its output is a fragment.
       const allowed = !!err && !err.killed && err.signal == null && allowExitCodes.includes(err.code);
@@ -201,7 +204,8 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
         return;
       }
       resolve({ stdout: String(stdout), truncated });
-    }, { maxBuffer: maxBytes, env, input, encoding });
+    }, { maxBuffer: maxBytes, env, input, encoding, hooks });
+    onStart?.(stop);
   });
 }
 
@@ -434,14 +438,14 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
     readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     readOr(['rev-parse', '--short', 'HEAD'], dir),
-    readStatus(dir, checkout, '--porcelain=v1', '-z', '--untracked-files=all').then(answer => whole('status', answer)),
+    readList(dir, checkout).then(answer => ({ ...answer, stdout: whole('status', answer) })),
     readOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
     readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
     readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
     readOr(['rev-parse', '--git-dir'], dir, ''),
   ]);
 
-  const changes = parsePorcelain(porcelain);
+  const changes = changesOf(porcelain);
   const [behindRaw, aheadRaw] = counts.trim().split(/\s+/);
   const ahead = counts ? Number(aheadRaw) : null;
   const behind = counts ? Number(behindRaw) : null;
@@ -587,8 +591,8 @@ function read(args, root, options) {
  * `git status`. To see a rename it compares texts, and in a partial clone some
  * of them are missing: then once more without renames.
  */
-async function readStatus(dir, { off, submodules }, ...options) {
-  const status = (...more) => read([...off, 'status', ...more, ...submodules, ...options], dir);
+async function readStatus(dir, { off, submodules, maxBytes }, ...options) {
+  const status = (...more) => read([...off, 'status', ...more, ...submodules, ...options], dir, { maxBytes });
   try {
     return await status();
   } catch (err) {
@@ -597,17 +601,29 @@ async function readStatus(dir, { off, submodules }, ...options) {
   }
 }
 
+/** The list of changes as text, with what the index has of each file (git-status.js). The limit is that of the text alone. */
+async function readList(dir, checkout, ...names) {
+  const answer = await readStatus(dir, { ...checkout, maxBytes: 4 * MAX_BUFFER }, '--porcelain=v2', '-z', '--untracked-files=all', '--', ...names);
+  const { text, inIndex } = asOlder(answer.stdout);
+  return { stdout: text, inIndex, truncated: answer.truncated || text.length > MAX_BUFFER };
+}
+
+/** `inIndex` of a change is another text once something else is staged of it. */
+const changesOf = ({ stdout, inIndex }) => parsePorcelain(stdout)
+  .map(change => ({ ...change, inIndex: change.status === 'untracked' ? '' : inIndex.get(change.path) || '' }));
+
 /** What git lists as changed, or only the entries under one path. */
 async function listChanges(root, checkout, ...names) {
-  const { stdout, truncated } = await readStatus(root, checkout, '--porcelain=v1', '-z', '--untracked-files=all', '--', ...names);
+  const answer = await readList(root, checkout, ...names);
   // The last name can be cut short, and would then be another file's.
-  if (truncated) throw new Error('Git lists too many changed files');
-  return parsePorcelain(stdout);
+  if (answer.truncated) throw new Error('Git lists too many changed files');
+  return changesOf(answer);
 }
 
 /**
- * For git-stage.js: { root, changes, off, ownFilters }. changes: the list as snapshot() has it, with its
+ * For git-stage.js, git-commit.js and git-discard.js: { root, changes, off, leftOff, ownFilters }. changes: the list as snapshot() has it, with its
  * stamps. off: what goes before a command that must not start a filter only this repository names.
+ * leftOff: the names of all filters that do not run then, also those of submodules.
  * ownFilters(files): the names of those filters that these files need.
  */
 async function changedFiles(dir) {
@@ -615,7 +631,7 @@ async function changedFiles(dir) {
   const changes = await listChanges(root, checkout);
   await stampChanges(root, changes);
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { root, changes, off: checkout.off, ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { root, changes, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
 }
 
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
@@ -797,6 +813,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, gitOperation, snapshot, changedFiles, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
-  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read,
 };

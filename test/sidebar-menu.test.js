@@ -13,7 +13,7 @@ const s = { sessionId: 's1' };
 const live = { alive: true, dismissible: false, unread: false, starred: false, muted: false, isTerminal: false, archived: false };
 const calls = [];
 const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'messageHistory', 'changedFiles', 'toggleUnread', 'resumeWithOptions',
-  'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
+  'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'work', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
 const names = (items) => items.map((i) => (i.sep ? '-' : i.label));
 const labels = (items) => names(items).filter((name) => name !== '-');
 const disabled = (items) => items.filter((i) => i.disabled).map((i) => i.label);
@@ -24,7 +24,12 @@ const all = (items) => items.flatMap((i) => (i.submenu ? [i, ...all(i.submenu)] 
 test('session menu of a live Claude session: reading first, stopping and archiving last, the rest behind "More"', () => {
   const items = M.sessionItems(s, live, act);
   assert.deepEqual(names(items), ['Message history', 'Changed files', 'Fork', '-', 'Rename…', 'Pin', 'Mark as unread', '-', 'Move to window…', 'More', '-', 'Stop', 'Archive']);
-  assert.deepEqual(names(more(items)), ['Agents', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
+  assert.deepEqual(names(more(items)), ['Agents', 'Work of this session', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
+});
+
+test('the model is changed only where a program runs that takes it', () => {
+  const has = (facts) => labels(more(M.sessionItems(s, { ...live, ...facts }, { ...act, model() {} }))).includes('Model and effort\u2026');
+  assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
 });
 
 test('no more than ten entries come before "More", whatever the session is', () => {
@@ -33,6 +38,17 @@ test('no more than ten entries come before "More", whatever the session is', () 
     const l = labels(M.sessionItems(s, facts, act, { moves, parts: [{ label: '1' }, { label: '2' }] }));
     assert.ok(l.indexOf('More') <= 10, l.join());
   }
+});
+
+test('one that stopped at a limit has an entry to go on, and what it was started with is behind "More" then', () => {
+  globalThis.StartOptions = { describe: () => ({ short: 'Opus', long: 'Model: Opus' }) };
+  try {
+    const items = M.sessionItems(s, { ...live, aside: '', canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, act, { moves: { label: 'Move to project', items: [{ label: 'Tide' }] } });
+    const l = labels(items);
+    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 10, l.join());
+    assert.ok(!l.includes('Started with: Opus') && labels(more(items)).includes('Started with: Opus'));
+    assert.ok(labels(M.sessionItems(s, live, act)).includes('Started with: Opus'));
+  } finally { delete globalThis.StartOptions; }
 });
 
 test('an entry has the same place whether the session runs or not', () => {
@@ -97,7 +113,7 @@ test('where it can be filed is one row, and none when there is nowhere', () => {
 
 test('each item calls its own action once and nothing else', () => {
   const wanted = { 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Fork: 'fork', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread',
-    'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
+    'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Work of this session': 'work', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
   const items = all(M.sessionItems(s, { ...live, canSetAside: true }, act)).filter((i) => i.onClick);
   assert.deepEqual(items.map((i) => i.label), Object.keys(wanted));
   for (const item of items) {
@@ -123,12 +139,12 @@ test('folder menu: a new session first, archiving last, each calling its action'
   const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
   const did = [];
   const does = (names) => Object.fromEntries(names.map((name) => [name, () => did.push(name)]));
-  const { first, last } = M.headerItems(project, { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'terminal']) });
+  const { first, last } = M.headerItems(project, { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) });
   assert.deepEqual(names(first), ['New session', '-', 'Tasks…', 'New scheduled task…', '-', 'Search in this folder', 'Star: keep at the top', 'Group…', 'Folder settings…']);
-  assert.deepEqual(names(first[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Terminal']);
+  assert.deepEqual(names(first[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
   assert.deepEqual(names(last), ['Archive all sessions…']);
   for (const item of all([...first, ...last])) item.onClick?.();
-  assert.deepEqual(did, ['claude', 'options', 'prompt', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
+  assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
   // Nothing there to archive.
   assert.deepEqual(disabled(M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} }).last), ['Archive all sessions…']);
 });

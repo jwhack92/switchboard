@@ -12,6 +12,7 @@
 
 const fsp = require('fs/promises');
 const git = require('./git');
+const { withoutFolders } = require('./log-detail');
 
 const BRANCHES_MAX = 30; // of a repository, the newest
 const AT_ONCE = 4;
@@ -79,7 +80,7 @@ function createProjectBranches({ foldersOf, log, branchesOf = unmergedBranches, 
       folders.push(folder);
     }
     const repositories = await Promise.all(folders.map((folder) => branchesOf(folder).then((found) => ({ path: folder, ...found }), (err) => {
-      log.info(`[project-branches] ${err.message}`);
+      log.info(`[project-branches] ${withoutFolders(err.message)}`);
       return null;
     })));
     return { repositories: repositories.filter(Boolean) };

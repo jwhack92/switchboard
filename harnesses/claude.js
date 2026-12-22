@@ -14,12 +14,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { scanLines } = require('../jsonl-scan');
+const { scanLineRanges, withoutLongTexts, CUT } = require('../jsonl-scan');
 const { ROW_TAG } = require('../session-row-version');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 const { withLine } = require('../public/pull-requests');
 const { sourceOf } = require('../public/session-origin');
+const CloudLink = require('../public/cloud-link');
 
 const id = 'claude';
 const label = 'Claude';
@@ -93,6 +94,7 @@ function transcriptPath({ sessionId, folder, sessionFile }) {
 const HEAD_BYTES = 4096;          // guard window for append-only transcripts
 const TEXT_CONTENT_CAP = 8000;    // how much body text the search index keeps
 const TEXT_LINE_CAP = 500;
+const LONG_LINE = 2048;           // bytes. A shorter one is parsed sooner than looked through
 
 function hashHead(fd, stat) {
   const n = Math.min(HEAD_BYTES, stat.size);
@@ -109,7 +111,7 @@ function hashHead(fd, stat) {
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null, cloud: null };
 }
 
 function stateFrom(prev, folder) {
@@ -122,11 +124,12 @@ function stateFrom(prev, folder) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
-    // A transcript that was moved here is looked at afresh: see applyLine.
+    // A transcript that was moved here is looked at afresh: see applyEntry.
     cwd: (prev.folder === folder && prev.cwd) || null,
     scripted: prev.scripted ?? null,
     pulls: prev.pulls || null,
     forkedFrom: prev.forkedFrom || null,
+    cloud: prev.cloud || null,
   };
 }
 
@@ -142,9 +145,45 @@ const isMessage = (entry) => entry.type === 'user' || entry.type === 'assistant'
  */
 const isWork = (entry) => isMessage(entry) && !entry.isMeta && !entry.isCompactSummary;
 
-function applyLine(line, st, folder, sessionId) {
-  let entry;
-  try { entry = JSON.parse(line); } catch { return; }
+/** The first text block of a record of any kind, whatever it is there. */
+function firstText({ message: msg }) {
+  if (typeof msg === 'string') return msg;
+  return typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text;
+}
+
+function parsed(line) {
+  try { return JSON.parse(line); } catch { return null; }
+}
+
+/**
+ * Whether a text that was cut out of this record is one that applyEntry would look at: whatever that
+ * reads has to stand here. Three things need not. Of isMeta and isCompactSummary only counts whether
+ * there is something. An id in forkedFrom or sessions has 36 characters, with every one of them
+ * written as an escape still fewer than are cut out, and a longer text is no id either way.
+ */
+function lacksText(entry, st) {
+  if (!entry || typeof entry !== 'object') return false;
+  const { type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl } = entry;
+  if ([type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl].includes(CUT)) return true;
+  return (!st.summary || st.textContent.length < TEXT_CONTENT_CAP) && firstText(entry) === CUT;
+}
+
+/** The same for the report of a cloud session. A long output is common, so only one that can hold an id is read whole. */
+function lacksReport(entry, data, from, to) {
+  const result = entry?.type === 'user' && entry.toolUseResult;
+  return !!result && [result.sessionUrl, result.stdout].includes(CUT) && data.subarray(from, to).includes('session_');
+}
+
+function applyLine(data, from, to, st, folder, sessionId) {
+  const short = to - from >= LONG_LINE ? withoutLongTexts(data, from, to) : null;
+  if (short) {
+    const entry = parsed(short);
+    if (!lacksText(entry, st) && !lacksReport(entry, data, from, to)) return applyEntry(entry, st, folder, sessionId);
+  }
+  applyEntry(parsed(data.toString('utf8', from, to)), st, folder, sessionId);
+}
+
+function applyEntry(entry, st, folder, sessionId) {
   if (!entry || typeof entry !== 'object') return;
 
   // Only texts are taken from a record. The database refuses anything else, and
@@ -165,6 +204,7 @@ function applyLine(line, st, folder, sessionId) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
   st.pulls = withLine(st.pulls, entry, sessionId);
+  st.cloud = CloudLink.withLine(st.cloud, entry, sessionId);
   if (!st.forkedFrom) st.forkedFrom = sourceOf(entry, sessionId);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
@@ -176,9 +216,7 @@ function applyLine(line, st, folder, sessionId) {
   // every text block and pushes only for conversation records — a different
   // corpus, which would need a new head-hash tag (see hashHead) and another
   // re-index to make old and new rows consistent.
-  const msg = entry.message;
-  const found = typeof msg === 'string' ? msg :
-    (typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text);
+  const found = firstText(entry);
   const text = isText(found) ? found : '';
 
   if (!st.summary && (entry.type === 'user' || (entry.type === 'message' && entry.role === 'user'))) {
@@ -238,8 +276,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder, sessionId), stat.size);
-    if (tail) applyLine(tail, st, folder, sessionId);
+    const { consumed, read, tail } = scanLineRanges(fd, start, (data, from, to) => applyLine(data, from, to, st, folder, sessionId), stat.size);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
       onUnread();
@@ -255,7 +292,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
-      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom,
+      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom, cloud: st.cloud,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.

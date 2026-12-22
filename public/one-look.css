@@ -18,8 +18,10 @@
 .session-item.active:not(:hover, .has-keyboard, :has(.session-rename-input)) .session-actions { display: flex; opacity: 0.6; }
 .session-item.active:not(:hover, .has-keyboard) .session-actions button:not(.session-more-btn) { display: none; }
 /* Buttons in a row or on a card. */
-.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus,
-.ws-frow .ws-ghost, .ws-item .ws-item-open, .ws-item .ws-item-x { opacity: 0.55; }
+/* Not fainter: a sign needs a contrast of 3 to 1. What has a word needs 4.5, so it is not faint at all. */
+.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-item-start, .pane-row-archive, .pane-sec-plus,
+.ws-frow .ws-ghost, .ws-item .ws-item-x { opacity: 0.75; }
+.ws-phase-start, .ws-item .ws-item-open { opacity: 1; }
 :is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
   :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
 :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }
@@ -33,20 +35,39 @@
    Two sizes. At the foot of a dialog: 32 high (looks.css). Everywhere else, in a
    row, a bar or beside a field: 26 high. */
 .ao-btn, .sp-btn, .gg-btn, .token-btn, .help-show, .help-jump, .process-view-end, .process-view-close, .gg-panel-top > .gg-btn,
-#history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
+.sf-more, .ks-btn, .message-all-btn, .sa-btn, .viewer-notice-action, #file-panel-actions button,
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
   padding: 4px 12px;
   border-radius: var(--button-radius);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
 }
-.sa-foot .sa-btn, .new-session-start-btn.start-box-start { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
+.sa-foot .sa-btn, .message-all-actions .message-all-btn, .first-start-btn, .start-box-start:is(.new-session-start-btn, .new-session-cancel-btn) { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
+
+/* ---- Where the pointer can press: at least 24 by 24 ----
+   Around what looks smaller, so that nothing moves. */
+@media (min-width: 641px) { #status-bar { height: 25px; min-height: 25px; } }
+@media (max-width: 640px) { #status-bar { row-gap: 6px; padding-block: 3px; } }    /* it has two lines there (narrow.css) */
+#search-titles-toggle, #search-clear { min-width: 24px; justify-content: center; }
+#search-clear { right: 28px; }
+#search-bar.has-query #search-input { padding-right: 54px; }
+#session-filters #new-menu-btn { width: 25px; margin-left: -4px; border-left: 0; }
+.ws-ghost--sm, #ws-add-folder { height: 24px; }
+.pane-row-archive, .tcard-more { min-width: 24px; min-height: 24px; }
+.ws-tab { min-width: 24px; text-align: center; }
+.np-link, .ws-link-danger { min-height: 24px; }
+.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn { position: relative; }
+:is(.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn)::before {
+  content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 24px); height: 24px; translate: -50% -50%;
+}
 
 /* ---- Where the keyboard is: one ring ----
    Around what stands by itself; inside the edge where something is cut off there (lists, menus, bars of a diff). */
 :is(.ao-btn, .sp-btn, .gg-btn, .token-btn, .first-start-btn, .process-view-end, .process-view-close,
-  #history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
-button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+  .sf-more, .viewer-notice-action, #file-panel-actions button,
+  #history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+button:is(#sidebar-expand-btn, .settings-group-btn, .ts-sort, .process-view-toggle, .crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 #search-input:focus-visible, #search-bar #search-input:focus-visible, select.gg-ref:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; box-shadow: none; }
 :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .sp-search, .cm-editor *) {
   outline: 2px solid var(--c-accent-82);
@@ -54,9 +75,24 @@ button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { ou
   box-shadow: none;
 }
 
+/* What a field is for ends in dots when it is wider than the field. */
+input:placeholder-shown { text-overflow: ellipsis; }
+/* The last word of an empty view does not stand alone. */
+.first-start p, .plans-empty, .projects-empty-text { text-wrap: balance; }
+
 /* The names are longer than their icons: in a narrow window the space around them gives way first. */
 @media (max-width: 900px) {
   #status-bar { gap: 7px; padding-inline: 8px; }
   .ws-header .ws-btn:not(.ws-btn--icon) { padding-inline: 8px; }
   .ws-header :has(> .ws-btn) { gap: 5px; }
+}
+
+/* ---- "Reduce motion" of the system ----
+   Every move and every pulse ends at once. The mark on a setting that Help shows stays: it fades and does not move. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.help-shown), ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

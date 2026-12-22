@@ -17,6 +17,8 @@ A window is named after the session it shows, so the taskbar and the window list
 
 A bar offers to reopen the sessions of the last run, in the windows they were in. Press **Reopen**. To skip the question, set **Reopen last sessions at startup** to **Automatically**.
 
+Do you open the same sessions every morning? Open them once, choose **Start sets**, **Save as a set…** beside the **+**, and start them from there with one click.
+
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them.
 
 ## Go to a session
@@ -44,7 +46,7 @@ You do not have to look through the windows for questions:
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
 
-If one session is too loud, choose **Mute** in the menu of its row: no voice and no notifications from it.
+If one session is too loud, choose **Mute** under **More** in the menu of its row: no voice and no notifications from it.
 
 ## Tell all of them something
 

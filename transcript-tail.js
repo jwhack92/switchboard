@@ -7,6 +7,7 @@ const fs = require('fs');
  * jsonl-scan.js has the forward readers.
  */
 
+const FIRST_BYTES = 16 * 1024;   // mostly the last line is wanted, at the end of every turn of every session
 const CHUNK_BYTES = 256 * 1024;
 const PAGE_BYTES = 1024 * 1024;
 const LAST_MESSAGE_MAX = 4000;
@@ -20,6 +21,7 @@ async function* linesFromEnd(filePath, before) {
   try {
     const { size } = await file.stat();
     let pos = before === undefined ? size : Math.min(before, size);
+    let step = FIRST_BYTES;
     let pieces = [];   // the end of a line whose beginning is further forward in the file
     const take = (first) => {
       const line = pieces.length ? Buffer.concat([first, ...pieces]).toString('utf8') : first.toString('utf8');
@@ -27,7 +29,8 @@ async function* linesFromEnd(filePath, before) {
       return line;
     };
     while (pos > 0) {
-      const length = Math.min(CHUNK_BYTES, pos);
+      const length = Math.min(step, pos);
+      step = Math.min(step * 4, CHUNK_BYTES);
       pos -= length;
       const chunk = Buffer.allocUnsafe(length);
       for (let got = 0; got < length;) {

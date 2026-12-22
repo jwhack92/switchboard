@@ -69,6 +69,7 @@
 .quick-switch-state { flex-shrink: 0; color: var(--c-quiet-73); font-size: 11px; }
 .is-attention .quick-switch-state { color: var(--c-waiting-77); }
 .is-ready .quick-switch-state { color: var(--c-busy-85); }
+.quick-switch-list:empty { display: none; }
 .quick-switch-footer { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid rgb(var(--c-veil) / 0.06); color: var(--c-quiet-73); font-size: 11px; }
 .quick-switch-note {
   position: fixed;

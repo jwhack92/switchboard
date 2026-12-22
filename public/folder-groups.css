@@ -20,7 +20,7 @@
 .folder-group-header .arrow { display: inline-block; font-size: 9px; color: var(--c-accent-82); transition: transform 0.2s; }
 .folder-group-header.collapsed .arrow { transform: rotate(-90deg); }
 .folder-group-header.collapsed + .folder-group-folders { display: none; }
-.folder-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 
 /* What is in it is a step to the right, with a line down its side. */
 #sidebar-content .folder-group-folders { margin-left: 8px; border-left: 2px solid rgb(var(--c-accent-tint2) / 0.3); }

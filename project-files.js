@@ -4,6 +4,7 @@ const { pathToFileURL } = require('url');
 const { createPreviewAssetUrl } = require('./preview-assets');
 const { readTextFile, readTextEnd } = require('./text-file');
 const { isOnlineOnly } = require('./cloud-file');
+const networkLink = require('./network-link');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 32 * 1024 * 1024;
@@ -76,6 +77,8 @@ function resolveProjectEntry(projectPath, relativePath = '') {
   if (!isWithinRoot(root, candidate)) {
     throw new Error('Path is outside the project folder');
   }
+  // Before the disk is asked where it leads: that would ask the other computer.
+  if (networkLink.leadsToNetwork(root, path.relative(root, candidate))) throw new Error('Path is outside the project folder');
   const resolved = fs.realpathSync(candidate);
   if (!isWithinRoot(root, resolved)) {
     throw new Error('Path is outside the project folder');

@@ -109,7 +109,7 @@ test('main.js: a session\'s folder is its transcript\'s, then the running one\'s
       assert.equal(name, './git-graph-ipc');
       return { registerGitGraphIpc: (options) => { given = options; } };
     },
-    ipcMain: 'ipc', log: 'log', registry: 'registry',
+    ipcMain: 'ipc', log: 'log', registry: 'registry', gitHistory: 'service',
     gitWorktrees: { folderOf: (id, folder) => `${id}:${folder}` }, // git-worktrees.test.js
     getCachedSession: (id) => ({ worktree: { projectPath: '/worktree' }, old: { projectPath: '/old' } })[id] || null,
     resolveLiveSession: (id) => ({ id, session: id === 'worktree' || id === 'before' ? session : null }),

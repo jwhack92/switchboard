@@ -14,7 +14,7 @@ const { filterQuickSwitchItems } = require('../public/quick-switcher');
 const { WORKTREE_PATH } = require('../public/worktree-groups');
 const PromptText = require('../public/prompt-text');
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '../public/start-box.js'), 'utf8');
+const SOURCE = ['field-files.js', 'start-box.js'].map((name) => fs.readFileSync(path.join(__dirname, '../public', name), 'utf8')).join('\n');
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}T10:00:00Z`;
 const entry = (projectPath, created, more = {}) => ({
   key: 'folder:' + projectPath, name: projectPath.split('/').pop(), target: { projectPath }, runtime: null,
@@ -60,6 +60,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   Object.assign(window, {
     PromptText,
     api: { folderExists: (folder) => { calls.push(['exists', folder]); return exists(); } },
+    CompletePaths: { attach: (field, { folder }) => { page.completes = folder; } },
     SessionPaste: { readClipboard: () => page.clipboard },
     PromptTyping: { typeWhenReady: async (target, text) => { calls.push(['at prompt', target.id, target.entry === openSessions.get('new-id'), text]); return ready; } },
     SavedPrompts: {
@@ -376,4 +377,32 @@ test('a text that comes back while the next one is about to start is not lost wi
   assert.equal(at.launches().at(-1)[2].initialPrompt, 'paint the boat');
   at.box.open();
   assert.equal(at.text(), 'mend the net');
+});
+
+test('a text whose file could not be put in is not sent without it, and the next Enter is', async () => {
+  const at = boot();
+  let answer;
+  at.window.api.sessionPastePaths = () => new Promise((resolve) => { answer = resolve; });
+  at.box.open();
+  at.type('look at');
+  at.page.clipboard = { kind: 'files', paths: ['/a\nb'] };
+  at.dispatch(at.find('.start-box-text'), { type: 'paste' });
+  at.press('Enter');
+  await settle();
+  answer({ error: 'Not pasted: no.' });
+  await settle();
+  assert.deepEqual([at.launches().length, at.problem(), at.text()], [0, 'Not pasted: no.', 'look at']);
+  at.press('Enter');
+  await settle();
+  assert.equal(at.launches().length, 1);
+});
+
+test('files are offered from the folder that is chosen now', () => {
+  const at = boot();
+  at.box.open();
+  assert.equal(at.page.completes(), '/w/harbor');
+  const folder = at.find('.start-box-folder-name');
+  at.type('pier', folder);
+  at.press('Enter');
+  assert.equal(at.page.completes(), '/w/pier');
 });

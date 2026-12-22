@@ -120,7 +120,8 @@ db.exec(`
     cwd TEXT,
     scripted INTEGER,
     pulls TEXT,
-    forkedFrom TEXT
+    forkedFrom TEXT,
+    cloud TEXT
   )
 `);
 
@@ -236,8 +237,9 @@ if (migrations.length > currentDbVersion) {
   // scripted: 1 for a run of claude -p or the Agent SDK, 0 for another session,
   // null when the transcript does not say. The same goes for it, and for pulls:
   // the addresses of the pull requests it opened, as JSON (public/pull-requests.js),
-  // and for forkedFrom, the id of the session it was forked from.
-  const added = ['cwd TEXT', 'scripted INTEGER', 'pulls TEXT', 'forkedFrom TEXT'].filter((col) => !cols.has(col.split(' ')[0]));
+  // for forkedFrom, the id of the session it was forked from, and for cloud, the
+  // ids of the cloud sessions it reports, as JSON (public/cloud-link.js).
+  const added = ['cwd TEXT', 'scripted INTEGER', 'pulls TEXT', 'forkedFrom TEXT', 'cloud TEXT'].filter((col) => !cols.has(col.split(' ')[0]));
   if (added.length) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
   const wantScan = "INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')";
   if (added.length) {
@@ -251,6 +253,7 @@ if (migrations.length > currentDbVersion) {
   // session the path of its folder. They are marked as seen, so that one the scan
   // does not come to is no reason for a scan at every start. The index holds only
   // such rows; an older version keeps it up to date too.
+  db.exec('CREATE INDEX IF NOT EXISTS idx_session_cache_cloud ON session_cache(sessionId) WHERE cloud IS NOT NULL'); // few have one
   db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_before_v${ROW_VERSION} ON session_cache(headHash) WHERE ${WRITTEN_BY_OLDER}`);
   const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value;
   const wholeScanWanted = scanWanted === 'true' || scanWanted === '"list"'; // see session-cache.js
@@ -660,8 +663,8 @@ const stmts = {
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted, pulls, forkedFrom)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted, pulls, forkedFrom, cloud)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -671,8 +674,9 @@ const stmts = {
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
       firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
-      cwd = excluded.cwd, scripted = excluded.scripted, pulls = excluded.pulls, forkedFrom = excluded.forkedFrom
+      cwd = excluded.cwd, scripted = excluded.scripted, pulls = excluded.pulls, forkedFrom = excluded.forkedFrom, cloud = excluded.cloud
   `),
+  cacheCloudReports: db.prepare('SELECT sessionId, projectPath, modified, summary, aiTitle, customTitle, cloud FROM session_cache WHERE cloud IS NOT NULL'),
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
@@ -859,6 +863,11 @@ function isCachePopulated() {
   return stmts.cacheCount.get().cnt > 0;
 }
 
+/** The sessions whose transcript reports a cloud session (cloud-sessions.js). */
+function listCloudReports() {
+  return stmts.cacheCloudReports.all();
+}
+
 function getAllCached() {
   return stmts.cacheGetAll.all();
 }
@@ -870,7 +879,7 @@ const upsertCachedSessionsBatch = writing((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null, s.pulls || null, s.forkedFrom || null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null, s.pulls || null, s.forkedFrom || null, s.cloud || null
     );
   }
 });
@@ -1354,6 +1363,7 @@ function moveSessionAssignment(fromId, toId) {
 }
 
 const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
+const settingsCarry = require('./settings-carry-db').settingsCarryStore(db, { writing });
 
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
@@ -1369,7 +1379,7 @@ const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing,
 
 return {
   getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setStartOptions, copyStartOptions,
-  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
+  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
@@ -1384,7 +1394,7 @@ return {
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
-  ...sessionLinks,
+  ...sessionLinks, ...settingsCarry,
   closeDb,
 };
 }

@@ -21,6 +21,7 @@
       unread: unread ? ICONS.markRead(14) : ICONS.markUnread(14),
       files: PICONS.list(14),
       agents: ICONS.agents(14),
+      work: ICONS.work(14),
       config: ICONS.launchConfig(14),
       pin: ICONS.pin(14),
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
@@ -30,11 +31,13 @@
       schedule: ICONS.schedule(14),
       search: PICONS.search(14),
       aside: PICONS.clock(14),
+      goOn: PICONS.play(12),
       labels: LABEL_ICON,
       copy: ICONS.copy(14),
       settings: ICONS.gear(14),
       remove: PICONS.trash(14),
       folder: PICONS.folder(14),
+      branch: PICONS.branch(14),
       more: PICONS.dots(14),
       plus: PICONS.plus(14),
       claude: ICONS.claude(14),
@@ -68,7 +71,9 @@
    * keeps its place: what one reads, what marks the row, where it is, and last what
    * stops it or puts it away. What is rarely wanted is behind "More".
    *
-   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
+   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItems,
+   *   afterLimit the entry of one that stopped at a limit (after-limit.js), or null
+   * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
    * parts: a menu of the parts of its work (session-chains.js), when there is more than one
@@ -77,11 +82,12 @@
     const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
+    const startedWith = claude && startedWithItem(session, alive, act.resumeWithOptions);
     return inGroups([
       [
         // One that runs is not to be started a second time.
         claude && !alive && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions },
-        claude && startedWithItem(session, alive, act.resumeWithOptions),
+        !facts.afterLimit && startedWith,
         claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
@@ -92,6 +98,7 @@
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         ...asideItems(facts, act),
+        facts.afterLimit && { icon: icon.goOn, ...facts.afterLimit },
       ],
       [
         // Only a running one has a terminal to hand over.
@@ -99,8 +106,12 @@
         moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
         { label: 'More', icon: icon.more, submenu: inGroups([
           [
+            claude && alive && act.model && { label: 'Model and effort…', icon: icon.config, onClick: act.model },
             claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
+            claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
+            ...(facts.nextMessages || []),
             parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
+            facts.afterLimit && startedWith, // not one more before "More"
           ],
           [
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
@@ -130,13 +141,14 @@
     ].filter(Boolean);
   }
 
-  /** What starts in a folder. The same four, in this order, wherever a session can be started. */
+  /** What starts in a folder. The same five, in this order, wherever a session can be started. */
   function newSessionItems(act) {
     const icon = glyphs({});
     return [
       { label: 'Claude', icon: icon.claude, onClick: act.claude },
       { label: 'Claude with options…', icon: icon.claude, onClick: act.options },
       { label: 'Claude with a saved prompt…', icon: icon.claude, onClick: act.prompt },
+      { label: 'Several attempts…', icon: icon.fork, onClick: act.attempts },
       { label: 'Terminal', icon: icon.terminal, onClick: act.terminal },
     ];
   }
@@ -150,6 +162,7 @@
         { sep: true },
         { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
         { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
+        act.merge && { label: 'Merge into…', icon: icon.branch, onClick: act.merge },
         { sep: true },
         { label: 'Search in this folder', icon: icon.search, onClick: act.search },
         act.star, // a row of project-stars.js

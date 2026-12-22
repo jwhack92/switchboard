@@ -7,7 +7,7 @@ const { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS
 // their owners, the writes, the clock and the timers are fakes.
 
 /** Sessions 'a' and 'b', idle for a minute and shown by window 1. */
-function rig() {
+function rig(more = {}) {
   const r = { t: 1000000, sessions: new Map(), owners: new Map(), writes: [], refuse: false, changes: [], timers: [], logs: [], entered: [], asked: [] };
   r.add = (id, extra = {}) => {
     const session = { _titleBusy: false, _idleSince: r.t - 60000, outputMark: 5, ...extra };
@@ -35,6 +35,7 @@ function rig() {
     now: () => r.t,
     setTimer: (fn, ms) => { const timer = { fn, ms, cleared: false }; r.timers.push(timer); return timer; },
     clearTimer: (timer) => { timer.cleared = true; },
+    ...more,
   });
   r.a = r.add('a');
   r.b = r.add('b');
@@ -538,4 +539,118 @@ test('the text is never logged', () => {
   r.all.ended(r.b);
   assert.ok(r.logs.length >= 4);
   assert.deepEqual(r.logs.filter((line) => line.includes('pineapple')), []);
+});
+
+// --- A change of the model or the effort ---
+
+const OPUS = { what: 'model', value: 'opus' };
+
+test('a change waits until the turn has ended, a message does not', () => {
+  const r = rig();
+  r.a._titleBusy = true;
+  assert.equal(r.all.choose(OPUS, ['a']).ok, true);
+  assert.deepEqual(r.offer('a', 'working'), { typed: false, reason: 'turn' });
+  assert.equal(r.one().reason, 'turn');
+  Object.assign(r.a, { _titleBusy: false, _idleSince: r.t });
+  assert.equal(r.offer().reason, 'settling');
+  r.t += NOTICE_MS;
+  assert.deepEqual(r.offer('a', 'working').reason, 'turn', 'its screen still shows work');
+  assert.equal(r.offer('a', 'draft').reason, 'draft');
+  assert.equal(r.offer('a', 'question').reason, 'question');
+  const { typed, text, isCommand } = r.offer();
+  assert.deepEqual([typed, text, isCommand], [true, '/model opus', true]);
+  assert.deepEqual(r.writes, [['a', '\x1b[200~/model opus\x1b[201~']]);
+});
+
+test('the status file decides for a change: a title can stay busy after the turn', () => {
+  const r = rig();
+  Object.assign(r.a, { _titleBusy: true, _cli: { status: 'idle', at: r.t - NOTICE_MS } });
+  r.all.choose(OPUS, ['a']);
+  assert.equal(r.offer().typed, true);
+  const other = rig();
+  other.a._cli = { status: 'busy', at: 0 };
+  other.all.choose(OPUS, ['a']);
+  assert.equal(other.offer().reason, 'turn');
+});
+
+test('the last choice of a kind counts, the other kind and other sessions are left alone', () => {
+  const r = rig();
+  r.all.choose(OPUS, ['a', 'b']);
+  r.all.choose({ what: 'effort', value: 'high' }, ['a']);
+  r.all.choose({ what: 'model', value: 'haiku' }, ['a']);
+  assert.deepEqual(r.states(), ['canceled', 'waiting', 'waiting', 'waiting']);
+  assert.deepEqual(r.all.snapshot().map(({ text }) => text), ['/model opus', '/effort high', '/model haiku']);
+  assert.deepEqual(r.all.snapshot()[0].choice, OPUS);
+});
+
+test('nothing else gets in as a change', () => {
+  const r = rig();
+  for (const choice of [{ what: 'model', value: 'x\r/exit' }, { what: 'effort', value: 'huge' }, { what: 'exit', value: 'a' }, null, 'opus']) assert.equal(r.all.choose(choice, ['a']).ok, false);
+  assert.deepEqual(r.copies(), []);
+  assert.equal(r.all.create('/model opus', ['a']).ok, false, 'a message is still no command');
+});
+
+test('whether it took effect: from the screen, else from the transcript', async () => {
+  const run = async (said, transcript) => {
+    const r = rig({ answerTo: async (session, what, atMs) => { assert.deepEqual([session, what, atMs], [r.a, 'model', r.t]); return transcript; } });
+    r.all.choose(OPUS, ['a']);
+    const { copyId } = r.offer();
+    r.enter(copyId);
+    r.all.done(1, copyId, 'sent', said);
+    await new Promise(setImmediate);
+    assert.equal(r.one().state, 'sent');
+    return [r.one().took, r.one().said];
+  };
+  assert.deepEqual(await run('Set model to Opus 5.5', 'x'), [true, 'Set model to Opus 5.5']);
+  assert.deepEqual(await run('', "Model 'opus' not found"), [false, "Model 'opus' not found"]);
+  assert.deepEqual(await run(undefined, ''), [null, '']);
+});
+
+test('a question of Claude Code about the change is said as that', () => {
+  const r = rig();
+  r.all.choose(OPUS, ['a']);
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'unclear');
+  assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'asks']);
+});
+
+test('a /resume in the terminal: what waited for the conversation that was left is not sent to the other one', () => {
+  const r = rig();
+  r.send();
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent');
+  r.send('and this');
+  r.send('for both', ['a', 'b']);
+  r.sessions.delete('a');
+  r.sessions.set('other', r.a);
+  r.owners.set('other', 1);
+  r.all.left(r.a, 'a');
+  assert.deepEqual(r.copies().map(({ sessionId, state, reason }) => [sessionId, state, reason]),
+    [['a', 'sent', null], ['a', 'dropped', 'left'], ['a', 'dropped', 'left'], ['b', 'waiting', null]]);
+  r.t += 60000;
+  assert.deepEqual(r.offer('other'), { typed: false });
+});
+
+test('no Enter for a change once a turn has begun by itself', () => {
+  for (const work of [{ _titleBusy: true }, { _cli: { status: 'busy', at: 0 } }]) {
+    const r = rig();
+    r.all.choose(OPUS, ['a']);
+    const { copyId } = r.offer();
+    const typed = r.writes.length;
+    Object.assign(r.a, work);
+    assert.equal(r.enter(copyId), 'later');
+    assert.equal(r.writes.length, typed);
+  }
+});
+
+test('what Claude Code said is passed on before the windows are told', () => {
+  const heard = [];
+  const r = rig({ onAnswer: (...answer) => heard.push(answer) });
+  r.all.choose(OPUS, ['a']);
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent', 'Set model to Opus 5.5');
+  assert.deepEqual(heard, [[r.a, 'model', 'Set model to Opus 5.5', r.t]]);
 });

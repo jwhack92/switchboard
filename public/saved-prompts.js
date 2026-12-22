@@ -15,7 +15,8 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js).
+// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
   'use strict';
@@ -377,6 +378,21 @@
     return problem;
   }
 
+  /** Whether somebody has to look first: it asks for a value, or takes the clipboard, whatever is in it then. */
+  function needsUser(text) {
+    const { names, questions } = T.placeholdersIn(text);
+    return questions.length > 0 || names.includes('clipboard');
+  }
+
+  /** A saved prompt as the first message of a session that starts by itself (start-sets.js): { text }, or { why } it cannot be. */
+  async function firstMessageOf(id, project) {
+    const prompt = (await call('list')).find((one) => one.id === id);
+    if (!prompt) return { why: 'Its saved prompt was deleted.' };
+    if (needsUser(prompt.text)) return { why: `“${prompt.name}” has to be filled in by hand.` };
+    const { text, left } = await fill(prompt, { folder: project.projectPath, name: placeOf(project).name });
+    return left.length ? { why: `${left.join(', ')} in “${prompt.name}” has no value here.` } : { text };
+  }
+
   /** From the menus of the + buttons. project: what launchNewSession takes. */
   function startSession(project) {
     openList({
@@ -428,6 +444,12 @@
     field.after(el('div', 'sp-field-row', {}, open, note));
   }
 
+  /** @files, /commands, and files that are dropped or pasted, in a field whose text goes to Claude. */
+  function takesPaths(field, folder, { why, problem } = {}) {
+    window.CompletePaths.attach(field, { folder, why });
+    return window.FieldFiles.attach(field, { folder, problem });
+  }
+
   /**
    * The field "First message" of the New Session dialog. addTo(options) puts
    * it into them, and answers what is wrong with it, or ''.
@@ -441,8 +463,9 @@
         el('div', 'settings-description', { textContent: 'Sent when the session starts. Leave it empty to start at the prompt.' })),
       el('div', 'settings-field-control', {}, field)));
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
+    const files = takesPaths(field, () => project.projectPath);
     return {
-      addTo: (options) => putFirstMessage(options, field.value),
+      addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
 
@@ -596,6 +619,9 @@
           value: folder, textContent: forLabel(folder), title: folder, selected: !!own && T.promptProjectKey(folder) === T.promptProjectKey(own),
         })));
       const text = el('textarea', 'settings-input sp-text', { rows: 10, value: prompt?.text || '' });
+      const files = takesPaths(text, () => scope.value, {
+        why: () => 'Choose a folder under “For” to have its files listed.', problem: (words) => { problem.textContent = words; },
+      });
       const start = [name.value, scope.value, text.value];
       const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
       let saving = false;
@@ -618,6 +644,7 @@
           saving = true;
           problem.textContent = '';
           try {
+            if (files.isBusy() && !await files.done()) return;
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
             prompts = await call('list');
             if (open) back(id);
@@ -648,5 +675,5 @@
   const nameButton = () => { openButton.title = `Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts${AppKeys.inBrackets('prompts')}`; };
   if (openButton) { openButton.addEventListener('click', openForSession); AppKeys.onChange(nameButton); nameButton(); }
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, insertIntoField };
+  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

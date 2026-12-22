@@ -1,76 +1,13 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPlanUse, AFTER_MS } = require('../plan-use');
+const { AFTER_MS } = require('../plan-use');
+const { boot, T0 } = require('../test-support/plan-use-boot');
 const { againAfter, paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
-const T0 = Date.parse('2026-12-22T12:00:00Z');
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)); };
-
-function boot({ saved = null, notice = true } = {}) {
-  const h = {
-    T: T0, map: new Map(), sent: [], limits: [], timers: [], ends: {}, usage: null, stop: '', saved, notice, queries: [], heard: new Map(), windows: [1, 2], focused: 2,
-  };
-  const win = (id) => ({ id, isFocused: () => h.focused === id });
-  const ownerOf = (id) => h.map.get(id)?.window ?? null;
-  h.ownerOf = ownerOf;
-  h.plan = createPlanUse({
-    activeSessions: h.map, log: { info() {}, warn() {}, error() {} },
-    registry: {
-      broadcast: (...a) => h.sent.push(['all', ...a]), allWindows: () => h.windows.map(win), windowById: (id) => (h.windows.includes(id) ? win(id) : null),
-      sendTo: (id, ...a) => { if (!h.windows.includes(id)) return false; h.sent.push([id, ...a]); return true; },
-      ownerId: ownerOf, windowIdOf: (event) => event.window,
-    },
-    load: () => h.saved, save: (value) => { h.saved = structuredClone(value); },
-    findSession: (id) => ({ id, session: h.map.get(id) || null }),
-    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
-    readLimit: async (id) => h.ends[id] ?? null,
-    lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return { sessions: [], hints: [], guessed: [] }; },
-    titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
-    now: () => h.T,
-    setTimer: (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; },
-    clearTimer: (timer) => { h.timers = h.timers.filter((one) => one !== timer); },
-  });
-  h.plan.registerIpc({ handle: (name, fn) => h.heard.set(name, fn), on: (name, fn) => h.heard.set(name, fn) });
-  h.add = (id, window = 1) => { h.map.set(id, { window, projectPath: '/p', sig: { busy: false } }); h.plan.signals(id, { live: true, busy: false }); };
-  h.busy = (id, busy) => { const { sig } = h.map.get(id); sig.busy = busy; if (busy) sig.limit = null; h.plan.signals(id, { live: true, busy }); };
-  /** To that moment, with everything that is due on the way. */
-  h.goTo = async (at) => {
-    for (;;) {
-      await settle();
-      const next = h.timers.filter((one) => one.at <= at).sort((a, b) => a.at - b.at)[0];
-      if (!next) break;
-      h.timers = h.timers.filter((one) => one !== next);
-      h.T = Math.max(h.T, next.at);
-      next.fn();
-    }
-    h.T = at;
-  };
-  h.read = (five, week = null) => {
-    const bucket = (key, part) => ({ key, percent: part[0], resetsAtMs: part[1] });
-    h.usage = { kind: 'ok', fetchedAtMs: h.T, buckets: [bucket('five_hour', five), ...(week ? [bucket('seven_day', week)] : [])] };
-    h.plan.noteUsage(h.usage);
-  };
-  /** A turn that ends at a limit. */
-  h.stopAt = async (id, untilMs, which = 'five') => {
-    h.busy(id, true);
-    h.T += 1000;
-    h.ends[id] = { limit: { which, atMs: h.T, untilMs }, atMs: h.T };
-    h.busy(id, false);
-    await h.goTo(h.T + 500);
-  };
-  h.typed = () => h.sent.filter(([, channel]) => channel === 'plan-go-on').map(([to, , request, id, text]) => ({ to, request, id, text }));
-  h.answer = (request, answer, window = 1) => { h.heard.get('plan-went-on')({ window }, request, answer); return settle(); };
-  h.notSent = () => h.sent.filter(([, channel]) => channel === 'plan-use-not-sent').map((one) => one.slice(2));
-  /** The same terminal under another id, as after /clear. */
-  h.rekey = (from, to) => { const one = h.map.get(from); h.map.delete(from); h.map.set(to, one); h.plan.signals(from, null); h.plan.signals(to, { live: true, busy: false }); };
-  h.row = (id) => h.plan.state().stopped.find((one) => one.sessionId === id);
-  return h;
-}
-
 test('a turn that ends at a limit is seen once its transcript says so; another end is not looked at twice', async () => {
   const h = boot();
   h.add('a');
@@ -101,10 +38,13 @@ test('each session that was ticked gets the message once, a minute after its lim
   assert.deepEqual(h.typed(), []);
   await h.goTo(T0 + HOUR + AFTER_MS + 300);
   assert.deepEqual(h.typed().map(({ to, id, text }) => [to, id, text]), [[1, 'a', 'go on']]);
-  await h.goTo(h.T + 2000);
-  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
   await h.answer(h.typed()[0].request, { ok: true });
   assert.equal(h.row('a').said.ok, true);
+  await h.goTo(h.T + 10000);
+  assert.equal(h.typed().length, 1, 'the second one waits until the first one works');
+  h.busy('a', true);
+  await h.goTo(h.T + 24000);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
   await h.goTo(h.T + 24 * HOUR);
   assert.equal(h.typed().length, 2, 'never again');
 });
@@ -129,13 +69,12 @@ test('no window, the global stop, a window that gives no answer: nothing is type
   for (const id of ['a', 'b', 'c']) { h.add(id, id === 'a' ? null : 1); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
   await h.goTo(T0 + HOUR + AFTER_MS + 300);
   assert.match(h.row('a').said.why, /No window/);
-  await h.goTo(h.T + 2000);
+  await h.goTo(h.T + 3000);
   h.stop = 'by hand';
-  await h.goTo(h.T + 2000);
   assert.deepEqual(h.typed().map(({ id }) => id), ['b']);
-  assert.match(h.row('c').said.why, /stopped: by hand/);
   await h.goTo(h.T + 10 * MIN);
   assert.match(h.row('b').said.why, /did not answer/);
+  assert.match(h.row('c').said.why, /stopped: by hand/);
   assert.equal(h.typed().length, 1);
 });
 
@@ -435,4 +374,18 @@ test('the row of a session that stopped says so while it rests, also under a men
   assert.deepEqual(shown({ limit: { untilMs: T0 } }), ['limit over', 'Idle · stopped, limit over']);
   assert.equal(shown({ limit: { untilMs: null } })[0], 'limit reached');
   assert.equal(shown({ limit: { untilMs: T0 + HOUR }, busy: true, busySinceMs: T0 })[0], '');
+});
+
+test('a tick stays when the session only changed its model or effort, and goes with a turn', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  h.busy('a', true); // /effort: busy for a moment, and the transcript still ends at that limit
+  h.T += 1000;
+  h.busy('a', false);
+  await h.goTo(h.T + 3000);
+  assert.deepEqual([h.row('a').goOn, h.row('a').untilMs], [true, T0 + HOUR]);
+  await h.stopAt('b', T0 + 2 * HOUR); // a turn of the user, which met another one
+  assert.equal(h.row('b').goOn, false);
+  await h.goTo(T0 + HOUR + 2 * MIN);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
 });

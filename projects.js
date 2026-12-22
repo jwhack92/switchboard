@@ -52,6 +52,8 @@ const git = require('./git');
 const gitReviewed = require('./git-reviewed');
 const gitStage = require('./git-stage');
 const folderAccess = require('./folder-access');
+const gitCommit = require('./git-commit');
+const gitDiscard = require('./git-discard');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -2102,8 +2104,11 @@ async function folderSnapshot(folderPath) {
   return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
 }
 
-/** Detailed, read-only Git information for the repositories attached to a project. */
-async function projectGitInfo(projectId) {
+/**
+ * Detailed, read-only Git information for the repositories attached to a project. One read of
+ * a project at a time: every change of its sessions asks for this again (shared-read.js).
+ */
+const projectGitInfo = require('./shared-read').createSharedRead(async (projectId) => {
   if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folders = db.listProjectFolders(projectId);
   const repositories = await Promise.all(folders.map(async (folder) => ({
@@ -2117,7 +2122,7 @@ async function projectGitInfo(projectId) {
     })),
   })));
   return { ok: true, repositories };
-}
+});
 
 /** The project's row for a folder attached to it. Throws for any other folder. */
 function attachedFolder(projectId, folderPath) {
@@ -2160,11 +2165,28 @@ async function projectGitStage(projectId, folderPath, files, on) {
   return { ok: true, ...(await gitStage.setStaged(folder.path, files, !!on)) };
 }
 
+/** Commit what is staged (git-commit.js), end that, and the commit that could be amended. Same restriction. */
+async function projectGitCommit(projectId, folderPath, request) {
+  return { ok: true, ...(await gitCommit.commit(attachedFolder(projectId, folderPath).path, request || {})) };
+}
+async function projectGitCommitStop(projectId, folderPath) {
+  return { ok: true, ...(await gitCommit.stop(attachedFolder(projectId, folderPath).path)) };
+}
+async function projectGitLastCommit(projectId, folderPath) {
+  return { ok: true, commit: await gitCommit.lastCommit(attachedFolder(projectId, folderPath).path) };
+}
+
+/** Take changes back (git-discard.js). trash(path): into the recycle bin. Same restriction. */
+async function projectGitDiscard(projectId, folderPath, files, trash) {
+  return { ok: true, ...(await gitDiscard.discard(attachedFolder(projectId, folderPath).path, files, { trash })) };
+}
+
 module.exports = {
   init,
   projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval,
-  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage, attachedFolder,
+  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
+  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
@@ -2177,6 +2199,8 @@ module.exports = {
   // The fire gate is module state, so a test that drives two ticks needs to be
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
+  // For tasks that come from a file (settings-carry.js).
+  normalizeScheduleTiming, normalizeScheduleConfig,
   assignSession, recordLaunchAssignment,
   buildProjectTrees, sessionProjectFolders,
 };

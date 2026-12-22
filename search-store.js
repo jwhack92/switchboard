@@ -1,5 +1,6 @@
 'use strict';
 const { Worker } = require('worker_threads');
+const { READING_THREAD } = require('./reading-thread');
 
 /**
  * Main's side of the search worker (workers/search.js): starts it, starts it again when it ends by
@@ -82,7 +83,7 @@ function createSearchStore({
   function start() {
     if (worker || restart || closed || state.failed) return;
     let made;
-    try { made = spawn(workerPath, { workerData }); } catch (err) { ended(err.message); return; }
+    try { made = spawn(workerPath, { workerData, ...READING_THREAD }); } catch (err) { ended(err.message); return; }
     worker = made;
     made.on('message', (msg) => { if (made === worker) onMessage(msg); });
     made.on('error', (err) => { if (made === worker) ended(err.message); });

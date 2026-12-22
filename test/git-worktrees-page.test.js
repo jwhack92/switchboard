@@ -35,7 +35,7 @@ function openView() {
     WorktreeDialogs: { ignoredText: () => '', lostText: () => '' },
     confirmDialog: async () => { shown.push('question'); return false; }, alertDialog: async (text) => { shown.push(text); },
     watchOnScreen: (_host, tell) => { tells.push(tell); return () => {}; },
-    window: { api: { gitWorktrees: async (action) => { asked.push(action); return action === 'check' ? new Promise((resolve) => { answer = resolve; }) : answers[action]; } } },
+    window: { api: { gitLand: async () => ({ ok: true, merges: [] }), gitWorktrees: async (action) => { asked.push(action); return action === 'check' ? new Promise((resolve) => { answer = resolve; }) : answers[action]; } } },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-worktrees-view.js'), 'utf8'), context);
   const body = new Part();

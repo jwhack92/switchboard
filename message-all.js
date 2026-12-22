@@ -9,8 +9,14 @@
 // every doubt holds. So a reading counts only while it is the newest: with it
 // comes the number of the last piece of output in it (session-handover.js), and
 // a piece that main has and the window had not can be a question.
+//
+// A change of the model or the effort (public/model-choice.js) is such a message too:
+// "/model <name>" or "/effort <level>". It alone waits until the turn has ended, and
+// afterwards it is looked up what Claude Code answered.
 
 const { bracketedPaste } = require('./public/prompt-text');
+const { lineOf, readAnswer } = require('./public/model-words');
+const { ALONE } = require('./typing-turns');
 
 /** A question announces itself about 6 s after the title went idle. */
 const NOTICE_MS = 8000;
@@ -23,6 +29,7 @@ const MISSED_LOOKS = 4;
 /** A copy typed and not reported on for this long is given up. */
 const SENDING_MS = 60000;
 const MAX_TEXT = 2000;
+const ME = 'message all'; // for typing-turns.js
 /** Messages kept for the list; one with a copy still under way is never dropped. */
 const KEPT = 20;
 
@@ -58,14 +65,16 @@ const keysFor = (text) => bracketedPaste(text);
  *   idleMs      how long the title has been idle
  *   keyMs       how long ago the user typed into the session (Infinity: never)
  *   behind      main has output that was not on the screen when it was read
+ *   isCommand   it is for an idle session only
  */
-function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind }) {
+function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind, isCommand = false }) {
   if (stopState !== 'none') return 'stopping';
   if (asked || screen === 'question') return 'question';
   if (!(keyMs >= NOTICE_MS)) return 'typing';
   if (screen === 'draft') return 'draft';
   if (screen !== 'empty' && screen !== 'working') return 'screen';
   if (typeof titleBusy !== 'boolean') return 'starting';
+  if (isCommand && (titleBusy || screen === 'working')) return 'turn';
   if (!titleBusy && !(idleMs >= (screen === 'working' ? ODD_IDLE_MS : NOTICE_MS))) return 'settling';
   return behind ? 'changing' : '';
 }
@@ -79,9 +88,12 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  *                     their sessions now (a new message, and every LOOK_EVERY_MS while one
  *                     waits). From here, because a hidden window's own timers run late.
  * onEnter(session, id)   an Enter of ours reached the session
+ * turns               typing-turns.js: no other part of the app types into the session at the same time
+ * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
+ * onAnswer(session, what, said, sentAtMs)   what Claude Code said to such a change
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turns = ALONE, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -103,10 +115,13 @@ function createMessageAll({
   const isSilent = (session) => missedLooks.get(session) >= MISSED_LOOKS;
   const isBehind = (session, mark) => !Number.isInteger(mark) || mark !== session.outputMark;
 
-  /** Whether it works, and how long it has not: by its titles, or by its status file while there was no title. */
-  function activity(session) {
+  /**
+   * Whether it works, and how long it has not: by its titles, or by its status file while there was no title.
+   * For a command by the file whenever it speaks: its title can stay busy after a turn.
+   */
+  function activity(session, isCommand = false) {
     const file = session._cli;
-    const byFile = typeof session._titleBusy !== 'boolean' && (file?.status === 'busy' || file?.status === 'idle');
+    const byFile = (isCommand || typeof session._titleBusy !== 'boolean') && (file?.status === 'busy' || file?.status === 'idle');
     const since = byFile ? file.at : session._idleSince;
     return { titleBusy: byFile ? file.status === 'busy' : session._titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0 };
   }
@@ -114,8 +129,8 @@ function createMessageAll({
   const idNow = (copy) => (copy.session && idOf(copy.session)) || copy.sessionId;
 
   function snapshot() {
-    return messages.map(({ id, text, atMs, copies }) => ({
-      id, text, atMs,
+    return messages.map(({ id, text, atMs, choice, copies }) => ({
+      id, text, atMs, ...(choice && { choice: { ...choice } }),
       copies: copies.map((copy) => {
         copy.sessionId = idNow(copy);
         let { reason } = copy;
@@ -123,7 +138,7 @@ function createMessageAll({
           if (ownerOf(copy.sessionId) == null) reason = 'hidden';
           else if (isSilent(copy.session)) reason = 'silent';
         }
-        return { copyId: copy.copyId, sessionId: copy.sessionId, state: copy.state, reason };
+        return { copyId: copy.copyId, sessionId: copy.sessionId, state: copy.state, reason, ...(copy.result && { ...copy.result }) };
       }),
     }));
   }
@@ -154,6 +169,7 @@ function createMessageAll({
   function finish(copy, state, reason = null) {
     if (copy.timer) clearTimer(copy.timer);
     copy.timer = null;
+    if (copy.state === 'sending') turns.give(copy.session, ME, { sent: copy.entered });
     copy.state = state;
     copy.reason = reason;
     log.info(`[message-all] copy=${copy.copyId} session=${idNow(copy)} ${state}${reason ? ' ' + reason : ''}`);
@@ -161,10 +177,24 @@ function createMessageAll({
 
   function create(text, sessionIds) {
     const error = checkText(text);
-    if (error) return { ok: false, error };
+    return error ? { ok: false, error } : add(text, sessionIds);
+  }
+
+  /** choice: { what: 'model' | 'effort', value }. The one that waits for the same thing in a session is taken back: the last word counts. */
+  function choose(choice, sessionIds) {
+    const line = lineOf(choice);
+    if (!line) return { ok: false, error: 'This is not a name that can be typed: letters, digits, dots, dashes and brackets only.' };
+    return add(line, sessionIds, { what: choice.what, value: choice.value });
+  }
+
+  function add(text, sessionIds, choice = null) {
     const sessions = new Set((Array.isArray(sessionIds) ? sessionIds : []).map(resolve).filter(live));
     if (!sessions.size) return { ok: false, error: 'None of the chosen sessions is running.' };
-    const message = { id: nextId++, text, atMs: now() };
+    if (choice) {
+      const older = messages.filter((m) => m.choice?.what === choice.what).flatMap((m) => m.copies);
+      for (const copy of older) if (copy.state === 'waiting' && sessions.has(copy.session)) finish(copy, 'canceled');
+    }
+    const message = { id: nextId++, text, atMs: now(), choice };
     message.copies = [...sessions].map((session) => ({
       copyId: nextId++, message, session, sessionId: idOf(session), state: 'waiting', reason: null,
       typedAtMs: null, windowId: null, entered: false, timer: null,
@@ -201,12 +231,17 @@ function createMessageAll({
     const waiting = copies.filter((c) => c.state === 'waiting');
     if (!waiting.length || copies.some((c) => c.state === 'sending')) return { typed: false };
     const keyAt = lastKeyAt.get(session);
+    const [copy] = waiting;
+    const isCommand = !!copy.message.choice;
     let reason = holdReason({
-      screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session),
+      screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session, isCommand), isCommand,
       keyMs: keyAt === undefined ? Infinity : now() - keyAt, behind: isBehind(session, mark),
     });
-    const [copy] = waiting;
-    if (!reason && !write(session, keysFor(copy.message.text))) reason = 'stopping';
+    if (!reason && !turns.take(session, ME)) reason = 'other';
+    if (!reason && !write(session, keysFor(copy.message.text))) {
+      turns.give(session, ME);
+      reason = 'stopping';
+    }
     if (reason) {
       const stale = waiting.filter((c) => c.reason !== reason);
       for (const c of stale) c.reason = reason;
@@ -220,7 +255,7 @@ function createMessageAll({
     copy.timer = setTimer(() => { finish(copy, 'dropped', 'lost'); changed(); }, SENDING_MS);
     log.info(`[message-all] copy=${copy.copyId} session=${idOf(session)} typed screen=${screen}`);
     changed();
-    return { typed: true, copyId: copy.copyId, text: copy.message.text };
+    return { typed: true, copyId: copy.copyId, text: copy.message.text, ...(isCommand && { isCommand }) };
   }
 
   const sendingCopy = (windowId, copyId) => messages.flatMap((m) => m.copies)
@@ -240,21 +275,40 @@ function createMessageAll({
     }
     // The turn ended after the text went in: a question may be about to open. Or one
     // is in the output the window had not drawn yet, and this Enter would answer it.
-    const { titleBusy, idleMs } = activity(session);
+    const { titleBusy, idleMs } = activity(session, !!copy.message.choice);
+    // A turn began by itself after the text went in: a command would wait in it, and come at its end.
+    if (copy.message.choice && titleBusy) return 'later';
     if (asked(session) || (titleBusy === false && idleMs < NOTICE_MS) || isBehind(session, mark)) return 'later';
     if (!write(session, '\r')) return 'later';
     copy.entered = true;
+    copy.enteredAtMs = now();
     onEnter(session, id);
     return 'entered';
   }
 
-  /** What became of a typed copy: 'sent', 'stuck' (Enter left it in the box), 'unclear' (after the Enter there was no box to see) or 'unsent' (no Enter was typed). */
-  function done(windowId, copyId, outcome) {
+  /**
+   * What became of a typed copy: 'sent', 'stuck' (Enter left it in the box), 'unclear' (after the Enter there was no box to see) or 'unsent' (no Enter was typed).
+   * said: what the screen shows as the answer to a command, or ''.
+   */
+  function done(windowId, copyId, outcome, said = '') {
     const copy = sendingCopy(windowId, copyId);
     if (!copy) return;
+    const { choice } = copy.message;
     if (outcome === 'sent' && copy.entered) finish(copy, 'sent');
-    else finish(copy, 'dropped', !copy.entered ? 'unsent' : outcome === 'unclear' ? 'lost' : 'stuck');
+    else finish(copy, 'dropped', !copy.entered ? 'unsent' : outcome !== 'unclear' ? 'stuck' : choice ? 'asks' : 'lost');
+    if (choice && copy.state === 'sent') tellAnswer(copy, choice.what, typeof said === 'string' ? said : '');
     changed();
+  }
+
+  /** Whether the change took effect, by what Claude Code said: on the screen, else in the transcript. Until then the copy has no result. */
+  function tellAnswer(copy, what, onScreen) {
+    const { session, enteredAtMs } = copy;
+    const take = (said) => {
+      copy.result = { took: readAnswer(what, said).took, said: said.slice(0, 300) };
+      if (said) onAnswer(session, what, said, enteredAtMs);
+    };
+    if (onScreen) { take(onScreen); return; }
+    answerTo(session, what, enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
   }
 
   /** The user, or a button of the app, typed into the session. */
@@ -274,7 +328,16 @@ function createMessageAll({
     if (open.length) changed();
   }
 
-  return { create, cancel, offer, enter, done, typed, ended, snapshot };
+  /** Another conversation is in its terminal (/resume). What was for the one that was left is not for that. */
+  function left(session, oldId) {
+    const all = copiesOf(session).filter((copy) => copy.state !== 'sending');
+    const waiting = all.filter((copy) => copy.state === 'waiting');
+    for (const copy of all) Object.assign(copy, { sessionId: oldId, session: null });
+    for (const copy of waiting) finish(copy, 'dropped', 'left');
+    if (all.length) changed();
+  }
+
+  return { create, choose, cancel, offer, enter, done, typed, ended, left, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };

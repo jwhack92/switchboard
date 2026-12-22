@@ -12,7 +12,8 @@
 // Files stay behind when a process is killed, and the same session can run
 // outside the app. So a file belongs to a terminal only if its process was
 // started after the terminal was. Once it does, it is followed by its process
-// id: /clear and a fork change the session id in it.
+// id: /clear and a fork change the session id in it. That change is told as well
+// (onMoved), for the app has to follow it: session-transitions.js.
 //
 // One watcher for the folder, no timer per session, and nothing here blocks.
 
@@ -37,10 +38,12 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt)
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
+ * onMoved(record, id, sinceMs)   the program in this terminal went on to another session. sinceMs: when, or undefined
  * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
+ * onId(id, record, sessionId)   the session id its program says it has
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
@@ -118,6 +121,10 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, o
     // The status of one in a terminal changes all the time, and says nothing about where it runs. One in the background shows it in its row.
     if (before?.sessionId !== data.sessionId || before.startedAt !== data.startedAt
       || (inBackground(data) && statusOf(before) !== statusOf(data))) onOutsiders();
+    // A second program on the session of a terminal. If neither is the one the terminal started
+    // itself, but a child of its shell, nobody can say which of the two is in it.
+    const other = sessions.get(data.sessionId);
+    if (other?._cli && other._cli.pid !== pid && !owners.has(pid) && !inBackground(data) && data.startedAt >= other._openedAt - START_SLACK_MS) other._cli.shared = true;
     const record = owners.get(pid);
     if (record && !isLive(record)) release(pid);
     if (!owners.has(pid)) {
@@ -126,8 +133,10 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, o
       owners.set(pid, mine);
       wereOurs.set(pid, data.startedAt);
       onOutsiders();
-      mine._cli = { pid, status: null, at: null };
+      mine._cli = { pid, status: null, at: null, on: null, shared: false };
     }
+    tellId(owners.get(pid), data.sessionId);
+    noteSession(owners.get(pid), data);
     tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
@@ -141,6 +150,32 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, o
       if ((record.realSessionId === sessionId || record.pty?.pid === pid) && fits(record)) return record;
     }
     return null;
+  }
+
+  /**
+   * Which session the program is on. It counts from the moment the file has named
+   * the terminal's own: while a session is resumed the file may name another one.
+   */
+  function noteSession(record, data) {
+    const cli = record._cli;
+    if (typeof data.sessionId !== 'string' || data.sessionId === cli.on) return;
+    if (inBackground(data) || record.attachedTo || wereOurs.get(cli.pid) !== data.startedAt) return; // not the program that was started here
+    if (cli.on === null) {
+      if (data.sessionId === idOf(record)) cli.on = data.sessionId;
+      return;
+    }
+    cli.on = data.sessionId;
+    if (cli.shared && record.pty?.pid !== cli.pid) {
+      log.info(`[cli-status] session=${idOf(record)} not followed to ${data.sessionId}: two programs were on it`);
+      return;
+    }
+    try { onMoved(record, data.sessionId, data.sessionSince); } catch (err) { log.error('[cli-status]', err); }
+  }
+
+  function tellId(record, sessionId) {
+    const id = idOf(record);
+    if (!id) return;
+    try { onId(id, record, sessionId); } catch (err) { log.error('[cli-status]', err); }
   }
 
   /** An older Claude Code does not say it: then the screen does (public/remote-link.js). */

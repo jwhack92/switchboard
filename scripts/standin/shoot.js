@@ -136,7 +136,7 @@ async function shoot({ root, out, names, widths }) {
 
     // A fresh context each time: the page keeps state in storage.
     async function withPage(scenario, width, owner, use) {
-      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE });
+      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, colorScheme: 'dark' });
       const errors = new Set();
       try {
         const page = await context.newPage();
