@@ -380,10 +380,10 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   }
   if (options?.forkFrom) {
     args.push('--resume', String(options.forkFrom), '--fork-session');
-    // The fork writes into the worktree's folder, whose name we do not know, and
-    // its transcript does not say what it was forked from. So it gets the id we
-    // know it by. Every claude that has --worktree (2.1.49) takes this (2.0.73).
-    if (isNew && options.worktree) args.push('--session-id', String(sessionId));
+    // The fork gets the id we know it by. Its transcript need not say what it was
+    // forked from, and one of somebody else's can look the same. Claude Code takes
+    // the two together since 2.0.73.
+    args.push('--session-id', String(sessionId));
   } else if (startFresh) {
     args.push('--session-id', String(sessionId));
   } else {

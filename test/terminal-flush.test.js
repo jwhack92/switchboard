@@ -51,7 +51,7 @@ function boot({ hidden = false, grid = null } = {}) {
       gridCards: new Map((grid || []).map(id => [id, { dataset: {} }])),
       gridFocusedSessionId: null,
       sessionOwners: new Map(), sessionBusyState: new Map(),
-      attentionSessions: new Set(), responseReadySessions: new Set(), finishedAway: new Set(),
+      attentionSessions: new Set(), unreadByHand: new Set(), responseReadySessions: new Set(), finishedAway: new Set(),
       dropFinishedAlert: () => false, announceFinishedSoon: () => {},
       rekeySessionEventTime: () => {},
       isAtBottom: () => true,

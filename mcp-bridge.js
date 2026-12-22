@@ -179,6 +179,24 @@ async function handleToolCall(entry, rpcId, params, log) {
   }
 }
 
+/** Gives the page of the session's window an open diff. False when there is no window. */
+function showDiff(entry, diffId) {
+  if (!entry.mainWindow || entry.mainWindow.isDestroyed()) return false;
+  entry.mainWindow.webContents.send('mcp-open-diff', entry.sessionId, diffId, entry.pendingDiffs.get(diffId).data);
+  return true;
+}
+
+/** The connection a diff came over is gone, so nobody can be given the answer any more. */
+function dropDiffsOf(entry, ws) {
+  for (const [diffId, pending] of entry.pendingDiffs) {
+    if (pending.ws !== ws) continue;
+    entry.pendingDiffs.delete(diffId);
+    if (entry.mainWindow && !entry.mainWindow.isDestroyed()) {
+      entry.mainWindow.webContents.send('mcp-close-tab', entry.sessionId, diffId);
+    }
+  }
+}
+
 async function handleOpenDiff(entry, rpcId, args, log) {
   const { old_file_path, new_file_contents, tab_name } = args;
 
@@ -192,34 +210,17 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 
   const diffId = crypto.randomUUID();
 
-  // Create a promise that will be resolved when the user acts on the diff
+  // Kept until the user answers it or the CLI closes it. A session with no
+  // window (its window was closed, or it is on its way to another one) is a
+  // normal state: whichever page opens the session is given the diff then
+  // (setMcpWindow). Till then the question waits, as one in the terminal does.
   const diffPromise = new Promise((resolve) => {
-    entry.pendingDiffs.set(diffId, { resolve, rpcId, tabName: tab_name });
-  });
-
-  // Send to renderer.
-  //
-  // If there is no live window to show the diff, we MUST answer the RPC now.
-  // Previously the send was skipped and the `await` below never resolved, so the
-  // Claude CLI blocked on its openDiff tool call forever with nothing on screen
-  // to unblock it — a hang with no visible cause. A session with no window is a
-  // normal state (its window was closed, or it is mid-move), so this is
-  // reachable, not theoretical.
-  const target = entry.mainWindow && !entry.mainWindow.isDestroyed() ? entry.mainWindow : null;
-  if (!target) {
-    entry.pendingDiffs.delete(diffId);
-    log.warn(`[mcp] openDiff for ${entry.sessionId} has no window to display in — rejecting so the CLI does not hang`);
-    sendResult(entry, rpcId, {
-      content: [{ type: 'text', text: 'DIFF_REJECTED' }],
+    entry.pendingDiffs.set(diffId, {
+      resolve, rpcId, tabName: tab_name, ws: entry.ws,
+      data: { oldFilePath: old_file_path, oldContent, newContent: new_file_contents, tabName: tab_name },
     });
-    return;
-  }
-  target.webContents.send('mcp-open-diff', entry.sessionId, diffId, {
-    oldFilePath: old_file_path,
-    oldContent,
-    newContent: new_file_contents,
-    tabName: tab_name,
   });
+  if (!showDiff(entry, diffId)) log.info(`[mcp] openDiff for ${entry.sessionId} waits: no window shows the session`);
 
   // Await user action
   const result = await diffPromise;
@@ -385,6 +386,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
 
     ws.on('close', () => {
       if (entry.ws === ws) entry.ws = null;
+      dropDiffsOf(entry, ws);
       log.debug(`[mcp] session=${sessionId} CLI disconnected`);
     });
 
@@ -456,6 +458,15 @@ function resolvePendingDiff(sessionId, diffId, action, editedContent) {
 }
 
 /**
+ * What the user has made of an open diff so far. The page that opens the
+ * session next shows it: a move and a reload do not cost what was typed.
+ */
+function keepDiffDraft(sessionId, diffId, text) {
+  const pending = servers.get(sessionId)?.pendingDiffs.get(diffId);
+  if (pending && typeof text === 'string') pending.data.draft = text;
+}
+
+/**
  * Re-key a server entry when session ID changes (e.g. fork).
  */
 function rekeyMcpServer(oldId, newId) {
@@ -475,11 +486,19 @@ function rekeyMcpServer(oldId, newId) {
  * from — and were silently dropped by the isDestroyed() guards if that window
  * had closed. Called on every attach, so the diff panel always opens where the
  * session actually is.
+ *
+ * The page is a new one, or has not shown the session for a while. So it first
+ * drops what it may still have, which can be answered by now, and then gets
+ * every diff that is still open.
  */
 function setMcpWindow(sessionId, win) {
   const entry = servers.get(sessionId);
   if (!entry) return false;
   entry.mainWindow = win || null;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('mcp-close-all-diffs', entry.sessionId);
+    for (const diffId of entry.pendingDiffs.keys()) showDiff(entry, diffId);
+  }
   return true;
 }
 
@@ -514,6 +533,7 @@ module.exports = {
   shutdownMcpServer,
   shutdownAll,
   resolvePendingDiff,
+  keepDiffDraft,
   rekeyMcpServer,
   setMcpWindow,
   cleanStaleLockFiles,

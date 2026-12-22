@@ -2,8 +2,8 @@
 //
 // It says what happened to the file while there is unsaved text, and offers
 // what can be done about it. A bar and not a box: the user is typing, and a box
-// would take the keyboard. It is only shown when text could be lost or was not
-// saved. Which one is shown is decided in viewer-panel.js.
+// would take the keyboard. It is only shown when text could be lost, was not
+// saved, or was not saved everywhere the user may expect. Which one is shown is decided in viewer-panel.js.
 
 const VIEWER_NOTICES = {
   changed: { text: 'This file changed on disk. Your unsaved text is still here.', buttons: ['load', 'keep'] },
@@ -11,6 +11,7 @@ const VIEWER_NOTICES = {
   restored: { text: 'Your unsaved text from before is back.', buttons: ['load'] },
   readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
   failed: { text: 'Not saved: ', buttons: [] },
+  saved: { text: 'Saved. ', buttons: [] },
 };
 
 const VIEWER_NOTICE_BUTTONS = {

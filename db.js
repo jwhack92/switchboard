@@ -1183,8 +1183,8 @@ function recordScheduleRun(scheduleId, sessionId, at) {
 }
 
 // A session that started under a temporary id keeps its schedule link once the
-// real id is known. Forked Claude sessions take that path here (main.js
-// fork-spawn assigns a temp id until the transcript appears).
+// real id is known. A session whose id changes while it runs takes that path
+// here (rekey in session-transitions.js).
 const rekeyScheduleSessionTx = db.transaction((fromId, toId) => {
   const row = stmts.get.get(fromId);
   if (row?.scheduleId) {

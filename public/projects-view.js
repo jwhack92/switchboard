@@ -48,8 +48,9 @@
 // terminal-manager.js: forgetTerminalHistory, persistTerminalSession,
 //   forgetPersistedTerminalSession
 // jsonl-viewer.js: renderJsonlText
-// viewer-panel.js: ViewerPanel, including its relocate(title, filePath) method
+// viewer-panel.js: ViewerPanel
 // plan-parser.js: parsePlan, parseTodos
+// project-slug.js: ProjectSlug
 // snooze.js: projectSnoozed, projectWokeAt, nextWakeDelayMs,
 //   resolveSnoozePresets, snoozeWakeDescription, toLocalInputValue
 // schedules.js: schedulesForProject, showProjectScheduleMenu,
@@ -2041,7 +2042,7 @@ window.api.onProjectPlanChanged?.((projectId) => {
 // than being rebuilt, so an unsaved edit survives the re-render that every
 // projects-changed event triggers, and the file is not reloaded underneath
 // the cursor. Saving CLAUDE.md or AGENTS.md goes through save-project-brief,
-// which writes both files and every worktree's bridge copy.
+// which writes both files as long as they have the same text.
 
 const FILES_LIST_TTL_MS = 10 * 1000;
 // Files the brief names and the agent creates on demand; opening one from a
@@ -2094,7 +2095,7 @@ async function saveProjectEditorFile(filePath, content, base) {
   }
   // The brief comes back with its folder block restored when the user had
   // removed it; the panel shows what is on disk now.
-  return { ok: true, content: saved };
+  return { ok: true, content: saved, note: result.note };
 }
 
 async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {
@@ -2176,22 +2177,24 @@ async function applyProjectFileAction(change) {
     }
   }
   const ed = projectEditor;
-  if (ed?.panel.filePath) {
-    const next = remapFileActionPath(ed.panel.filePath, change);
-    if (next !== ed.panel.filePath) {
-      const project = findTreeProject(ed.projectId);
-      if (next && project) {
-        ed.rel = remapFileActionRelative(project.root, ed.rel, change);
-        await ed.panel.relocate(`${project.name} · ${ed.rel}`, next);
-      } else {
-        // Main's question before the trash said that unsaved edits go with it.
-        ed.panel.destroy({ discard: true });
-        ed.projectId = null;
-        ed.rel = null;
-        const host = projectViewer?.querySelector('#ws-editor');
-        if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
-      }
+  if (ed && change.newFilePath) {
+    await ed.panel.saveDone();
+    const project = findTreeProject(ed.projectId);
+    const rel = project ? remapFileActionRelative(project.root, ed.rel, change) : ed.rel;
+    if (rel !== ed.rel) {
+      ed.rel = rel;
+      // The same file is still open: a click on its new name must not read it
+      // again. A preview is read again: the address of an HTML page has its path in it.
+      ed.requestedPath = ed.panel._mediaMode ? null : project.root + '/' + rel;
     }
+    ed.panel.relocate(filePath => remapFileActionPath(filePath, change), project && `${project.name} · ${rel}`);
+  } else if (ed?.panel.filePath && remapFileActionPath(ed.panel.filePath, change) === null) {
+    // Main's question before the trash said that unsaved edits go with it.
+    ed.panel.destroy({ discard: true });
+    ed.projectId = null;
+    ed.rel = null;
+    const host = projectViewer?.querySelector('#ws-editor');
+    if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
   }
   const project = selectedProject();
   const list = projectViewer?.querySelector('#ws-files-list');
@@ -3371,7 +3374,7 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     document.body.appendChild(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
     const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(result); };
-    const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter') finish(input.value.trim() || null); };
+    const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(input.value.trim() || null);
@@ -3785,10 +3788,7 @@ function showMovePopover(session, anchor) {
 // --- New project dialog ---
 
 function slugifyClient(name) {
-  let slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (slug.length > 60) slug = slug.slice(0, 60).replace(/-+$/g, '');
-  if (/^(con|aux|nul|prn|com[1-9]|lpt[1-9])$/.test(slug)) slug += '-project'; // as slugify in projects.js
-  return slug || 'project';
+  return window.ProjectSlug.slugify(name) || 'project';
 }
 
 /**

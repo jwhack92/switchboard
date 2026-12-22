@@ -436,6 +436,8 @@ const WINDOW_SHORTCUTS = {
 function handleWindowShortcut(e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod || !e.shiftKey || e.altKey || !Object.hasOwn(WINDOW_SHORTCUTS, e.code)) return false;
+  // An open dialog keeps the keyboard: grid view would hand it to a terminal.
+  if (isDialogOpen()) return false;
   if (e.type === 'keydown') {
     e.preventDefault();
     if (!e.repeat) WINDOW_SHORTCUTS[e.code]();

@@ -14,7 +14,7 @@ const NAV = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/]
 const KEYS = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled to the bottom');
 const DOCUMENT = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Ctrl+wheel over a terminal');
 
-function boot({ grid = false, mac = false } = {}) {
+function boot({ grid = false, mac = false, dialog = false } = {}) {
   const log = [];
   let onKeydown = null;
   const context = load(NAV + KEYS + '{\n' + DOCUMENT, {
@@ -31,7 +31,8 @@ function boot({ grid = false, mac = false } = {}) {
       toggleGridView: () => log.push('grid'),
       handleQuickSwitchKey: () => false,
       modifiedEnterSequence: () => null,
-      moveSessionTo: (...args) => log.push(['move', ...args]),
+      moveSessionTo: (...args) => log.push(['move', ...args]), // session-snapshot.js
+      isDialogOpen: () => dialog,
       shouldSendSpaceDirectly: () => false,
       window: { api: {
         newWindow: () => log.push('new window'),
@@ -131,6 +132,14 @@ test('Ctrl+Shift+G, N and O act once, in a terminal and elsewhere, with the capi
     b.elsewhere(chord(letter, { target: { tagName: 'BODY' } }));
     b.elsewhere(chord(letter.toLowerCase(), { code: `Key${letter}`, target: { tagName: 'BODY' } }));
     assert.deepEqual(b.log, [DONE[letter], DONE[letter]], 'Caps Lock makes no difference');
+  }
+});
+
+test('behind an open dialog they do nothing', () => {
+  for (const letter of ['G', 'N', 'O']) {
+    const { log, elsewhere } = boot({ dialog: true });
+    elsewhere(chord(letter, { target: { tagName: 'BUTTON' } }));
+    assert.deepEqual(log, [], letter);
   }
 });
 

@@ -6,22 +6,22 @@
   const settingsViewerTitle = document.getElementById('settings-viewer-title');
   const settingsViewerBody = document.getElementById('settings-viewer-body');
 
+  // What was on screen when settings opened (view-return.js).
+  let covered = null;
+  const displayOf = (id) => document.getElementById(id).style.display;
+
   function closeSettingsViewer() {
+    // Save closes a moment later: by then the user may have opened something else.
+    if (settingsViewer.style.display === 'none') return;
     settingsViewer.style.display = 'none';
-    const terminalArea = document.getElementById('terminal-area');
-    const terminalHeader = document.getElementById('terminal-header');
-    const placeholder = document.getElementById('placeholder');
-    const gridViewActive = sessionStorage.getItem('gridViewActive') === '1';
     const activeSessionId = sessionStorage.getItem('activeSessionId') || null;
-    // Check if there's an active session with an open terminal
-    if (activeSessionId && window._openSessions && window._openSessions.has(activeSessionId)) {
-      terminalArea.style.display = '';
-      terminalHeader.style.display = '';
-    } else if (gridViewActive) {
-      terminalArea.style.display = '';
-    } else {
-      placeholder.style.display = '';
-    }
+    const views = window.ViewReturn.viewsAfterSettings(covered, {
+      terminal: !!(activeSessionId && window._openSessions && window._openSessions.has(activeSessionId)),
+      grid: sessionStorage.getItem('gridViewActive') === '1',
+      task: typeof activeTaskView !== 'undefined' && !!activeTaskView,
+      projectPage: displayOf('project-viewer') !== 'none',
+    });
+    for (const [id, display] of Object.entries(views)) document.getElementById(id).style.display = display;
   }
 
   async function openSettingsViewer(scope, projectPath) {
@@ -47,6 +47,7 @@
     settingsViewerTitle.textContent = (isProject ? 'Project Settings — ' : 'Global Settings — ') + shortName;
 
     // Show settings viewer, hide others
+    if (settingsViewer.style.display === 'none') covered = window.ViewReturn.coveredViews(displayOf);
     document.getElementById('placeholder').style.display = 'none';
     document.getElementById('terminal-area').style.display = 'none';
     document.getElementById('plan-viewer').style.display = 'none';

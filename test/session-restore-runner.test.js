@@ -297,6 +297,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         document: { activeElement: { matches: (selector) => selector.split(', ').includes(focus) } },
         isOwnedElsewhere: (id) => ownedElsewhere.includes(id),
         resolveDefaultSessionOptions: async ({ projectPath }) => ({ from: projectPath }),
+        RelaunchOptions: require('../public/relaunch-options'),
         createTerminalEntry: (session) => {
           const made = { session, closed: false, terminal: { cols: 100, rows: 40, write: (text) => calls.push('write ' + text.trim()) } };
           openSessions.set(session.sessionId, made);

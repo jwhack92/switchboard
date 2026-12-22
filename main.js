@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
 const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -721,6 +721,7 @@ function buildMenu() {
 const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
+const sessionRelaunch = require('./session-relaunch');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -1020,6 +1021,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
   try {
     const result = await manageProjectEntry(projectPath, relativePath, action, newName, {
       shell,
+      withoutWatches: fileWatchers.without,
       confirmTrash: async (filePath, isDirectory) => {
         const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
         const choice = await dialog.showMessageBox(registry.windowOf(event), {
@@ -1032,6 +1034,11 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
         return choice.response === 1;
       },
     });
+    if (result.newFilePath) {
+      // Unsaved text goes with the file, in every window (public/file-renames.js).
+      for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
+      for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
+    }
     return { ok: true, ...result };
   } catch (err) {
     log.error('[file-management]', err);
@@ -1187,9 +1194,15 @@ ipcMain.handle('open-main-log', () => {
 ipcMain.handle('clear-main-fault', (_event, id) => { mainFaults.clear(id); return { ok: true }; });
 
 // --- IPC: MCP bridge ---
-ipcMain.on('mcp-diff-response', (_event, sessionId, diffId, action, editedContent) => {
-  resolvePendingDiff(sessionId, diffId, action, editedContent);
+/** The id the session has now, when the page that sent this shows it. A page that has let it go answers none of its diffs. */
+function idShownBy(event, sessionId) {
+  const id = sessionTransitions.resolveInputSession(sessionId, Date.now())?.id;
+  return id && registry.isOwner(id, registry.windowIdOf(event)) ? id : null;
+}
+ipcMain.on('mcp-diff-response', (event, sessionId, diffId, action, editedContent) => {
+  resolvePendingDiff(idShownBy(event, sessionId), diffId, action, editedContent);
 });
+ipcMain.on('mcp-diff-draft', (event, sessionId, diffId, text) => keepDiffDraft(idShownBy(event, sessionId), diffId, text));
 
 // --- IPC: terminal file links ---
 // fs.stat only. The reference is a path to check, never a string handed to a
@@ -2195,6 +2208,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   const isPlainTerminal = sessionOptions?.type === 'terminal';
 
+  // The row of a session whose first start failed: the same start again, unless it has a conversation by now.
+  if (sessionOptions?.relaunch) {
+    const othersStart = [...activeSessions.values()].some((s) => s.worktreeLaunch && !s.exited);
+    ({ isNew, sessionOptions } = sessionRelaunch.relaunch({ sessionId, projectPath, projectsDir: PROJECTS_DIR, sessionOptions, othersStart, filedIn: getMeta(sessionId) }));
+  }
+
   // A session that belongs to a project starts with that project's root and
   // every attached folder as extra directories, so the brief loads wherever
   // it starts and the agent can edit the repos. A new session says which
@@ -2202,7 +2221,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   let projectEnv = {};
   // A fork of a project session belongs to the same project and track, even
   // when it is started from the Sessions tab where no project is in play.
-  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId) {
+  // Not once it is filed (relaunch-options.js): the user may have taken it out since.
+  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
   }
@@ -2285,7 +2305,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
-    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+    if (isNew && sessionOptions?.worktree) {
+      for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+      sessionRelaunch.noteWorktrees(sessionId, projectPath);
+    }
 
     // The slug the session's transcript carries (for plan-accept detection), as indexed: opening
     // the transcript here would hold up every terminal, and the largest reach tens of MB.
@@ -2401,8 +2424,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
-    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    isPlainTerminal,
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
@@ -2664,7 +2686,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   });
 
   if (sessionOptions?.forkFrom) {
-    log.info(`[fork-spawn] tempId=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
+    log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
   return { ok: true, reattached: false, mcpActive: !!mcpServer };

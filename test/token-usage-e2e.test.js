@@ -31,6 +31,7 @@ const SID_D = '33333333-3333-4333-8333-333333333333';
 const SID_E = '44444444-4444-4444-8444-444444444444';
 const REL_O = `${SLUG}/${SID_O}.jsonl`;
 const REL_C = `${SLUG}/${SID_C}.jsonl`;
+const REL_D = `${SLUG}/${SID_D}.jsonl`;
 const REL_S = `${SLUG}/${SID_O}/subagents/agent-a1.jsonl`;
 const REL_W = `${SLUG}/${SID_O}/subagents/workflows/wf-001/agent-w1.jsonl`;
 const REL_J = `${SLUG}/${SID_O}/subagents/workflows/wf-001/journal.jsonl`;   // not a transcript
@@ -677,6 +678,74 @@ async function scenarioWatcherDown() {
   return facts;
 }
 
+// The project was moved and its transcript folder renamed to match. Real files:
+// that a rename keeps what the store recognises a file by (birth time, device
+// and inode) is the point here.
+async function scenarioRename() {
+  const dirs = childDirs();
+  const base = Number(process.env.TU_E2E_BASE_MS);
+  assert.ok(Number.isFinite(base), 'TU_E2E_BASE_MS must be set');
+  const fx = fixture(base);
+  const NEW = 'C--e2e-moved';
+  const NEW_CASE = 'C--E2E-Moved';
+  const abs = (rel) => path.join(dirs.projectsDir, ...rel.split('/'));
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
+    fs.writeFileSync(abs(rel), text);
+  };
+  write(REL_O, fx.original);
+  await sleep(40);
+  write(REL_C, fx.continuation);
+  write(REL_S, fx.subagent);
+  write(REL_W, fx.workflow);
+  // A session just begun, shorter than the window of the head hash: every
+  // append gives it another one. The other files are padded past the window.
+  const small = (id, sec) => usageLine(base, SID_D, id, sec, [3, 4, 0, 100], 'end_turn') + '\n';
+  write(REL_D, small('msg_d1', 60));
+  assert.ok(fs.statSync(abs(REL_D)).size < 1000);
+
+  const logs = [];
+  const log = {};
+  for (const level of ['info', 'warn', 'error', 'debug']) log[level] = (m) => logs.push(level + ': ' + m);
+  let skew = 0;
+  const t = require(STORE);
+  assert.deepEqual(t.init({
+    log, projectsDir: dirs.projectsDir, dataDir: dirs.dataDir, workerPath: WORKER,
+    ctxDir: dirs.ctxDir, handoffsDir: dirs.handoffsDir,
+    clock: { now: () => Date.now() + skew },
+  }), { ok: true, state: 'ok' });
+  assertInside(t._handle().name, dirs.dataDir);
+  const opening = { from: t.localDay(base - 2 * 86400000), to: t.localDay(Date.now() + 86400000), opened: true };
+  await t.summary(opening);
+  await waitFor('the backfill', () => walkSettled(t));
+  const facts = { before: snapshot(t._handle()) };
+
+  // Rename, go on working, let a walk find it; then a Rebuild to compare with.
+  const move = async (from, to, append) => {
+    const last = t.status().lastCatchupMs;
+    fs.renameSync(abs(from), abs(to));
+    append();
+    fs.appendFileSync(abs(REL_D.replace(SLUG, to)), small('msg_d2 ' + to, 400));
+    await sleep(5);
+    skew += 61 * 1000;
+    await t.summary(opening);
+    await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== last ? s : null; });
+    // Bounded: what is still wrong then is for the asserts to say.
+    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }, 5000).catch(() => {});
+    const after = snapshot(t._handle());
+    t.rescan();
+    await waitFor('the rebuild', () => walkSettled(t));
+    return { after, rebuilt: snapshot(t._handle()) };
+  };
+  facts.renamed = await move(SLUG, NEW, () => fs.appendFileSync(abs(REL_C.replace(SLUG, NEW)), fx.appendContinuation));
+  // Only the case changes. On Windows and macOS the old path still opens then.
+  facts.recased = await move(NEW, NEW_CASE, () => fs.appendFileSync(abs(REL_S.replace(SLUG, NEW_CASE)), fx.appendSubagent));
+  t.shutdown();
+  t.close();
+  facts.logs = logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
+  return facts;
+}
+
 async function scenarioAgreement() {
   const dirs = childDirs();
   fs.mkdirSync(dirs.projectsDir, { recursive: true });
@@ -748,7 +817,7 @@ async function scenarioAgreement() {
 }
 
 if (process.env.TU_E2E_SCENARIO) {
-  const scenarios = { pipeline: scenarioPipeline, walk: scenarioWalk, watcherDown: scenarioWatcherDown, agreement: scenarioAgreement };
+  const scenarios = { pipeline: scenarioPipeline, walk: scenarioWalk, rename: scenarioRename, watcherDown: scenarioWatcherDown, agreement: scenarioAgreement };
   const run = scenarios[process.env.TU_E2E_SCENARIO];
   Promise.resolve()
     .then(() => { assert.ok(run, 'unknown scenario ' + process.env.TU_E2E_SCENARIO); return run(); })
@@ -1098,6 +1167,20 @@ test('e2e: transcripts written while the watcher was down are counted once it is
   assert.deepEqual(f.reported, [], 'no event told the store about them');
   assert.deepEqual(f.before, ['msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2']);
   assert.deepEqual(f.after, ['msg_c1', 'msg_c2', 'msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2', 'msg_s3']);
+});
+
+test('e2e rename: after a transcript folder is renamed, the next walk leaves what a rebuild from nothing gives', () => {
+  const f = runScenario('rename', { TU_E2E_BASE_MS: String(BASE) });
+  assert.deepEqual(Array.from(new Set(f.before.rows.map((r) => r.slug))), [SLUG]);
+  const steps = [[f.renamed, 'C--e2e-moved'], [f.recased, 'C--E2E-Moved']];
+  steps.forEach(([{ after, rebuilt }, slug], i) => {
+    assert.deepEqual(Array.from(new Set(after.rows.map((r) => r.slug))), [slug], 'one project, under its new name');
+    assert.equal(after.rows.length, f.before.rows.length + 2 * (1 + i));
+    assert.deepEqual(after.files.map((x) => [x.slug, x.missing_since]), Array(5).fill([slug, null]));
+    checkInvariants(after, 'after the rename to ' + slug);
+    assert.deepEqual(after, rebuilt);
+  });
+  assert.deepEqual(f.logs, []);
 });
 
 test('agreement: decideUpsert and the SQL upsert hold the same rows after every order of the same sightings', () => {

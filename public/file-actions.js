@@ -26,12 +26,11 @@
 //      This fork is multi-window, so that dialog has to be parented on the
 //      window the request came from, not on a module-level mainWindow.
 //
-//   2. canManageBrowserEntry and applyBrowserFileAction are the session file
-//      browser's half of this menu (upstream file-panel.js:800 and :806) and
-//      are absent from this tree. Both call sites below already test
-//      `typeof x === 'function'` first, so their absence is silent and safe:
-//      the project Files tab refreshes through applyProjectFileAction
-//      (projects-view.js:2107) and no diff-guard blocks a rename or a trash.
+//   2. canManageBrowserEntry is the session file browser's half of this menu
+//      (upstream file-panel.js:800) and is absent from this tree. The call site
+//      below tests `typeof x === 'function'` first, so no diff-guard blocks a
+//      rename or a trash. applyBrowserFileAction is this fork's own
+//      (file-renames.js): after a rename the other viewers follow the file.
 //
 // The two window.api entries this file needs that DO exist: platform
 // (preload.js:204) and writeClipboard (preload.js:126). Every other global
