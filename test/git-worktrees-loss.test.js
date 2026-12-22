@@ -211,7 +211,9 @@ test('a new one that fails half way leaves nothing behind, and takes nothing tha
   assert.deepEqual(fs.readdirSync(at('deep')), []);
   // What the hook made a link to is not gone through.
   write(path.join(at('shared'), 'keep.js'));
-  write(hook, `#!/bin/sh\nln -s '${at('shared')}' node_modules\nexit 1\n`);
+  // By Node: ln -s of Git for Windows makes a copy.
+  write(at('link.js'), `require('fs').symlinkSync(${JSON.stringify(at('shared'))}, 'node_modules', 'junction');`);
+  write(hook, `#!/bin/sh\n'${process.execPath.replaceAll('\\', '/')}' '${at('link.js').replaceAll('\\', '/')}'\nexit 1\n`);
   await assert.rejects(trees.add(repo, spec), /is still there/);
   assert.ok(fs.existsSync(path.join(at('shared'), 'keep.js')) && fs.existsSync(spec.target));
   assert.ok(gitIn(repo, 'branch', '--list', 'feat/new'));
