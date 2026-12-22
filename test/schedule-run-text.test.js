@@ -34,3 +34,14 @@ test('a day with 23 or 25 hours is still one day', () => {
   assert.equal(out.trim(), 'tomorrow,yesterday,today;tomorrow,yesterday,today');
   assert.match(runTime(at(1, 9), NOW), /1/);
 });
+
+test('the next run, the end of a snooze and a run are written alike, also where the day has 24 hours and on the day the clock changes', () => {
+  const code = `const { runTime } = require('./public/schedule-run-text');
+    const { describeNextRun, describeTiming } = require('./public/schedule-time');
+    const { snoozeWakeDescription } = require('./public/snooze');
+    const now = new Date(2026, 2, 8, 0, 30).getTime(), nine = new Date(2026, 2, 9, 9).getTime(), late = new Date(2026, 2, 8, 23, 30);
+    console.log([runTime(nine, now), describeNextRun(nine, now), snoozeWakeDescription(new Date(nine).toISOString(), new Date(now)),
+      snoozeWakeDescription(late.toISOString(), new Date(now)), describeTiming({ every: 'day', atHour: 9, atMinute: 0 })].join('|'));`;
+  const out = execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, TZ: 'America/Los_Angeles', LC_ALL: 'de_DE.UTF-8' }, encoding: 'utf8' });
+  assert.equal(out.trim(), 'tomorrow 09:00|tomorrow 09:00|tomorrow 09:00|23:30|every day at 09:00');
+});

@@ -4,9 +4,9 @@
 // a past snoozedUntil no longer counts. This is what keeps it cheap. There is
 // no schedule to maintain, and with nothing snoozed there is no timer at all.
 (function (root) {
+  const { clockTime, runTime } = typeof module !== 'undefined' && module.exports ? require('./schedule-run-text') : root.ScheduleRunText;
   const MINUTE_MS = 60 * 1000;
   const HOUR_MS = 60 * MINUTE_MS;
-  const DAY_MS = 24 * HOUR_MS;
   const EVENING_HOUR = 18;
   const MORNING_HOUR = 9;
   // setTimeout treats a delay above this as 0 and fires at once, which would
@@ -57,10 +57,6 @@
     return Math.min(earliest - nowMs + WAKE_SLACK_MS, MAX_TIMEOUT_MS);
   }
 
-  function timeOfDay(date) {
-    return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  }
-
   function atHour(base, hour) {
     const d = new Date(base);
     d.setHours(hour, 0, 0, 0);
@@ -75,10 +71,6 @@
     return d;
   }
 
-  function weekday(date) {
-    return date.toLocaleDateString(undefined, { weekday: 'short' });
-  }
-
   /**
    * The menu's choices. "This evening" appears only while it is more than an
    * hour away. "Next week" is the coming Monday, or on a Sunday the Monday
@@ -88,15 +80,15 @@
     const inAnHour = new Date(now.getTime() + HOUR_MS);
     const inThreeHours = new Date(now.getTime() + 3 * HOUR_MS);
     const presets = [
-      { id: 'hour', label: 'In 1 hour', whenLabel: timeOfDay(inAnHour), snoozedUntil: inAnHour.toISOString() },
-      { id: 'three-hours', label: 'In 3 hours', whenLabel: timeOfDay(inThreeHours), snoozedUntil: inThreeHours.toISOString() },
+      { id: 'hour', label: 'In 1 hour', whenLabel: clockTime(inAnHour), snoozedUntil: inAnHour.toISOString() },
+      { id: 'three-hours', label: 'In 3 hours', whenLabel: clockTime(inThreeHours), snoozedUntil: inThreeHours.toISOString() },
     ];
     const evening = atHour(now, EVENING_HOUR);
     if (evening.getTime() - now.getTime() > HOUR_MS) {
-      presets.push({ id: 'evening', label: 'This evening', whenLabel: timeOfDay(evening), snoozedUntil: evening.toISOString() });
+      presets.push({ id: 'evening', label: 'This evening', whenLabel: clockTime(evening), snoozedUntil: evening.toISOString() });
     }
     const tomorrow = atHour(addDays(now, 1), MORNING_HOUR);
-    presets.push({ id: 'tomorrow', label: 'Tomorrow', whenLabel: timeOfDay(tomorrow), snoozedUntil: tomorrow.toISOString() });
+    presets.push({ id: 'tomorrow', label: 'Tomorrow', whenLabel: clockTime(tomorrow), snoozedUntil: tomorrow.toISOString() });
     // The coming Monday. On a Sunday that is tomorrow, which "Tomorrow"
     // already offers, so "Next week" moves to the Monday after instead of
     // repeating it; the date in its label keeps the two apart.
@@ -112,14 +104,7 @@
     const wakeMs = Date.parse(snoozedUntil);
     if (!Number.isFinite(wakeMs)) return '';
     const wake = new Date(wakeMs);
-    const startOfToday = new Date(now);
-    startOfToday.setHours(0, 0, 0, 0);
-    const dayDelta = Math.floor((wakeMs - startOfToday.getTime()) / DAY_MS);
-    const time = timeOfDay(wake);
-    if (dayDelta === 0) return time;
-    if (dayDelta === 1) return `tomorrow ${time}`;
-    if (dayDelta > 1 && dayDelta < 7) return `${weekday(wake)} ${time}`;
-    return `${wake.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+    return wake.toDateString() === now.toDateString() ? clockTime(wake) : runTime(wakeMs, now.getTime());
   }
 
   /** Value for an <input type="datetime-local">: local time, minute precision. */
