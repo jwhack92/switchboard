@@ -7,6 +7,7 @@
 //
 // null means "cannot be told": a folder (a submodule, or a repository inside
 // this one), or a file past the limits below. The page reads those every time.
+// The latter have `listedAt`, the time in ms: what was written later is another file.
 
 const fsp = require('fs/promises');
 const path = require('path');
@@ -27,13 +28,31 @@ async function stampOf(file) {
 
 /** Gives each change its stamp. Never rejects. */
 async function stampChanges(root, changes, { maxFiles = MAX_FILES, budgetMs = BUDGET_MS } = {}) {
-  const until = Date.now() + budgetMs;
+  const listedAt = Date.now();
+  const until = listedAt + budgetMs;
   for (const change of changes) change.stamp = null;
-  for (let i = 0; i < Math.min(changes.length, maxFiles) && Date.now() < until; i += AT_ONCE) {
+  let i = 0;
+  for (; i < Math.min(changes.length, maxFiles) && Date.now() < until; i += AT_ONCE) {
     await Promise.all(changes.slice(i, Math.min(i + AT_ONCE, maxFiles)).map(async (change) => {
       change.stamp = await stampOf(path.join(root, change.path));
     }));
   }
+  for (const change of changes.slice(Math.min(i, maxFiles))) change.listedAt = listedAt;
 }
 
-module.exports = { stampChanges };
+/** Which of `seen` ({ path, stamp, listedAt }, from an earlier list) are not the same on disk any more: Set of paths. */
+async function changedSince(root, seen) {
+  const changed = new Set();
+  for (let i = 0; i < seen.length; i += AT_ONCE) {
+    await Promise.all(seen.slice(i, i + AT_ONCE).map(async ({ path: name, stamp, listedAt }) => {
+      if (stamp) { if (await stampOf(path.join(root, name)) !== stamp) changed.add(name); return; }
+      if (!listedAt) return;
+      const stat = await fsp.lstat(path.join(root, name)).catch(() => null);
+      // Not mtime: a program can set that, also to a time that is still to come.
+      if (stat && !stat.isDirectory() && stat.ctimeMs > listedAt) changed.add(name);
+    }));
+  }
+  return changed;
+}
+
+module.exports = { stampChanges, changedSince };

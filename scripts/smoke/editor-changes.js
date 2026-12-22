@@ -77,9 +77,21 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await countIs('0 of 4 staged');
     await page.click('.git-file-row[title="src/app/main/lamp.js"]', 'a changed file');
     await page.waitFor('its diff', `document.querySelector('.gd-file').getAttribute('aria-label') === 'src/app/main/lamp.js' && !!document.querySelector('.gd-row.add .gd-word')`);
+    await page.eval(`window.smokeRead = gitTabState(${id}).repositories; 1`);
     await letter('s');
     await countIs('1 of 4 staged');
+    await page.waitFor('the list to be read again', `gitTabState(${id}).repositories !== window.smokeRead`);
     if (staged() !== 'src/app/main/lamp.js') throw new Error(`staged: ${staged()}`);
+    // A session writes one of the files between the look and the click.
+    write('src/app/view.js', 'nobody has seen this\n');
+    await button('Stage all');
+    await page.waitFor('the file that was left out', `/Not staged.*src\\/app\\/view\\.js.*changed after/s.test(document.querySelector('.app-dialog')?.textContent)`);
+    if (staged().includes('view.js')) throw new Error('what nobody has seen was staged');
+    await pictures('not-staged');
+    await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
+    await page.enter();
+    await page.waitFor('the box to close', `!document.querySelector('.app-dialog')`);
+    await countIs('3 of 4 staged');
     await button('Stage all');
     await countIs('4 of 4 staged');
     const lock = path.join(repo, '.git', 'index.lock');
@@ -143,6 +155,12 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await press('m', { modifiers: 2 });
     await page.key('Tab', { keyCode: 9 });
     if (await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('the keyboard could not leave the editor');
+    // It stays that way: back with the keyboard, something written, and Tab leaves again.
+    await page.key('Tab', { keyCode: 9, modifiers: 8 });
+    if (!await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('Shift+Tab did not lead back into the editor');
+    await letter('q');
+    await page.key('Tab', { keyCode: 9 });
+    if (await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('Ctrl+M was forgotten after the keyboard had been elsewhere');
     await page.eval(`${editor}.focus()`);
     while (await page.eval('gitFile.panel.isDirty()')) await press('z', { modifiers: 2 });
     await page.key('ArrowLeft', { keyCode: 37 });

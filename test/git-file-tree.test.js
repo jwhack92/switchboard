@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { gitFileTree, gitTreeOrder, gitFolderHiding } = require('../public/git-file-tree');
+const { gitFileTree, gitTreeOrder, gitFolderHiding, gitHoldList } = require('../public/git-file-tree');
 
 const changes = (...paths) => paths.map((path) => ({ path }));
 /** The tree as text: folders as "name(count)[…]". */
@@ -41,4 +41,35 @@ test('5,000 files make a tree in no time', () => {
   const from = process.hrtime.bigint();
   assert.equal(gitTreeOrder(gitFileTree(many)).length, 5000);
   assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
+});
+
+test('files that come and go above it do not move what is in sight', () => {
+  const PX = 20;
+  const list = { scrollTop: 0, rows: [], querySelectorAll() { return this.rows; }, getBoundingClientRect: () => ({ top: 100, bottom: 200, height: 100 }) };
+  const put = (...names) => {
+    list.rows = names.map((name, i) => ({
+      ...(name.endsWith('/') ? { _folder: name.slice(0, -1) } : { _path: name }), closest: () => null,
+      getBoundingClientRect: () => ({ top: 100 + i * PX - list.scrollTop, bottom: 100 + (i + 1) * PX - list.scrollTop }),
+    }));
+  };
+  const topOf = (name) => list.rows.find((row) => row._path === name || `${row._folder}/` === name).getBoundingClientRect().top;
+  const names = (from, to) => Array.from({ length: to - from }, (_, i) => `f${from + i}`);
+
+  put('d/', ...names(0, 40));
+  list.scrollTop = 405; // f19 is cut at the top
+  let hold = gitHoldList(list);
+  put('d/', ...names(10, 40));
+  hold();
+  assert.equal(topOf('f19'), 95);
+  // It is gone itself: the next one has its place.
+  hold = gitHoldList(list);
+  put('new', 'd/', ...names(20, 60));
+  hold();
+  assert.equal(topOf('f20'), 95);
+  // At the start it stays at the start.
+  list.scrollTop = 0;
+  hold = gitHoldList(list);
+  put('new', ...names(20, 60));
+  hold();
+  assert.equal(list.scrollTop, 0);
 });

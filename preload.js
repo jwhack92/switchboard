@@ -196,7 +196,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitPictures: (id, folderPath, filePath, oldPath) => ipcRenderer.invoke('get-project-git-pictures', id, folderPath, filePath, oldPath),
   setProjectGitReviewed: (id, folderPath, filePath, mark) => ipcRenderer.invoke('set-project-git-reviewed', id, folderPath, filePath, mark),
   projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
-  projectGitStage: (id, folderPath, paths, on) => ipcRenderer.invoke('project-git-stage', id, folderPath, paths, on),
+  projectGitStage: (id, folderPath, files, on) => ipcRenderer.invoke('project-git-stage', id, folderPath, files, on),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),

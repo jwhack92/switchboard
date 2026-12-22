@@ -127,7 +127,17 @@ if (typeof document !== 'undefined') {
 }
 
 const tabGoesOn = ViewPlugin.fromClass(class {
-  constructor() { this.passing = false; }
+  constructor() {
+    this.passing = false;
+    this.leaves = false; // chosen with Ctrl+M
+  }
+
+  /** Ctrl+M: Tab leaves until it is pressed again, also after the keyboard was elsewhere. */
+  toggle(view) {
+    this.leaves = !this.leaves;
+    this.passing = false;
+    view.setTabFocusMode(this.leaves);
+  }
 
   stop(view) {
     if (!this.passing) return;
@@ -137,7 +147,7 @@ const tabGoesOn = ViewPlugin.fromClass(class {
 }, {
   eventObservers: {
     focus(event, view) {
-      if (!tabbed) return;
+      if (!tabbed || this.leaves) return;
       this.passing = true;
       view.setTabFocusMode(true);
     },
@@ -162,6 +172,8 @@ export const editorKeys = (doc) => [
     // Also when there is no other one: Chromium has a use of its own for it.
     { key: 'Mod-d', run: (view) => selectNextOccurrence(view) || true },
     { key: 'Tab', run: indentHere, shift: indentLess },
+    // CodeMirror's own keys for it, but it cannot say whether it is on.
+    { key: 'Ctrl-m', mac: 'Shift-Alt-m', run: (view) => { view.plugin(tabGoesOn)?.toggle(view); return true; } },
     ...defaultKeymap,
     ...historyKeymap,
     ...foldKeymap,
