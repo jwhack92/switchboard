@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { hiddenTest } = require('./public/worktree-groups');
 
 /**
  * The memory and notes files: the list the Memory tab shows, and their rows in the search index.
@@ -84,17 +85,21 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
   async function listAll() {
     const globalFiles = (await listMd(claudeDir)).map(f => ({ ...f, displayPath: '~/.claude' }));
     const projects = [];
-    const hidden = hiddenProjects();
+    const isHidden = hiddenTest(hiddenProjects());
     const known = folderMeta();
     try {
+      const listed = [];
       for (const d of await fs.promises.readdir(projectsDir, { withFileTypes: true })) {
         if (!d.isDirectory() || d.name === '.git') continue;
         const meta = known.get(d.name);
+        // Reads a transcript, which can be a long one.
+        if (!meta) await breathe();
         const projectPath = meta ? meta.projectPath : deriveProjectPath(path.join(projectsDir, d.name));
-        if (projectPath && hidden.has(projectPath)) continue;
-        const there = projectPath && (await reachable([projectPath])).length > 0;
-        projects.push(await listProject(d.name, projectPath, there));
+        if (projectPath && isHidden(projectPath)) continue;
+        listed.push([d.name, projectPath]);
       }
+      const there = new Set(await reachable(listed.map(([, projectPath]) => projectPath).filter(Boolean)));
+      for (const [folder, projectPath] of listed) projects.push(await listProject(folder, projectPath, there.has(projectPath)));
     } catch (err) {
       if (err.code !== 'ENOENT') log.error('[memory] scan failed:', err.message);
     }
