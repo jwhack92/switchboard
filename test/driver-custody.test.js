@@ -45,6 +45,17 @@ test('a child is recorded before it is spawned', () => {
   } finally { h.cleanup(); }
 });
 
+test('the runs that go on without a terminal are told with their folder; not one that has ended, nor the helper for speech', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, tag: 'Manual run nightly', cwd: 'C:\\repo\\tree' });
+    custody.register({ pid: DEAD, tag: 'ended', cwd: 'C:\\repo' });
+    assert.deepEqual(custody.running(), [{ label: 'Manual run nightly', projectPath: 'C:\\repo\\tree' }]);
+    custody.register({ pid: LIVE, tag: 'speech-summary-warm', cwd: 'C:\\' });
+    assert.deepEqual(custody.running(), []);
+  } finally { h.cleanup(); }
+});
+
 test('register THROWS when the registry cannot be written', () => {
   // If we cannot record the child we cannot promise to stop it, so it must not
   // be started. "Log and continue" here is exactly how orphans are made.

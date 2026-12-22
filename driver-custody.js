@@ -53,6 +53,13 @@ function list() {
   return Array.isArray(recs) ? recs : [];
 }
 
+const SPEECH_HELPER = 'speech-summary-warm'; // speech-ipc.js: it words the spoken summaries, and is nobody's work
+
+/** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. */
+function running() {
+  return list().filter((run) => run.tag !== SPEECH_HELPER && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
+}
+
 /**
  * Record a child BEFORE it is spawned.
  *
@@ -255,6 +262,7 @@ function haltAndReap(reason) {
 module.exports = {
   init,
   list,
+  running,
   register,
   unregister,
   isPidAlive,
