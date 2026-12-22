@@ -103,6 +103,28 @@ test('pty-spawn: the answers set the pid and report the end once', () => {
   assert.equal(term._pid, 4321);
 });
 
+test('pty-spawn: a console that is gone before the exit code is known: the end is told once, with the code', () => {
+  for (const [last, code] of [[{ type: 'exit', exitCode: 5 }, 5], [{ type: 'failed', message: 'x, error code: 267' }, 267]]) {
+    const s = setUp();
+    const term = s.spawner.spawn('a', '');
+    const told = [];
+    term.on('exit', (exitCode) => told.push(exitCode));
+    // What node-pty does when its output closes.
+    term.emit('exit', term._agent._exitCode);
+    assert.deepEqual(told, []);
+    s.workers[0].answer({ id: 1, ...last });
+    assert.deepEqual(told, [code]);
+  }
+  const s = setUp();
+  const term = s.spawner.spawn('a', '');
+  const told = [];
+  term.on('exit', (exitCode) => told.push(exitCode));
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 3 });
+  assert.deepEqual(told, [], 'node-pty tells it, after the last output');
+  term.emit('exit', 3);
+  assert.deepEqual(told, [3]);
+});
+
 test('pty-spawn: no more than max workers, one start each, in order', () => {
   const s = setUp({ max: 2 });
   for (let i = 0; i < 5; i++) s.spawner.spawn('a', '');
@@ -400,7 +422,9 @@ test('node-pty shape (installed): the private names pty-spawn.js rests on are th
   const read = connect.indexOf('envValues.Get(i)');
   assert.ok(lookup > 0 && read > lookup && connect.indexOf('CreateProcessW(') > read);
   assert.ok(fs.readFileSync(path.join(lib, 'windowsConoutConnection.js'), 'utf8').includes('this._isDisposed = true'));
-  assert.ok(fs.readFileSync(path.join(lib, 'windowsTerminal.js'), 'utf8').includes('_this._pid = _this._agent.innerPid;'));
+  const terminal = fs.readFileSync(path.join(lib, 'windowsTerminal.js'), 'utf8');
+  assert.ok(terminal.includes('_this._pid = _this._agent.innerPid;'));
+  assert.ok(terminal.includes("_this.emit('exit', _this._agent.exitCode);"));
 });
 
 // A start that node-pty itself breaks off leaves a thread nobody can reach, and

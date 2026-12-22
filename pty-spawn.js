@@ -98,6 +98,21 @@ function createPtySpawner({
     job.ended = true;
     forgetIfOver(job);
     job.onExit(exitCode);
+    if (job.exitHeld) job.term.emit('exit', exitCode);
+  }
+
+  /**
+   * node-pty tells the end of a terminal when its output closes, with the exit
+   * code it has by then. In a close that can be before the worker has reported the
+   * code, so it is told after that.
+   */
+  function holdExitForCode(job) {
+    const { emit } = job.term;
+    job.term.emit = (name, ...args) => {
+      if (name !== 'exit' || job.ended) return emit.call(job.term, name, ...args);
+      job.exitHeld = true;
+      return true;
+    };
   }
 
   /**
@@ -166,6 +181,7 @@ function createPtySpawner({
       forgetIfOver(job);
       term.emit('data', `\r\x1b[KThe program could not be started. ${message}\r\n`);
       agent._exitCode = Number((/error code: (\d+)/.exec(message) || [])[1] || 1);
+      if (job.exitHeld) term.emit('exit', agent._exitCode);
       agent._inSocket.destroy();
       out.destroy();
     };
@@ -288,9 +304,10 @@ function createPtySpawner({
     const queuedAt = now();
     const job = {
       id: ++lastId, args: kept, copy, term, onExit, consoleMs: queuedAt - began, queuedAt, takenAt: null, slot: null,
-      started: null, onStarted: [], ended: false, close: 'none', // 'none' | 'under way' | 'done'
+      started: null, onStarted: [], ended: false, exitHeld: false, close: 'none', // 'none' | 'under way' | 'done'
     };
     if (copy) useCopy(job);
+    holdExitForCode(job);
     jobs.set(job.id, job);
     jobOf.set(term, job);
     queue.push(job);
