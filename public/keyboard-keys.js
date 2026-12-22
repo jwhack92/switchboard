@@ -88,7 +88,7 @@
       { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not diffs', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },
       { id: 'go-to-line', key: '`Ctrl+G`', mac: '', what: 'Go to line', where: 'Editors, inline diff', from: ['codemirror-setup: g Mod-g'] },
       { id: 'indent', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Indent more, less', where: 'Editors', from: ['editor-keys-setup: Tab'] },
-      { id: 'tab-leaves', key: '`Ctrl+M`', mac: '`Shift+Option+M`', what: '`Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab`', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
+      { id: 'tab-leaves', key: '`Ctrl+M`', mac: '`Shift+Option+M`', what: '`Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab`', where: 'Editors', from: ['editor-keys-setup: Ctrl-m'] },
       { id: 'next-same', key: '`Ctrl+D`', mac: '', what: 'Select the word, then the next same one too', where: 'Editors', from: ['editor-keys-setup: Mod-d'] },
       { id: 'more-cursors', key: '`Alt+click`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down`', mac: '`Option+click`, `Option+Cmd+Up`, `Option+Cmd+Down`', what: 'One more cursor: there, above, below. `Esc` leaves one', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
       { id: 'column', key: '`Alt+drag`', mac: '`Option+drag`', what: 'Select a column', where: 'Editors', from: [] },

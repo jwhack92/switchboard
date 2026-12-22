@@ -143,6 +143,12 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await press('m', { modifiers: 2 });
     await page.key('Tab', { keyCode: 9 });
     if (await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('the keyboard could not leave the editor');
+    // It stays that way: back with the keyboard, something written, and Tab leaves again.
+    await page.key('Tab', { keyCode: 9, modifiers: 8 });
+    if (!await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('Shift+Tab did not lead back into the editor');
+    await letter('q');
+    await page.key('Tab', { keyCode: 9 });
+    if (await page.eval(`!!document.activeElement.closest('.cm-editor')`)) throw new Error('Ctrl+M was forgotten after the keyboard had been elsewhere');
     await page.eval(`${editor}.focus()`);
     while (await page.eval('gitFile.panel.isDirty()')) await press('z', { modifiers: 2 });
     await page.key('ArrowLeft', { keyCode: 37 });
