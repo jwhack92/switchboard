@@ -18,26 +18,26 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
 
 Use the same source folder as before. A second folder made with `git worktree` gets an empty data folder of its own, and looks as if everything were gone. `b5bfedf` did not do that.
 
-**The first start reads all transcripts again.** The window opens as fast as always, and the list is empty until they are read: about 3 seconds for 4000 small sessions, longer with long ones. Names, stars and everything else are there all the time. Whole conversations are then read for the search in the background.
+**The first start reads all transcripts again**, in the background. The window opens as fast as always, with the sessions in it. Until the reading is done (a second for 4000 small sessions, about a minute for 40 GB of transcripts) a session can still be listed under another project with nearly the same folder name, "my app" and "my-app". If you quit before that, the next start does it. Whole conversations are then read for the search.
 
 ## Back to `b5bfedf`
 
 Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to be undone in the data, and no packages have to be installed, also not after `integ/features`.
 
-- **Let the first start of the new version finish before you go back**, until the list is full. Otherwise `b5bfedf` reads all transcripts itself. It then replaces a name you gave a session by the title typed with `/title` in it, if there is one. It has always done that when such a session goes on.
 - Settings that only the new version has are kept, and do nothing. Saving the settings in `b5bfedf` keeps them too.
-- When you come forward again, sessions that went on in `b5bfedf` make the new version read all transcripts once more.
+- When you come forward again, sessions that went on in `b5bfedf` make the new version read all transcripts once more, in the same way.
+- `b5bfedf` replaces a name you gave a session by the title typed with `/title` in it, whenever that session goes on. The new version does not, but it cannot bring the name back.
 - **Reopen last sessions** offers the ones from the last run of the new version. `b5bfedf` does not write down which sessions are open, so the first start after it has nothing newer to offer.
 
 ## What changes in the data
 
 | Where | New in `integ/next` | What `b5bfedf` does with it |
 | --- | --- | --- |
-| `switchboard.db`, session list | columns `cwd` and `emptyPaths`, an index; made anew once | ignores them |
+| `switchboard.db`, session list | columns `cwd` and `emptyPaths`, an index; the sessions are read again once | ignores them |
 | `switchboard.db`, schedules | column `armedAt` | ignores it |
 | `switchboard.db`, settings | open sessions, project order, terminal font, and others | keeps them |
 | `search.db` | the text of all conversations | ignores it; it can be deleted, and is made again |
-| `backups` | names, settings, projects and schedules, once a day, and before the session list is made anew | ignores it |
+| `backups` | names, settings, projects and schedules, once a day, and at the first start | ignores it |
 | `token-usage.db` | nothing | uses it |
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
