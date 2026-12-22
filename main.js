@@ -2190,8 +2190,13 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
 
 // --- IPC: open-terminal ---
 ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
+  // It is being started this moment, by another window for one. A second start
+  // would be a second program on the same conversation: attach to the first.
+  while (sessionRestore.whenStarted(sessionId)) await sessionRestore.whenStarted(sessionId);
+
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
+  const windowId = win.id;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -2470,8 +2475,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     return { ok: false, error: `Error spawning PTY: ${err.message}` };
   }
 
+  // The window can have closed while the MCP server started. The session then
+  // runs on without one, like those the window showed, for any window to open.
+  const isShown = !!registry.windowById(windowId);
   const session = {
-    pty: ptyProcess, rendererAttached: true, exited: false,
+    pty: ptyProcess, rendererAttached: isShown, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
@@ -2538,10 +2546,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // The window that spawned it owns it. Without this a brand-new session has no
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
-  registry.setOwner(sessionId, win.id);
+  if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
   ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
-  registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+  registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
