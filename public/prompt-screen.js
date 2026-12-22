@@ -29,6 +29,26 @@
     WORKING: /^\s{0,2}[^\s\w]\s+\S[^(…]{0,60}…/u,   // one symbol, a space, a short text, then an ellipsis
   });
 
+  // The example in an empty box. The console of Windows 10 drops that it is dim,
+  // so it is told by its words and by the cursor, which stands before it.
+  const EXAMPLE = /^\u276f\s*Try ".*"\s*$/;
+
+  /**
+   * How many columns the input box takes, or 0 for all of them. Next to it the
+   * program can draw something, in the rows of the box too. Both lines of the
+   * box end before that. The upper one can have words in it.
+   */
+  function boxWidth(rows) {
+    for (let y = 1; y < rows.length - 1; y++) {
+      if (!rows[y].startsWith(PROMPT_MARKS.POINTER) || !PROMPT_MARKS.RULE.test(rows[y - 1])) continue;
+      const lower = rows.slice(y + 1).find((row) => PROMPT_MARKS.RULE.test(row));
+      const width = lower ? /^\u2500+/.exec(lower)[0].length : 0;
+      const drawnBeside = lower && (!blank(lower.slice(width)) || !blank(rows[y - 1].slice(width)));
+      if (width >= 20 && drawnBeside && rows[y - 1].lastIndexOf('\u2500') === width - 1) return width;
+    }
+    return 0;
+  }
+
   const blank = (row) => row.trim() === '';
   const isQuestion = (row) => PROMPT_MARKS.QUESTION.some((mark) => mark.test(row));
 
@@ -93,6 +113,7 @@
         if (PROMPT_MARKS.WORKING.test(rows[y])) return { state: 'unknown', why: 'a working line in row ' + y };
       }
 
+      if (EXAMPLE.test(rows[P]) && read.cursorX === 2) return { state: 'empty', why: 'an empty input box with an example in it' };
       if (rows[P].slice(PROMPT_MARKS.POINTER.length).trim() !== '') return { state: 'draft', why: 'text in the input box' };
       return { state: 'empty', why: 'an empty input box' };
     } catch {
@@ -139,6 +160,8 @@
     try {
       const { state } = promptScreen(read);
       if (state === 'question' || !read || !Array.isArray(read.rows)) return null;
+      // Its example text is nobody's.
+      if (state === 'empty') return '';
       const { rows, cursorY } = read;
       if (!Number.isInteger(cursorY) || rows.some((row) => typeof row !== 'string')) return null;
       const tops = [];
@@ -172,7 +195,7 @@
     return box === String(text).replace(/\s/g, '') || PASTE_MARK.test(box);
   }
 
-  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, boxHolds };
+  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, boxHolds, boxWidth };
 
   // Expose globally. Guarded, and mirrored onto module.exports, so this file
   // can be required under Node, where `window` does not exist.
