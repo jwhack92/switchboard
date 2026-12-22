@@ -1143,6 +1143,7 @@ function createTerminalEntry(session) {
   terminal.onData(data => {
     if (data === '\x1b[I' || data === '\x1b[O') return;
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
+    window.PromptTyping?.noteKey(entry, data);
     window.api.sendInput(entry.session.sessionId, data);
   });
   setupTerminalKeyBindings(terminal, container, {

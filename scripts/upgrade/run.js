@@ -26,13 +26,12 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('../smoke/app');
-const { smokeEnv } = require('../smoke/folders');
-const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
-const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
+const { cleanUp } = require('../smoke/run-folder');
 const { FOLDERS, SESSIONS, writeFiles, writeSession, use, projectFiles } = require('./old-data');
 const { look, tables, differences } = require('./look');
+const steps = require('./start');
 
-const REPO = path.join(__dirname, '..', '..');
+const { REPO, ELECTRON, LISTED, ASKED, quit, settled, keep, putBack, unexpected } = steps;
 const PARTS = ['there', 'kills', 'disk', 'keys', 'back', 'time'];
 const KILLS_MS = [150, 300, 450, 600, 800, 1000, 1400, 1900, 2500, 3200];
 const KILLS_SESSIONS = 600; // so many that the later kills hit the reading of the transcripts
@@ -56,54 +55,12 @@ function say(what, wrong = []) {
   if (wrong.length) failed++;
 }
 
-const ELECTRON = "process.mainModule.require('electron')";
-const LISTED = 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && cachedAllProjects.length > 0';
-
-/** One start of a version on the folder. */
-async function start(run, appDir, { windows = 1 } = {}) {
-  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), appDir, inspect: true });
-  const pages = await app.windows(windows);
-  await pages[0].waitFor('the list', LISTED, 60000);
-  return { app, pages, page: pages[0], main: await app.main() };
-}
-
-/** Quits as the menu does, and waits for the end. */
-async function quit({ app, main }) {
-  await main.value(`void setTimeout(() => ${ELECTRON}.app.quit(), 200)`);
-  main.ws.terminate(); // Node does not end while a debugger is connected
-  await waitFor('the app to quit', () => app.exit, 20000);
-  for (const page of app.pages) page.ws.terminate();
-}
-
-/** This version has read the transcripts again, if it wanted to. */
-const settled = (run) => waitFor('the sessions to be read again', () => tables(run.data).settings.find((s) => s.key === 'sessionScanWanted')?.value !== true, 60000);
+const start = (run, appDir, options) => steps.start(run, appDir, { ...options, out });
 const see = (run, at) => look(at.page, at.main, run.folders, SESSIONS.plain.id);
 const has = (run) => { const all = tables(run.data); return { check: all.check, files: projectFiles(run), settings: Object.fromEntries(all.settings.map((s) => [s.key, s.value])), ...Object.fromEntries(USER_TABLES.filter((t) => all[t]).map((t) => [t, all[t]])) }; };
 
-const KEPT = ['home', 'userData'];
-/** The folder as it is now, to be put back before each trial. */
-function keep(run, name) {
-  for (const key of KEPT) execFileSync('cp', ['-a', run[key], path.join(run.root, `${name}-${key}`)]);
-}
-function putBack(run, name) {
-  for (const key of KEPT) {
-    fs.rmSync(run[key], { recursive: true, force: true });
-    execFileSync('cp', ['-a', path.join(run.root, `${name}-${key}`), run[key]]);
-  }
-}
-
-async function makeRun(extra = 0) {
-  const run = makeRunFolder('switchboard-upgrade-', (at) => ({
-    home: at('home'), data: at('home', '.switchboard'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
-    ...Object.fromEntries(Object.entries(FOLDERS).map(([key, name]) => [key, at('work', name)])),
-  }));
-  run.folders = Object.fromEntries(Object.keys(FOLDERS).map((key) => [key, run[key]]));
-  run.word = `w${process.pid}`;
-  run.env = smokeEnv(process.env, { home: run.home, data: run.data, pathDirs: pathDirs(process.env.PATH, run.bin) });
-  delete run.env.SWITCHBOARD_DATA_DIR; // as the user has it: in the home, and Chromium's files elsewhere
-  fs.writeFileSync(path.join(run.root, 'agents.json'), '[]');
-  writeStandin(run);
-  proveStandin(run);
+function makeRun(extra = 0) {
+  const run = steps.makeRun(FOLDERS);
   writeFiles(run, extra);
   return run;
 }
@@ -142,12 +99,6 @@ function meant(run, seen) {
   want.projectForm['use global permissionMode'] = false;
   return want;
 }
-/** Notes of the app for itself: when it wrote the open sessions down, that a scan is wanted, and which folders it ran from. */
-const unexpected = (list) => list.filter((line) => !/^settings > (sessionScanWanted|sessionRestore > savedAt|programCopies)/.test(line));
-
-/** The questions and notices a start puts over or into the page. */
-const ASKED = `[...document.querySelectorAll('.app-dialog, .restore-bar, #main-fault-notice, #status-bar-notices > *, #program-notice, .modal-overlay, [role="alertdialog"], [role="dialog"]')].filter((el) => el.offsetParent || getComputedStyle(el).position === 'fixed' && el.offsetHeight).map((el) => el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 200))`;
-
 async function there(run, old) {
   putBack(run, 'old');
   const at = await start(run, REPO);
@@ -338,7 +289,7 @@ async function back(run, old) {
 }
 
 async function time() {
-  const run = await makeRun(Number(option('--sessions', 3000)));
+  const run = makeRun(Number(option('--sessions', 3000)));
   try {
     const all = Number(option('--sessions', 3000));
     let at = await start(run, oldDir);
@@ -375,7 +326,7 @@ async function time() {
   try {
     if (only.some((part) => part !== 'time')) {
       const extra = only.includes('kills') ? KILLS_SESSIONS : 0;
-      run = await makeRun(extra);
+      run = makeRun(extra);
       const old = await fillOld(run, extra);
       keep(run, 'old');
       fs.writeFileSync(path.join(out, 'old.json'), JSON.stringify(old, null, 1));

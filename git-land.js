@@ -21,13 +21,13 @@
 //  - Nothing here pushes, pulls or fetches.
 
 const fsp = require('fs/promises');
-const os = require('os');
 const path = require('path');
 const { inTurn: afterStaging, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 const { NO_TERMINAL, asText } = require('./git-commit');
 const { count, named, OPERATIONS } = require('./git-worktrees');
 const { withoutFolders } = require('./log-detail');
 const { fileKey } = require('./file-identity');
+const { makeOwnTemp } = require('./own-temp');
 
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
@@ -128,7 +128,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** Runs act(env) with a store for new objects that goes afterwards. The repository's own is read from. */
   async function withOwnObjects(cwd, act) {
     const objects = path.resolve(cwd, line(await text(['rev-parse', '--git-path', 'objects'], cwd)));
-    const store = await fsp.mkdtemp(path.join(os.tmpdir(), 'switchboard-merge-'));
+    const store = await makeOwnTemp('merge');
     const quoted = `"${objects.split(path.sep).join('/').replace(/["\\]/g, '\\$&')}"`;
     const more = process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
     try {

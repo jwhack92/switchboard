@@ -163,6 +163,9 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     };
   }
 
+  /** Whether this one of the last run is still to be reopened. Before the record is read nobody knows, so it may be. */
+  const waits = (sessionId) => phase === 'starting' || pending.some((entry) => entry.sessionId === sessionId);
+
   /**
    * Call once, before the first window is made. mode: 'ask', 'auto' or 'off'.
    * With 'auto' the caller goes on to accept() as soon as there is a window.
@@ -231,7 +234,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened,
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened, waits,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

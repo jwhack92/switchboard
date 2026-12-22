@@ -918,6 +918,7 @@ test('rename box: it opens on the name, or on the automatic title when there is 
   const empty = bootRename({ sessionId: 's1', name: null });
   assert.equal(empty.input.value, '', 'not the word "undefined"');
   assert.equal(empty.input.focused && empty.input.selected, true);
+  assert.equal(empty.input.ariaLabel, 'Name of the session', 'nothing beside it says what it is');
 });
 
 test('rename box: a click inside it does not reach the session row', async () => {

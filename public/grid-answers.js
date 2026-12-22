@@ -81,6 +81,9 @@
   function build(cardEl, row, looks) {
     const el = document.createElement('div');
     el.className = 'grid-answers';
+    // It can have the keyboard itself (keyboardTo).
+    el.setAttribute('role', row.answered ? 'status' : 'group');
+    if (!row.answered) el.setAttribute('aria-label', 'Answers');
     const bar = { el, looks, busy: false, sentAt: 0, movedAt: Date.now() };
     if (row.answered) el.textContent = 'Answered. The session has not gone on yet.';
     else {
@@ -111,6 +114,7 @@
       const hadKeyboard = bar.el.contains(document.activeElement);
       bar.el.classList.add('sent');
       bar.el.setAttribute('role', 'status');
+      bar.el.removeAttribute('aria-label');
       bar.el.textContent = answer.what;
       if (hadKeyboard) keyboardTo(bar.el);
     } else {

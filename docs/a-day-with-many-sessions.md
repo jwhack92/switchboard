@@ -5,7 +5,7 @@ How to work with 10 to 20 sessions in three windows. All keys are in Help (`Ctrl
 ## Set up once
 
 - In **Global settings**, turn on **Notify when a session needs you**. It is off at first.
-- Only running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list.
+- Sessions that run, are pinned, need you or are not read yet stand under their folder. The old ones are behind **Older** at the end of the list.
 - Drag the folders into the order you want. It stays.
 - If you think of your work by what waits rather than by folder, choose **State** under **Group and order** in the **View** menu above the list. Each window has its own choice.
 - Drag a folder onto another one to put both under one name, for a product in several repositories. Folded, the group still says what runs and what needs you.
@@ -34,7 +34,7 @@ Names help more than anything else here. Choose **Rename…** in the menu of a r
 
 ## Work that goes on in a new session
 
-After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
+After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** under **More** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
 
 Pinning and archiving the row is for the whole work. An earlier part has a row of its own while it runs, asks, is not read or is set aside, or when it is pinned and the newest is not. Such a part is not archived with the row of the newest. A fork always has its own row. To see every session, turn off **One row for work that goes on in a new session** under **Group and order** in the **View** menu.
 
@@ -66,7 +66,7 @@ Before a commit, open the Git tab of the project and choose **By session** in **
 
 ## When the computer gets slow
 
-The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **End** stops one. Its conversation stays, and a click on its row resumes it later.
+The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **Stop** ends one. Its conversation stays, and a click on its row resumes it later.
 
 ## Close a window, or quit
 
@@ -76,8 +76,8 @@ Quitting ends every session. So does closing the last window on Windows and Linu
 
 | After a restart | |
 |---|---|
-| Comes back when you reopen it | the Claude sessions with their conversations, in their windows |
+| Comes back when you reopen it | the Claude sessions with their conversations, in their windows; a plain terminal with a name, a pin or a color, as a new shell in its folder |
 | Is there as before | names, pins, archived and muted sessions, projects, scheduled tasks and their last runs, saved prompts, settings |
-| Is gone | a turn that was under way, plain terminals, running tasks, text that was not saved, the marks of reviewed files, the grid view |
+| Is gone | a turn that was under way, plain terminals without a name, a pin or a color, running tasks, text that was not saved, the marks of reviewed files, the grid view |
 
 A session in the background service of Claude Code goes on without Switchboard. [What is possible there](keep-running.md)

@@ -3415,7 +3415,7 @@ body { display: flex; flex-direction: column; }
   line-height: 0;
   cursor: pointer;
 }
-.project-schedule-btn.all-off { background: rgb(var(--c-veil) / 0.05); color: var(--c-quiet-64g); }
+.project-schedule-btn.all-off { background: rgb(var(--c-veil) / 0.05); color: var(--c-quiet-69); }
 .project-schedule-btn:hover { color: var(--c-accent-93); }
 
 /* ========== SETTINGS VIEWER ========== */
@@ -7413,7 +7413,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 /* The project header's button: a plain ws-btn, tinted while any schedule is on. */
 .ws-btn.ws-schedule-btn.has-schedules { color: var(--c-waiting-79b); border-color: rgb(var(--c-waiting-tint13) / 0.4); background: rgb(var(--c-waiting-tint13) / 0.1); }
-.ws-btn.ws-schedule-btn.has-schedules.all-off { color: var(--c-quiet-64g); border-color: rgb(var(--c-veil) / 0.12); background: rgb(var(--c-veil) / 0.04); }
+.ws-btn.ws-schedule-btn.has-schedules.all-off { color: var(--c-quiet-69); border-color: rgb(var(--c-veil) / 0.12); background: rgb(var(--c-veil) / 0.04); }
 .ws-btn.ws-schedule-btn:hover { background: rgb(var(--c-waiting-tint13) / 0.18); color: var(--c-waiting-82); }
 
 /* The chip on a session row: clock, schedule name, time it fired. */

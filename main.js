@@ -271,12 +271,14 @@ const memoryPaths = createPanelPathGuard({ log, limit: 50000 });
 
 
 // --- Auto-updater (only in packaged builds) ---
+const { isSecondCopy, nameOf } = require('./app-build');
 let autoUpdater = null;
 if (app.isPackaged || process.env.FORCE_UPDATER) {
   autoUpdater = require('electron-updater').autoUpdater;
   autoUpdater.logger = log;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // The installer ends every Switchboard of the same program: the quit of a second copy would take the sessions of the first.
+  autoUpdater.autoInstallOnAppQuit = !isSecondCopy();
   if (!app.isPackaged) autoUpdater.forceDevUpdateConfig = true;
 
   function sendUpdaterEvent(type, data) {
@@ -448,6 +450,7 @@ sessionAside = require('./session-aside').createSessionAside({
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
   isArchived: (id) => !!getMeta(id)?.archived,
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
+  comesBack: (id) => sessionRestore.isFrozen() || sessionRestore.waits(id), // at a quit it only seems to have ended
   changed: (id) => sessionSignals.changed(id),
 });
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
@@ -461,7 +464,7 @@ const titleOf = (id) => {
 const typingTurns = require('./typing-turns').createTypingTurns({
   onFree: (session) => { const id = sessionTransitions.keyOf(session); if (id) nextMessages.free(id); },
 });
-const pageTurns = require('./typing-turns-page').createPageTurns({ ipcMain, registry, findSession: resolveLiveSession, turns: typingTurns });
+const pageTurns = require('./typing-turns-page').createPageTurns({ ipcMain, registry, findSession: resolveLiveSession, turns: typingTurns, alsoGone: (windowId) => { if (planUse) planUse.pageGone(windowId); } });
 // A list of messages for one session, each sent when the turn before it has ended.
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
@@ -536,6 +539,7 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
+  name: nameOf(isSecondCopy()),
 });
 const taskbar = createTaskbar({
   allWindows: () => registry.allWindows(),
@@ -937,6 +941,7 @@ function createWindow(opts = {}) {
     if (key === 'r' && input.meta) event.preventDefault();
     if (key === 'r' && input.control && input.shift) event.preventDefault();
   });
+  frameKeys.attach(win.webContents);
 
   // The side buttons of the mouse, and the Back and Forward keys of some keyboards.
   win.on('app-command', (_event, command) => {
@@ -1154,7 +1159,9 @@ require('./saved-prompts').registerSavedPromptsIpc({
 require('./session-commands').registerSessionCommands({ ipcMain, log, folderOf: (id) => resolveLiveSession(id).session?.projectPath });
 
 // --- The keys of the app ---
-require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
+const { actionOf } = require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
+// Those of them that work in a preview too, which is a page of its own.
+const frameKeys = require('./frame-keys').createFrameKeys({ actionOf, toggleFullScreen: (contents) => toggleFullScreen(BrowserWindow.fromWebContents(contents)) });
 
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
@@ -1194,7 +1201,8 @@ require('./session-branch').registerSessionBranch({
 });
 
 // --- The labels of a session ---
-require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
+require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions'),
+  partsBehind: (id) => (isOneRow() ? sessionLinks.partsBehind(id) : []) });
 
 // --- Bookmarks in the message history ---
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
@@ -1446,7 +1454,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
-  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
+  if (archiveSessions) for (const sid of affected) sessionAside.archived(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1466,6 +1474,7 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
   for (const id of result.trackId ? result.sessionIds : []) {
     const session = activeSessions.get(id);
     if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
+    if (!getMeta(id)?.archived) sessionAside.unarchived(id);
   }
   return result;
 }));
@@ -1503,8 +1512,10 @@ ipcMain.handle('edit-plan-item', thereFirst(rootOf, (id, kind, line, text, key) 
 // --- IPC: scheduled tasks ---
 // The rows only; the tick that fires them is startScheduleTicker, further down.
 ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
-ipcMain.handle('create-schedule', thereFirst((spec) => spec?.cwd, (spec) => projects.createSchedule(spec || {})));
-ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
+/** One was made or turned on: this app may need the lock now. */
+const schedulesChanged = (answer) => { scheduleLock?.look(); return answer; };
+ipcMain.handle('create-schedule', thereFirst((spec) => spec?.cwd, (spec) => schedulesChanged(projects.createSchedule(spec || {}))));
+ipcMain.handle('update-schedule', guarded((id, patch) => schedulesChanged(projects.updateSchedule(id, patch || {}))));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
 ipcMain.on('schedule-not-started', (_event, name, error, runId, isTold) => {
@@ -1926,7 +1937,7 @@ const ONE_ROW = 'oneRowForWork';
 const isOneRow = () => getSetting(ONE_ROW) !== false;
 const sessionLinks = require('./session-links').createSessionLinks({
   projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
-  db: dbModule, sessions: getAllCached, log,
+  db: dbModule, sessions: getAllCached, gone: sessionKeep.goneRows, log,
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
@@ -2358,7 +2369,8 @@ ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
 });
 
 // --- IPC: search ---
-const { wordsOf, fold } = require('./search-text');
+const { fold } = require('./search-text');
+const { searchSmall } = require('./search-small');
 const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
 // Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
@@ -2374,13 +2386,13 @@ const searchStore = require('./search-store').createSearchStore({
 const goneTitles = () => sessionKeep.goneRows().map((row) => (
   { id: row.sessionId, title: [getMeta(row.sessionId)?.name || row.aiTitle, row.summary].filter(Boolean).join(' ') }));
 const { asWritten } = require('./search-rows');
-const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, modified, projectPath }) => ({ sessionId, folder, modified, projectPath })));
+const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, created, modified, projectPath }) => ({ sessionId, folder, created, modified, projectPath })));
 const searchedTitles = asWritten(getWriteCount, () => dbModule.getSearchTitles('session'));
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
-    return [...searchedRows(), ...sessionKeep.goneRows()].map(({ sessionId, folder, modified, projectPath }) => (
-      { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
+    return [...searchedRows(), ...sessionKeep.goneRows()].map(({ sessionId, folder, created, modified, projectPath }) => (
+      { sessionId, folder, created, modified, projectPath, listed: !!projectPath && !isHidden(projectPath) }));
   },
   index: searchStore,
   // Of a session of which only the copy is left, the title is searched and not the conversation.
@@ -2395,9 +2407,7 @@ ipcMain.handle('search', (event, type, typed, titleOnly, only, page = '') => {
   if (typeof typed !== 'string') return { ids: [], shown: 0, words: [] };
   const query = typed.slice(0, MOST_TYPED);
   if (type === 'session') return conversationSearch.search(query, !!titleOnly, { only: Array.isArray(only) ? only : null, window: event.sender.id, page: String(page) });
-  const words = wordsOf(query);
-  const ids = searchByType(type, words, { titleOnly: !!titleOnly });
-  return { ids, shown: ids.length, words };
+  return searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, type, query, !!titleOnly);
 });
 
 // Which of these sessions match, for the page of a project.
@@ -3298,8 +3308,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       scheduleRuns.started({ runId: sessionOptions.scheduleRunId, scheduleId: sessionOptions.scheduleId, sessionId, session });
     });
   }
-  // A resumed project session is a project session too, for the plan watcher.
-  if (!isPlainTerminal && !session.projectId) {
+  // A resumed project session is a project session too, for the plan watcher. So is a
+  // terminal that comes back after a restart: the lists have its project from here.
+  if (!session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);
     if (meta?.projectId) { session.projectId = meta.projectId; session.trackId = meta.trackId || null; }
   }
@@ -4062,6 +4073,13 @@ async function fireSchedule(id, reason) {
   registry.sendTo(win.id, 'schedule-due', launch);
 }
 
+/** Unknown counts as yes: then the lock is asked for, as without the question. */
+function schedulesAreOn() {
+  try { return dbModule.listSchedules().some((schedule) => schedule.enabled); } catch { return true; }
+}
+let scheduleLock = null; // driver-lock.js
+let waitForScheduleLock = () => {};
+
 function startScheduleTicker() {
   if (scheduleTickerStop) return;
   let timer = null;
@@ -4094,6 +4112,12 @@ function startScheduleTicker() {
   function tick() {
     tickedAt = Date.now();
     try {
+      if (!schedulesAreOn()) { // The last one was turned off: another Switchboard may have the lock now.
+        scheduleTickerStop();
+        driverStore.releaseLock();
+        waitForScheduleLock();
+        return;
+      }
       // No window means nothing can launch. Returning BEFORE dueSchedules is
       // the whole point of the check: that call burns each due slot whether
       // or not the fire lands, so asking it now would silently consume runs
@@ -4236,6 +4260,7 @@ if (!gotSingleInstanceLock) {
 
     ptyLaunches.prepare();
     lateStart.tidy();
+    require('./after-a-cut').clearUp({ dir: path.join(DB_DIR, 'unfinished'), log, worktrees: gitWorktrees.worktrees });
 
     // Git's name for the locale, for later launches. cleanPtyEnv is filled in
     // place: the task manager holds the same object.
@@ -4391,7 +4416,10 @@ if (!gotSingleInstanceLock) {
     // is on, SWITCHBOARD_HOT_RELOAD=1) is dealt with before new work starts.
     driverStore.init({ log });
     custody.init({ log, store: driverStore });
-    usageSource.init({ log });
+    usageSource.init({ log, shared: {
+      load: () => driverStore.readJson(driverStore.paths().usageWait),
+      save: (wait) => driverStore.writeJsonAtomic(driverStore.paths().usageWait, wait),
+    } });
 
     const reaped = custody.reap();
     if (reaped.results.length) {
@@ -4438,16 +4466,18 @@ if (!gotSingleInstanceLock) {
 
     // The driver lock, honoured rather than merely logged. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
-    const waiting = waitForDriverLock({
-      store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,
-      onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
-      onRefused: (lock) => {
-        log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
-        if (!projects.listSchedules().some(s => s.enabled)) return;
-        mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
-      },
-    });
-    scheduleTickerStop ||= waiting.stop; // until the ticker has its own
+    waitForScheduleLock = () => {
+      scheduleLock = waitForDriverLock({
+        store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log, wanted: schedulesAreOn,
+        onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
+        onRefused: (lock) => {
+          log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
+          mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
+        },
+      });
+      scheduleTickerStop ||= scheduleLock.stop; // until the ticker has its own
+    };
+    waitForScheduleLock();
 
     sessionKeep.start(); // not in a second start of the app, which quits: it would clear away what this one is copying
 

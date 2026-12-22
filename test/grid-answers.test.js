@@ -55,6 +55,16 @@ test('a card that waits has the choices, whole for a screen reader; another has 
   assert.equal(at.asked, 1);
 });
 
+test('what can get the keyboard in a card says what it is, with choices and once it is answered', async () => {
+  const at = boot();
+  await at.refresh();
+  const said = () => [at.bar('a').getAttribute('role'), at.bar('a').getAttribute('aria-label')];
+  assert.deepEqual(said(), ['group', 'Answers']);
+  at.rows = [question('a', 'k1', { answered: true })];
+  await at.refresh();
+  assert.deepEqual(said(), ['status', null]);
+});
+
 test('a press sends the number for the question that was read, once, and only after it has stood for a moment', async () => {
   const at = boot();
   await at.refresh();

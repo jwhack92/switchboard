@@ -146,6 +146,17 @@ test('sidebar: a filter that is turned round leaves the others where they are, a
   assert.deepEqual(left({ showTodayOnly: 'not' }), [null, []]);
 });
 
+test('sidebar: with a filter on, also one that is turned round, a group of attempts it leaves nothing of is not shown', () => {
+  const asked = (globals) => {
+    const told = [];
+    render([project(SHOP, 's1')], { window: { Attempts: { holds: () => false, takeOut: (_drawn, { filtered }) => { told.push(filtered); return []; } } }, ...globals });
+    return told;
+  };
+  assert.deepEqual(asked({}), [false]);
+  assert.deepEqual(asked({ showStarredOnly: true }), [true]);
+  assert.deepEqual(asked({ showRunningOnly: 'not' }), [true]);
+});
+
 test('sidebar: a project with nothing open is a header alone, but not when something in a worktree inside it is', () => {
   const isListedAbove = (session) => session.sessionId === 's2';
   assert.deepEqual(render([project(SHOP, 's1')], { isListedAbove }), [{ path: SHOP, closed: true, rows: [], worktrees: [] }]);

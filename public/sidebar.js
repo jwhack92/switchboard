@@ -310,10 +310,12 @@ function renderProjects(projects, resort) {
   const byFolder = groupBy === 'folder';
   const ordered = orderBy === 'name' ? ListViews.foldersByName(paths, byFolder ? FolderGroups.nameOf : undefined)
     : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
-  projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
+  projects = (window.SearchOrder?.isOn() ? window.SearchOrder.folders(ordered, (path) => byPath.get(path).sessions) : ProjectStars.first(ordered, (path) => path))
+    .map((path) => byPath.get(path));
 
   // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
-  const anyFilterActive = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly].includes(true) || searchMatchIds !== null;
+  const filters = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly];
+  const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
@@ -462,7 +464,7 @@ function renderProjects(projects, resort) {
     const group = processProjectSessions(project, resort);
     if (group) drawn.set(project, group);
   }
-  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive }) || []);
+  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive || filters.includes('not') }) || []);
   const worktreesOf = nestWorktrees([...drawn.keys()]);
   const nested = new Set([...worktreesOf.values()].flat());
   const groups = [];
@@ -945,7 +947,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     group: () => FolderGroupsView.choose(project.projectPath),
     stopAll: window.FolderStop?.item(project.projectPath),
     // Where they are in the list: with the filter Archived.
-    unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null,
+    unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null, // of a search, only what it found
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
     color: window.PinColors?.folderItem(project.projectPath),
@@ -1200,6 +1202,7 @@ function startRename(summaryEl, session) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'session-rename-input';
+  input.ariaLabel = 'Name of the session';
   input.value = SessionChains.titleOf(session) || '';
   // Read back, not kept from above: a text input drops line breaks from what
   // it is given, and it is the box's own text that "unchanged" is judged by.
@@ -1232,13 +1235,7 @@ function startRename(summaryEl, session) {
       drawList();
       return;
     }
-    let title;
-    try { title = await saveSessionName(session, input.value); } catch (err) {
-      // The list waits as long as the box is there.
-      input.replaceWith(summaryEl);
-      drawList();
-      throw err; // said by unheard-failure.js
-    }
+    const title = await saveSessionName(session, input.value); // the old one when that failed
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';

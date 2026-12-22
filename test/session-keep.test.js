@@ -74,6 +74,21 @@ test('when the original is gone the row stays, is read from the copy, and goes w
   assert.deepEqual([s.keep.goneRows(), fs.readdirSync(s.dir)], [[], []]);
 });
 
+test('a session that is deleted while its first copy is made has none afterwards, and no row at the next start', async (t) => {
+  const s = setup(t);
+  s.wanted.add('a');
+  s.keep = s.make();
+  const made = s.keep.start();
+  while (!s.runs.length) await new Promise(setImmediate); // the copying has begun
+  s.cached.delete('a');
+  await s.keep.deleteCopy('a');
+  await made;
+  assert.deepEqual(fs.readdirSync(s.dir), []);
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual(s.keep.goneRows(), []);
+});
+
 test('a session that is not wanted any more loses its copy while the original is there', async (t) => {
   const s = setup(t);
   s.keep.choose('a', true);

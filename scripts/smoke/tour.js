@@ -151,6 +151,16 @@ async function runChecks(run, out, results) {
     await openOlder(page);
     const { short, long: main } = SESSIONS;
     await page.waitFor('the sessions', `(${shown(row(short))}) && (${shown(row(main))})`, 15000);
+    // The first change after the start, with nothing said by hand before it: it was taken for what was so already.
+    const asked = JSON.stringify(SESSIONS.diagrams.id);
+    await page.waitFor('the window in front', 'document.hasFocus()');
+    const news = await page.eval(`(() => {
+      applySessionSignal(${asked}, { live: true, needsYou: true, priorIds: [] });
+      const said = document.getElementById('session-news').textContent;
+      applySessionSignal(${asked}, null);
+      return said;
+    })()`);
+    if (!/: Needs you$/.test(news)) throw new Error(`the first session that needs the user is told of with ${JSON.stringify(news)}`);
     const made = await page.eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)} }] })`);
     if (made.error) throw new Error(made.error);
     await page.eval('loadProjects()');

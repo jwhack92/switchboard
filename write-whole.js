@@ -6,6 +6,8 @@
 // rights and its links with writeTextInPlace (text-file.js).
 
 const nodeFs = require('fs');
+const path = require('path');
+const { begin } = require('./unfinished');
 
 // On Windows a scanner, a backup or a reader can have the old file open for a
 // moment, and the rename is refused: a few tries, a quarter of a second in all.
@@ -41,13 +43,14 @@ async function tryWhileHeld(rename) {
 /** Throws what fs throws when it cannot. The old file is as it was then, and nothing is left beside it. */
 function writeWhole(file, text, fs = nodeFs) {
   const made = `${file}.${process.pid}.tmp`;
+  const end = fs === nodeFs ? begin([path.resolve(made)]) : () => {};
   try {
     fs.writeFileSync(made, text, 'utf8');
     renameHeld(made, file, fs);
   } catch (err) {
     try { fs.unlinkSync(made); } catch {}
     throw err;
-  }
+  } finally { end(); }
 }
 
 module.exports = { writeWhole, renameHeld, tryWhileHeld, pauseThread, HELD, RETRY_AFTER_MS, RENAME_TRIES };

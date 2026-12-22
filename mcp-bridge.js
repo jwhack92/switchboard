@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const net = require('net');
+const { once } = require('events');
 const { readTextFile } = require('./text-file');
 const folderAccess = require('./folder-access');
 
@@ -24,18 +24,6 @@ const servers = new Map();
 
 function ensureIdeDir() {
   fs.mkdirSync(IDE_DIR, { recursive: true });
-}
-
-/** Get a random free port from the OS. */
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
 }
 
 /** Build the JSON-RPC 2.0 response envelope. */
@@ -345,23 +333,42 @@ async function handleGetDiagnostics(entry, rpcId) {
 // ── Public API ───────────────────────────────────────────────────────
 
 /**
+ * For the start of the app: the lock files of runs that were killed, by which Claude Code
+ * would look for an editor that is not there. Only our own, and only of a process that is gone.
+ */
+async function removeDeadLocks() {
+  const names = await fs.promises.readdir(IDE_DIR).catch(() => []);
+  for (const name of names.filter((one) => one.endsWith('.lock'))) {
+    const file = path.join(IDE_DIR, name);
+    try {
+      const { ideName, pid } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      if (ideName !== 'Switchboard' || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') await fs.promises.unlink(file); }
+    } catch {} // it is being written, or gone
+  }
+}
+
+/**
  * Start an MCP WebSocket server for a session.
  * @returns {{ port: number, authToken: string }}
  */
 async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   ensureIdeDir();
 
-  const port = await findFreePort();
   const authToken = crypto.randomUUID();
 
   const wss = new WebSocketServer({
-    port,
+    port: 0, // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
     host: '127.0.0.1',
     handleProtocols: (protocols) => {
       if (protocols.has('mcp')) return 'mcp';
       return false;
     },
   });
+
+  // Only a port that is ours has a file of ours: another Switchboard writes into the same folder.
+  await once(wss, 'listening');
+  const { port } = wss.address();
 
   const lockFilePath = path.join(IDE_DIR, `${port}.lock`);
   const lockData = JSON.stringify({
@@ -551,6 +558,7 @@ function setMcpWindow(sessionId, win) {
 }
 
 module.exports = {
+  removeDeadLocks,
   startMcpServer,
   shutdownMcpServer,
   shutdownAll,

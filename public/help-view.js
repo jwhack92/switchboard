@@ -1,4 +1,5 @@
-// Help: what is new (help-news.js), all keys (keyboard-keys.js), and one search over both.
+// Help: what is new (help-news.js), what else there is (help-more.js), all keys
+// (keyboard-keys.js), and one search over all three.
 //
 // Opened with the Help button in the status bar, from the quick switcher and with F1.
 // In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
@@ -15,6 +16,7 @@
 //   git-graph-panel.js: openPanelOver, historyPanel
 //   quick-switcher.js: closeCoveringViews, ignoreHeldKey, openQuickSwitcher, sessionOnScreen, showQuickSwitchNote
 //   switcher-actions.js: switcherActions; view-history.js: viewHistory, clickTab
+//   view-history.js: showStats; settings-panel.js: openSettingsViewer
 //   projects-view.js: selectProject, projectsUi; project-git-view.js: setProjectGitView
 //   settings-find.js: SettingsFind
 //   app.js: cachedProjectTree, isMac, sessionMap; file-panel.js: openFileBrowser; dialogs.js: isDialogOpen; open-menus.js: closeOpenMenus
@@ -30,11 +32,20 @@ function helpHasNews(news, stored) {
   return !Array.isArray(seen) || helpNewsIds(news).some((id) => !seen.includes(id));
 }
 
-/** Every typed word has to be somewhere in the text; "ctrl+shift+g" is one word. */
+/** Every typed word has to begin a word of the text: "log" is not in "dialog". A sign, such as @, may stand anywhere. */
 function helpMatches(text, query) {
   const lower = text.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
+  const isLetter = (char) => /[\p{L}\p{N}]/u.test(char);
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + 1)) {
+      if (!at || !isLetter(word[0]) || !isLetter(lower[at - 1])) return true;
+    }
+    return false;
+  });
 }
+
+/** What the search reads of an entry of help-news.js or help-more.js. */
+const helpEntryText = ({ text, where, also }, title) => [title, text, where, also].join('\n');
 
 /** 'news' for the key of Help (F1 in a terminal is the program's), 'keys' for the one at the keys, else null: where Help opens. */
 const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e)] || null);
@@ -81,6 +92,8 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   }
 
   const SHOW = {
+    settings: { needs: () => '', run: () => openSettingsViewer('global') },
+    stats: { needs: () => '', run: showStats },
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
       needs: () => '',
@@ -180,7 +193,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     const input = el('input', 'help-search');
     input.type = 'text';
     input.spellcheck = false;
-    input.placeholder = 'Search what is new and all keys';
+    input.placeholder = 'Search features and keys';
     input.setAttribute('aria-label', input.placeholder);
     const found = el('span', 'help-found');
     found.setAttribute('role', 'status');
@@ -195,12 +208,15 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     const rows = [];     // { el, text }
     const sections = []; // from the inside to the outside
 
-    function addGroup(parent, level, title, items, makeRow) {
+    /** What a row shows, a line for each part: a key and the word beside it are not one word. */
+    const rowText = (title, row) => [title, ...[...row.querySelectorAll('.help-what, .help-where, .help-keys')].map((one) => one.textContent)].join('\n');
+
+    function addGroup(parent, level, title, items, makeRow, textOf = () => '') {
       const box = el('section', 'help-group');
       const list = el('ul', 'help-list');
       for (const item of items) {
         const row = makeRow(item);
-        rows.push({ el: row, text: `${title}\n${row.textContent}` });
+        rows.push({ el: row, text: `${textOf(item, title)}\n${rowText(title, row)}` });
         list.append(row);
       }
       box.append(el(level, 'help-group-title', title), list);
@@ -236,10 +252,15 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       box.append(el('h3', 'help-date', batch.title));
       for (const { id, title } of HELP_NEWS_GROUPS) {
         const entries = batch.entries.filter((entry) => entry.group === id);
-        if (entries.length) addGroup(box, 'h4', title, entries, (entry) => newsRow(entry, sessionId));
+        if (entries.length) addGroup(box, 'h4', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
       }
       news.append(box);
       sections.push(box);
+    }
+    const more = part('more', 'What else there is');
+    for (const { id, title } of HELP_NEWS_GROUPS) {
+      const entries = HELP_MORE.filter((entry) => entry.group === id);
+      if (entries.length) addGroup(more, 'h3', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
     }
     const keys = part('keys', 'All keys');
     const firstKey = rows.length;
@@ -252,10 +273,10 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
         const drawn = keyRow(item);
         drawn.hidden = row.el.hidden;
         row.el.replaceWith(drawn);
-        Object.assign(row, { el: drawn, text: `${place}\n${drawn.textContent}` });
+        Object.assign(row, { el: drawn, text: rowText(place, drawn) });
       });
     }
-    sections.push(news, keys);
+    sections.push(news, more, keys);
     page.append(nothing);
     bar.append(found);
     root.append(bar, page);
@@ -292,7 +313,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     };
   }
 
-  /** at: the part it opens at, 'news' or 'keys'. */
+  /** at: the part it opens at, 'news', 'more' or 'keys'. */
   function open(at = 'news') {
     if (isOpen()) { view.goTo(at); return; }
     closeOpenMenus();
@@ -327,4 +348,4 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   window.Help = { open, isOpen };
 })();
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpKey, helpNewsIds };
+if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpEntryText, helpKey, helpNewsIds };

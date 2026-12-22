@@ -61,7 +61,7 @@ The order I would build it in:
 
 ## What the app does already
 
-- A session in the background service has the mark `background` in its row, with `works` or `asks` when it does. This comes from the files Claude Code keeps in `~/.claude/sessions`. Nothing polls.
+- A session in the background service has the mark `background` in its row, or `works` or `asks` when it does. This comes from the files Claude Code keeps in `~/.claude/sessions`. Nothing polls.
 - A click asks `claude agents --json` for the short id and offers **Attach**. A version that does not know this gives no id, and then only the messages are offered.
 - A session sent to the background from a terminal in Switchboard keeps its mark when that terminal has ended.
 - Not marked: a background session whose process the service has ended to save memory. A click resumes it as usual.

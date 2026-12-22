@@ -165,7 +165,8 @@
     const aside = make('div', 'carry-left');
     d.body.append(parts, aside);
     const go = button('add-project-add-btn', 'Import', write);
-    d.actions.append(button('add-project-cancel-btn', 'Cancel', d.close), go);
+    const cancel = button('add-project-cancel-btn', 'Cancel', d.close);
+    d.actions.append(cancel, go);
 
     /** "This folder is here …": first those that have none. */
     function folderTable() {
@@ -330,7 +331,8 @@
     draw();
     for (const { showEnd } of places.values()) showEnd();
     // Where something is to be done first: a folder without a place, else the list.
-    ([...places.values()].map(({ input }) => input).find((input) => !input.value) || parts.querySelector('input') || go).focus();
+    // A file with nothing new has neither, and nothing to import.
+    ([...places.values()].map(({ input }) => input).find((input) => !input.value) || parts.querySelector('input') || cancel).focus();
   }
 
   async function undo(say, reload) {

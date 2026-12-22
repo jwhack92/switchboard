@@ -26,6 +26,7 @@ const { worktreePlace } = require('./git-place');
 const { fileKey } = require('./file-identity');
 const networkLink = require('./network-link');
 const { withoutFolders } = require('./log-detail');
+const { beginWorktree } = require('./unfinished');
 const { branchNameProblem } = require('./public/branch-name');
 
 const GITS_AT_ONCE = 6;      // as LIMITS.processes in git-graph-service.js
@@ -578,14 +579,17 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const folders = []; // that git makes on the way to it, the inner one first
     for (let up = path.dirname(place); up !== path.dirname(up) && await isMissing(up); up = path.dirname(up)) folders.push(up);
     // On its own and first: it fails when somebody else made the branch meanwhile, so from here on it is ours.
-    await git.run(['branch', '--no-track', name, from], main);
-    const start = (await text(['rev-parse', '--verify', `refs/heads/${name}`], main)).trim();
+    const start = (await text(['rev-parse', '--verify', `${from}^{commit}`], main)).trim();
+    const end = beginWorktree({ main, place, key, name, start, folders });
     try {
-      await git.worktreeAdd(main, place, name);
-    } catch (err) {
-      const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
-      throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
-    }
+      await git.run(['branch', '--no-track', name, start], main);
+      try {
+        await git.worktreeAdd(main, place, name);
+      } catch (err) {
+        const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
+        throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
+      }
+    } finally { end(); }
     log.info(`[worktrees] made ${path.basename(place)}`);
     fresh.set(place, { main, place, key, name, start, folders });
     return { path: place, branch: name };
@@ -625,8 +629,38 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return '';
   }
 
+  /**
+   * After a start of the app that was ended while add() was at work. Git keeps a worktree
+   * locked while it makes it, and writes its index last: with one it is whole, and is only
+   * unlocked. Without, nobody can have worked in it, and it is taken back with its branch,
+   * so that the same name can be made again. waitMs: for a git that outlives the app.
+   */
+  async function finishAdd(made, { waitMs = 0 } = {}) {
+    let isElsewhere = false; // somebody has checked the branch out in another folder since
+    const find = async () => {
+      const entries = (await entriesOf(made.main)).filter((one) => one.branch === made.name);
+      const entry = entries.find((one) => !one.foreign && fileKey(one.path) === made.key);
+      isElsewhere = entries.length > (entry ? 1 : 0);
+      if (!entry || entry.locked === null) return { entry, isWhole: !!entry && !entry.gone };
+      const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch(() => '');
+      return { entry, isWhole: !!gitDir && !(await isMissing(path.join(gitDir.replace(/\r?\n$/, ''), 'index'))) };
+    };
+    let { entry, isWhole } = await find();
+    if (waitMs && !(isWhole && entry.locked === null)) {
+      await new Promise((resolve) => { setTimeout(resolve, waitMs).unref?.(); });
+      ({ entry, isWhole } = await find());
+    }
+    if (isWhole) {
+      if (entry.locked === 'initializing') await inTurn(() => git.run(['worktree', 'unlock', entry.given], made.main));
+      return;
+    }
+    if (isElsewhere) return;
+    const kept = await inTurn(() => undoAdd(made));
+    log.info(`[worktrees] ${path.basename(made.place)} was not made to its end: ${kept || 'taken back'}`);
+  }
+
   return {
-    list, details, size, check, remove, readyToGo, mergedOnes, prune, plan, add, undo, settle, stop, knows,
+    list, finishAdd, details, size, check, remove, readyToGo, mergedOnes, prune, plan, add, undo, settle, stop, knows,
     read, text, entriesOf, refsOf, filesOf, unwatchedFiles, inTurn, // for git-land.js
   };
 }

@@ -68,6 +68,22 @@ async function checkTurns(page, id) {
   await says(page, id, 'heard: "by the list"', 30000);
 }
 
+/** A real key after the text of a button: the Enter is left to the user. */
+async function checkOwnKey(page, id) {
+  const at = JSON.stringify(id);
+  const target = `{ id: ${at}, entry: openSessions.get(${at}) }`;
+  const typed = await page.eval(`window.PromptTyping.typeText(${target}, 'with a key ', { onScreen: false, atEmpty: true, keep: true }).then((one) => { window.ownKey = one; return one.typed || one.why; })`);
+  if (typed !== true) throw new Error(`nothing was typed: ${typed}`);
+  const may = () => page.eval(`window.PromptTyping.mayEnter(openSessions.get(${at}))`);
+  if (await may() !== 'yes') throw new Error('the text alone keeps its Enter back');
+  await page.eval(`openSessions.get(${at}).terminal.focus()`);
+  await page.key('x', { code: 'KeyX', keyCode: 88, text: 'x' });
+  if (await may() !== 'no') throw new Error('a key in the terminal is not taken for one of the user');
+  if (await page.eval(`window.PromptTyping.send(${target}, 'with a key ', window.ownKey)`)) throw new Error('what the user typed was sent along');
+  await page.enter();
+  await says(page, id, 'heard: "with a key x"');
+}
+
 async function checkNextMessages({ page, second, open, picture, session }) {
   const { id } = session;
   const size = (width, height, deviceScaleFactor) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
@@ -138,6 +154,8 @@ async function checkNextMessages({ page, second, open, picture, session }) {
   await page.waitFor('no number, and no button for nothing', `${badge('')} && document.getElementById('next-messages-btn').hidden`);
   await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
   await checkTurns(page, id);
+  await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
+  await checkOwnKey(page, id);
   await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
   await page.typeLine('plain'); // for the checks that come
 }

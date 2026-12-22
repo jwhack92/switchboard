@@ -23,6 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash, randomUUID } = require('crypto');
+const unfinished = require('./unfinished');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY } = require('./project-stars');
@@ -53,6 +54,7 @@ async function readText(file, fsp = fs.promises) {
 /** Whole or not at all: a file that was there stays until the new one is. */
 async function writeText(file, text, fsp = fs.promises) {
   const made = `${file}.${process.pid}.tmp`;
+  const end = unfinished.begin([path.resolve(made)]);
   try {
     await fsp.writeFile(made, text);
     for (let tries = 0; ; tries++) {
@@ -64,7 +66,7 @@ async function writeText(file, text, fsp = fs.promises) {
   } catch (err) {
     await fsp.unlink(made).catch(() => {});
     throw err;
-  }
+  } finally { end(); }
 }
 
 /**

@@ -22,7 +22,7 @@
   const KEY_GROUPS = [
     { place: 'Sessions and windows', keys: [
       { id: 'switcher', key: '`Ctrl+Shift+P`', mac: '', what: 'Open or close the quick switcher', where: NOT_OVER_A_DIALOG, acts: ['switcher'], from: ['quick-switcher: switcher'] },
-      { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: '**Up next**: go to the session that has waited longest for you; when none needs you, to the one that finished first and is not read', where: NOT_OVER_A_DIALOG, acts: ['next-waiting'], from: ['quick-switcher: next-waiting'] },
+      { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: '**Up next**: go to the session that has waited longest for you; when none needs you, to the one of this window that finished first and is not read', where: NOT_OVER_A_DIALOG, acts: ['next-waiting'], from: ['quick-switcher: next-waiting'] },
       { id: 'answers', key: '`Ctrl+Shift+A`', mac: '', what: 'Open or close **Needs you**: answer the open questions of all sessions', where: NOT_OVER_A_DIALOG, acts: ['answers'], from: ['grid-view: answers', 'answer-outside: answers'] },
       { id: 'away', key: '`Ctrl+Shift+S`', mac: '', what: 'Open or close **Since you were away**: what each session did since you last looked at it', where: NOT_OVER_A_DIALOG, acts: ['away'], from: ['grid-view: away', 'while-away: away'] },
       { id: 'message-all', key: '`Ctrl+Shift+Y`', mac: '', what: 'Open or close **Message all sessions**', where: NOT_OVER_A_DIALOG, acts: ['message-all'], from: ['grid-view: message-all', 'message-all-view: message-all'] },

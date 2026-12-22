@@ -8,7 +8,7 @@
 // and back would not be one key.
 //
 // Reads when called: openSessions, activeSessionId (app.js), focusSessionView (open-failure.js),
-// SidebarKeys (sidebar-keys.js).
+// SidebarKeys (sidebar-keys.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js).
 (function () {
   'use strict';
 
@@ -64,4 +64,6 @@
   }
 
   window.WindowParts = { go };
+  // Pressed in a preview, a page of its own: main hears it there (frame-keys.js).
+  window.api?.onWindowPart?.((step) => { if (!isDialogOpen()) { closeOpenMenus(); go(step); } });
 })();

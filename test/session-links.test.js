@@ -24,7 +24,7 @@ function boot(t) {
   fs.mkdirSync(notes);
   fs.mkdirSync(path.join(handoffsDir, 'latest'), { recursive: true });
   const pinned = [];
-  const rows = [], links = new Map(), meta = new Map(), running = new Set();
+  const rows = [], gone = [], links = new Map(), meta = new Map(), running = new Set();
   let found = 0;
   const of = (one) => meta.get(one) || meta.set(one, { starred: 0, archived: 0 }).get(one);
   const db = {
@@ -38,11 +38,11 @@ function boot(t) {
   const note = (name, value) => fs.writeFileSync(path.join(notes, name), typeof value === 'string' ? value : JSON.stringify(value));
   const readNote = (one) => { try { return JSON.parse(fs.readFileSync(path.join(notes, one + '.origin.json'), 'utf8')); } catch { return null; } };
   const made = createSessionLinks({
-    projectsDir, notesDir: () => notes, handoffsDir, db, sessions: () => rows, readNote, isRunning: (one) => running.has(one),
+    projectsDir, notesDir: () => notes, handoffsDir, db, sessions: () => rows, gone: () => gone, readNote, isRunning: (one) => running.has(one),
     log: { info() {}, warn: (text) => assert.fail(text) }, found: () => { found++; }, pinned: (one) => pinned.push(one),
   });
   return {
-    links: made, pinned, rows, meta, of, running, note, handoffsDir, db,
+    links: made, pinned, rows, gone, meta, of, running, note, handoffsDir, db,
     /** A transcript, and its row in the index: from hour to hour. */
     session(one, hours, first, entries = [], row = {}) {
       const lines = [says('user', first, hours[0]), ...entries];
@@ -253,6 +253,26 @@ test('archive and pin: of the newest part they are for all before it, and a part
   h.of(A).starred = 1;
   assert.deepEqual(h.links.pinnedBehind(C), [A]);
   assert.deepEqual(h.links.pinnedBehind(D), []);
+});
+
+test('a part of which only the copy is left is archived, and loses its pin, with the work it is part of', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.of(A).starred = 1;
+  h.gone.push({ ...h.rows.shift(), onlyCopy: true });
+  assert.deepEqual(h.links.pinnedBehind(B), [A]);
+  assert.deepEqual(h.links.archiveWith(B, true), [A]);
+  for (const one of [A, B]) h.of(one).archived = 1;
+  assert.deepEqual(h.links.archiveWith(B, false), [A]);
+});
+
+test('what stands behind a row is all before it, and nothing for an earlier part', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2, 3]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.links.moved(B, C, 'clear');
+  assert.deepEqual([C, B, A].map((one) => h.links.partsBehind(one)), [[A, B], [], []]);
 });
 
 test('of a deleted session nothing is kept: what was archived with it is worked out anew when it comes back', (t) => {

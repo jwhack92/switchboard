@@ -68,7 +68,11 @@
 
   window.ListHand = api;
   const ROW = '.session-item[data-session-id]:not(.rowless)';
-  const priorIds = (id) => sessionSignals.get(id)?.priorIds || [];
+  /** What it goes on from: the parts of the work before it (session-chains.js), and the ids its terminal had. */
+  function priorIds(id) {
+    const parts = window.SessionChains.partsOf({ sessionId: id }).map((part) => part.sessionId);
+    return [...parts.slice(0, Math.max(0, parts.indexOf(id))), ...sessionSignals.get(id)?.priorIds || []];
+  }
   let order = read();
   let at = null;    // id -> place, made when it is asked for
 
