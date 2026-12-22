@@ -924,8 +924,8 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
 });
 
 // The user has the session on screen in front of him now. That it still waits for
-// an answer is the chip's to say (waiting-mark.js). A row marked unread by hand
-// keeps that mark.
+// an answer is the pill's to say (needsYou, session-signals.js). A row marked
+// unread by hand keeps that mark.
 function sessionOnScreenSeen() {
   if (!activeSessionId || !isTerminalShown(activeSessionId)) return;
   clearAttention(activeSessionId);

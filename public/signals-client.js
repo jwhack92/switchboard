@@ -35,6 +35,11 @@ function stateForId(sessionId, nowMs = Date.now()) {
   });
 }
 
+/** The session asked something and has no answer yet, whichever window shows it. */
+function sessionNeedsYou(sessionId) {
+  return !!sessionSignals.get(sessionId)?.needsYou;
+}
+
 function stateForSession(session, nowMs = Date.now()) {
   return stateForId(session.sessionId, nowMs);
 }

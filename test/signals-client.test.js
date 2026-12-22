@@ -153,6 +153,13 @@ test('needs you from main shows on the session in front too', () => {
   assert.equal(ctx.stateForSession({ sessionId: 'a' }).state, 'attention');
 });
 
+test('sessionNeedsYou is main\'s needs-you and nothing else', () => {
+  const { ctx } = boot({ ready: ['b'] });
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  ctx.applySessionSignal('b', sig({ live: true }));
+  assert.deepEqual(['a', 'b', 'unknown'].map((id) => ctx.sessionNeedsYou(id)), [true, false, false]);
+});
+
 test('a session shown in another window is working here from main\'s busy, though this window never got cli-busy-state', () => {
   const { ctx } = boot();
   ctx.applySessionSignal('b', sig({ live: true, busy: true, busySinceMs: NOW - 1000 }));

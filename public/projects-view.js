@@ -625,7 +625,9 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
-  row.querySelector('.pane-meta').append(buildWaitingChip(id));
+  const pill = buildSessionPill();
+  fillAlarmPill(pill, stateForSession(session));
+  row.querySelector('.pane-meta').append(pill);
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -748,6 +750,8 @@ function updateProjectStatusDots() {
     dot.classList.toggle('running', state === 'running');
     dot.classList.toggle('needs-attention', state === 'attention');
     dot.classList.toggle('error', state === 'error');
+    const pill = el.querySelector('.session-pill');
+    if (pill) fillAlarmPill(pill, stateForSession(session));
   });
   // The Time and State groupings move a session between sections when it
   // starts or stops, so a change in the set re-renders the pane.

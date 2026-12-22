@@ -54,7 +54,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
-const { createSessionWaiting } = require('../session-waiting');
 const { peek } = require('../test-support/source-cut');
 
 /** The blocks, each cut by two marker strings that are in the file once. No line numbers. */
@@ -211,7 +210,6 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     mainFaults,
     sessionTransitions,
     sessionSignals,
-    sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
     ...globals,
@@ -494,20 +492,6 @@ test('main pty wiring (pin): terminal-input writes once for the owner or an unow
     h.emit('terminal-input', a, 's1', '\x03');
     assert.deepEqual(writes(s), ['ls -la\r', '\x1b[A', '\x03']);
     assert.equal(s.pty.calls.length, 3, 'nothing but the three writes reached the pty');
-  });
-
-  await t.test('the key that answers a question ends the waiting mark in every window; a window that is not the owner changes nothing', () => {
-    const h = boot({ blocks: ['input'] });
-    const a = h.window();
-    const b = h.window();
-    const s = h.session('s1', { owner: a, _waiting: true });
-    const told = () => b.sent.filter(([channel]) => channel === 'waiting-sessions').map(([, ids]) => [...ids]);
-    h.emit('terminal-input', b, 's1', '\r');
-    h.emit('terminal-input', a, 's1', '\x1b[A');
-    assert.deepEqual(told(), []);
-    h.emit('terminal-input', a, 's1', '\r');
-    assert.deepEqual(told(), [[]]);
-    assert.equal(s._waiting, false);
   });
 
   await t.test('a session no window owns: any window may type into it, one write', () => {

@@ -43,7 +43,7 @@ function rig(overrides = {}) {
 const crash = (h, ids, exit = {}) =>
   h.s.noteExit(h.rec, ids, { exitCode: 1, signal: 0, stopRequested: false, ...exit });
 
-test('needs you: set by noteNeedsYou, kept through an idle edge, cleared only by the next false-to-true busy edge', () => {
+test('needs you: set by noteNeedsYou, kept through an idle edge, cleared by the next false-to-true busy edge', () => {
   const { s, rec } = rig();
   s.noteBusy(rec, 'a', true); s.noteNeedsYou(rec, 'a');
   assert.equal(s.entry('a').needsYou, true);
@@ -63,12 +63,57 @@ test('a plain terminal is never busy here: a program\'s progress report says it 
   assert.deepEqual([h.s.entry('t').busy, h.s.entry('t').busySinceMs, h.changes.length], [false, null, 0]);
 });
 
-test('a plain terminal never needs you', () => {
-  const { s, map, T } = rig();
-  map.set('t', { isPlainTerminal: true, _openedAt: T });
-  s.noteNeedsYou(map.get('t'), 't');
-  assert.equal(s.entry('t').needsYou, false);
-  assert.equal(s.entry('t').isTerminal, true);
+test('a claude started by hand in a plain terminal needs you too, until a key answers it or a program works again', () => {
+  const h = rig();
+  const term = { isPlainTerminal: true, _openedAt: h.T };
+  h.map.set('t', term);
+  h.s.noteNeedsYou(term, 't', 'Which color?');
+  assert.deepEqual([h.s.entry('t').needsYou, h.s.entry('t').isTerminal], [true, true]);
+  h.s.noteInput(term, 't', '\r');
+  assert.equal(h.s.entry('t').needsYou, false);
+  h.s.noteNeedsYou(term, 't', 'Which size?');
+  h.s.noteBusy(term, 't', true);
+  assert.deepEqual([h.s.entry('t').needsYou, h.s.entry('t').busy, term._asked], [false, false, null]);
+  assert.equal(h.changes.length, 4);
+  assert.equal(h.timers.length, 0, 'it has no turn marker to read');
+});
+
+test('a question that is announced again is said once, and its texts are kept until the CLI works again', () => {
+  const h = rig();
+  h.s.noteNeedsYou(h.rec, 'a', 'Which color?');
+  h.s.noteNeedsYou(h.rec, 'a', 'Claude needs your permission');
+  assert.equal(h.changes.length, 1);
+  assert.deepEqual([...h.rec._asked], ['Which color?', 'Claude needs your permission']);
+  h.s.noteBusy(h.rec, 'a', true);
+  assert.equal(h.rec._asked, null, 'the same words can be an ordinary reply next time');
+  assert.equal(h.s.entry('a').needsYou, false);
+});
+
+test('the keys that answer or dismiss a question end needs you, moving about and typing do not', () => {
+  for (const data of ['\x1b[A', '\x1b[B', '\t', ' ', 'x', 'some text', '\x1b[I', '']) {
+    const h = rig();
+    h.s.noteNeedsYou(h.rec, 'a', 'Which color?');
+    h.s.noteInput(h.rec, 'a', data);
+    assert.deepEqual([h.s.entry('a').needsYou, h.changes.length], [true, 1], JSON.stringify(data));
+  }
+  for (const [data, forgets] of [['\r', false], ['2', false], ['\x1b', true], ['\x03', true]]) {
+    const h = rig();
+    h.s.noteNeedsYou(h.rec, 'a', 'Which color?');
+    h.s.noteInput(h.rec, 'a', data);
+    assert.deepEqual([h.s.entry('a').needsYou, h.changes.length], [false, 2], JSON.stringify(data));
+    assert.equal(h.rec._asked === null, forgets, `${JSON.stringify(data)}: only a dismissed question is forgotten; an answered one may have a next part`);
+  }
+  const h = rig();
+  h.s.noteInput(h.rec, 'a', '\x1b');
+  assert.equal(h.changes.length, 0, 'nothing was asked, nothing is sent');
+});
+
+test('a key that only turned to the next question: the screen still asks, so needs you comes back', () => {
+  const h = rig();
+  h.s.noteNeedsYou(h.rec, 'a', 'Two questions');
+  h.s.noteInput(h.rec, 'a', '\r');
+  h.s.noteScreen('a', 'question');
+  assert.equal(h.s.entry('a').needsYou, true);
 });
 
 test('a live record with nothing noted: every field at rest, the spawn time taken from the record', () => {
@@ -408,6 +453,7 @@ test('noteScreen: a busy, ended, plain or unknown session is ignored', () => {
   assert.equal(h.s.entry('a').needsYou, false);
   h.map.set('t', { isPlainTerminal: true });
   h.map.set('x', { exited: true });
+  h.s.noteNeedsYou(h.map.get('x'), 'x', 'too late');
   h.s.noteScreen('t', 'question');
   h.s.noteScreen('x', 'question');
   h.s.noteScreen('nobody', 'question');

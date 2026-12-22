@@ -1,5 +1,5 @@
 // What a session row shows of its state (symbol and pill), and the count line
-// above the list. The state itself is session-state.js's answer, asked through
+// above the list. The Projects tab's rows take the pill from here too. The state itself is session-state.js's answer, asked through
 // signals-client.js, so no row decides anything here.
 //
 // The elements are always in the row and empty or hidden when they do not
@@ -36,6 +36,11 @@ function fillSessionPill(pill, st) {
   pill.title = (shown && PILL_TITLES[shown.kind]) || '';
   pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
   pill.querySelector('.pill-text').textContent = shown ? shown.text : '';
+}
+
+/** For the Projects tab's rows, which say in other ways what is no alarm. */
+function fillAlarmPill(pill, st) {
+  fillSessionPill(pill, st.alarm ? st : { state: '' });
 }
 
 /** Writes a state into a row of the sidebar. */

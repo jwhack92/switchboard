@@ -112,6 +112,21 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
   });
 });
 
+test('a row of the Projects tab has the pill for an alarm only: its other states have words of their own there', () => {
+  const { ctx } = bootRow({});
+  const shown = (state) => { const pill = ctx.buildSessionPill(); ctx.fillAlarmPill(pill, state); return pill.hidden ? null : pill.children[1].textContent; };
+  assert.deepEqual([shown(st({ needsYou: true })), shown(st({ exit: { code: 1, signal: 0 } }, { alive: false })),
+    shown(st({ busy: true, busySinceMs: 0 })), shown(st({ workflows: { count: 1, started: 8, finished: 3 } }))], ['needs you', 'exited 1', null, null]);
+  const projects = read('public/projects-view.js');
+  assert.equal(projects.split('fillAlarmPill(').length - 1, 2, 'when the row is built and when its dot is repainted');
+});
+
+test('needs you has one source: no window keeps or asks for a list of its own', () => {
+  for (const file of ['main.js', 'preload.js', 'public/index.html', 'public/quick-switcher.js', 'public/projects-view.js', 'public/sidebar.js']) {
+    assert.doesNotMatch(read(file), /waiting-sessions|waitingSessions|WaitingChip|waiting-mark/i, file);
+  }
+});
+
 test('a row on the page is repainted in place, and one that is not there is left alone', () => {
   const states = { a: st({}, { responseReady: true }) };
   const page = bootRow(states);

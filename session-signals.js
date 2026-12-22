@@ -6,6 +6,14 @@
 // A live session's signals sit on its record (session.sig), so a re-key, which
 // moves the record to the new id, carries them. A kept exit has no record any
 // more and is held here by id.
+//
+// needsYou is the one place that says a session waits for an answer: every pill,
+// count, dot and shortcut reads it. Looking at the session does not end it. Three
+// things do: the CLI works again, the user presses a key that answers, or the
+// owner window reads a screen that asks nothing. _asked on the record holds the
+// texts of the questions since the CLI last worked: it repeats an open question
+// minutes later, when the time since the idle title no longer tells it from a
+// finished turn (harnesses/claude.js classifyNotification).
 
 const path = require('path');
 
@@ -13,6 +21,13 @@ const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The hook's reader contract: read its state file 500 ms apart or slower. */
 const READ_FLOOR_MS = 500;
 const ENTER_READ_MS = 1500;
+/**
+ * One key that answers or dismisses a question: Enter, Esc, Ctrl+C or the number
+ * of an option. Moving through the options is no answer. A permission that is
+ * refused starts no new work, so waiting for "busy" alone would leave it marked.
+ */
+const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
+const DISMISS_KEY = /^[\x1b\x03]$/;
 
 /** Same rule as wasIntentionalExit in public/terminal-manager.js. */
 function isIntentionalExit({ exitCode, signal, stopRequested }) {
@@ -113,7 +128,7 @@ function createSessionSignals({
       live: !session.exited,
       busy: !!sig.busy,
       busySinceMs: sig.busy ? sig.busySinceMs : null,
-      needsYou: !!sig.needsYou,
+      needsYou: !!sig.needsYou && !session.exited,
       stop: stop === 'stalled' || stop === 'failed' ? stop : null,
       faultId: faultIdFor([key, session.realSessionId, ...(session.priorIds || [])], list),
       spawnedAtMs: session._openedAt ?? null,
@@ -190,21 +205,41 @@ function createSessionSignals({
     for (const id of dropped) if (id !== sessionId) changed(id);
   }
 
+  /** The question is answered. True when there was one. */
+  function answered(session) {
+    if (!session.sig || !session.sig.needsYou) return false;
+    session.sig.needsYou = false;
+    return true;
+  }
+
   function noteBusy(session, sessionId, busy) {
-    // A program in a plain terminal reports that it works, never reliably that it ended.
-    if (session.isPlainTerminal) return;
+    // A program in a plain terminal reports that it works, never reliably that it
+    // ended, so there it only answers a question.
+    if (session.isPlainTerminal) {
+      if (!busy) return;
+      session._asked = null;
+      if (answered(session)) changed(sessionId);
+      return;
+    }
     const sig = sigOf(session);
     if (sig.busy === !!busy) return;
     sig.busy = !!busy;
     sig.busySinceMs = sig.busy ? now() : null;
-    if (sig.busy) sig.needsYou = false;            // only a new turn of the spinner answers it
+    if (sig.busy) {
+      session._asked = null;
+      answered(session);
+    }
     if (readable(session)) refreshTurn(sessionId, session);
     changed(sessionId);
   }
 
-  function noteNeedsYou(session, sessionId) {
-    if (!readable(session)) return;
-    sigOf(session).needsYou = true;
+  /** The session asked something; `text` is the harness's wording of the notice. */
+  function noteNeedsYou(session, sessionId, text) {
+    if (session.exited) return;
+    if (text) (session._asked || (session._asked = new Set())).add(text);
+    const sig = sigOf(session);
+    if (sig.needsYou) return;
+    sig.needsYou = true;
     changed(sessionId);
   }
 
@@ -223,9 +258,18 @@ function createSessionSignals({
     changed(sessionId);
   }
 
-  /** An Enter is only a reason to read the marker soon, never a state of its own. */
-  function noteInput(session, _sessionId, data) {
-    if (!readable(session) || typeof data !== 'string' || !data.includes('\r')) return;
+  /**
+   * What the user typed. A key that answers ends needs-you at once; when it only
+   * led to a next question, noteScreen brings it back at the next check. An Enter
+   * is also a reason to read the turn marker soon, never a state of its own.
+   */
+  function noteInput(session, sessionId, data) {
+    if (session.exited || typeof data !== 'string') return;
+    if (ANSWER_KEY.test(data)) {
+      if (DISMISS_KEY.test(data)) session._asked = null;
+      if (answered(session)) changed(sessionId);
+    }
+    if (session.isPlainTerminal || !data.includes('\r')) return;
     const sig = sigOf(session);
     if (sig.enterTimer) return;
     sig.enterTimer = setTimer(() => {
