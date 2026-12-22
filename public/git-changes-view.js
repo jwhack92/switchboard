@@ -382,7 +382,7 @@ function createGitChangesView(firstProject, firstRepo) {
       box.onchange = () => setReviewed(file, box.checked);
       reviewed.append(box, gitEl('span', '', 'Reviewed'));
       reviewed.title = 'Folds the file until it changes again (R)';
-      const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
+      const open = gitButton('gd-btn', 'Open here', 'Open the file in the app, at this change (O)');
       open.onclick = () => openFile(file);
       const outside = gitButton('gd-btn', 'Open\u2026', 'Open the file outside Switchboard');
       outside.setAttribute('aria-haspopup', 'menu');
@@ -507,7 +507,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function numberEl(line, value, open) {
     if (value === null || !open) return gitEl('span', 'gd-no', value === null ? '' : value);
     const button = gitButton('gd-no', value, `Open the file at line ${line.at}`);
-    button.tabIndex = -1; // "Open file" and O are the way for the keyboard
+    button.tabIndex = -1; // "Open here" and O are the way for the keyboard
     button.setAttribute('aria-label', `Open the file at line ${line.at}`);
     button._line = line;
     return button;
