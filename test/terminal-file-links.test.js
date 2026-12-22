@@ -243,11 +243,46 @@ test('at most 20 choices, and more counts the rest', async () => {
   assert.equal(answer.more, 3);
 });
 
-test('a folder and a missing file give null', async () => {
-  const root = tree('t10', ['sub/x.js']);
-  assert.equal(await one('sub', { bases: [root] }), null);
-  assert.equal(await one('nope.js', { bases: [root] }), null);
-  assert.equal(await one(root, {}), null);
+test('a folder is found, a missing file and the root of a disk are not', async () => {
+  const root = tree('folders', ['src/lib/a.js', '.github/x.yml']);
+  const bases = [root];
+  const folder = (relative) => ({ filePath: path.join(root, relative), directory: true });
+  for (const reference of ['src/', './src', 'src/lib', 'src/lib/', '@src/lib', '.github']) {
+    assert.deepEqual(await one(reference, { bases }), folder(path.join('.', reference.replace(/^@/, '').replace(/\/$/, ''))), reference);
+  }
+  assert.deepEqual(await one(root), { filePath: root, directory: true }, 'absolute');
+  assert.deepEqual(await one('../src/lib', { mode: 'link', fromDir: path.join(root, 'src') }), folder('src/lib'));
+  assert.equal(await one('src/none/', { bases }), null);
+  assert.equal(await one(path.parse(root).root), null);
+  // A socket or a device is neither.
+  assert.equal(await one('/dev/x', { ...posix, stat: async () => ({ isFile: () => false, isDirectory: () => false }) }), null);
+});
+
+test('a file wins over a folder of the same name', async () => {
+  const [a, b] = [tree('same-a', ['lib/x.js/deep.txt']), tree('same-b', ['lib/x.js'])];
+  assert.deepEqual(await one('lib/x.js', { bases: [a, b] }), { filePath: path.join(b, 'lib/x.js') });
+  assert.equal((await one('lib/x.js', { bases: [a] })).directory, true);
+});
+
+test('what only another worktree has is asked about, and only then', async () => {
+  const here = tree('wt-here', ['src/both.js']);
+  const [side, old, oldest] = ['side', 'old', 'oldest'].map(name => tree(`wt-${name}`, ['src/both.js', `src/${name}.js`, 'top.js']));
+  const asked = [];
+  const names = { lookup: async (roots, name) => {
+    asked.push(roots);
+    const matches = roots.filter(root => fs.existsSync(path.join(root, 'src', name))).map(root => ({ root, relative: `src/${name}` }));
+    return { matches, total: matches.length, partial: false };
+  } };
+  const options = { bases: [here], names, indexRoots: [here], worktrees: [side, old, oldest].map(folder => ({ path: folder, label: path.basename(folder) })) };
+  assert.deepEqual(await one('src/both.js', options), { filePath: path.join(here, 'src/both.js') });
+  assert.deepEqual(await one('src/oldest.js:3', options),
+    { choices: [{ filePath: path.join(oldest, 'src/oldest.js'), label: 'wt-oldest', line: 3, column: 1 }], worktrees: true });
+  assert.equal((await one('top.js', options)).choices.length, 3);
+  asked.length = 0;
+  assert.deepEqual((await one('side.js', options)).choices.map(choice => choice.label), ['wt-side']);
+  assert.deepEqual(asked, [[here], [side, old]], 'the index has room for two more trees');
+  assert.equal(await one('nowhere.js', options), null);
+  assert.equal(await one('src/', { ...options, bases: [] }), null, 'every worktree has the same folders');
 });
 
 test('a folder that is not local and absolute is dropped before any stat', async () => {
@@ -290,7 +325,7 @@ test('folders that could not all be looked up make a match uncertain, except an 
 });
 
 test('only a relative reference, or a link, needs the session folders', () => {
-  assert.equal(needsFolders(['C:\\w\\a.js:3', '~/x.md'], undefined, win32), false);
+  assert.equal(needsFolders(['C:\\w\\a.js:3', '~/x.md'], undefined, { ...win32, home: 'C:\\Users\\u' }), false);
   assert.equal(needsFolders(['C:\\w\\a.js', 'a.js'], {}, win32), true);
   assert.equal(needsFolders(['/docs/x.md'], { mode: 'link' }, posix), true, 'a link means the repository root');
   assert.equal(needsFolders('x.js', {}, posix), false, 'not a list');

@@ -74,6 +74,7 @@ class ViewerPanel {
    *                                        against, beside the file itself
    * @param {Function}  opts.openTarget   - (target) => open a followed reference;
    *                                        without it the panel uses openLinked()
+   * @param {Function}  opts.openFolder   - (target) => show a folder a reference names
    * @param {Object}    opts.history      - { back, forward, folder, state } for an
    *                                        owner that keeps its own history; state()
    *                                        answers what toolbar.setNav() takes
@@ -169,6 +170,7 @@ class ViewerPanel {
 
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),
+      openFolder: opts.openFolder,
       open: target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target)),
       notice: message => this.notice.say(message),
     });

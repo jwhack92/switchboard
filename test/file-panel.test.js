@@ -400,6 +400,18 @@ test('with nothing open, Files lists the launch folder; a file from it opens in 
   assert.equal(page.tabs('A').length, 2);
 });
 
+test('a reference to a folder lists it, below the session folder or on its own', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
+  const folder = () => { const { type, root, path } = page.state('A').tabs.active; return { type, root, path }; };
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: 'src/lib' });
+  await page.open('A', 'C:\\work\\app', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: '' });
+  await page.open('A', 'D:\\else', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'D:\\else', path: '' });
+});
+
 test('the folder button opens the folder of the file on screen', async () => {
   const deep = 'C:\\work\\app\\src\\x\\y.js';
   const page = panelPage({ files: { [deep]: 'y', 'C:\\elsewhere\\z.js': 'z' } });

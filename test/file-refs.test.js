@@ -156,6 +156,12 @@ test('a single uncertain match and a guess are headed as such', () => {
   assert.equal(head({ guessed: true }), 'Guessed from recent projects');
 });
 
+test('a file of another worktree, and folders, are headed as such', () => {
+  const heads = extra => open(extra).page.menu.querySelector('.ctx-head').textContent;
+  assert.equal(heads({ worktrees: true }), 'Only in another worktree');
+  assert.equal(heads({ choices: ['/a', '/b'].map(filePath => ({ filePath, directory: true })) }), 'Open which folder?');
+});
+
 test('nothing to choose from shows no menu', () => {
   const page = fakePage();
   for (const value of [null, {}, { choices: [] }]) assert.equal(chooseFile({}, value, () => {}, page.ui), null);
@@ -342,6 +348,18 @@ test('a click and Enter ask again, then open with the line and end line', async 
   page.opened.length = 0;
   await page.fire('keydown', inline, { key: 'a' });
   await page.fire('auxclick', inline, { button: 2 });
+  assert.deepEqual(page.opened, []);
+});
+
+test('a folder goes to the opener of folders, without the line or heading of its link', async () => {
+  const folder = { filePath: '/work/src', directory: true };
+  const folders = [];
+  const link = linkTo('src#top');
+  const page = attached([link], { answers: { src: folder }, openFolder: target => folders.push(target) });
+  await page.showAll();
+  assert.equal(link.title, '/work/src/');
+  await page.fire('click', link);
+  assert.deepEqual(folders, [folder]);
   assert.deepEqual(page.opened, []);
 });
 

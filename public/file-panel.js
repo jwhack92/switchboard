@@ -109,6 +109,7 @@ function initFilePanel() {
     onClose: handleClose,
     linkContext: () => ({ sessionId: currentPanelSessionId }),
     openTarget: openLinkInPanel,
+    openFolder: target => openFolderInPanel(currentPanelSessionId, target.filePath),
     history: {
       back: () => navigate('back'),
       forward: () => navigate('forward'),
@@ -734,6 +735,7 @@ function showLoaded(state, tab, result) {
  *   `main.js:523` lands on line 523 instead of at the top of the file.
  */
 async function openFileInPanel(sessionId, filePath, target) {
+  if (target?.directory) return openFolderInPanel(sessionId, filePath);
   await openFile(sessionId, filePath, { target });
 }
 
@@ -775,6 +777,12 @@ function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
     if (focus) folderList.focus();
   }
   loadRoots(sessionId);
+}
+
+/** List an absolute folder: below the session's folder that holds it, else on its own. */
+function openFolderInPanel(sessionId, folder) {
+  const crumb = window.FileBrowser.breadcrumbFor(folder, sessionRoots(sessionId), window.api.platform);
+  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus: true });
 }
 
 /** The folder of the file on screen, or the launch folder. */
