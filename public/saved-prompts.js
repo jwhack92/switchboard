@@ -47,7 +47,7 @@
 
   let noteTimer = 0;
   function say(text) {
-    document.querySelector('.sp-note')?.remove();
+    document.querySelector('.quick-switch-note')?.remove(); // also one of the quick switcher: they have one place
     document.body.appendChild(el('div', 'quick-switch-note sp-note', { role: 'status', textContent: text }));
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => document.querySelector('.sp-note')?.remove(), NOTE_MS);
