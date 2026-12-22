@@ -251,6 +251,7 @@ contextBridge.exposeInMainWorld('api', {
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
   // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
   getSessionCommands: (sessionId) => ipcRenderer.invoke('session-commands', sessionId),
+  getFolderCommands: (folder) => ipcRenderer.invoke('folder-commands', folder),
   onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),
 
   // ── Scheduled tasks (DB-backed; see projects.js) ─────────────────────
@@ -570,6 +571,8 @@ contextBridge.exposeInMainWorld('api', {
   // Find in the files of a folder (find-in-files.js): { id, root, words, regex, fresh }.
   findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
   stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
+  // What fits what is typed after "@": { root, words, more } → { items: [{ path, folder, marks }], error }.
+  completePaths: (request) => ipcRenderer.invoke('complete-paths', request),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
   // open-folder and reveal (file-management.js), and what file-by-hand.js does;
   // `value` is what the action needs besides the path.

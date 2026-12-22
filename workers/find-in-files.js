@@ -4,11 +4,14 @@
 //
 //   main -> worker  { type: 'find', id, root, words, regex, fresh }   ends the search before it
 //                   { type: 'stop' }
+//                   { type: 'complete', id, root, words, more }   the names for what is typed after "@"
+//                     (public/complete-paths.js), beside a search. more: the list of files may be an older one
 //   worker -> main  { type: 'begin', id }           the one before has ended
 //                   { type: 'child', pid, runs }    a git that was started, or has ended
 //                   { type: 'names', id, names: [{ path, marks }], total }     again when more files are known
 //                   { type: 'lines', id, files: [{ path, lines: [{ line, column, length, text, marks }], cut }] }
 //                   { type: 'done', id, error, limits, large }
+//                   { type: 'completed', id, items: [{ path, folder, marks }], error }
 //
 // Paths are below the root, with "/". In a repository git finds the lines of the
 // files it tracks. The untracked ones are read here: `git grep --untracked`
@@ -28,11 +31,14 @@ const { findGit } = require('../git-program');
 const { GLOBAL_ARGS, GIT_ENV } = require('../git');
 const { resolveProjectEntry, MAX_PREVIEW_BYTES } = require('../project-files');
 const { linePattern, gitExpression, shownLine, grepReader, rankNames, matchNames } = require('../find-in-files-match');
+const { indexNames, offerNames, MOST_ROWS } = require('../complete-names');
 
 const LIMITS = {
   ms: 20000, lines: 2000, linesPerFile: 100, names: 100, files: 200000, depth: 64,
   fileBytes: MAX_PREVIEW_BYTES,
   listAge: 15000, // a list of the files is used again for this long
+  timesMs: 5000,  // to ask for the times of the files, and how long the first names wait for them
+  timesWait: 250,
 };
 const SKIPPED = new Set(['.git', 'node_modules']);
 const PAUSE_EVERY_MS = 15;
@@ -49,6 +55,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
   const max = { ...LIMITS, ...limits };
   let current = null; // the search that runs
   let list = null;    // { root, at, repo, tracked, others, cut }: the files, others are those git does not track
+  const isKnown = (search) => list?.root === search.root && !search.fresh && (search.more || now() - list.at < max.listAge);
 
   /** Runs git and gives its output to onData, which answers false when it wants no more. Resolves with { code, stderr }. */
   function runGit(search, args, onData, before = GLOBAL_ARGS) {
@@ -152,10 +159,10 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     post({ type: 'names', id: search.id, names, total: ranked.length - gone });
   }
 
-  /** The files, from the last search if it is not long ago. The names are sent on the way. */
-  async function filesOf(search) {
-    if (list && list.root === search.root && !search.fresh && now() - list.at < max.listAge) {
-      sendNames(search, list.tracked.concat(list.others));
+  /** The files, from the last search if it is not long ago. The names are given to tell() on the way. */
+  async function filesOf(search, tell = sendNames) {
+    if (isKnown(search)) {
+      tell(search, list.tracked.concat(list.others));
       return list;
     }
     list = null;
@@ -163,13 +170,13 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     if (made.repo) {
       // One in conflict is named three times.
       made.tracked = [...new Set(await namesFrom(search, ['ls-files', '-z', '--cached']))];
-      sendNames(search, made.tracked);
+      tell(search, made.tracked);
       made.others = await namesFrom(search, ['ls-files', '-z', '--others', '--exclude-standard']);
-      if (made.others.length) sendNames(search, made.tracked.concat(made.others));
+      if (made.others.length) tell(search, made.tracked.concat(made.others));
     } else {
       const { files, cut } = await walk(search);
       Object.assign(made, { others: files, cut });
-      sendNames(search, files);
+      tell(search, files);
     }
     made.at = now();
     list = made;
@@ -294,7 +301,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     search.root = resolveProjectEntry(search.root).root;
     if (!fs.statSync(search.root).isDirectory()) throw new Error('This is not a folder');
     search.isInside = insideOf(search.root);
-    search.repo = list?.root === search.root && !search.fresh && now() - list.at < max.listAge ? list.repo : await isRepository(search);
+    search.repo = isKnown(search) ? list.repo : await isRepository(search);
     if (!search.repo) {
       const files = await filesOf(search);
       if (files.cut) search.limits.add('files');
@@ -326,12 +333,63 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     post({ type: 'done', id, error, limits: [...search.limits], large: search.large });
   }
 
+  // ── Names for "@" ───────────────────────────────────────────────────────
+
+  /** When each file was changed, a few at a time. Ends early when there is a newer list. */
+  async function readTimes(files) {
+    const until = now() + max.timesMs;
+    let rested = now();
+    for (const file of files.index.files) {
+      try {
+        const stat = fs.lstatSync(path.join(files.root, file), { throwIfNoEntry: false });
+        if (stat?.isFile()) files.times.set(file, stat.mtimeMs);
+      } catch {} // not for us
+      if (now() - rested < PAUSE_EVERY_MS) continue;
+      await pause();
+      rested = now();
+      if (list !== files || rested > until) return;
+    }
+  }
+
+  async function complete({ id, root, words, more }) {
+    const search = { root, more, over: false, rested: now(), children: new Set() };
+    search.clock = setTimeout(end, max.ms, search);
+    let items = [];
+    let error;
+    try {
+      search.root = resolveProjectEntry(root).root;
+      search.repo = isKnown(search) ? list.repo : await isRepository(search);
+      const files = await filesOf(search, () => {});
+      if (!files.index) {
+        files.index = indexNames(files.tracked.concat(files.others));
+        files.times = new Map();
+        files.timed = readTimes(files);
+        let timer;
+        await Promise.race([files.timed, new Promise((resolve) => { timer = setTimeout(resolve, max.timesWait); })]);
+        clearTimeout(timer);
+      }
+      for (const one of offerNames(files.index, words, { times: files.times, now: now() })) {
+        if (items.length >= MOST_ROWS) break;
+        // git also names what was deleted, and a link that leads out.
+        try {
+          const stat = fs.statSync(resolveProjectEntry(search.root, one.path).resolved);
+          if (stat.isDirectory() || stat.isFile()) items.push({ ...one, folder: stat.isDirectory() });
+        } catch {}
+      }
+    } catch (err) {
+      items = [];
+      error = err === STOPPED ? 'The folder has too many files, or does not answer.' : err.message;
+    }
+    end(search);
+    post({ type: 'completed', id, items, error });
+  }
+
   function stop() {
     if (current) end(current);
     current = null;
   }
 
-  return { find, stop };
+  return { find, stop, complete };
 }
 
 module.exports = { createFinder, LIMITS };
@@ -340,6 +398,7 @@ if (!isMainThread && parentPort) {
   const finder = createFinder({ post: (message) => parentPort.postMessage(message) });
   parentPort.on('message', (message) => {
     if (message.type === 'find') finder.find(message);
+    else if (message.type === 'complete') finder.complete(message);
     else if (message.type === 'stop') { finder.stop(); parentPort.postMessage({ type: 'stopped' }); }
   });
 }

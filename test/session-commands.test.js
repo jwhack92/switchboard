@@ -92,9 +92,10 @@ test('a file that is no plain file is left alone', { skip: process.platform === 
 
 test('main answers for a session, not for a folder the page names', async () => {
   let handler;
+  let inFolder;
   const asked = [];
   registerSessionCommands({
-    ipcMain: { handle: (name, fn) => { assert.equal(name, 'session-commands'); handler = fn; } }, log: { error() {} },
+    ipcMain: { handle: (name, fn) => { if (name === 'session-commands') handler = fn; else inFolder = fn; } }, log: { error() {} },
     folderOf: (id) => (id === 's1' ? '/work' : undefined), commands: { read: async (folder) => { asked.push(folder); if (!folder) throw new Error('no'); return []; } },
   });
   assert.deepEqual(await handler({}, 's1'), { commands: [] });
@@ -102,6 +103,11 @@ test('main answers for a session, not for a folder the page names', async () => 
   assert.equal(none.error, 'no');
   assert.ok(none.commands.length && none.commands.every((one) => one.from === 'Claude Code'), 'what needs no file is still there');
   assert.deepEqual(asked, ['/work', null]);
+  // A text that is written before there is a session has only its folder.
+  const folder = path.resolve('/next');
+  assert.deepEqual(await inFolder({}, folder), { commands: [] });
+  for (const odd of [null, 'next', { a: 1 }, folder + '\0']) await inFolder({}, odd);
+  assert.deepEqual(asked.slice(2), [folder, null, null, null, null]);
 });
 
 test('a folder that does not answer: few calls are held up, the answer comes anyway, and nobody asks it twice', async () => {
@@ -110,7 +116,7 @@ test('a folder that does not answer: few calls are held up, the answer comes any
   const fs = Object.fromEntries(['stat', 'lstat', 'readlink', 'open', 'readdir'].map((name) => [name, never]));
   let handler;
   registerSessionCommands({
-    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: { error() {} }, longestMs: 20,
+    ipcMain: { handle: (name, fn) => { if (name === 'session-commands') handler = fn; } }, log: { error() {} }, longestMs: 20,
     folderOf: (id) => path.resolve('/gone', id), commands: createSessionCommands({ configDir: path.resolve('/home/.claude'), fs }),
   });
   for (const id of ['a', 'a', 'b', 'c', 'd', 'e']) {

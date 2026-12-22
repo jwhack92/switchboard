@@ -291,12 +291,15 @@ function registerSessionCommands({ ipcMain, folderOf, log, commands = createSess
     const late = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('the folder does not answer')), longestMs); });
     return Promise.race([reading.get(folder), late]).finally(() => clearTimeout(timer));
   }
-  ipcMain.handle('session-commands', async (_event, sessionId) => {
-    try { return { commands: await look(folderOf(String(sessionId)) || null) }; } catch (err) {
+  const answer = async (folder) => {
+    try { return { commands: await look(folder) }; } catch (err) {
       log.error('[session-commands] not read:', err);
       return { commands: BUILT_IN, error: err.message };
     }
-  });
+  };
+  ipcMain.handle('session-commands', (_event, sessionId) => answer(folderOf(String(sessionId)) || null));
+  // For a text that is written before there is a session (public/complete-paths.js): its folder, or null.
+  ipcMain.handle('folder-commands', (_event, folder) => answer(typeof folder === 'string' && path.isAbsolute(folder) && !folder.includes('\0') ? folder : null));
 }
 
 module.exports = { createSessionCommands, registerSessionCommands, readHead };
