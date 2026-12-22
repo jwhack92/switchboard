@@ -3,7 +3,7 @@
 // settings, which is changed here only: two windows can do it at the same moment, and every
 // window is told at once.
 
-const { ACTIONS, resolveKeys, isKey } = require('./public/app-keys');
+const { ACTIONS, resolveKeys, isKey, chordOf } = require('./public/app-keys');
 
 const ROW = 'appKeys';
 
@@ -52,6 +52,14 @@ function registerAppKeys({ ipcMain, getSetting, setSetting, broadcast, log, mac 
       return { error: `Not saved: ${err.message}` };
     }
   });
+
+  /** The action that has the key of this event, or null: for keys that no page of the app gets (frame-keys.js). */
+  function actionOf(event) {
+    const key = chordOf(event);
+    return (key && [...resolveKeys(read(), mac)].find(([, its]) => its === key)?.[0]) || null;
+  }
+
+  return { actionOf };
 }
 
 module.exports = { registerAppKeys };

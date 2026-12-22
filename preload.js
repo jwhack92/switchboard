@@ -184,6 +184,7 @@ contextBridge.exposeInMainWorld('api', {
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   // The keys the user changed (app-keys.js). key: '' for none, null for the default
   toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
+  onWindowPart: (cb) => ipcRenderer.on('window-part', (_e, step) => cb(step)), // F6 in a preview (frame-keys.js)
   getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),

@@ -944,6 +944,7 @@ function createWindow(opts = {}) {
     if (key === 'r' && input.meta) event.preventDefault();
     if (key === 'r' && input.control && input.shift) event.preventDefault();
   });
+  frameKeys.attach(win.webContents);
 
   // The side buttons of the mouse, and the Back and Forward keys of some keyboards.
   win.on('app-command', (_event, command) => {
@@ -1156,7 +1157,9 @@ require('./saved-prompts').registerSavedPromptsIpc({
 require('./session-commands').registerSessionCommands({ ipcMain, log, folderOf: (id) => resolveLiveSession(id).session?.projectPath });
 
 // --- The keys of the app ---
-require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
+const { actionOf } = require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
+// Those of them that work in a preview too, which is a page of its own.
+const frameKeys = require('./frame-keys').createFrameKeys({ actionOf, toggleFullScreen: (contents) => toggleFullScreen(BrowserWindow.fromWebContents(contents)) });
 
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
