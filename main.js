@@ -1141,13 +1141,15 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     // Add to hidden projects list
     const global = getSetting('global') || {};
     const hidden = global.hiddenProjects || [];
-    if (!hidden.includes(projectPath)) hidden.push(projectPath);
+    if (!hidden.includes(projectPath)) {
+      hidden.push(projectPath);
+      hiddenSettings.set(projectPath, getSetting('project:' + projectPath));
+    }
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
     // The cached rows stay. The list leaves hidden projects out, and the folder
     // can hold another project whose name encodes the same.
-    hiddenSettings.set(projectPath, getSetting('project:' + projectPath));
     deleteSetting('project:' + projectPath);
 
     notifyRendererProjectsChanged();

@@ -6,7 +6,7 @@
 // The buttons take the place of the footer, so the terminal keeps its size: a
 // smaller one would draw the question anew, perhaps without room for all of it.
 //
-// Nothing runs while no card on the page waits, or the window is hidden: main
+// Nothing runs while no card on the page waits, another page covers the grid, or the window is hidden: main
 // tells once that the questions are old, and signals-client.js which sessions wait.
 //
 // Reads when called: gridViewActive (app.js), gridCards (grid-view.js),
@@ -17,6 +17,7 @@
 
   const SHORT = 12;
 
+  const grid = document.getElementById('terminals');
   const bars = new Map(); // the card's element → { el, looks, busy, sentAt, sentKey, movedAt }
   let reading = false;
   let old = false;
@@ -38,7 +39,7 @@
       do {
         old = false;
         await null; // the grid opens with all of its cards
-        if (!gridViewActive || document.hidden) return;
+        if (!gridViewActive || document.hidden || !grid.clientHeight) return;
         const asks = [...gridCards.keys()].some(waits);
         if (!asks && !bars.size) return;
         draw(asks ? await window.api.getWaitingQuestions() : []);
@@ -107,6 +108,13 @@
     refresh();
   }
 
+  // Another page lay over it and went.
+  let isShown = false;
+  new ResizeObserver(() => {
+    const now = grid.clientHeight > 0;
+    if (now && !isShown) refresh();
+    isShown = now;
+  }).observe(grid);
   window.api.onQuestionsChanged(refresh);
   document.addEventListener('visibilitychange', refresh);
   window.GridAnswers = { refresh };

@@ -132,8 +132,12 @@
     const until = Date.now() + READY_MS;
     for (;;) {
       const why = await settled(target) ? whyNot(target, { onScreen: false }) : 'The screen of the session does not come to rest.';
-      if (!why) return typeText(target, text, { onScreen: false });
-      if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why };
+      if (!why) {
+        const result = await typeText(target, text, { onScreen: false });
+        // Something came between the two looks: wait on. Else the text itself is at fault.
+        if (result.typed || !whyNot(target, { onScreen: false })) return result;
+      }
+      if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why: why || whyNot(target, { onScreen: false }) };
       await drawnAnew(target, READY_LOOK_MS);
     }
   }

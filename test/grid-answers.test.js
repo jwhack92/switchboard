@@ -18,7 +18,10 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
   const page = keyPage();
   const { document, window } = page;
   document.hidden = false;
-  const at = { page, asked: 0, sent: [], notes: [], rows, waiting: new Set(waiting), now: 10000, timers: [] };
+  const grid = page.make('div', { attrs: { id: 'terminals' } });
+  grid.clientHeight = 500;
+  document.getElementById = () => grid;
+  const at = { page, grid, asked: 0, sent: [], notes: [], rows, waiting: new Set(waiting), now: 10000, timers: [] };
   const cards = new Map(['a', 'b'].map((id) => {
     const card = page.make('div');
     const footer = page.make('div', { parent: card });
@@ -30,7 +33,7 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
     answerQuestion: async (wanted) => { at.sent.push(wanted); return reply; }, onQuestionsChanged: (fn) => { at.changed = fn; },
   };
   const globals = {
-    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, gridCards: cards,
+    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, gridCards: cards,
     sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note),
   };
   const shared = load(`const SETTLE_MS = 600; const SENT_MS = 1500;\n${MAKE}\n${SHARED}\nthis.shared = { choicesOf, sendChoice, sentLeft, isCurrent };`, { file: 'public/answer-outside.js', globals }).shared;
@@ -96,5 +99,12 @@ test('main is asked nothing while no card waits, the grid is closed or the windo
   at.context.gridViewActive = true;
   at.page.document.hidden = true;
   await at.refresh();
+  at.page.document.hidden = false;
+  at.grid.clientHeight = 0; // another page lies over it
+  await at.refresh();
   assert.equal(at.asked, 0);
+  at.grid.clientHeight = 500;
+  at.resized();
+  await settle();
+  assert.equal(at.asked, 1, 'it is there again');
 });

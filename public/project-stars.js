@@ -23,10 +23,9 @@
   }
 
   async function toggle(folder) {
-    const folders = await window.api.setProjectStar(folder, !has(folder));
-    // Asked for here, so it does not wait for the pointer to leave the list.
+    // Asked for here, so it does not wait for the pointer to leave the list. First: main tells all windows before it answers.
     if (typeof SidebarMotion !== 'undefined') SidebarMotion.letGo();
-    take(folders);
+    take(await window.api.setProjectStar(folder, !has(folder)));
   }
 
   /** The row for a menu. */
