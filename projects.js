@@ -349,6 +349,9 @@ function addedFilesAtRoot(root) {
   return { dirPath, files };
 }
 
+/** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
+const folderGone = (project) => `The project folder is not there: ${project.root}`;
+
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
 const RECENT_FILES_MAX_DEPTH = 6;
@@ -363,6 +366,7 @@ const RECENT_FILES_MAX_ENTRIES = 5000;
 function listRecentProjectFiles(projectId, limit = 5) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  if (!isDirectory(project.root)) return { error: folderGone(project) };
   const count = Math.max(1, Math.min(50, Number(limit) || 5));
   const root = project.root;
   const found = [];
@@ -421,6 +425,8 @@ async function addProjectFiles(projectId, sourcePaths) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'No files were dropped' };
+  // Not made anew for them: it would stand where the real one has to come back to.
+  if (!isDirectory(project.root)) return { error: folderGone(project) };
 
   const dirPath = path.join(project.root, ADDED_FILES_DIR);
   const added = [];

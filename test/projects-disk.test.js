@@ -178,3 +178,14 @@ test('the lists of all projects read each folder of added files once, and no fil
   assert.deepEqual(trees.map((tree) => tree.projects[0].addedFiles.map((f) => f.name)), Array(2).fill(['A.txt', 'b9.txt', 'b10.txt']));
   assert.deepEqual(seen, ['lstatSync ', 'readdirSync ']);
 });
+
+test('a project whose folder was moved away says so, and is not given an empty one', async (t) => {
+  const { dir, make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  const file = path.join(dir, 'map.png');
+  fs.writeFileSync(file, 'x');
+  fs.renameSync(root, `${root}-moved`);
+  assert.match(projects.listRecentProjectFiles(id).error, /project folder is not there/);
+  assert.match((await projects.addProjectFiles(id, [file])).error, /project folder is not there/);
+  assert.equal(fs.existsSync(root), false);
+});
