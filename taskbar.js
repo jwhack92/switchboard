@@ -12,19 +12,18 @@
 // from a terminal's output callback: no failure here may reach the caller.
 
 const path = require('path');
-const { snapshotAlarms, STATE_LABEL } = require('./public/session-state.js');
+const { snapshotAlarms, callsUser, STATE_LABEL } = require('./public/session-state.js');
 
 const FLASH_MS = 10000;
 const SIZE = 16;
 // Blue, green, red, alpha: the byte order of a bitmap on Windows.
 const RED = [0x70, 0x50, 0xe0, 0xff];
 
-/** How many need the user, 'error', or null. */
-function markOf(alarms) {
-  const asking = alarms.filter(({ state }) => state === 'attention').length;
-  return asking || (alarms.some(({ state }) => state === 'error') ? 'error' : null);
+/** How many need the user, 'error', or null. One in error can ask too, and the status bar counts it. */
+function overlayMark(snapshot, nowMs) {
+  const asking = Object.values(snapshot || {}).filter((entry) => callsUser(entry, nowMs)).length;
+  return asking || (snapshotAlarms(snapshot, nowMs).some(({ state }) => state === 'error') ? 'error' : null);
 }
-const overlayMark = (snapshot, nowMs) => markOf(snapshotAlarms(snapshot, nowMs));
 
 const pictureOf = (count) => path.join(__dirname, 'public', 'taskbar-count', `${count > 9 ? '9plus' : count}.png`);
 
@@ -86,7 +85,7 @@ function createTaskbar({
   /** Called with every change of the signals and with the scanner's tick. */
   function update(snapshot) {
     const alarms = snapshotAlarms(snapshot, now());
-    const next = counts() ? markOf(alarms) : null;
+    const next = counts() ? overlayMark(snapshot, now()) : null;
     if (next !== mark) {
       mark = next;
       if (platform === 'win32') image = (mark && attempt(() => makeImage(mark))) || null;

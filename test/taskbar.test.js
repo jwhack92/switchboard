@@ -64,6 +64,7 @@ beforeEach(() => {
 test('overlayMark: how many need you, else an error; working, a long turn and a session waiting on its workflow count for nothing', () => {
   assert.equal(T.overlayMark({ a: e({ needsYou: true }), b: e(crashed), c: e({ needsYou: true }) }, NOW), 2);
   assert.equal(T.overlayMark({ b: e(crashed) }, NOW), 'error');
+  assert.equal(T.overlayMark({ a: e({ needsYou: true, stop: 'stalled' }) }, NOW), 1, 'the status bar counts it too');
   assert.equal(T.overlayMark({ a: e({ busy: true, busySinceMs: NOW - 40 * MIN }) }, NOW), null);
   const turn = (prompt, stop) => ({ promptAtMs: NOW - prompt * MIN, stopAtMs: NOW - stop * MIN, readAtMs: NOW });
   assert.equal(T.overlayMark({ a: e({ busy: true, busySinceMs: NOW - MIN, turn: turn(40, 50) }) }, NOW), null);
