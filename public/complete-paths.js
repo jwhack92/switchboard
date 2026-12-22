@@ -223,7 +223,8 @@
       const at = field.selectionStart;
       const now = at === field.selectionEnd && !field.readOnly ? tokenAt(field.value, at, { commands }) : null;
       if (!now) { dismissed = null; close(); return; }
-      if (now.start === dismissed || (!token && !opens)) return;
+      const isNew = opens && at - now.start === 1; // its "@" or "/" was typed just now: the one that was closed is gone
+      if ((now.start === dismissed && !isNew) || (!token && !opens)) return;
       dismissed = null;
       if (token && (token.kind !== now.kind || token.start !== now.start)) close();
       const isSame = token?.typed === now.typed;
@@ -277,7 +278,7 @@
         done();
       }
     });
-    field.addEventListener('keyup', (e) => { if (e.key === held) held = ''; if (box) look(false); });
+    field.addEventListener('keyup', (e) => { if (e.key === held) held = ''; if (box && !e.isComposing) look(false); });
     field.addEventListener('click', () => { if (box) look(false); });
     // A text that was put in, by a paste or as a saved prompt, opens nothing.
     field.addEventListener('input', (e) => { if (!e.isComposing) look(!e.inputType || (e.inputType === 'insertText' && [...(e.data || '')].length === 1)); });

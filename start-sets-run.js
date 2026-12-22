@@ -158,9 +158,9 @@ function createStartSetsRun({
   const tell = () => registry.broadcast('start-set-progress', state());
 
   /** The running session of an entry: { id }, or null. */
-  const liveOf = (entry) => {
+  const liveOf = (entry, follow = store.follower()) => {
     const id = entry.kind === 'new' ? made.get(entry.id) : entry.sessionId;
-    return id ? findLive(store.follow(id)) || findLive(id) : null;
+    return id ? findLive(follow(id)) || findLive(id) : null;
   };
 
   function startRun(set, from) {
@@ -232,7 +232,8 @@ function createStartSetsRun({
       return;
     }
     await Promise.all(one.set.windows.map(({ active }, index) => {
-      const there = one.opened.get(active) || one.set.entries.filter((entry) => entry.window === index).map((entry) => one.opened.get(entry.id)).find(Boolean);
+      const own = one.set.entries.filter((entry) => entry.window === index); // the one it showed can have been moved to another
+      const there = (own.some((entry) => entry.id === active) && one.opened.get(active)) || own.map((entry) => one.opened.get(entry.id)).find(Boolean);
       return there && ask(there.windowId, 'show', { sessionId: findLive(there.sessionId)?.id || there.sessionId }, PLACE_MS);
     }));
   }
@@ -306,7 +307,10 @@ function createStartSetsRun({
   }
 
   /** For the lists of the page: whether each one runs, and what is wrong with a folder. */
-  const list = () => store.current().map((set) => ({ ...set, entries: set.entries.map((entry) => ({ ...entry, running: !!liveOf(entry) })) }));
+  function list() {
+    const follow = store.follower();
+    return store.current(follow).map((set) => ({ ...set, entries: set.entries.map((entry) => ({ ...entry, running: !!liveOf(entry, follow) })) }));
+  }
   async function goneFolders(id) {
     const folders = [...new Set((store.list().find((set) => set.id === id)?.entries || []).map((entry) => entry.projectPath))];
     const wrong = await Promise.all(folders.map((folder) => whatIsWrong(folder)));

@@ -191,3 +191,26 @@ test('each color can be seen in both looks, on every ground a mark lies on, and 
   }
   assert.deepEqual(weak, []);
 });
+
+test('no two colors look alike to somebody who does not see red or green', () => {
+  const linear = (color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  // Machado, Oliveira and Fernandes 2009, at full strength.
+  const eyes = {
+    'all colors': [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    'no red': [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    'no green': [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+  };
+  const times = (rows, v) => rows.map((row) => row.reduce((sum, part, i) => sum + part * v[i], 0));
+  // OKLab: the distance between two colors is about how different they look. 2 can just be seen side by side.
+  const seen = (rgb) => times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
+    times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], rgb).map(Math.cbrt));
+  const alike = [];
+  for (const [name, look] of Object.entries({ dark, light })) for (const [who, eye] of Object.entries(eyes)) {
+    const all = Pin.COLORS.map(({ id }) => ({ id, at: seen(times(eye, linear(look[`--c-pin-${id}`])).map((v) => Math.min(1, Math.max(0, v)))) }));
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+      const far = 100 * Math.hypot(...a.at.map((v, k) => v - b.at[k]));
+      if (far < 5.5) alike.push(`${a.id} and ${b.id} in ${name}, ${who}: ${far.toFixed(1)}`);
+    }));
+  }
+  assert.deepEqual(alike, []);
+});
