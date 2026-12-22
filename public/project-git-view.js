@@ -137,6 +137,16 @@ function gitWarningHtml(repo) {
   return `<div class="git-alert">${escapeHtml(warnings.join(' · '))}</div>`;
 }
 
+/** Why a file can look changed when it is not: git-filters.js in main left a filter off that it uses. */
+function gitFilterNoteHtml(names) {
+  if (!names?.length) return '';
+  // The names come from the repository, and can be of any length and number.
+  const shown = names.slice(0, 3).map(name => (name.length > 40 ? name.slice(0, 40) + '…' : name));
+  if (names.length > shown.length) shown.push('…');
+  const [filter, is] = names.length === 1 ? ['filter', 'is'] : ['filters', 'are'];
+  return `<div class="git-alert">${escapeHtml(`This repository has its own ${filter} (${shown.join(', ')}), which ${is} not run here: a file may show changes that are only the filter's.`)}</div>`;
+}
+
 function gitOverviewHtml(repo) {
   const latest = repo.commits[0];
   const changed = repo.changes.length;
@@ -146,6 +156,7 @@ function gitOverviewHtml(repo) {
   if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
   return `
     ${gitWarningHtml(repo)}
+    ${gitFilterNoteHtml(repo.filtersOff)}
     <section class="git-summary">
       <div class="git-summary-top">
         <span class="git-branch">${PICONS.branch(14)}<span>${escapeHtml(repo.detached ? (repo.head || 'Detached HEAD') : (repo.branch || 'Unknown branch'))}</span></span>

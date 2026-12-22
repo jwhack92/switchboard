@@ -369,6 +369,20 @@ test('the page shows the message of the one that cannot be read, and opens with 
   assert.match(paint('/work/plain'), /Not a Git repository/);
 });
 
+test('the page says in one line which filter was left off', () => {
+  const { ctx, body } = page([], () => ({}));
+  ctx.escapeHtml = (text) => String(text).replace(/</g, '&lt;');
+  const paint = (filtersOff) => {
+    ctx.paintGitRepository({ id: 'p1' }, { repositories: [{ path: '/r', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main', filtersOff }] }, body);
+    return (/<div class="git-alert">(.*)<\/div>/.exec(body.innerHTML) || [])[1];
+  };
+  assert.equal(paint(['lfs']), "This repository has its own filter (lfs), which is not run here: a file may show changes that are only the filter's.");
+  assert.match(paint(['a', '<b>']), /own filters \(a, &lt;b>\), which are not run here/);
+  assert.match(paint(['a', 'b', 'c', 'd']), /\(a, b, c, …\)/);
+  assert.match(paint(['x'.repeat(500)]), /\(x{40}…\)/);
+  assert.deepEqual([paint([]), paint(undefined)], [undefined, undefined]);
+});
+
 const change = (name, status) => ({ path: name, oldPath: null, status, indexStatus: ' ', worktreeStatus: 'M' });
 
 test('only the row of an untracked file has the button; it asks main and reads the list again', async () => {

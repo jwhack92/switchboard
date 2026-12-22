@@ -8,10 +8,10 @@
 //    which does not ask it, is told by diff.autoRefreshIndex), fetches nothing
 //    (GIT_NO_LAZY_FETCH, and for a git before 2.45, which does not know it, no
 //    protocol is allowed), and runs no program a repository's config names
-//    (core.fsmonitor, diff.external, textconv, and the filters: Git LFS would
-//    copy a changed file into the repository). So a file with a filter is
-//    compared as it is on disk: a changed LFS file against its pointer, and it
-//    counts as changed when only its time is new.
+//    (core.fsmonitor, diff.external, textconv). Of the filters only those run
+//    that the user has set up for all their repositories (git-filters.js).
+//    With any other a file is compared as it is on disk, and counts as changed
+//    when only its time is new.
 //  - What the page sends is checked before any git runs: a commit is a full
 //    hash, a ref is a full refs/... name, a path stays in the repository and
 //    goes after "--" as a name, not a pattern. The FOLDER is not checked here:
@@ -26,7 +26,8 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
-const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
+const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
+const { filterArgs } = require('./git-filters');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -302,7 +303,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [page, stashes, uncommitted] = await Promise.all([
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : noFilters(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : filterArgs(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -343,7 +344,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
 
   async function changes(root, from, to) {
     const revs = sides(from, to);
-    const off = to == null ? await noFilters(read, root) : [];
+    const off = to == null ? await filterArgs(read, root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
       // To see a rename git compares texts, and in a partial clone some are missing.
@@ -419,7 +420,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const revs = sides(from, to);
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    const off = to == null ? await noFilters(read, root) : [];
+    const off = to == null ? await filterArgs(read, root) : [];
     const diffOf = (between) => read([...off, ...DIFF_ARGS, '--unified=3', ...between, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });

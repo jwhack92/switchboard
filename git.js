@@ -61,15 +61,16 @@
 //     fork's other child processes (speech-ipc.js:163, claude-auth.js:33).
 //     Which file is started for "git" is said in git-program.js.
 //
-//  3. LOOKING CHANGES NOTHING AND STARTS NOTHING. Every call that only looks
-//     goes through read(): no program, hook or filter that a repository's
-//     config names, no fetch, no signature check, and no lock, so a session's
-//     own git never has to wait for one. Without its filter a file is compared
-//     as it is on disk: a Git LFS file whose time is new counts as changed
-//     until git itself has looked at it again. That can also be so right after
-//     a checkout; worktreeAdd sees to it for its own. worktreeAdd and
-//     worktreeRemove are the user's own order and go through run(), where all
-//     of that is on.
+//  3. LOOKING CHANGES NOTHING AND STARTS NOTHING OF THE REPOSITORY'S. Every
+//     call that only looks goes through read(): no program, hook or filter
+//     that a repository's config names, no fetch, no signature check, and no
+//     lock, so a session's own git never has to wait for one. A filter the
+//     user has set up for all their repositories does run (git-filters.js).
+//     Where one is left off, a file is compared as it is on disk, and
+//     `filtersOff` in snapshot says so. That can also be so right after a
+//     checkout; worktreeAdd sees to it for its own. worktreeAdd and
+//     worktreeRemove are the user's own order and go through run(), where
+//     all of that is on.
 //
 //  4. BOUNDED UNTRACKED COUNTING. countUntrackedInsertions is the only part of
 //     this file that touched the disk on the caller's thread: upstream stats
@@ -90,6 +91,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { findGit } = require('./git-program');
 const { runGit } = require('./git-child');
+const { readFilters, planFilters, filtersOf } = require('./git-filters');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 256 * 1024;
@@ -242,8 +244,9 @@ async function worktreeAdd(repo, targetPath, branch) {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
   }
   // A file written in the same second as the index is compared by its text
-  // from then on, and read() does that without the filter: a Git LFS file
-  // would be listed as changed. A plain status in a later second settles it.
+  // from then on, and read() does that without a filter only this repository
+  // has: its files would be listed as changed. A plain status in a later second
+  // settles it.
   await new Promise(resolve => setTimeout(resolve, 1020 - Date.now() % 1000));
   await run(['status', '--porcelain', '--untracked-files=no'], targetPath, slow).catch(() => {}); // the worktree is there either way
 }
@@ -392,7 +395,8 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   });
   if (!inside) return { git: false };
 
-  const checkout = await checkoutArgs(await topOf(dir));
+  const root = await topOf(dir);
+  const checkout = await checkoutArgs(root);
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
     readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     readOr(['rev-parse', '--short', 'HEAD'], dir),
@@ -411,6 +415,8 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   // Without a commit there is no HEAD to compare with, and that is no failure.
   if (statOutput === null && head) stats.uncounted = true;
   stats.insertions += await countUntrackedInsertions(dir, changes);
+  // Without an answer nothing is said: the list itself is there.
+  const off = await filtersOff(root, checkout, changes).catch(() => []);
   const gitDir = gitDirOutput ? path.resolve(dir, gitDirOutput.trim()) : null;
   const detached = branchName.trim() === 'HEAD';
 
@@ -424,6 +430,7 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
     behind: Number.isFinite(behind) ? behind : null,
     operation: gitDir ? gitOperation(gitDir) : null,
     changes,
+    filtersOff: off,
     stats,
     commits: parseCommits(logOutput),
   };
@@ -433,7 +440,7 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
 // Shared with git-graph-service.js, whose header says why.
 
 // Before the command: nothing in a repository's config may name a program to
-// run or change the shape of what is parsed below.
+// run (its filters: git-filters.js) or change the shape of what is parsed below.
 const GLOBAL_ARGS = [
   '--no-pager', '--literal-pathspecs',
   '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'log.showSignature=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
@@ -441,8 +448,10 @@ const GLOBAL_ARGS = [
 // 100 bytes a file: some 600,000 files.
 const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 const SUBMODULES_AT_ONCE = 4;
-// LC_ALL: git-graph-service.js and MISSING recognize messages by their text.
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
+// English messages: git-graph-service.js and MISSING recognize them by their
+// text. Not LC_ALL, which a filter would get too: one that sorts would then
+// sort in another way than for the user's own git.
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LANGUAGE: 'en', LC_MESSAGES: 'C' };
 // What git says when it needs a file's text that a partial clone left out.
 const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
 const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
@@ -455,29 +464,6 @@ function safeRelative(root, filePath) {
     throw new Error('The path is outside the repository');
   }
   return relative.split(path.sep).join('/');
-}
-
-/** The names of the filters a repository's config has. */
-async function filterNames(read, root) {
-  // Exit code 1: there is none.
-  const { stdout, truncated } = await read(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process)$'], root,
-    { timeout: 5_000, maxBytes: 8192, allowExitCodes: [1] });
-  const names = new Set(stdout.split('\0').filter(Boolean).map(key => key.replace(/\.[^.]*$/, '')));
-  // "-c" ends a name at the first "=".
-  if (truncated || [...names].some(name => name.includes('='))) throw new Error('the filters of this repository cannot be switched off, so the files on disk are not read');
-  return names;
-}
-
-const switchOff = (names) => [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
-
-/**
- * What goes before a command that reads the files on disk: no filter runs.
- * git has no one switch for this, so each filter the config has is emptied.
- * That does not cover a submodule, which has a config of its own: use it with
- * --ignore-submodules=dirty, as DIFF_ARGS has it, or use checkoutArgs.
- */
-async function noFilters(read, root) {
-  return switchOff(await filterNames(read, root));
 }
 
 /** The folders of the submodules that are checked out. */
@@ -493,13 +479,14 @@ async function submodulesOf(root) {
 /**
  * For a command that also looks into submodules: `off` goes before it and
  * `submodules` after it. git hands `off` on to the git it starts in a
- * submodule, so it has to name the filters of all of them. When they cannot be
- * told, git does not look for open changes in submodules.
+ * submodule, so it is made for the filters of all of them. When they cannot be
+ * told, git does not look for open changes in submodules. `leftOff` has the
+ * repositories with a filter that does not run, and the names.
  */
 async function checkoutArgs(root) {
-  const own = filterNames(read, root);
+  const own = readFilters(read, root);
   own.catch(() => {}); // it is awaited below
-  const names = new Set();
+  const found = [];
   let submodules = [];
   try {
     const seen = new Set();
@@ -512,8 +499,9 @@ async function checkoutArgs(root) {
           const real = await fsp.realpath(folder);
           if (seen.has(real)) return;
           seen.add(real);
-          const [found, below] = await Promise.all([filterNames(read, folder), submodulesOf(folder)]);
-          found.forEach(name => names.add(name));
+          const [filters, below] = await Promise.all([readFilters(read, folder), submodulesOf(folder)]);
+          planFilters([filters]); // throws when one cannot be switched off
+          found.push({ folder, filters });
           next.push(...below);
         }));
       }
@@ -522,8 +510,28 @@ async function checkoutArgs(root) {
   } catch {
     submodules = ['--ignore-submodules=dirty'];
   }
-  for (const name of await own) names.add(name);
-  return { off: switchOff(names), submodules };
+  found.push({ folder: root, filters: await own });
+  const { args, off } = planFilters(found.map(repo => repo.filters));
+  const leftOff = found.map(({ folder, filters }) => ({ folder, names: [...filters.keys()].filter(name => off.has(name)) }));
+  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length) };
+}
+
+/**
+ * The filters that do not run and that a changed file uses: it may be in the
+ * list, or have lines in its diff, only for that.
+ */
+async function filtersOff(root, checkout, changes) {
+  const used = await Promise.all(checkout.leftOff.map(async ({ folder, names }) => {
+    let files = changes;
+    if (folder !== root) {
+      const inside = path.relative(root, folder).split(path.sep).join('/') + '/';
+      if (!changes.some(change => inside.startsWith(change.path + '/'))) return [];
+      files = await listChanges(folder, checkout);
+    }
+    // The filter counts only for what is compared on disk.
+    return filtersOf(read, folder, files.filter(change => /[^ D?]/.test(change.worktreeStatus)).map(change => change.path), names);
+  }));
+  return [...new Set(used.flat())];
 }
 
 /** One hardened command, bounded in time and output. */
@@ -586,6 +594,7 @@ async function fileDiff(dir, filePath) {
     try {
       out = await read([...args, 'HEAD', '--', ...names], root, bounded);
     } catch (err) {
+      if (err.timedOut) throw err;
       if (MISSING.test(err.message)) throw new Error('The text of this file is not on this computer (a partial clone), and Switchboard does not fetch it. "git diff" in a terminal does.');
       // No commit yet, so no HEAD. When these fail too, it was something else.
       const [staged, unstaged] = await Promise.all([['--cached'], []].map(side => read([...args, ...side, '--', ...names], root, bounded))).catch(() => { throw err; });
@@ -645,5 +654,5 @@ module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
   parsePorcelain, snapshot, fileDiff, addToGitignore,
-  safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
+  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };
