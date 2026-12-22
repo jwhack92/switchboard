@@ -789,14 +789,16 @@ function projectSortTime(project) {
 
 function projectSubline(project) {
   const sessions = projectSessionsAll(project);
-  const state = groupState(sessions);
   const trackCount = (project.tracks || []).length;
   const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : 'no tracks'];
   parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
   if (groupHas(sessions, 'attention')) parts.push('needs input');
   else if (projectSnoozed(project, Date.now())) parts.push(`wakes ${snoozeWakeDescription(project.snoozedUntil)}`);
   else if (projectWokeAt(project, Date.now())) parts.push(`woke ${formatDate(new Date(project.snoozedUntil))}`);
-  else if (projectSortTime(project)) parts.push(formatDate(new Date(projectSortTime(project))));
+  else {
+    const time = projectSortTime(project);
+    if (time) parts.push(formatDate(new Date(time)));
+  }
   return parts.join(' · ');
 }
 
@@ -856,7 +858,9 @@ function renderProjectList() {
   toolbar.innerHTML = `<button type="button" class="proj-new-btn" id="proj-new-btn">${PICONS.plus(12)}<span>New project</span></button>`;
   list.appendChild(toolbar);
 
-  const byEvent = (a, b) => projectSortTime(b) - projectSortTime(a);
+  // Once for each project: the time is made from all of its sessions.
+  const times = new Map(projects.map(p => [p, projectSortTime(p)]));
+  const byEvent = (a, b) => times.get(b) - times.get(a);
   const active = [], snoozed = [], done = [];
   for (const p of projects) (p.status === 'done' ? done : isProjectSnoozed(p) ? snoozed : active).push(p);
   active.sort(byEvent);
@@ -3670,7 +3674,8 @@ let projectWakeTimer = null;
 
 /** Snoozed as the list sees it: the wake time is ahead and no session needs input. */
 function isProjectSnoozed(project) {
-  return projectSnoozed(project, Date.now(), groupHas(projectSessionsAll(project), 'attention'));
+  // The clock first: asking every session is only for the few that it hides.
+  return projectSnoozed(project, Date.now()) && !groupHas(projectSessionsAll(project), 'attention');
 }
 
 function projectSnoozedKey(projects) {
