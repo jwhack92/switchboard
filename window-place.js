@@ -21,4 +21,28 @@ function boundsAtDrop(point, workArea) {
   };
 }
 
-module.exports = { WIDTH, HEIGHT, boundsAtDrop };
+const STEP = 40;
+const SAME = 10;
+
+/** Would a window at this place cover one of the open ones? */
+function isTaken(place, open) {
+  return open.some((b) => Math.abs(b.x - place.x) < SAME && Math.abs(b.y - place.y) < SAME);
+}
+
+/** The next free place down and right of `anchor`, in its size. `open`: the bounds of every open window. */
+function cascade(anchor, workArea, open) {
+  const size = { width: anchor.width, height: anchor.height };
+  const right = Math.max(workArea.x, workArea.x + workArea.width - 900);
+  const low = Math.max(workArea.y, workArea.y + workArea.height - 600);
+  for (let n = 1; n <= open.length + 1; n++) {
+    const place = { x: Math.min(anchor.x + STEP * n, right), y: Math.min(anchor.y + STEP * n, low), ...size };
+    if (!isTaken(place, open)) return place;
+  }
+  // In the lower right corner every step ends in the same place.
+  for (let n = 1; ; n++) {
+    const place = { x: workArea.x + STEP * n, y: workArea.y + STEP * n, ...size };
+    if (!isTaken(place, open)) return place;
+  }
+}
+
+module.exports = { WIDTH, HEIGHT, boundsAtDrop, isTaken, cascade };

@@ -15,6 +15,7 @@ const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
+const windowPlace = require('./window-place');
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -401,8 +402,11 @@ function nextWindowBounds() {
   // Legacy single-slot key from before multi-window.
   const legacy = global.windowBounds ? [global.windowBounds] : [];
   const saved = (layout.length ? layout : legacy)[registry.windowCount()];
+  const open = registry.allWindows().map(w => w.isMinimized() ? w.getNormalBounds() : w.getBounds());
 
-  if (saved && saved.width && saved.height) {
+  // The layout is saved while a closing window is still there, so after a close
+  // this slot can be where the window that stayed is.
+  if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
     const bounds = { width: saved.width, height: saved.height };
     if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
       bounds.x = saved.x;
@@ -413,17 +417,8 @@ function nextWindowBounds() {
 
   // No saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
-  const anchor = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
-  if (anchor) {
-    const b = anchor.getBounds();
-    const wa = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
-    return {
-      x: Math.min(b.x + 40, wa.x + wa.width - 900),
-      y: Math.min(b.y + 40, wa.y + wa.height - 600),
-      width: b.width,
-      height: b.height,
-    };
-  }
+  const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
+  if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
   return { width: 1400, height: 900 };
 }
 
