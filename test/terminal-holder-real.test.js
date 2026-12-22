@@ -40,7 +40,12 @@ function dataFolder(t) {
       try { execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' }); } catch {}
       await until(() => !talk.isAlive(pid));
     }
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    for (let left = 25; ; left--) {
+      try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); return; } catch (error) {
+        if (!left) throw error;
+        await new Promise((go) => { setTimeout(go, 200); });
+      }
+    }
   });
   return dir;
 }
