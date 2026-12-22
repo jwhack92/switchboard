@@ -10,10 +10,11 @@ const MIN = 60 * 1000;
 
 /** The real signals over invented sessions, as main.js wires them. */
 function setUp() {
-  const h = { now: 1_000_000_000, sent: [], waiting: [], read: [] };
+  const h = { now: 1_000_000_000, sent: [], waiting: [], read: [], agents: {} };
   const sessions = new Map();
   let away;
   const signals = createSessionSignals({
+    workOf: (id) => (h.agents[id] ? { agents: h.agents[id], more: 0, list: [] } : null),
     activeSessions: sessions, stopStateOf: () => null, faults: () => [], now: () => h.now, setTimer: () => 0, clearTimer() {},
     onChange: (id, entry) => away.changed(id, entry),
   });
@@ -127,6 +128,18 @@ test('a question that only a notification told of counts too', () => {
   h.waiting = ['a'];
   assert.equal(h.away.rows()[0].state, 'waits');
   assert.equal(h.away.rows()[0].at, h.now + 5);
+});
+
+test('a session whose agents go on after its turn still works, and is done when they are', () => {
+  const h = setUp();
+  h.begin('a');
+  h.agents.a = 2;
+  h.turn('a', 2 * MIN);
+  h.now += 3 * MIN;
+  assert.deepEqual([h.states(), h.away.back(1)], [{ a: 'works' }, []]);
+  delete h.agents.a;
+  h.signals.noteWork('a');
+  assert.deepEqual(h.away.rows().map(({ state, at, workedMs }) => [state, at, workedMs]), [['done', h.now, 5 * MIN]]);
 });
 
 test('the time of a wait is not time at work', () => {

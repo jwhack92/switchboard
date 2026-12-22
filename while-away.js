@@ -64,8 +64,10 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, re
     records.set(session, id);
     const away = awayOf(session);
     const turn = turnOf(entry);
-    if (turn.running && away.startedAt === null) start(away, turn.sinceMs);
-    else if (!turn.running && away.startedAt !== null) {
+    // As its row has it: agents that go on after the turn are work, and it is done when they are.
+    const works = turn.running || entry.work?.agents > 0;
+    if (works && away.startedAt === null) start(away, turn.sinceMs);
+    else if (!works && away.startedAt !== null) {
       stop(away);
       away.doneAt = now();
     }
