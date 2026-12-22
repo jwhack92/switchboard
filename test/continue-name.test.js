@@ -420,9 +420,10 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     cachedAllProjects: [],
     injectPendingIntoTree: (session) => { calls.namesAtInject.push(session.name); },
     refreshSidebar: () => { calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
-    createTerminalEntry: () => ({ terminal: { write() {} }, closed: false }),
+    createTerminalEntry: (session) => ({ session, terminal: { write() {} }, closed: false }),
     activeSessionId: null,
     showSession: (id) => { calls.shown.push(id); ctx.activeSessionId = id; },
+    placeOpened() {}, takeViewTurn: () => () => true,
     pollActiveSessions() {},
     askForTerminal: (...args) => api.openTerminal(...args),
     sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
@@ -846,6 +847,7 @@ function bootRename(session) {
   const ctx = {
     document: { createElement: (tag) => fakeEl(tag, null) },
     window: { api: { renameSession: async (id, name) => { calls.renames.push([id, name]); return { name }; } } },
+    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
   };
   vm.createContext(ctx);
   vm.runInContext(RENAME, ctx, { filename: SIDEBAR });

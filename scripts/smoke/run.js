@@ -151,6 +151,15 @@ async function runChecks(run, out, results) {
     if (!isAlive(pid)) throw new Error('the program was started again');
   });
 
+  await check('a pin set in one window is there in the other, and goes from there', async () => {
+    const pin = `${row(SESSIONS.long)} .session-pin`;
+    const isPinned = `!!document.querySelector(${JSON.stringify(pin + '.pinned')})`;
+    await page.click(pin, 'the pin');
+    await second.waitFor('the pin in the other window', isPinned);
+    await second.click(pin, 'the pin in the other window');
+    await page.waitFor('the pin to go here', `!(${isPinned})`);
+  });
+
   await check('a window that is reloaded, and one that is closed and opened again, have their sessions back', async () => {
     const { pid } = await programOf(run, newId);
     await second.eval('window.beforeReload = true');
@@ -487,6 +496,37 @@ async function runChecks(run, out, results) {
     await page.escape();
     await page.waitFor('the list to close', `!document.querySelector('.recent-file')`);
     await page.click('.fp-files-btn', 'Files, to close');
+  });
+
+  await check('a session that writes leaves the keyboard in the file, and unsaved text outlives a reload', async () => {
+    const file = path.join(run.harbor, 'unsaved.txt');
+    fs.writeFileSync(file, 'moored\n');
+    const open = () => page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)})`);
+    await open();
+    await page.waitFor('the file', 'fpViewerPanel.getContent() === "moored\\n"');
+    await page.eval('filePanelEl.focus()');
+    await page.eval('window.smokeDrawn = 0; new MutationObserver(() => window.smokeDrawn++).observe(sidebarContent, { childList: true, subtree: true, characterData: true, attributes: true })');
+    const transcripts = path.join(run.home, '.claude', 'projects');
+    const [name] = fs.readdirSync(transcripts, { recursive: true }).filter((f) => f.endsWith(`${SESSIONS.agents.id}.jsonl`));
+    fs.appendFileSync(path.join(transcripts, name), JSON.stringify({
+      type: 'user', sessionId: SESSIONS.agents.id, cwd: run.lighthouse, timestamp: new Date().toISOString(), message: { role: 'user', content: 'And low tide?' },
+    }) + '\n');
+    await page.waitFor('the list to be drawn again', 'window.smokeDrawn > 0');
+    await sleep(300);
+    if (!await page.eval('document.activeElement === filePanelEl')) throw new Error('the keyboard left the file');
+    await page.click('#file-panel-viewer .cm-content', 'the text of the file');
+    await page.send('Input.insertText', { text: 'not saved ' });
+    await picture();
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(short))}) && openSessions.has(activeSessionId)`, 15000);
+    await page.waitFor('the note about it', `document.querySelector('.status-note-text')?.textContent.includes('unsaved.txt')`);
+    await open();
+    await page.waitFor('the text to be back', 'fpViewerPanel.getContent().includes("not saved ") && fpViewerPanel.isDirty()');
+    if (fs.readFileSync(file, 'utf8') !== 'moored\n') throw new Error('it was written to the file');
+    await page.eval('fpViewerPanel._save()');
+    await page.click('#file-panel-viewer .fp-close-btn', 'Close');
+    await page.waitFor('the keyboard in the terminal', 'document.activeElement === openSessions.get(activeSessionId).terminal.textarea');
   });
 
   await check('Settings open and close', async () => {

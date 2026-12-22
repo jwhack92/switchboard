@@ -10,7 +10,7 @@ const { cut, load, peek } = require('../test-support/source-cut');
 const RelaunchOptions = require('../public/relaunch-options');
 
 const OPEN_SESSION = cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---');
-const MODULES = ['public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
+const MODULES = ['public/view-turn.js', 'public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
 
 class El {
   constructor(tag) { Object.assign(this, { tagName: tag, className: '', id: '', style: {}, attrs: {}, kids: [], heard: {}, text: '', disabled: false, parent: null }); }
@@ -43,7 +43,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const openSessions = new Map();
   const page = { calls, info, timers, openSessions };
   const globals = {
-    document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, querySelector: () => null, querySelectorAll: () => [] },
+    document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
     flushTerminalBuffer: () => {},
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = () => {}; },
@@ -273,7 +273,7 @@ test('open failure: showing the session again and choosing its card give the key
     focusSessionView: page.ctx.focusSessionView, uncoverGrid() {},
   };
   const show = load(cut('public/terminal-manager.js', 'function showSession(sessionId) {', 'function setupDragAndDrop('), { file: 'public/terminal-manager.js', globals });
-  const grid = load(cut('public/grid-view.js', 'function focusGridCard(sessionId) {', 'function showGridView() {'), { file: 'public/grid-view.js', globals });
+  const grid = load(cut('public/grid-view.js', 'function focusGridCard(sessionId', 'function showGridView() {'), { file: 'public/grid-view.js', globals });
   for (const go of [() => show.showSession('s1'), () => grid.focusGridCard('s1')]) {
     El.focused = null;
     go();
@@ -342,4 +342,44 @@ test('archive undo: the question for one running session says that a turn under 
   assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and will be stopped first.');
   page.ctx.sessionBusyState.set('s1', true);
   assert.match(page.ctx.archiveRunningQuestion(S1), /working right now, and what it is doing ends unfinished\.$/);
+});
+
+// --- A session that takes long to open ---
+
+test('a session that opens late stays behind the one the user has gone to since', async () => {
+  let ready;
+  const page = boot({ answers: [() => new Promise((resolve) => { ready = () => resolve({ ok: true }); }), { ok: true }] });
+  const fitted = [];
+  page.ctx.fitUnseen = (entry) => fitted.push(entry.session.sessionId);
+  const slow = page.ctx.openSession(S1);
+  await settle();
+  await page.ctx.openSession({ ...S1, sessionId: 's2' });
+  assert.deepEqual(page.calls.shown, ['s1', 's2'], 'each at its click');
+  ready();
+  await slow;
+  assert.deepEqual(page.calls.shown, ['s1', 's2'], 'or what is typed into s2 goes on into s1');
+  assert.deepEqual(fitted, ['s1'], 'and it has its size when it is shown');
+});
+
+test('a session that fails to open late says so in its own place, and one that was clicked twice is shown', async () => {
+  let ready;
+  const late = (answer) => () => new Promise((resolve) => { ready = () => resolve(answer); });
+  const page = boot({ answers: [late(GONE), { ok: true }] });
+  const slow = page.ctx.openSession(S1);
+  await settle();
+  await page.ctx.openSession({ ...S1, sessionId: 's2' });
+  const field = El.focused = new El('input');
+  ready();
+  await slow;
+  assert.deepEqual(page.calls.shown, ['s1', 's2']);
+  assert.ok(page.panel('s1'), 'the reason waits there');
+  assert.equal(El.focused, field);
+
+  const twice = boot({ answers: [late(GONE)] });
+  const first = twice.ctx.openSession(S1);
+  await settle();
+  await twice.ctx.openSession(S1); // it is in the window already, and is shown
+  ready();
+  await first;
+  assert.equal(El.focused, twice.panel('s1'), 'the panel has the keyboard, not the dead terminal');
 });

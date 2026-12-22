@@ -1718,6 +1718,7 @@ async function loadProjectsNow({ resort, reason }) {
  */
 async function launchNewSession(project, sessionOptions, { focus = true, name = null } = {}) {
   const sessionId = crypto.randomUUID();
+  if (focus) takeViewTurn();
   const projectPath = project.projectPath;
   const options = { ...(sessionOptions || {}) };
   const givenName = typeof name === 'string' && name.trim() ? name.trim() : null;
@@ -1795,8 +1796,8 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 
   // A scheduled launch runs in the background: it shows up in the lists like
   // any session, but does not take over whatever the user is looking at.
-  // It was fitted before there was a PTY to tell.
-  if (focus) window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
+  // Shown at the click, and not again: the user may be somewhere else by now.
+  if (focus) placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }
@@ -1953,6 +1954,7 @@ function dropUnopened(sessionId) {
  */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
+  if (focus) takeViewTurn();
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
@@ -2005,7 +2007,16 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
-  if (activeSessionId === sessionId || gridCards.has(sessionId)) {
+  placeOpened(entry, false); // shown at the click: not again, the user may be somewhere else by now
+  pollActiveSessions();
+}
+
+/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. */
+function placeOpened(entry, show) {
+  const { sessionId } = entry.session;
+  if (show) {
+    showSession(sessionId);
+  } else if (activeSessionId === sessionId || gridCards.has(sessionId)) {
     // Shown while it was opening, so it was fitted before there was a PTY to
     // tell, and xterm does not report the same size again.
     window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
@@ -2016,7 +2027,6 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   } else {
     fitUnseen(entry);
   }
-  pollActiveSessions();
 }
 
 // --- The sessions of the last run ---

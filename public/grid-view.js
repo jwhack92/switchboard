@@ -138,10 +138,11 @@ function wrapInGridCard(sessionId) {
   // Bound once per element, reading sessionId from the live entry.
   if (!entry._gridFocusinBound) {
     entry._gridFocusinBound = true;
-    entry.element.addEventListener('focusin', () => {
+    entry.element.addEventListener('focusin', (e) => {
       const sid = entry.session.sessionId;
       if (gridViewActive && gridFocusedSessionId !== sid) {
-        focusGridCard(sid);
+        // The keyboard is in the card already. In its find field it stays there.
+        focusGridCard(sid, { focus: e.target === entry.terminal.textarea });
       }
     });
   }
@@ -178,7 +179,7 @@ function uncoverGrid() {
   if (activeTab === 'projects') hideProjectChrome();
 }
 
-function focusGridCard(sessionId) {
+function focusGridCard(sessionId, { focus = true } = {}) {
   // The user goes to this session now and its marks go: he has to see it.
   uncoverGrid();
   gridFocusedSessionId = sessionId;
@@ -197,7 +198,7 @@ function focusGridCard(sessionId) {
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
-  if (entry) focusSessionView(entry);
+  if (entry && focus) focusSessionView(entry);
 }
 
 function showGridView() {
@@ -373,6 +374,7 @@ function navigateSession(direction) {
     next = ids[(idx + direction + ids.length) % ids.length];
   }
   if (ids.length === 0 || !next) return;
+  takeViewTurn();
   if (gridViewActive) {
     focusGridCard(next);
   } else {
@@ -427,6 +429,7 @@ function navigateGrid(direction) {
     }
   }
   if (!best) return;
+  takeViewTurn();
   for (const [sid, card] of gridCards) {
     if (card === best) { focusGridCard(sid); return; }
   }

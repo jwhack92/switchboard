@@ -325,7 +325,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         },
         destroySession: (id) => { calls.push('destroy ' + id); openSessions.delete(id); },
         releaseSessionView: (id) => { calls.push('release ' + id); openSessions.delete(id); },
-        showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
+        showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
         wrapInGridCard: (id) => calls.push('card ' + id),
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
