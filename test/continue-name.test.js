@@ -512,7 +512,10 @@ test('launchNewSession: a save that fails is a warning, never a failed launch', 
 test('launchNewSession: a terminal that cannot be opened answers null', async () => {
   const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await app.ctx.launchNewSession(TARGET, null, { name: 'Relaunch work 2' }), null);
-  assert.deepEqual(app.calls.shown, []);
+  assert.equal(app.calls.shown.length, 1, 'its terminal has the reason, so it is on screen');
+  const behind = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
+  assert.equal(await behind.ctx.launchNewSession(TARGET, null, { focus: false }), null);
+  assert.deepEqual(behind.calls.shown, [], 'not for one that starts by itself, as a scheduled one');
   const plain = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await plain.ctx.launchNewSession(TARGET), null);
 });

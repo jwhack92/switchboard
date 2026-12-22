@@ -10,7 +10,7 @@ const { row, shown, hasKeyboard, talk } = require('./checks');
  * outsideShown() is the newest notification.
  */
 async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsideShown, clickNotification, headerOf, picture }) {
-  const { main, special } = SESSIONS;
+  const { main, special, spaced } = SESSIONS;
   const chord = (letter) => page.key(letter, { code: `Key${letter}`, keyCode: letter.charCodeAt(0), modifiers: 10 });
   const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
   const back = async (what) => { await page.key('ArrowLeft', { keyCode: 37, modifiers: 1 }); await hasKeyboard(page, special.id, `after Alt+Left in ${what}`); };
@@ -72,6 +72,28 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   await page.waitFor('them to open', has('.sf-view'));
   await page.escape();
   await hasKeyboard(page, special.id);
+
+  // What was typed into Settings is there after a look at a session.
+  await page.click('#global-settings-btn', 'the Settings button');
+  await page.fill('#sv-visible-count', '9', 'the number of sessions shown');
+  await sleep(600); // a view on screen for less was only passed through (view-history.js)
+  await page.click(`${row(spaced)} .session-time`, 'another session');
+  await hasKeyboard(page, spaced.id);
+  await page.eval('goInViewHistory(-1)');
+  await page.waitFor('Settings with the typed number', `(${shown('#settings-viewer')}) && document.querySelector('#sv-visible-count')?.value === '9'`);
+  await page.click('#sv-cancel-btn', 'Cancel');
+  await hasKeyboard(page, spaced.id);
+  await page.eval('goInViewHistory(-1)');
+  await page.waitFor('Settings as they are stored', `(${shown('#settings-viewer')}) && document.querySelector('#sv-visible-count')?.value === '5'`);
+  await page.click('#sv-cancel-btn', 'Cancel');
+
+  // A folder that is gone is still offered, and a start there says why it fails.
+  await chord('P');
+  await page.send('Input.insertText', { text: 'new session gone' });
+  await page.waitFor('the folder in the switcher', 'document.querySelector(".quick-switch-row.selected")?.textContent.includes("New session in")');
+  await page.enter();
+  await page.waitFor('the reason on screen', `activeSessionId !== ${JSON.stringify(spaced.id)} && document.getElementById('terminal-header').offsetParent
+    && Array.from({ length: 5 }, (_, i) => openSessions.get(activeSessionId)?.terminal.buffer.active.getLine(i)?.translateToString(true)).join('').includes('no longer exists')`);
 }
 
 module.exports = { checkTogether };

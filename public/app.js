@@ -1705,6 +1705,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     const pending = pendingSessions.get(sessionId);
     if (pending) pending.exited = true;
     refreshSidebar(); // the row was drawn as a running one
+    if (focus) showSession(sessionId); // the reason is in its terminal
     return null;
   }
   RelaunchOptions.started(launch);
@@ -1897,6 +1898,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
+    if (focus) showSession(sessionId); // the reason is in its terminal
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
