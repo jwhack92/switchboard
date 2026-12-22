@@ -476,7 +476,7 @@ test('main wiring: nothing in the deferred init can throw out of the timer', () 
 
 test('main wiring: the watcher line, the quit lines and the placement after the reloader line are as designed', () => {
   const watcher = between('function startProjectsWatcher() {', '// --- IPC: app version ---');
-  assert.match(watcher, /noteTranscript: \(filename\) => tokenUsage\.noteChanged\(filename\),/);
+  assert.match(watcher, /noteTranscript: \(filename\) => \{ workflowScanner\.noteChanged\(filename\); tokenUsage\.noteChanged\(filename\); \},/);
   assert.equal(SRC.split('tokenUsage.noteChanged(').length - 1, 1, 'called from one place');
 
   const beforeQuit = between("app.on('before-quit', () => {", "app.on('will-quit', () => {");

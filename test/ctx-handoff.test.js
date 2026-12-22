@@ -1768,11 +1768,11 @@ test('meterWidth: one decimal at most, written the way the browser hands it back
 // ── pollDue ─────────────────────────────────────────────────────────────────
 
 test('pollDue: every running session is read once per round, never all in one tick', () => {
-  assert.equal(POLL_EVERY_TICKS, 15);
+  assert.equal(POLL_EVERY_TICKS, 60);
   for (const count of [1, 3, 10, 15, 16, 40]) {
     const ids = Array.from({ length: count }, (_, i) => `sess-${String(i).padStart(3, '0')}`);
     const seen = new Map();
-    for (let tick = 31; tick < 31 + POLL_EVERY_TICKS; tick++) {
+    for (let tick = 121; tick < 121 + POLL_EVERY_TICKS; tick++) {
       const due = pollDue(tick, ids);
       assert.ok(due.length <= Math.ceil(count / POLL_EVERY_TICKS), `${count} sessions, tick ${tick}: ${due.length}`);
       for (const id of due) seen.set(id, (seen.get(id) || 0) + 1);
@@ -1787,8 +1787,8 @@ test('pollDue: the slot does not depend on the order the ids arrive in', () => {
   for (let tick = 1; tick <= 30; tick++) {
     assert.deepEqual(pollDue(tick, ids), pollDue(tick, [...ids].reverse()), `tick ${tick}`);
   }
-  assert.deepEqual(pollDue(15, ids), ['a']);
-  assert.deepEqual(pollDue(14, ids), ['b']);
+  assert.deepEqual(pollDue(60, ids), ['a']);
+  assert.deepEqual(pollDue(59, ids), ['b']);
   assert.deepEqual(ids, ['c', 'a', 'd', 'b'], 'the input is not sorted in place');
 });
 
@@ -2032,6 +2032,7 @@ function boot(opts = {}) {
     sendInput: (id, data) => { sent.push([id, data]); typeInto(id, data); },
     onCliBusyState: (cb) => { listeners.busy = cb; },
     onProcessExited: (cb) => { listeners.exit = cb; },
+    onCtxChanged: (cb) => { listeners.ctx = cb; },
     // A fork event as the window gets it: the script's own listener first
     // (index.html loads ctx-handoff.js before app.js), then what app.js's
     // listener does to the terminal this fake window has open: it goes with the
@@ -2066,7 +2067,7 @@ function boot(opts = {}) {
     static now() { return now; }
   }
   const context = vm.createContext({
-    window: { api },
+    window: { api, whileVisible: opts.page?.whileVisible },
     // dialogs.js's in-page confirm: it answers through a Promise, where the
     // native box this stood for returned a boolean.
     confirmDialog: async (message, options) => { confirms.push(message); confirmOptions.push(options); return knobs.confirmAnswer; },
@@ -2074,6 +2075,8 @@ function boot(opts = {}) {
       getElementById: (id) => byId[id] || null,
       createElement: (tag) => fakeElement(tag, byId),
       querySelectorAll: () => [],
+      addEventListener: opts.page?.addEventListener,
+      hidden: false,
     },
     console: { error: (...args) => { errors.push(args.map(String).join(' ')); } },
     sessionStorage: {
@@ -3040,7 +3043,7 @@ test('browser: a stopped session with a newer handoff due still offers Continue 
   assert.equal(h.launches.length, 1);
 });
 
-test('browser: after the first round the 15 s poll reads one running session per tick, each once a round', async () => {
+test('browser: after the first round the poll reads one running session per tick, each once a round', async () => {
   const h = boot();
   const ids = ['sess-a', 'sess-b', 'sess-c', SID];
   h.run(`activePtyIds = new Set(${JSON.stringify(ids)})`);
@@ -3056,6 +3059,52 @@ test('browser: after the first round the 15 s poll reads one running session per
   }
   assert.deepEqual([...seen.keys()].sort(), [...ids].sort());
   for (const [id, times] of seen) assert.equal(times, 1, id);
+});
+
+test('browser: what main says the hook has written is read at once, and only that', async () => {
+  const h = boot();
+  h.run(`activePtyIds = new Set(['sess-a', 'sess-b'])`);
+  await h.ticks(1);
+  h.reads.length = 0;
+  const sessionsRead = () => [...new Set(h.reads.splice(0).map(file => path.win32.basename(file).split('.')[0]))].sort();
+  await h.advance(600);
+  h.listeners.ctx({ ids: ['sess-a', 'not-running'], states: [], limits: false, all: false });
+  await flush();
+  assert.deepEqual(sessionsRead(), ['sess-a']);
+  // Written again right after that read: read once more, after the hook's 500 ms.
+  h.listeners.ctx({ ids: ['sess-a'], states: [], limits: false, all: false });
+  await flush();
+  assert.deepEqual(sessionsRead(), []);
+  await h.advance(500);
+  assert.deepEqual(sessionsRead(), ['sess-a']);
+  h.listeners.ctx({ ids: [], states: [], limits: false, all: true });
+  await h.ticks(1);
+  assert.deepEqual(sessionsRead(), ['sess-a', 'sess-b']);
+});
+
+test('browser: a hidden window reads nothing until it is back, except for a request that is on its way', async () => {
+  const visibility = [];
+  let tick = null, keepsOn = null, wakes = 0;
+  const h = boot({ page: {
+    addEventListener: (_name, fn) => visibility.push(fn), hidden: false,
+    whileVisible: (run, everyMs, options) => { assert.equal(everyMs, 1000); assert.equal(options.always, true); tick = run; keepsOn = options.keepsOn; return () => { wakes += 1; }; },
+  } });
+  await h.ticks(1);
+  h.reads.length = 0;
+  await h.advance(5000);
+  h.run('document.hidden = true');
+  h.listeners.ctx({ ids: [SID], states: [SID], limits: false, all: false });
+  await flush();
+  assert.deepEqual(h.reads, []);
+  assert.equal(keepsOn(), false);
+  h.run(`handoffSetRequest(handoffEntry('${SID}'), { phase: 'requested', atMs: Date.now(), reason: '' })`);
+  assert.deepEqual([keepsOn(), wakes], [true, 1]);
+  h.run(`handoffSetRequest(handoffEntry('${SID}'), { phase: 'idle', atMs: 0, reason: '' })`);
+  h.run('document.hidden = false');
+  for (const fn of visibility) fn();
+  tick();
+  await flush();
+  assert.ok(h.reads.some(file => file.includes(SID)), 'read in the moment it is back');
 });
 
 test('browser: entries for sessions that are gone are dropped; the active and the running ones stay', async () => {

@@ -304,6 +304,49 @@ test('refreshTurns: a read that fails keeps the last good marker and reports not
   assert.deepEqual([s3.entry('a').turn.promptAtMs, s3.entry('a').turn.stopAtMs], [2000, 3000]);
 });
 
+test('refreshDueTurns: a marker is read when the hook has written it, under a new id, and once a minute; not on every tick', () => {
+  const h = rig();
+  h.map.set('b', { _openedAt: START });
+  h.T += 1000; h.s.refreshDueTurns();
+  assert.deepEqual(h.read.splice(0), ['a', 'b'], 'the first time');
+  for (let i = 0; i < 6; i++) { h.T += 5000; h.s.refreshDueTurns(); }
+  assert.deepEqual(h.read, []);
+  h.markers.a = { promptAtMs: 2000, stopAtMs: 3000 };
+  h.s.noteMarkers(['a', 'unknown']);
+  assert.deepEqual(h.read.splice(0), ['a']);
+  assert.equal(h.changes.at(-1)[1].turn.stopAtMs, 3000);
+  h.s.noteMarkers(null);
+  assert.deepEqual(h.read.splice(0), ['b'], 'a was read less than 500 ms ago');
+  h.T += 5000; h.s.refreshDueTurns();
+  assert.deepEqual(h.read.splice(0), ['a'], 'and follows at the next tick');
+  h.rec.realSessionId = 'a2';
+  h.T += 5000; h.s.refreshDueTurns();
+  assert.deepEqual(h.read.splice(0), ['a2']);
+  h.T += 60000; h.s.refreshDueTurns();
+  assert.deepEqual(h.read, ['a2', 'b']);
+});
+
+test('refreshDueTurns: a read that failed is tried again at the next tick', () => {
+  const h = rig();
+  h.failing.add('a');
+  h.T += 1000; h.s.refreshDueTurns();
+  h.T += 5000; h.s.refreshDueTurns();
+  h.failing.clear();
+  h.T += 5000; h.s.refreshDueTurns();
+  h.T += 5000; h.s.refreshDueTurns();
+  assert.deepEqual(h.read, ['a', 'a', 'a']);
+});
+
+test('refreshDueTurns: a busy title newer than the marker gets the one read that settles it', () => {
+  const h = rig();
+  h.markers.a = { promptAtMs: 2000, stopAtMs: 3000 }; h.T += 1000; h.s.refreshDueTurns();
+  h.T += 10000; h.s.noteBusy(h.rec, 'a', true); h.changes.length = 0; h.read.length = 0;
+  h.T += 5000; h.s.refreshDueTurns();
+  assert.deepEqual([h.read.length, h.changes.length], [1, 1]);
+  h.T += 5000; h.s.refreshDueTurns();
+  assert.equal(h.read.length, 1);
+});
+
 test('a record read less than 500 ms ago is not read again', () => {
   const h = rig();
   h.T += 1000; h.s.refreshTurns(); h.read.length = 0;

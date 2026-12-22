@@ -121,8 +121,10 @@ const ENTER_HOLD = true;
 // (MANUAL_EXPIRY), but only when an event comes along: an idle session never
 // says so, and the reader contract asks the reader to time it out itself.
 const REQUEST_EXPIRY_MS = 1800000;
-// The 15 s poll, in ticks of the 1 s timer.
-const POLL_EVERY_TICKS = 15;
+// The round over all running sessions, in ticks of the 1 s timer. Main says
+// when the hook has written (onCtxChanged); this finds what it cannot see, like
+// a handoff file that is gone.
+const POLL_EVERY_TICKS = 60;
 
 // ---------------------------------------------------------------- pure
 
@@ -880,7 +882,7 @@ function parseStoredUltracode(text, nowMs) {
   return { value: value.value, atMs: value.atMs };
 }
 
-// Which of the running sessions the 15 s poll reads on this tick: each one
+// Which of the running sessions the round reads on this tick: each one
 // once every POLL_EVERY_TICKS, on its own tick rather than all at once (every
 // read is synchronous work in the main process). Sorted, so a session keeps
 // its slot while the set of running sessions stays the same.
@@ -1007,6 +1009,7 @@ const handoffRt = {
   // file could never see.
   inert: false,
   tickCount: 0,
+  wakeTick: () => {},  // whileVisible's, once the tick runs
   // window.api.readCtxState threw or rejected: until this time the hook's
   // files are read the old way (see handoffReadCtxState).
   ctxStateBrokenUntilMs: 0,
@@ -1103,6 +1106,7 @@ function handoffSetRequest(entry, request) {
   if (!request || entry.request === request) return;
   entry.request = request;
   handoffStoreRequest(entry);
+  handoffRt.wakeTick();
 }
 
 // The class of every field of a handoff entry. 'terminal': a fact about the
@@ -1322,9 +1326,10 @@ function handoffStale(entry) {
  */
 // The project's limits.json numbers for a session, for when its state file
 // does not carry its own (handoffLimits). Read through main (read-ctx-limits)
-// at most once per HANDOFF_LIMITS_MS per project folder; until the first
+// at most once per HANDOFF_LIMITS_MS per project folder, and when main says the
+// file has changed; until the first
 // answer, and when main has no such handler, null: the built-in numbers.
-const HANDOFF_LIMITS_MS = 15000;
+const HANDOFF_LIMITS_MS = 60000;
 function handoffProjectLimits(id, entry) {
   try {
     let session = null;
@@ -2490,12 +2495,13 @@ function handoffPrune() {
   }
 }
 
-// One 1 s timer for all the cadences:
+// One 1 s timer for all the cadences. It rests while the window cannot be seen
+// and nothing is on its way; back on screen it runs at once and reads them all.
 //   every tick   move every outstanding request on by the clock, and re-derive
 //                the header from the cache (no IPC; the busy and running flags
 //                change without telling this file)
 //   every 2 s    re-read sessions with a request outstanding
-//   every 15 s   re-read each running session, one tick each (pollDue)
+//   every 60 s   re-read each running session, one tick each (pollDue)
 //   every 60 s   drop entries nobody needs (handoffPrune)
 function handoffTick() {
   handoffRt.tickCount++;
@@ -2520,6 +2526,28 @@ function handoffTick() {
   }
   if (tick % HANDOFF_PRUNE_EVERY_TICKS === 0) handoffPrune();
   handoffRenderHeader();
+}
+
+/** A request whose outcome is still open: it is followed in a hidden window too. */
+function handoffUnderWay() {
+  for (const entry of handoffRt.cache.values()) if (entry.request.phase === 'requested') return true;
+  return false;
+}
+
+/** The hook has written (ctx-watch.js in main). A hidden window reads everything when it comes back. */
+function handoffOnCtxChanged(change) {
+  if (!change) return;
+  if ((change.limits || change.all) && handoffRt.limits) for (const held of handoffRt.limits.values()) held.atMs = -Infinity;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (change.all) { handoffRt.primed = false; return; }
+  const active = handoffActiveId();
+  for (const id of change.ids || []) {
+    if (id !== active && !handoffIsRunning(id)) continue;
+    // Read a moment ago, so perhaps before the write: once more after the gap.
+    const wait = HANDOFF_MIN_READ_GAP_MS - (Date.now() - (handoffRt.lastReadAtMs.get(id) || 0));
+    if (wait <= 0) handoffRefresh(id);
+    else setTimeout(handoffGuard('late read failed', () => handoffRefresh(id)), wait);
+  }
 }
 
 /**
@@ -2605,7 +2633,14 @@ function handoffInit() {
       return handoffRefresh(newId);
     }));
   }
-  setInterval(handoffGuard('tick failed', handoffTick), 1000);
+  if (typeof api.onCtxChanged === 'function') api.onCtxChanged(handoffGuard('change listener failed', handoffOnCtxChanged));
+  const tick = handoffGuard('tick failed', handoffTick);
+  if (typeof window.whileVisible === 'function') {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) handoffRt.primed = false; });
+    handoffRt.wakeTick = window.whileVisible(tick, 1000, { always: true, keepsOn: handoffUnderWay });
+  } else {
+    setInterval(tick, 1000);
+  }
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

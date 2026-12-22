@@ -361,9 +361,19 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => sessionSignals.refreshTurns(),
+  onTick: () => sessionSignals.refreshDueTurns(),
+  changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
 });
 workflowScanner.start();
+
+// The files of the context-handoff hook are read when it has written them.
+const ctxWatch = require('./ctx-watch').createCtxWatch({
+  dir: claudeCtxDir(), log,
+  onChange: (change) => {
+    if (change.all || change.states.length) sessionSignals.noteMarkers(change.all ? null : change.states);
+    registry.broadcast('ctx-changed', change);
+  },
+});
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -2997,7 +3007,7 @@ function startProjectsWatcher() {
     log,
     report: (err) => mainFaults.report('internal', err),
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
-    noteTranscript: (filename) => tokenUsage.noteChanged(filename),
+    noteTranscript: (filename) => { workflowScanner.noteChanged(filename); tokenUsage.noteChanged(filename); },
     refresh: (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
@@ -3006,6 +3016,7 @@ function startProjectsWatcher() {
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
     recover: () => {
+      workflowScanner.noteChanged(null);
       searchStore.check();
       tokenUsage.catchUp();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
@@ -3262,6 +3273,7 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
+    ctxWatch.start();
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
@@ -3505,6 +3517,7 @@ app.on('before-quit', () => {
     projectsWatcher.close();
     projectsWatcher = null;
   }
+  ctxWatch.close();
   memoryIndex.close();
   searchStore.close();
 
