@@ -158,6 +158,7 @@ async function saveSettings(stored, edits) {
     querySelectorAll: () => [],
   });
   const body = element('body');
+  body.focus = () => {};
   const inputs = new Map();
   Object.defineProperty(body, 'innerHTML', { set(html) { this.html = html; }, get() { return this.html; } });
   body.querySelector = (selector) => {

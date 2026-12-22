@@ -446,7 +446,7 @@ async function settingsPanel(stored) {
   const el = (key) => {
     if (!elements.has(key)) {
       elements.set(key, {
-        style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
+        focus() {}, style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
         addEventListener(type, fn) { this.listeners[type] = fn; },
         querySelector: (selector) => el(selector),
         querySelectorAll: () => [],

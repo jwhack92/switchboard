@@ -21,7 +21,7 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
     const parts = {};
     const heard = {};
     return {
-      style: { display }, contains: (el) => !!el && el.inSettings === true, textContent: '', innerHTML: '', value: '', classList: { add() {}, remove() {} },
+      focus() {}, style: { display }, contains: (el) => !!el && el.inSettings === true, textContent: '', innerHTML: '', value: '', classList: { add() {}, remove() {} },
       addEventListener: (type, fn) => { heard[type] = fn; }, click: () => heard.click(),
       querySelector: (selector) => (parts[selector] ||= element('')), querySelectorAll: () => [],
     };

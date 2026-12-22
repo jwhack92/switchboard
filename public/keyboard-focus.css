@@ -10,6 +10,9 @@
 .pane-session .pane-title:focus-visible,
 .memory-item .session-summary:focus-visible { outline: none; }
 
+/* The page itself, not something to press. */
+#settings-viewer-body:focus { outline: none; }
+
 /* Buttons that wait for the pointer: seen as soon as the keyboard is on them. */
 .session-actions:has(:focus-visible),
 .worktree-new-btn:focus-visible,
