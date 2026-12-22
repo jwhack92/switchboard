@@ -1598,6 +1598,17 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
   }
 });
 
+test('a model without a price says so beside its name, and nobody else does', async () => {
+  const app = boot({ respond: (name) => {
+    const d = okData();
+    Object.assign(d.models.models[0], { model: 'mystery-9', label: 'mystery-9', usd: null, priced: false });
+    d.models.models[1].priced = true;
+    return d[METHODS[name]];
+  } });
+  await openTokens(app);
+  assert.deepEqual(byClass(app.tokensBody, 'token-model').map(c => c.textContent), ['mystery-9 price unknown', 'Haiku 4.5', 'All models']);
+});
+
 test('two years of days: the year is named, one day in one year has none', async () => {
   const chart = async (from, n) => {
     const days = Array.from({ length: n }, (_, i) => {

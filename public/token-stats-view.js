@@ -1079,7 +1079,14 @@ function tokRenderModels(container, outcome) {
   const tbody = tokEl('tbody');
   const addRow = (label, m, share, isTotal) => {
     const tr = tokEl('tr', isTotal ? 'token-row-total' : '');
-    tokCell(tr, label, 'token-model', isTotal ? '' : String(m.model || ''));
+    const name = tokCell(tr, label, 'token-model', isTotal ? '' : String(m.model || ''));
+    // Its weighted number uses the usual ratios, not this model's own: that is
+    // said beside the name, or it reads like the ones that are known.
+    if (m.priced === false) {
+      const note = tokEl('span', 'token-card-note', ' price unknown');
+      note.title = 'This model is not in the price table. Weighted with the ratios most models have.';
+      name.appendChild(note);
+    }
     tokCell(tr, formatTokens(m.input), 'num', tokNum(m.input));
     tokCell(tr, formatTokens(m.output), 'num', tokNum(m.output));
     tokCell(tr, formatTokens(m.cache_write), 'num', tokNum(m.cache_write) + ' (5 m ' + tokNum(m.cache_write_5m) + ' · 1 h ' + tokNum(m.cache_write_1h) + ')');
