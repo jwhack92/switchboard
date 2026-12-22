@@ -6,7 +6,7 @@
 // A new global setting (SETTING_DEFAULTS in main.js) goes into SETTINGS, LOOKS or STAYS;
 // test/settings-carry.test.js fails for one that is in none.
 
-const { PERMISSION_MODES } = require('./public/session-config');
+const { PERMISSION_MODES, fieldsFor } = require('./public/session-config');
 const { hasSecret } = require('./hide-secrets');
 
 const VERSION = 1;
@@ -147,4 +147,16 @@ function taskRisks(options) {
   return risks.filter(Boolean);
 }
 
-module.exports = { VERSION, PARTS, NEVER, UNSEEN, FOLDER, SETTINGS, LOOKS, STAYS, isLine, listOf, valueIn, written, whyKept, taskRisks };
+/** The options of a scheduled task in words, a line for each that is set. */
+function taskOptions(options) {
+  return Object.values(options).filter((own) => own && typeof own === 'object').flatMap((own) => {
+    const mode = permission.from(own);
+    return [
+      ...(mode ? [`${permission.label}: ${permission.say(mode)}`] : []),
+      ...fieldsFor().filter(({ key }) => !permission.names.includes(key) && own[key] !== undefined && own[key] !== '')
+        .map(({ key, label }) => `${label || 'IDE emulation'}: ${typeof own[key] === 'boolean' ? (own[key] ? 'On' : 'Off') : own[key]}`),
+    ];
+  });
+}
+
+module.exports = { VERSION, PARTS, NEVER, UNSEEN, FOLDER, SETTINGS, LOOKS, STAYS, isLine, listOf, valueIn, written, whyKept, taskRisks, taskOptions };

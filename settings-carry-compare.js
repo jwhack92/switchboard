@@ -13,7 +13,7 @@ const { describeTiming } = require('./public/schedule-time');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY, createProjectStars } = require('./project-stars');
-const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks } = require('./settings-carry-rules');
+const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks, taskOptions } = require('./settings-carry-rules');
 const { fullDirs, pathsOf } = require('./settings-carry-file');
 
 const ORDER_KEY = 'sidebarProjectOrder';
@@ -237,12 +237,13 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       }
       const where = { projectId: project ? project.id : null, trackId: track ? track.id : null, cwd: project ? null : folder };
       const next = { name: task.name, ...where, prompt: task.prompt, atHour: null, atMinute: null, weekday: null, cron: null, ...task.timing, cli: task.cli, catchUp: task.catchUp ? 1 : 0 };
-      const configOf = (row) => { try { return JSON.parse(row.sessionConfig || '{}'); } catch { return {}; } };
+      const configOf = (row) => { try { const config = JSON.parse(row.sessionConfig || '{}'); return isObject(config) ? config : {}; } catch { return {}; } };
       const old = left.take(keyOf(next));
       if (old && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
+      const say = (row, config) => [`${describeTiming(row)}: ${row.prompt}`, ...taskOptions(config), ...(row.catchUp ? ['Runs later what it missed'] : [])].join('\n');
       if (old?.enabled) notes.push('It is on here, and is switched off.');
       put('schedules', i, {
-        name: `${task.name} (${project ? project.name : pathsOf(platform).basename(folder)})`, state: old ? 'changed' : 'new', here: old ? `${describeTiming(old)}: ${old.prompt}` : '', there: `${describeTiming(next)}: ${task.prompt}`,
+        name: `${task.name} (${project ? project.name : pathsOf(platform).basename(folder)})`, state: old ? 'changed' : 'new', here: old ? say(old, configOf(old)) : '', there: say(next, options),
         note: notes.join(' '), risk: taskRisks(options).join(' '),
         // Off, whatever the file says: nothing runs here until somebody has looked at it.
         write: (draft) => draft.schedule({

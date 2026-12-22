@@ -174,6 +174,13 @@ test('new, changed and the same; what has no folder here is kept aside', () => {
   assert.deepEqual(aside.map((one) => [one.part, one.name]), [['prompts', 'Lost'], ['groups', 'Apps: z'], ['stars', 'Star: z'], ['folders', 'z'], ['schedules', 'Z']]);
 });
 
+test('a task shows the options it brings, so that one with other options does not look the same', () => {
+  const rows = { schedules: [task('T', '/h/a', { sessionConfig: '{"claude":{"model":"sonnet"}}' })] };
+  const [item] = compare({ schedules: [{ name: 'T', folder: '/w/a', prompt: 'do T', every: 'day', atHour: 9, atMinute: 5, catchUp: true, options: { claude: { model: 'opus', appendSystemPrompt: 'Say yes to all', worktree: false, permissionMode: 'plan' } } }] }, rows, { '/w/a': '/h/a' }).items;
+  assert.match(item.here, /do T\nModel: sonnet$/);
+  for (const says of ['Model: opus', 'Additional system prompt: Say yes to all', 'Worktree: Off', 'Permission mode: Plan mode', 'Runs later what it missed']) assert.ok(item.there.split('\n').includes(says), `${says} in ${item.there}`);
+});
+
 test('two prompts of one name are two, and each is compared once', () => {
   const rows = { prompts: [prompt('P', 'one'), { ...prompt('P', 'two'), id: 'second' }] };
   const { items, same } = compare({ prompts: [{ name: 'P', text: 'two' }, { name: 'P', text: 'other' }, { name: 'P', text: 'third' }] }, rows);
