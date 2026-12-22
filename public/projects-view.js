@@ -3513,7 +3513,7 @@ function sessionMoveItems(session) {
   }
   if (session.projectId) moveItems.push(moveItems.length ? { sep: true } : null, {
     label: `Remove from ${project ? project.name : 'project'}…`,
-    icon: PICONS.x(13), hint: 'stays in the Sessions tab',
+    icon: PICONS.x(13),
     onClick: async () => {
       const name = project ? project.name : 'its project';
       if (!await confirmDialog(`Remove ${sessionTitle(session)} from ${name}?\n\nThe session stays in the Sessions tab under its folder.`, { confirm: 'Remove' })) return;
