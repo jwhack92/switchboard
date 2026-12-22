@@ -216,6 +216,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionSignals,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
+    sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, whenStarted: () => null, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
@@ -1448,6 +1449,7 @@ test('main pty wiring: when the first start is refused, the one that waited for 
   env.globals.pty.spawn = () => { throw new Error('refused'); };
   const first = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined);
   const second = h.invoke('open-terminal', b, 's1', PROJECT, false, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
   ready[0]();
   assert.match((await first).error, /refused/);
   env.globals.pty.spawn = spawn;

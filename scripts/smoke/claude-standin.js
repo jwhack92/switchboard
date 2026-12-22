@@ -28,8 +28,13 @@ if (args[0] === '--smoke-proof') {
 }
 
 const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+// What the app asks when a session runs in the background: the list the run has put there.
+if (args[0] === 'agents') {
+  console.log(fs.readFileSync(path.join(runDir, '..', 'agents.json'), 'utf8'));
+  process.exit(0);
+}
 const isStats = args.includes('/stats');
-const sessionId = after('--resume') || after('--session-id');
+const sessionId = after('--resume') || after('--session-id') || after('attach');
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));

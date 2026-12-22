@@ -76,6 +76,11 @@ function isPowerShellPath(shellPath) {
   return base.includes('powershell') || base.includes('pwsh');
 }
 
+/** The args behind the command, each quoted unless it is shell text (task-config.js isShellText). */
+function argsText(shell, task, options) {
+  return task.args.map((arg, index) => ` ${task.argsAsWritten?.[index] ? arg : quoteArgvForShell(shell, [arg], options)}`).join('');
+}
+
 function collapseCaseDuplicateKeys(env) {
   const last = new Map();
   for (const key of Object.keys(env)) last.set(key.toLowerCase(), key);
@@ -227,7 +232,7 @@ function createTaskManager(options = {}) {
     if (platform === 'win32' && isPowerShellPath(shell)) {
       let text;
       if (task.type === 'shell') {
-        text = withExitSuffix(`${task.executable}${task.args.length ? ` ${quoteArgvForShell(shell, task.args)}` : ''}`, { raw: true });
+        text = withExitSuffix(task.executable + argsText(shell, task), { raw: true });
       } else {
         let executable = task.executable;
         if (task.type === 'process') {
@@ -243,7 +248,7 @@ function createTaskManager(options = {}) {
     // A shell task's text is a command already, maybe with arguments of its own.
     const start = task.type === 'shell' ? task.executable : quoteProgramForShell(shell, task.executable);
     const batch = cmdShell && cmdStartsBatch(start, effectiveEnv(task), fsLike, { cwd: task.cwd });
-    const command = `${start}${task.args.length ? ` ${quoteArgvForShell(shell, task.args, { batch })}` : ''}`;
+    const command = start + argsText(shell, task, { batch });
     if (cmdShell) return { executable: shell, args: cmdCommandLine(command), cwd };
     return { executable: shell, args: shellArgs(shell, command, extraArgs, platform), cwd };
   }
@@ -549,7 +554,10 @@ function createTaskManager(options = {}) {
       // start. Check it BEFORE stopping: refusing after the kill would leave a
       // running server dead and nothing put back.
       const gate = taskConfirmation(projectPath, label);
-      if (!runOptions.confirmed && !gate.error && !gate.trusted) {
+      if (gate.error) {
+        return { ...serializeRun(run, true), notRestarted: `“${label}” was not restarted and goes on running, because it could not be started again. ${gate.error}` };
+      }
+      if (!runOptions.confirmed && !gate.trusted) {
         return { projectPath, label, state: run.state, running: true, needsConfirmation: true, confirmation: gate };
       }
       stopTask(projectPath, label);
@@ -671,6 +679,22 @@ function createTaskManager(options = {}) {
     watchers.set(projectPath, projectWatchers);
   }
 
+  /**
+   * The rows of tasks that run but are not in the list: taken out of the file,
+   * renamed, on another branch, or the file cannot be read. Without a row
+   * nobody could stop them.
+   */
+  function leftRunning(projectPath, tasks) {
+    const listed = new Set(tasks.map(task => task.label));
+    return [...runs.values()]
+      .filter(run => run.projectPath === projectPath && run.state === 'running' && !listed.has(run.label))
+      .map(run => ({
+        label: run.label, type: run.type, supported: false, detail: '', commandLine: '',
+        error: 'It runs, but is no longer in tasks.json. You can stop it here.',
+        run: serializeRun(run),
+      }));
+  }
+
   function listTasks(projectPath) {
     ensureWatch(projectPath);
     const parentPath = resolveParent(projectPath);
@@ -679,7 +703,7 @@ function createTaskManager(options = {}) {
       const tasks = loadTasks(projectPath, { parentPath });
       const trust = readTrust();
       return {
-        tasks: tasks.map(task => {
+        tasks: [...tasks.map(task => {
           let fingerprint = null;
           // An unsupported or cyclic task has no runnable graph; it cannot be
           // trusted and does not need to be, because it will never spawn.
@@ -696,12 +720,14 @@ function createTaskManager(options = {}) {
             trusted: isTaskTrusted(trust, projectPath, task.label, fingerprint),
             run: serializeRun(runs.get(taskKey(projectPath, task.label))),
           };
-        }),
+        }), ...leftRunning(projectPath, tasks)],
         error: null,
         hasTaskFile: !!taskSource,
       };
     } catch (error) {
-      return { tasks: [], error: error.message, hasTaskFile: !!taskSource };
+      const running = leftRunning(projectPath, []);
+      for (const row of running) row.error = 'It runs. It can be started again once tasks.json can be read.';
+      return { tasks: running, error: error.message, hasTaskFile: !!taskSource };
     }
   }
 

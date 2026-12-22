@@ -428,12 +428,22 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   // A first prompt, as the positional argument. Only for a brand-new session:
   // a resume continues where it was, and a fork carries its parent's prompt.
   if (startFresh && !options?.forkFrom && options?.initialPrompt) {
-    // One that begins with a dash ("- fix this", or a list) would be read as an option.
-    args.push(String(options.initialPrompt).replace(/^-/, ' -'));
+    // A list ("- check the build") would be read as an option, and claude ends
+    // with "unknown option". Not "--" before it: flags may follow (--ide).
+    const prompt = String(options.initialPrompt);
+    args.push(prompt.startsWith('-') ? ` ${prompt}` : prompt);
   }
 
   return args;
 }
+
+/**
+ * Argv that shows a running background session (claude --bg) in a terminal.
+ * attachId: its short id, not the id of the conversation. Nothing else goes
+ * along: the session keeps the settings it was started with.
+ * https://code.claude.com/docs/en/agent-view#manage-sessions-from-the-shell
+ */
+const buildAttachArgs = (attachId) => ['attach', attachId];
 
 module.exports = {
   id, label, binary,
@@ -442,5 +452,5 @@ module.exports = {
   deriveProjectPath, resolveWorktreePath,
   readSessionFile, messageText, hashHead, toViewerEntries,
   parseTitleState, classifyNotification,
-  buildLaunchArgs,
+  buildLaunchArgs, buildAttachArgs,
 };

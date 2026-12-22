@@ -280,3 +280,16 @@ test('query: an index that names a missing message is damaged', () => {
     try { find(index, 'apple', ['f/a']); return 'no error'; } catch (err) { return isDamage(err); }`);
   assert.equal(out, true);
 });
+
+test('a number is found whole, and the passage is where it stands', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', 'see #1234, then #123 again', 'u1'));
+    put('f/b', say('user', 'only #1234 and &#123; here'));
+    put('f/c', say('user', 'https://github.com/o/r/pull/123/files'));
+    readAll(index);
+    const ask = (word) => index.query({ words: [word], paths: ['f/a', 'f/b', 'f/c'], inTitle: [[]], passages: 3, numbered: true });
+    return [ask('#123'), ask('/pull/123').places, ask('/pull/12').places];`);
+  assert.deepEqual(out[0].places, [0]);
+  assert.deepEqual([out[0].passages[0].uuid, out[0].passages[0].find], ['u1', '#123']);
+  assert.deepEqual(out.slice(1), [[2], []]);
+});

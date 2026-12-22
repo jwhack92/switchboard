@@ -14,6 +14,9 @@ const whole = (text) => (/^\d+$/.test(text || '') ? Number(text) : null);
 
 /** Windows counts time in units of 100 ns. */
 const TICKS_PER_MS = 10000;
+/** And from 1601 on; a sample counts from 1970, as Date.now() does. */
+const MS_1601_TO_1970 = 11644473600000;
+const timeOf = (text) => (whole(text) === null ? null : whole(text) / TICKS_PER_MS - MS_1601_TO_1970);
 
 /**
  * One answer of the Windows helper: a "T" line with the time, then a line per
@@ -26,12 +29,12 @@ function parseWindowsSample(text) {
   for (const line of String(text).split(/\r?\n/)) {
     const [first, second, start, memory, kernel, user, ...name] = line.split('\t');
     if (first === 'E') throw new Error(second || 'the process list could not be read');
-    if (first === 'T') { atMs = whole(second) === null ? null : whole(second) / TICKS_PER_MS; continue; }
+    if (first === 'T') { atMs = timeOf(second); continue; }
     if (whole(first) === null || whole(second) === null || !name.length) continue;
     rows.push({
       pid: whole(first),
       ppid: whole(second),
-      startMs: whole(start) === null ? null : whole(start) / TICKS_PER_MS,
+      startMs: timeOf(start),
       memoryBytes: whole(memory) || 0,
       cpuMs: whole(kernel) === null || whole(user) === null ? null : (whole(kernel) + whole(user)) / TICKS_PER_MS,
       name: name.join(' ').trim(),

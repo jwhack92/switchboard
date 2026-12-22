@@ -10,7 +10,8 @@
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts
-//   projects-view.js: launchTargetFor, showPromptDialog
+//   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
+//   copy-text.js: copyText
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
 
@@ -139,6 +140,8 @@ function switcherActions(here) {
     add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'voice unmute' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
+    add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
+    add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
   }

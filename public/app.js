@@ -86,6 +86,7 @@ function setActiveSession(id) {
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
   if (typeof viewHistory !== 'undefined') viewHistory.changed();
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
+  if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -1429,6 +1430,7 @@ function updateTerminalHeader() {
   terminalHeaderStatus.textContent = didNotStop ? 'Did not stop' : (running ? 'Running' : 'Stopped');
   terminalStopBtn.style.display = running ? '' : 'none';
   updatePtyTitle();
+  if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1852,6 +1854,16 @@ function onTaskLogShown() {
  * there and not in the session's own directory.
  * Resolves to main's refusal when the terminal could not be opened.
  */
+/** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
+function dropUnopened(sessionId) {
+  destroySession(sessionId);
+  if (activeSessionId !== sessionId) return;
+  setActiveSession(null);
+  if (gridViewActive) return;
+  terminalHeader.style.display = 'none';
+  placeholder.style.display = '';
+}
+
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath } = {}) {
   const { sessionId } = session;
 
@@ -1877,6 +1889,12 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const defaults = customOptions || await resolveDefaultSessionOptions({ projectPath });
   const resumeOptions = await RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, defaults, customOptions);
   const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
+  if (result.elsewhere) {
+    dropUnopened(sessionId);
+    // Opened by the app and not by a click: nobody is asked, it just stays closed.
+    if (!focus) return result;
+    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...resumeOptions, elsewhere }, { focus, projectPath }));
+  }
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;

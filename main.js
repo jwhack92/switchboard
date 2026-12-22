@@ -302,6 +302,7 @@ const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
+  onOutsiders: () => sessionElsewhere.changed(), // made further down
   onStatus: createStatusEffects({
     waiting: sessionWaiting,
     signals: { // made further down
@@ -391,6 +392,21 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   waitingIds: () => sessionWaiting.ids(),
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
+});
+// Sessions that run in another program: their mark, and the question before one is opened here too.
+const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
+const sessionElsewhere = createSessionElsewhere({
+  dir: path.join(CLAUDE_DIR, 'sessions'), log, outsiders: cliStatus.outsiders, wasHere: cliStatus.wasOurs,
+  runsHere: (id) => activeSessions.has(id) && !activeSessions.get(id).exited,
+  askAgents: () => askClaude(planLaunch({
+    ...LAUNCH_HOST, binary: 'claude', args: ['agents', '--json'], env: cleanPtyEnv, target: 'child',
+    profile: resolveShell('auto'), // the chosen one may be a WSL, which has a Claude Code of its own
+  }), { env: cleanPtyEnv, cwd: os.homedir() }),
+  onChange: (list) => registry.broadcast('sessions-elsewhere', list),
+});
+ipcMain.handle('get-sessions-elsewhere', () => {
+  cliStatus.watch(); // the files are read once then, and after that when one changes
+  return sessionElsewhere.snapshot();
 });
 // Its tick is also where main reads the hook's turn markers.
 workflowScanner = createWorkflowScanner({
@@ -2298,6 +2314,17 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
   }
 
+  // Another program runs it: the page asks first (public/session-elsewhere.js).
+  // Before the look at activeSessions below, for this waits.
+  const resumes = !isNew && sessionOptions?.type !== 'terminal' && !sessionOptions?.adopt && !activeSessions.has(sessionId);
+  const attachedTo = resumes && sessionOptions?.elsewhere === 'attach' ? sessionElsewhere.attachId(sessionId) : null;
+  if (resumes && sessionOptions?.elsewhere !== 'open' && !attachedTo) {
+    const elsewhere = await sessionElsewhere.check(sessionId);
+    if (elsewhere) return { ok: false, error: elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
+    // Another window may have started it during the look.
+    while (sessionRestore.whenStarted(sessionId)) await sessionRestore.whenStarted(sessionId);
+  }
+
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
     const session = activeSessions.get(sessionId);
@@ -2451,7 +2478,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
-      const claudeShim = 'claude() { echo "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m"; return 1; }; export -f claude 2>/dev/null;';
+      const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
       ptyProcess = pty.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
@@ -2479,7 +2506,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // session that already made one breaks the launch.
       //   startFresh — begin a NEW CONVERSATION: --session-id over --resume.
       //   isNew      — created by THIS launch: the only gate on --worktree.
-      const claudeArgs = claudeHarness.buildLaunchArgs({
+      const claudeArgs = attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
         sessionId, isNew, startFresh, options: sessionOptions,
       });
 
@@ -2490,14 +2517,14 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       if (sessionOptions?.preLaunchCmd) {
         const pre = String(sessionOptions.preLaunchCmd);
         if (/[\r\n]/.test(pre)) {
-          return { ok: false, error: 'preLaunchCmd must not contain newlines' };
+          return { ok: false, error: 'The pre-launch command must be on one line.' };
         }
         preLaunchCmd = pre;
       }
 
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
-      if (sessionOptions?.mcpEmulation !== false) {
+      if (sessionOptions?.mcpEmulation !== false && !attachedTo) {
         // The only wait between the checks above and the terminal: what follows
         // it either gets to noteOpened or fails, with no other call in between.
         const started = sessionRestore.noteStarting(sessionId);
@@ -2561,7 +2588,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal,
+    isPlainTerminal, attachedTo,
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
@@ -3178,6 +3205,8 @@ ipcMain.handle('updater-install', () => {
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
 const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
+const { waitForDriverLock } = require('./driver-lock');
+const { createProcessSampler } = require('./process-sampler');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3258,6 +3287,7 @@ function startScheduleTicker() {
   let stopped = false;
   // When the due minutes were last looked at.
   let lookedAt = Date.now();
+  let tickedAt = lookedAt;
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3272,12 +3302,16 @@ function startScheduleTicker() {
     // decided in exactly one place, projects.dueSchedules, over
     // (its previous call, now] -- that window is what makes a late tick
     // survivable, and re-aiming only decides when we next ask.
-    const now = new Date();
-    const delay = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds());
-    timer = setTimeout(tick, Math.max(1, delay));
+    //
+    // The minute after the one last LOOKED AT, not after the clock now: a timer
+    // may fire a millisecond early, and when the look takes it over the full
+    // minute, the minute that has just begun would wait for the next tick.
+    const next = (Math.floor(tickedAt / 60000) + 1) * 60000;
+    timer = setTimeout(tick, Math.min(60000, Math.max(1, next - Date.now())));
   }
 
   function tick() {
+    tickedAt = Date.now();
     try {
       // No window means nothing can launch. Returning BEFORE dueSchedules is
       // the whole point of the check: that call burns each due slot whether
@@ -3497,7 +3531,7 @@ if (!gotSingleInstanceLock) {
       const startedAtMs = Date.now();
       const child = cpSpawn(plan.file, plan.args, {
         cwd,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
@@ -3536,6 +3570,9 @@ if (!gotSingleInstanceLock) {
       let stderr = '';
       // Only the end is kept: it goes into the log as it is.
       child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
+      // Its answer. The transcript has it too, but not the reason of a run that failed before it began.
+      let answer = '';
+      child.stdout?.on('data', (data) => { answer = (answer + data).slice(-4 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
@@ -3543,7 +3580,8 @@ if (!gotSingleInstanceLock) {
         log.info(`[schedule] ${name} finished (exit ${code})`);
         // Without a code it was ended from outside, by the global stop for one.
         if (code && !driverStore.isHalted().halted) {
-          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+          if (!stderr.trim() && answer.trim()) log.error(`[schedule] ${name} said last:\n${answer.trim()}`);
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${(stderr.trim() || answer.trim()).split('\n').pop()}`.trim());
         }
         if (onDone) onDone();
       });
@@ -3568,11 +3606,6 @@ if (!gotSingleInstanceLock) {
       // would otherwise present a clean slate while something still runs.
       log.error('[custody] SURVIVORS after reap:', JSON.stringify(reaped.survivors));
       driverStore.halt('orphan survived reap — investigate before scheduling again');
-    }
-
-    const lock = driverStore.acquireLock(custody.isPidAlive);
-    if (!lock.ok) {
-      log.warn(`[custody] another instance holds the driver lock (${lock.reason}); this one will not schedule`);
     }
 
     const startupHalt = driverStore.isHalted();
@@ -3602,8 +3635,16 @@ if (!gotSingleInstanceLock) {
     // startScheduler ran whatever `lock.ok` said, which made the warning
     // above untrue: a second instance did schedule. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
-    if (lock.ok) startScheduleTicker();
-    else log.warn('[schedule] ticker not started - another instance holds the driver lock');
+    const waiting = waitForDriverLock({
+      store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,
+      onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
+      onRefused: (lock) => {
+        log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
+        if (!projects.listSchedules().some(s => s.enabled)) return;
+        mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
+      },
+    });
+    scheduleTickerStop ||= waiting.stop; // until the ticker has its own
 
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled

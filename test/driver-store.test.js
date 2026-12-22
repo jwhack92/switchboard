@@ -227,6 +227,19 @@ test('a lock held by a DEAD pid is broken and retaken', () => {
   } finally { cleanup(d); }
 });
 
+test('a lock file that a power cut left empty is broken, one being written is not', () => {
+  const d = tmpdir();
+  try {
+    const file = path.join(d, 'LOCK');
+    fs.writeFileSync(file, '');
+    assert.equal(store.acquireLock(() => true).ok, false, 'its owner may be about to write into it');
+    const old = new Date(Date.now() - 5 * 60 * 1000);
+    fs.utimesSync(file, old, old);
+    assert.equal(store.acquireLock(() => true).ok, true);
+    assert.equal(store.readJson(file).pid, process.pid);
+  } finally { cleanup(d); }
+});
+
 test('releaseLock will not remove a lock owned by another process', () => {
   const d = tmpdir();
   try {

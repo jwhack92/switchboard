@@ -627,7 +627,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
-  row.querySelector('.pane-meta').append(buildWaitingChip(id));
+  row.querySelector('.pane-meta').append(buildWaitingChip(id), buildElsewhereChip(id));
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -3352,6 +3352,16 @@ function sessionMoveItems(session) {
   return moveItems;
 }
 
+/**
+ * Claude Code finds the id from any folder (before 2.1.223 only from the session's own).
+ * Offered for a plain id only: it is the name of a file, and the text goes into a shell.
+ */
+const resumeCommand = (session) => `claude --resume ${session.sessionId}`;
+const copyIdItems = (session) => [
+  { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
+  session.type !== 'terminal' && /^[\w-]+$/.test(session.sessionId) ? { label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) } : null,
+].filter(Boolean);
+
 function sessionMenuItems(session) {
   const moveItems = sessionMoveItems(session);
   const running = isSessionRunning(session.sessionId);
@@ -3371,7 +3381,7 @@ function sessionMenuItems(session) {
     session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
   ].filter(Boolean);
   const stateActions = [
-    { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
+    ...copyIdItems(session),
     running ? { label: 'Stop', icon: '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>', onClick: () => confirmAndStopSession(session.sessionId) } : null,
     isDismissibleSession(session.sessionId) ? { label: 'Dismiss', icon: PICONS.x(14), hint: 'never started', onClick: () => dismissSession(session.sessionId) } : null,
     session.type !== 'terminal' ? { label: session.archived ? 'Unarchive' : 'Archive', icon: PICONS.archive(14), onClick: () => toggleArchiveSession(session) } : null,
@@ -3829,11 +3839,11 @@ function dismissProjectPopover(event) {
   closeProjectPopover();
 }
 
-/** The menu of a row in the Sessions tab: its files, and the same Move entries as in the Projects tab. */
+/** The menu of a row in the Sessions tab: its files, its id, and the same Move entries as in the Projects tab. */
 function showMovePopover(session, anchor) {
   const items = sessionMoveItems(session);
   if (!items.length) items.push({ label: 'No projects yet. Create one from the Projects tab.', disabled: true });
-  items.unshift({ label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) }, { sep: true });
+  items.unshift({ label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) }, ...copyIdItems(session), { sep: true });
   showContextMenu(items, { anchor });
 }
 

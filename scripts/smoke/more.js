@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const { checkTogether } = require('./together');
@@ -43,6 +43,10 @@ function fill(run) {
   fs.mkdirSync(path.dirname(run.plan), { recursive: true });
   fs.writeFileSync(run.plan, PLAN);
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions')); // the stand-in keeps its status there
+  // The lock a Switchboard left that Windows ended, with a pid that is another program's now: this one's.
+  const locks = process.platform === 'win32' ? path.join(run.env.LOCALAPPDATA, 'switchboard-driver') : path.join(run.home, '.switchboard-driver');
+  fs.mkdirSync(locks, { recursive: true });
+  fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
   fs.rmdirSync(run.gone); // its session cannot start
 }
@@ -111,6 +115,11 @@ async function runChecks(run, out, results) {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
     await page.fill('#sd-name', 'Smoke round', 'the name');
+    await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
+    await page.enter();
+    if (await page.eval(`document.activeElement.matches('.sd-preset.selected') && document.activeElement.dataset.every`) !== '30m') throw new Error('the keyboard fell off the choice it pressed');
+    const unnamed = await page.eval(`[...document.querySelectorAll('.schedule-dialog :is(input, select, textarea)')].filter((el) => !el.labels?.[0]?.textContent.trim() && !el.getAttribute('aria-label')).map((el) => el.id).join()`);
+    if (unnamed) throw new Error(`fields without a name: ${unnamed}`);
     await page.click('.sd-preset[data-every="hour"]', 'every hour');
     await page.fill('#sd-prompt', 'walk the pier', 'the prompt');
     // The next full minute, or the one after when this one is nearly over.
@@ -130,6 +139,67 @@ async function runChecks(run, out, results) {
       const { cwd } = await open(session);
       if (!sameFolder(cwd, folder)) throw new Error(`"${session.title}" was started in ${cwd}`);
     }
+  });
+
+  await check('a session of another program is marked, asks before it opens twice, and is attached to in the background', async () => {
+    const { ends } = SESSIONS;
+    const mark = `document.querySelector(${JSON.stringify(row(ends) + ' .elsewhere-chip')})?.textContent`;
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+    const file = path.join(run.home, '.claude', 'sessions', `${other.pid}.json`);
+    const put = (kind, startedAt = Date.now()) => fs.writeFileSync(file, JSON.stringify({ pid: other.pid, sessionId: ends.id, startedAt, kind, status: 'idle', statusUpdatedAt: Date.now() }));
+    const question = async (button) => {
+      await page.click(`${row(ends)} .session-time`, 'its row');
+      await page.waitFor('the question', shown('.app-dialog'));
+      if (startsOf(ends.id)) throw new Error('it was started before the answer');
+      const labels = await page.eval('[...document.querySelectorAll(".app-dialog button")].map((el) => el.textContent).join()');
+      if (!labels.split(',').includes(button)) throw new Error(`the buttons are ${labels}`);
+      await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
+    };
+    try {
+      await sleep(1100); // its start is told in whole seconds
+      put('interactive');
+      await page.waitFor('the mark in its row', `${mark} === 'elsewhere'`);
+      await question('Open here anyway');
+      await picture();
+      await page.enter(); // View messages
+      await page.waitFor('its messages', shown('#jsonl-viewer'));
+      await question('View messages');
+      await page.escape();
+      await page.waitFor('the question to go', `!(${shown('.app-dialog')})`);
+      if (await page.eval(`window._openSessions.has(${JSON.stringify(ends.id)})`)) throw new Error('a terminal was left behind');
+
+      put('bg');
+      await page.waitFor('the mark of the background', `${mark} === 'background'`);
+      fs.writeFileSync(path.join(run.runDir, '..', 'agents.json'), JSON.stringify([{ kind: 'background', sessionId: ends.id, id: '7c5dcf5d' }]));
+      await question('Attach');
+      await page.enter();
+      const { args } = await programOf(run, '7c5dcf5d');
+      if (args.join(' ') !== 'attach 7c5dcf5d') throw new Error(`started with ${args.join(' ')}`);
+      await hasKeyboard(page, ends.id);
+      await page.waitFor('the note in the header', 'document.getElementById("elsewhere-note")?.textContent === "In the background"');
+      await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
+      await page.waitFor('it to have ended here', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
+
+      put('interactive', Date.now() - 3600000); // a file from before this process: its number was given out again
+      await page.waitFor('the mark to go', `${mark} === ''`);
+    } finally {
+      other.kill();
+      fs.rmSync(file, { force: true });
+    }
+    await open(ends); // no question
+    await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
+    await page.waitFor('it to have ended', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
+  });
+
+  await check('a session is found by its id, and by a pull request it names', async () => {
+    const { special } = SESSIONS;
+    await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.waitFor('the list', shown('.quick-switch-input'));
+    await page.send('Input.insertText', { text: ` ${special.id.slice(0, 8)} ` });
+    const names = '[...document.querySelectorAll(".quick-switch-name")].map((el) => el.textContent).join("|")';
+    await page.waitFor('that session alone', `${names} === ${JSON.stringify(special.title)}`);
+    await picture();
+    await page.escape();
   });
 
   await check('a session in a folder with special characters starts there', async () => {
@@ -358,7 +428,16 @@ async function runChecks(run, out, results) {
     await page.click('.task-confirm-allow-btn', 'Run task');
     await page.waitFor('it to be counted at the folder', `document.querySelector(${JSON.stringify(button)}).textContent.trim() === '1'`);
     await waitFor('the program of the task', () => fs.existsSync(path.join(run.lighthouse, 'lamp.pid')));
+    const file = path.join(run.lighthouse, '.vscode', 'tasks.json');
+    const tasks = fs.readFileSync(file);
+    fs.writeFileSync(file, '{ "tasks": [');
+    await page.waitFor('the mark that the file has an error', `document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
     await page.click(button, 'the tasks again: the click on the question closed them');
+    await page.waitFor('the running task under the error', `(${shown('.task-popover-error')}) && (${shown('.task-popover-row .task-row-action.stop')})`);
+    await picture();
+    fs.writeFileSync(file, tasks);
+    await page.waitFor('the menu to close for the new list', `!document.querySelector('.task-popover') && !document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
+    await page.click(button, 'the tasks once more');
     await page.click('.task-popover-row .task-row-action.stop', 'Stop');
     const pid = Number(fs.readFileSync(path.join(run.lighthouse, 'lamp.pid'), 'utf8'));
     await waitFor('the task to end', () => !isAlive(pid));
@@ -771,10 +850,8 @@ async function runChecks(run, out, results) {
     await says(page, program.sessionId, 'heard: walk the pier');
     if (programs(run).filter((p) => p.args.includes('walk the pier')).length !== 1) throw new Error('it was started more than once');
     if (late) throw new Error('it ran a minute late');
-    // armNextTick in main.js: a timer that fires a millisecond before the minute can aim the next one a whole minute on.
-  }, { known: 'it ran a minute late', rare: true });
+  });
 
-  // session-cache.js does not hand out the scheduleId that is stored, so only the page that started the session knows it.
   const scheduleClock = () => check('a scheduled session keeps its clock when the page is loaded again', async () => {
     if (!scheduled) throw new Error('no schedule ran');
     const clock = `!!document.querySelector(${JSON.stringify(`${scheduled} .session-schedule-chip`)})`;
@@ -782,7 +859,7 @@ async function runChecks(run, out, results) {
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(scheduled)})`, 15000);
     await page.waitFor('the clock in its row', clock, 1000);
-  }, { known: 'the clock in its row' });
+  });
 
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;

@@ -233,6 +233,29 @@ test('a question goes out ahead of the end of work, so it is not taken for a fin
   assert.equal(s.record._cliBusy, false);
 });
 
+test('the files of other programs are told apart, by the process and not by the id', async (t) => {
+  const s = setup(t);
+  const out = () => s.status.outsiders().map(([pid, data]) => `${pid} ${data.sessionId}`).sort();
+  const are = (...list) => until(() => String(out()) === String(list), `${list}, had ${out()}`);
+  s.put(600, 'A', 'idle', { startedAt: Date.now() - 60000 });
+  s.put(601, 'X', 'idle');
+  const a = s.open('A');
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(700, 'A', 'busy', { startedAt });
+  await are('600 A', '601 X');
+  s.put(700, 'A2', 'busy', { startedAt });           // /clear in ours
+  await quiet();
+  await are('600 A', '601 X');
+  a.exited = true;
+  s.status.ended(a);
+  await are('600 A', '601 X');        // its file can outlive it
+  fs.rmSync(path.join(s.dir, '601.json'));
+  await are('600 A');
+  s.put(700, 'Z', 'idle', { startedAt: Date.now() + 5000 }); // the number again, another process
+  await are('600 A', '700 Z');
+});
+
 test('a text of the terminal is no second question while the file decides', () => {
   const status = createCliStatus({ dir: 'none', sessions: new Map(), log: LOG });
   const asks = { kind: 'attention', text: 'x' }, reminds = { kind: 'idle', text: 'y' };
@@ -252,7 +275,7 @@ test('main.js: what the file says reaches the signals every window draws from', 
   const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
     file: 'main.js', modules: { './cli-status': null },
     globals: {
-      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals,
+      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} },
       sessionTransitions: { keyOf: () => 'A' }, flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions, broadcast() {} }),
       registry: { sendToOwner() {}, ownerWindow: () => null },
