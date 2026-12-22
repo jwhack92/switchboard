@@ -40,7 +40,7 @@ function boot() {
         requests.push({ type, query, answer: (...ids) => resolve({ ids, shown: 200, words: [query], coverage: 'whole' }), fail: () => reject(new Error('no')) });
       }),
     } },
-    setTimeout: (fn, ms) => { if (ms !== 200) return 2; timer = fn; return 1; },
+    setTimeout: (fn, ms) => { if (ms !== 100) return 2; timer = fn; return 1; },
     clearTimeout: (id) => { if (id !== 2) timer = null; },
     searchStatusText: () => '', setSearchPassages: nothing, searchLimit: null, searchShown: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
     searchInput: get('search-input'), searchBar: element(),
@@ -59,7 +59,7 @@ function boot() {
   const context = load(PAGE, { file: APP, globals });
   return {
     context, requests, shown, left,
-    /** Types the text and lets the 200 ms pass. */
+    /** Types the text and lets the 100 ms pass. */
     type(text, { wait = true } = {}) {
       globals.searchInput.value = text;
       globals.searchInput.fire('input');
