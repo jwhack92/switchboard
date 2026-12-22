@@ -27,6 +27,7 @@ function applySessionSignal(sessionId, entry) {
   else sessionSignals.delete(sessionId);
   tellWhoNeedsYou();
   redrawIfStateChanged();
+  window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
 }
 
 function stateForId(sessionId, nowMs = Date.now()) {
@@ -72,7 +73,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : ''].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
   })].join('|');
 }
 

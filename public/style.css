@@ -1206,7 +1206,7 @@ body { display: flex; flex-direction: column; }
 .session-pill.error { background: var(--c-failed-fill-56); color: var(--c-text-100); }
 .session-pill.attention { background: var(--c-waiting-fill-77); color: var(--c-on-bright-19b); }
 .session-pill.long { border-color: var(--c-waiting-77); color: var(--c-waiting-77); }
-.session-pill.workflow { background: rgb(var(--c-accent-tint11) / 0.16); color: var(--c-accent-83c); }
+.session-pill:is(.workflow, .agents) { background: rgb(var(--c-accent-tint11) / 0.16); color: var(--c-accent-83c); }
 
 /* ---- Details card beside the row under the pointer (sidebar-details.js) ---- */
 #sidebar-details-card {
@@ -1229,6 +1229,7 @@ body { display: flex; flex-direction: column; }
 }
 #sidebar-details-card[hidden] { display: none; }
 #sidebar-details-card > :nth-child(odd) { color: var(--c-quiet-69d); white-space: nowrap; }
+#sidebar-details-card > :nth-child(even) { white-space: pre-line; }    /* a line for each agent */
 
 /* ---- Sidebar at its narrowest: about 250 to 270 px on screen at a UI scale of 135% ----
    What the rows and headers can spare makes room for the names. An alarm pill

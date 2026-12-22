@@ -30,7 +30,7 @@ const folderName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop
 function doingOf(session, signals) {
   if (signals?.needsYou) return 'waits for your answer';
   if (turnOf(signals).running) return 'works';
-  if (signals?.workflows?.count > 0) return 'works in the background';
+  if (signals?.workflows?.count > 0 || signals?.work?.agents > 0) return 'works in the background';
   return '';
 }
 
