@@ -9,8 +9,10 @@
 //   if (stillWanted()) ...                and has asked for nothing else since
 //
 // openSession and the launches take a turn (app.js, dialogs.js), and so do the
-// keys that go from session to session (grid-view.js). The other ways to go
-// somewhere are clicks, which are heard here.
+// keys that go from session to session (grid-view.js) and the pages that a menu
+// or the quick switcher opens too: Settings, the message history, the agents of
+// a session, a project, a plan and a memory file, each in the function that opens
+// it. The other ways to go somewhere are clicks, which are heard here.
 
 let viewTurn = 0;
 
@@ -22,5 +24,5 @@ function takeViewTurn() {
 // Before the click does what it does: a tab that the switcher presses comes
 // ahead of the session it then opens.
 const goesElsewhere = (selector) => (e) => { if (e.target.closest?.(selector)) takeViewTurn(); };
-document.addEventListener('click', goesElsewhere('.sidebar-tab:not(.active), #global-settings-btn, .project-settings-btn, .session-jsonl-btn, #terminal-history-btn, .proj-row'), true);
+document.addEventListener('click', goesElsewhere('.sidebar-tab:not(.active), #terminal-history-btn'), true);
 document.addEventListener('mousedown', goesElsewhere('.grid-card'), true);
