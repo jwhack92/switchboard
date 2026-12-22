@@ -158,6 +158,9 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   fs.rmSync(path.join(folder, idOf(5)), { recursive: true });
   there.push(5);
 
+  // A pinned one has a copy (session-keep.js), and its row would stay without its file.
+  await page.eval(`window.api.toggleStar(${JSON.stringify(idOf(PINNED))})`);
+  await page.waitFor('its copy to be gone', `window.api.sessionKeepInfo(${JSON.stringify(idOf(PINNED))}).then((info) => !info?.copiedAt)`, 15000);
   for (const n of there) fs.unlinkSync(fileOf(n));
   await page.waitFor('the lists to know', `![...sessionMap.keys()].some((id) => id.startsWith('7e57ab1e'))`, 15000);
 }
