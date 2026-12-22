@@ -17,6 +17,7 @@ const inside = (box) => `!!document.activeElement.closest(${JSON.stringify(box)}
 
 async function checkLayers({ page, folder, id, session, history, hasKeyboard }) {
   const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+  await page.click(session, 'the session');
   await hasKeyboard(page, id);
   await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
 

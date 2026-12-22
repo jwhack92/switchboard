@@ -350,7 +350,7 @@ async function runChecks(run, out, results) {
     await page.key('ArrowRight', { keyCode: 39 });
     await page.waitFor('it to scroll', 'document.activeElement.scrollLeft > 0');
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
   });

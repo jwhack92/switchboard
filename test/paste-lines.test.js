@@ -19,6 +19,7 @@ test('Windows 10 gets no marks: its console leaves pieces of them behind', () =>
   assert.equal(pasteLines(paste('one\rtwo'), old), 'one\ntwo');
   assert.equal(pasteLines(paste('one\rtwo'), { ...old, isPlainTerminal: true }), 'one\rtwo');
   assert.equal(pasteLines(paste(''), old), '');
+  assert.equal(pasteLines(`!${paste('ls\r')}`, old), '!ls\n', 'a key in front of it, for the shell mode');
 });
 
 test('everything else is written as it is: keys, a paste into a shell, other systems', () => {
