@@ -147,8 +147,9 @@ function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal
       if (e.type === 'keydown') {
         e.preventDefault();
         // Hold-Space is the CLI's push-to-talk. You are about to talk, so stop
-        // talking at you — otherwise the mic hears the synthesised voice.
-        if (window.speech) window.speech.cancel();
+        // talking at you — otherwise the mic hears the synthesised voice. A
+        // space that is only typed silences nothing.
+        if (e.repeat && window.speech) window.speech.cancel();
         terminal.input(' ');
       }
       return false;
