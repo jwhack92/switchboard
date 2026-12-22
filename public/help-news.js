@@ -57,6 +57,8 @@ const HELP_NEWS = [
     { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'A line in the status bar when you come back, or its key', key: 'away', show: 'action:away' },
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },
 
+    { id: 'plan-use', group: 'alerts', text: 'See if your plan lasts and which sessions use it, and let those that met a limit go on after it.', where: 'Click the usage in the status bar', show: 'action:plan-use' },
+
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },

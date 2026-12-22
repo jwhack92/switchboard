@@ -260,6 +260,18 @@ contextBridge.exposeInMainWorld('api', {
   awayList: () => ipcRenderer.invoke('away-list'),
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
+  // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
+  // who used the tokens ('five' or 'week'); onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
+  planUse: () => ipcRenderer.invoke('plan-use'),
+  planUseSessions: (range) => ipcRenderer.invoke('plan-use-sessions', range),
+  planUseGoOn: (sessionId, on) => ipcRenderer.invoke('plan-use-go-on', sessionId, on),
+  planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
+  planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
+  planWentOn: (request, answer) => ipcRenderer.send('plan-went-on', request, answer),
+  onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text) => callback(request, sessionId, text)),
+  onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
+  onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  onPlanUseNotSent: (callback) => ipcRenderer.on('plan-use-not-sent', (_event, title, why) => callback(title, why)),
   onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));

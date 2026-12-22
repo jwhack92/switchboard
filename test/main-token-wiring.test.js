@@ -32,7 +32,7 @@ const HANDLER_BLOCK = between('function guardedTokens(fn) {', '// --- IPC: refre
 const INIT_BLOCK = between('tokenUsageInitTimer = setTimeout(() => {', '// Memory written while the app was closed');
 
 const METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
-  'status', 'summary', 'models', 'daily', 'sessions', 'context'];
+  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent'];
 const STUB_ERROR = { error: 'Token store unavailable: load failed' };
 const SID = 'aaaaaaaa-1111-2222-3333-444444444444';
 

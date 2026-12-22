@@ -5,7 +5,8 @@
 const NOTIFY_FIELDS = [
   { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
   { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
-  { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you' },
+  { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you', on: true },
+  { key: 'planNotice', label: 'Note When a Limit Will Be Met Early', text: 'One line in the status bar when, at your pace, a limit of your plan is met more than 45 minutes before it begins anew', on: true },
 ];
 const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
 const NOTIFY_ANSWERS = {
@@ -17,7 +18,7 @@ const NOTIFY_ANSWERS = {
 const notifySettings = {
   /** What is stored, or the app's default. valueOf(key) is fieldValue of the panel. */
   values(valueOf) {
-    return Object.fromEntries(NOTIFY_FIELDS.map(({ key }) => [key, valueOf(key, key === 'taskbarCount') === true]));
+    return Object.fromEntries(NOTIFY_FIELDS.map(({ key, on }) => [key, valueOf(key, on === true) === true]));
   },
 
   html(values) {
@@ -31,7 +32,7 @@ const notifySettings = {
             <label class="settings-toggle"><input type="checkbox" id="sv-${key}" aria-labelledby="sv-${key}-label" aria-describedby="sv-${key}-text"${values[key] ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>`);
-    // The example belongs to the two notifications above it, and the count stands last.
+    // The example belongs to the two notifications above it, and the ones after it stand alone.
     rows.splice(2, 0, `
         <div class="settings-field">
           <div class="settings-field-info">

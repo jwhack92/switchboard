@@ -29,6 +29,7 @@
     { id: 'sv-notifyFinished', group: 'Notifications', label: 'Notify When a Session Finishes', words: 'alerts popup toast done ready complete', only: 'global' },
     { id: 'sv-notify-example', group: 'Notifications', label: 'Try a Notification', words: 'test example alerts popup toast', only: 'global' },
     { id: 'sv-taskbarCount', group: 'Notifications', label: 'Count on the Taskbar Button', words: 'badge number dock overlay', only: 'global' },
+    { id: 'sv-planNotice', group: 'Notifications', label: 'Note When a Limit Will Be Met Early', words: 'usage plan quota pace warning', only: 'global' },
     { id: 'sv-speak-replies', group: 'Voice', label: 'Speak Replies', words: 'speech sound audio tts talk read out', only: 'global' },
     { id: 'sv-speak-alerts', group: 'Voice', label: 'Speak Alerts', words: 'speech sound audio tts talk notifications', only: 'global' },
     { id: 'sv-speech-voice', group: 'Voice', label: 'Voice', words: 'speech sound audio tts speaker', only: 'global' },

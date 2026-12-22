@@ -21,6 +21,7 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -115,7 +116,7 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
-      if (typed === 'box') box = drawBox();
+      if (typed === 'box') box = drawBox(() => { box = null; });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
@@ -170,7 +171,7 @@ function remoteSign(how) {
 }
 
 /** The screen of the program with its input box. Returns what takes its input. */
-function drawBox() {
+function drawBox(done) {
   const rule = '\u2500'.repeat(40);
   const heard = [];
   let draft = '';
@@ -200,6 +201,8 @@ function drawBox() {
         if (ch !== '\r') { draft += ch; continue; }
         if (draft === 'menu') menu = true;
         else if (draft === 'suggest') answer = suggestion();
+        else if (draft === 'limit') meetLimit();
+        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
@@ -220,6 +223,18 @@ function remember(text, id = sessionId) {
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${id}.jsonl`),
     line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+}
+
+/** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
+function meetLimit() {
+  tellStatus('busy');
+  remember('limit');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  fs.appendFileSync(file, JSON.stringify({
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) - 50}` }] },
+  }) + '\n');
+  setTimeout(() => tellStatus('idle'), 300);
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */

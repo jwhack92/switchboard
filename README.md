@@ -102,6 +102,7 @@ This is off by default: turn on **IDE Emulation** in **Global Settings**. It app
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Agent Files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per project.
+- **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per project and day, per model and per session. Click a session to see how its context grew.
 
 ## Processes
@@ -205,6 +206,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Waiting for you, Since you were away |
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
+| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line | Plan usage |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
