@@ -611,3 +611,7 @@ test('a platform override wins over the base command', () => {
   assert.equal(load(definition, { platform: 'win32' })[0].commandLine, 'dir');
   assert.equal(load(definition, { platform: 'linux' })[0].commandLine, 'ls -la');
 });
+
+test('JSONC: a byte order mark, as Windows editors write it, is not part of the text', () => {
+  assert.deepEqual(parseJsonc('\uFEFF{"version":"2.0.0","tasks":[]}'), { version: '2.0.0', tasks: [] });
+});

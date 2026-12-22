@@ -116,7 +116,7 @@ function stripTrailingCommas(text) {
 }
 
 function parseJsonc(text, filePath = 'tasks.json') {
-  const stripped = stripTrailingCommas(stripJsonComments(String(text), filePath));
+  const stripped = stripTrailingCommas(stripJsonComments(String(text).replace(/^\uFEFF/, ''), filePath));
   let document;
   try {
     document = JSON.parse(stripped);
