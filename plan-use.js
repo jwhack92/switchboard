@@ -23,11 +23,10 @@
 // it while the app looks on. All others that were stopped are in a notice when the
 // limit is over (public/after-limit.js): also those from before a start of the app.
 
-const { readingOf, cleanReadings, addReading, paceOf, KEEP_MS } = require('./plan-pace');
+const { readingOf, cleanReadings, addReading, paceOf, averageOf, KEEP_MS } = require('./plan-pace');
 const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
 
-const SETTING = 'planUse';
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000];     // the state of the program can come before its last line
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
@@ -71,6 +70,7 @@ function createPlanUse({
   let saved = {};
   try { saved = load() || {}; } catch (err) { log.error('[plan] not read:', err); }
   let readings = cleanReadings(saved.readings, now());
+  let problem = null;            // why the last reading brought no numbers: a reason of usage-source.js
   let words = cleanWords(saved.words) || 'continue';
   let hintsOff = HINTS.filter((kind) => Array.isArray(saved.hintsOff) && saved.hintsOff.includes(kind));
   const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0 }; // the end of the span the note was about
@@ -125,8 +125,16 @@ function createPlanUse({
 
   function noteUsage(verdict) {
     tellLost(); // a window asked, so there is one that can say it
-    const next = addReading(readings, readingOf(verdict));
-    if (next === readings) return;
+    const reading = readingOf(verdict);
+    // An answer without a single limit that can be read is no answer either.
+    const why = reading ? null : (verdict?.kind === 'unknown' && verdict.reason) || 'no_five_hour';
+    const isOther = why !== problem;
+    problem = why;
+    const next = addReading(readings, reading);
+    if (next === readings) {
+      if (isOther) changed();
+      return;
+    }
     readings = next;
     for (const [id, session] of stopped()) {
       setLimit(session, id, session.sig.limit);
@@ -163,6 +171,29 @@ function createPlanUse({
     if (!lost.length || !tellNotSent(lost[0], 'Switchboard was closed before the limit was over.', { more: lost.length - 1 })) return;
     lost = [];
     keep();
+  }
+
+  /** The limits of the last reading, the two that everybody has first. */
+  function limitsNow() {
+    const at = now();
+    const last = readings.at(-1);
+    if (!last) return [];
+    const paced = (key) => paceOf(readings, key, at) || averageOf(readings, key, at);
+    const show = (key, name, { percent, resetsAtMs }) => ({ key, name, percent: resetsAtMs > at ? Math.floor(percent) : null, resetsAtMs, pace: paced(key) });
+    return [
+      ...(last.five ? [show('five', 'Five hours', last.five)] : last.fiveRests ? [{ key: 'five', name: 'Five hours', percent: 0, resetsAtMs: null, pace: null }] : []),
+      ...(last.week ? [show('week', 'Week', last.week)] : []),
+      ...(last.others || []).map((one) => show(one.key, one.name, one)),
+    ];
+  }
+
+  /** For the status bar: the limit that ends the work first, at the pace of the last hour or because it is used up; null when they last. */
+  function ahead() {
+    const short = limitsNow().filter(({ pace }) => pace?.kind === 'reached' || (pace?.kind === 'until' && !pace.isWhole));
+    // Of those that are used up the one that keeps the user waiting longest.
+    const reached = short.filter(({ pace }) => pace.kind === 'reached').sort((a, b) => b.resetsAtMs - a.resetsAtMs)[0];
+    const first = reached || short.sort((a, b) => a.pace.atMs - b.pace.atMs)[0];
+    return first ? { name: first.name, kind: first.pace.kind, atMs: first.pace.atMs ?? null, resetsAtMs: first.resetsAtMs } : null;
   }
 
   // --- The sessions that stopped ---
@@ -373,13 +404,11 @@ function createPlanUse({
   /** The time has come. */
   function atTime() {
     dropMoved();
-    let isNews = false;
     for (const [id, session] of stopped()) {
       const { untilMs } = session.sig.limit;
       if (untilMs === null || untilMs > now() || toldOver.has(session)) continue;
       toldOver.add(session);
       noteLimit(session, id, session.sig.limit); // the rows say another thing now
-      isNews = true;
     }
     const due = stopped().map(([, session]) => session).filter((session) => goOn.has(session) && dueOf(session) <= now());
     const next = due.map((session) => ({ session, windowId: goOn.get(session), byHand: false }));
@@ -603,9 +632,8 @@ function createPlanUse({
     return {
       nowMs: at,
       asOfMs: last?.atMs ?? null,
-      limits: ['five', 'week'].flatMap((key) => (last?.[key] ? [{
-        key, percent: last[key].resetsAtMs > at ? Math.floor(last[key].percent) : null, resetsAtMs: last[key].resetsAtMs, pace: paceOf(readings, key, at),
-      }] : [])),
+      problem,
+      limits: limitsNow(),
       readings: readings.filter((one) => one.atMs > at - KEEP_MS),
       stopped: stopped().map(([id, session]) => ({
         sessionId: id, title: titleOf(id), projectPath: session.projectPath, untilMs: session.sig.limit.untilMs, dueMs: session.sig.limit.untilMs === null ? null : dueOf(session),
@@ -615,9 +643,10 @@ function createPlanUse({
     };
   }
 
-  /** The span a limit counts now: it began five hours or seven days before its end. */
+  /** The span a limit counts now: it began five hours or seven days before its end. Today is the day of this computer. */
   function spanOf(range) {
     const at = now();
+    if (range === 'today') return { fromMs: new Date(at).setHours(0, 0, 0, 0), toMs: at, exact: true };
     const [key, length] = range === 'week' ? ['week', WEEK_MS] : ['five', FIVE_MS];
     const end = readings.at(-1)?.[key]?.resetsAtMs;
     return { fromMs: end > at && end - length <= at ? end - length : at - length, toMs: at, exact: end > at && end - length <= at };
@@ -683,7 +712,8 @@ function createPlanUse({
   };
 
   return {
-    noteUsage: safely(noteUsage), signals: safely(signals), state, used, setGoOn, setWords, hideHint, registerIpc,
+    noteUsage: safely(noteUsage), signals: safely(signals), state, used,
+    ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, setGoOn, setWords, hideHint, registerIpc,
     wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,

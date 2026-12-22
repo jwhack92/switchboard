@@ -49,7 +49,7 @@ function registerAppKeys({ ipcMain, getSetting, setSetting, broadcast, log, mac 
       return save(changes, others);
     } catch (err) {
       log.error('[app-keys] not saved:', err);
-      return { error: `Not saved: ${err.message}` };
+      return { error: `The key was not saved, the old one still counts. ${err.message}` };
     }
   });
 }

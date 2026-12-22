@@ -637,3 +637,10 @@ test('a document written in parts: each part is added, and what was there stays'
   page.refs.clear();
   assert.equal(page.observed.size, 0);
 });
+
+test('a path with a drive letter is a file and no address, also as marked writes it', () => {
+  const parse = FileRefs.parseLink;
+  assert.deepEqual(parse('C:/dev/app.js#L3'), { reference: 'C:/dev/app.js', line: 3, column: 1 });
+  assert.deepEqual(parse('c:%5Cdev%5Ca.md'), { reference: 'c:\\dev\\a.md' });
+  for (const other of ['c:alert(1)', 'javascript:x', 'vscode://file/C:/a.js', '//host/a.md', '\\\\host\\a.md']) assert.equal(parse(other), null, other);
+});

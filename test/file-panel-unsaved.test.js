@@ -397,7 +397,7 @@ test('a diff that cannot be saved says so', async () => {
   const page = await diffPage();
   page.disk.delete(FILE);
   await page.save();
-  assert.deepEqual(page.said, ['Not saved: File does not exist']);
+  assert.deepEqual(page.said, ['Not saved. Your text is still here. File does not exist']);
 });
 
 test('a diff that is closed while Accept looks at its file still gets an answer: the CLI waits for one', async () => {

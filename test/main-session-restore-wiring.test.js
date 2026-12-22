@@ -53,6 +53,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
 
   const registryModule = { exports: {} };
   run('registry', { module: registryModule }, {
+    './window-front': null,
     electron: {
       BrowserWindow: {
         // Newest first: the saved order must not lean on Electron's.
@@ -87,6 +88,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
+    scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null,
   };
@@ -337,6 +339,7 @@ test('the Windows session ending (shutdown, log off) saves and freezes: no quit 
   h.session('a', first);
   h.session('b', second);
   first.fire('session-end');
+  assert.deepEqual(h.steps, ['write', 'runs', 'limits'], 'the runs and the sessions that wait for a limit are kept as they are too');
   h.activeSessions.get('a').exited = true;
   second.fire('session-end');
   h.advance(60000);

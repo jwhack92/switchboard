@@ -3336,6 +3336,30 @@ body { display: flex; flex-direction: column; }
   outline-offset: 1px;
 }
 
+/* What a program said, word for word, under the message. */
+.app-dialog-raw {
+  margin-top: 10px;
+  padding: 8px 10px;
+  max-height: 30vh;
+  font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
+  font-size: 12px;
+  background: rgb(var(--c-veil) / 0.06);
+  border-radius: 6px;
+}
+.app-dialog-raw[hidden] { display: none; }
+.app-dialog-details { margin-right: auto; }
+/* The same beside a line of the page (plain-words.js tellIn). */
+.plain-words-details {
+  padding: 0 4px;
+  font: inherit;
+  text-decoration: underline;
+  color: var(--c-accent-82);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
 .app-dialog .app-dialog-danger {
   background: rgb(var(--c-failed-tint4) / 0.18);
   color: var(--c-failed-84);
@@ -3698,16 +3722,6 @@ body { display: flex; flex-direction: column; }
   background: rgb(var(--c-running-tint4) / 0.12);
   border-color: rgb(var(--c-running-tint4) / 0.3);
   color: var(--c-running-84);
-}
-
-.settings-notice {
-  background: rgb(var(--c-waiting-tint15) / 0.1);
-  border: 1px solid rgb(var(--c-waiting-tint15) / 0.25);
-  color: var(--c-waiting-85b);
-  font-size: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  margin-bottom: 8px;
 }
 
 .settings-remove-btn {
@@ -5522,7 +5536,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-chip svg { flex-shrink: 0; }
 .ws-chip--worktree { color: var(--c-running-85); }
 .ws-chip--status { height: 20px; font-weight: 600; }
-.ws-chip--status.active { color: var(--c-running-74); border-color: rgb(var(--c-running-tint4) / 0.3); background: rgb(var(--c-running-tint4) / 0.08); }
 .ws-chip--status.done { color: var(--c-quiet-66b); }
 .ws-chip--status.snoozed { color: var(--c-accent-74c); border-color: rgb(var(--c-accent-tint2) / 0.3); background: rgb(var(--c-accent-tint2) / 0.08); }
 .ws-chip--add { color: var(--c-quiet-66); border-style: dashed; cursor: pointer; }
@@ -5669,13 +5682,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.ws-hint {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--c-quiet-67);
-  padding: 4px 2px;
 }
 
 /* ---- Track cards ---- */
@@ -5891,8 +5897,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-frow .ws-ghost { opacity: 0; }
 .ws-frow:hover .ws-ghost { opacity: 1; }
 
-.ws-added-files-card { padding-bottom: 8px; }
-
 /* Recent Files on the Overview: a whole row opens the file in the Files tab. */
 .ws-recent-files-card { padding-bottom: 6px; }
 .ws-recent-file { width: 100%; border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; }
@@ -5900,53 +5904,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-recent-file-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ws-recent-file-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-quiet-66); font-size: 11px; }
 .ws-recent-file .ws-card-meta { flex-shrink: 0; }
-
-.ws-added-drop {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 2px 12px 6px;
-  padding: 10px;
-  border: 1px dashed rgb(var(--c-accent-tint6) / 0.3);
-  border-radius: 8px;
-  color: var(--c-accent-77b);
-  background: rgb(var(--c-accent-tint2) / 0.045);
-  transition: border-color 0.12s, background 0.12s, color 0.12s, opacity 0.12s;
-}
-
-.ws-added-drop.is-over {
-  border-color: rgb(var(--c-accent-tint6) / 0.85);
-  background: rgb(var(--c-accent-tint2) / 0.14);
-  color: var(--c-accent-88b);
-}
-
-.ws-added-drop.is-busy { opacity: 0.65; }
-.ws-added-drop-icon { display: inline-flex; flex-shrink: 0; }
-.ws-added-drop-label { display: block; font-size: 12px; font-weight: 650; }
-.ws-added-drop-hint { display: block; margin-top: 2px; color: var(--c-quiet-66); font-size: 10.5px; line-height: 1.35; }
-
-.ws-added-list {
-  max-height: 190px;
-  overflow-y: auto;
-  padding: 2px 0;
-}
-
-.ws-added-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 14px;
-  color: var(--c-quiet-79d);
-  font-size: 12px;
-}
-
-.ws-added-file-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ---- Settings tab ---- */
 .ws-settings {
@@ -6028,16 +5985,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   font-size: 10.5px;
   line-height: 1.4;
   word-break: break-all;
-}
-
-.git-readonly {
-  flex-shrink: 0;
-  color: var(--c-quiet-66);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding-top: 3px;
 }
 
 .git-repo-picker {
@@ -7456,10 +7403,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .pane-session:hover .pane-title { padding-right: 30px; }
 .tcard .tcard-session .pane-row-archive { right: 10px; top: 7px; }
 
-/* The plan card borrows the dot shape but not the session states: these are
-   "the next phase" and "all phases done", and neither of them spins. */
-.proj-dot--next { background: var(--c-waiting-fill-77); box-shadow: 0 0 6px rgb(var(--c-waiting-tint) / 0.5); }
-.proj-dot--done { background: var(--c-running-fill-75); box-shadow: 0 0 6px rgb(var(--c-running-tint4) / 0.5); }
 
 /* --- Scheduled tasks --- */
 .project-schedule-btn .schedule-count {

@@ -15,6 +15,7 @@
 const fs = require('fs');
 const { scanLineBytes } = require('./jsonl-scan');
 const { noticesOf } = require('./session-work');
+const { isRecord } = require('./values');
 
 /** Nothing written for so long: it waited for an answer, or the computer slept. A command seldom takes longer. */
 const PAUSE_MS = 30 * 60 * 1000;
@@ -37,7 +38,6 @@ const STATES = new Set(['pending', 'in_progress', 'completed']);
 // As public/pull-requests.js reads them: GitHub, GitLab and Bitbucket, also on a host of one's own.
 const ADDRESS = /^https:\/\/([a-z0-9.-]+(?::\d{1,5})?)\/((?:[\w.~-]+\/)+)(?:pull|merge_requests|pull-requests)\/(\d{1,9})\/?$/i;
 
-const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const oneLine = (value) => {
   const letters = [...(typeof value === 'string' ? value.slice(0, 2000) : '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()];
   return letters.length > TEXT_MAX ? letters.slice(0, TEXT_MAX - 1).join('') + '\u2026' : letters.join('');

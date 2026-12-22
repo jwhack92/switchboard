@@ -13,7 +13,7 @@ const { isAboveFold } = require('../public/sidebar-model.js');
 const NOW = new Date(2026, 11, 22, 10, 0).getTime();
 const HOUR = 3600000;
 
-function rig({ saved = null, file = false } = {}) {
+function rig({ saved = null, file = false, archived = [] } = {}) {
   const h = { T: NOW, saved, map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [] };
   let aside = null;
   h.signals = createSessionSignals({
@@ -32,6 +32,7 @@ function rig({ saved = null, file = false } = {}) {
       for (const [key, session] of h.map) if (key === id || session.priorIds?.includes(id)) return { id: key, session };
       return { id, session: null };
     },
+    isArchived: (id) => archived.includes(id),
     errorOf: (id) => S.errorWord(h.signals.entry(id)),
     changed: (id) => h.signals.changed(id),
   });
@@ -272,4 +273,12 @@ test('after a /resume the one the terminal has left is itself again, and one tha
   late.signals.noteNeedsYou(late.rec, 'b', 'Claude needs your permission');
   late.T += HOUR; late.aside.look();
   assert.deepEqual(late.sent, [[1, 'session-returned', 'a']]);
+});
+
+test('one that an older version of the app archived meanwhile is not set aside any more, and does not come back at its time', () => {
+  const h = rig({ archived: ['a', 'late'], saved: { a: { untilMs: NOW + HOUR, atMs: NOW - HOUR }, late: { untilMs: NOW - 1, atMs: NOW - HOUR }, b: { untilMs: NOW + HOUR, atMs: NOW - HOUR } } });
+  assert.deepEqual([h.aside.ids(), Object.keys(h.saved)], [['b'], ['b']]);
+  assert.deepEqual(h.handlers['returned-sessions'](), []);
+  h.T += HOUR; h.aside.look();
+  assert.deepEqual(h.sent.filter(([, , id]) => id === 'a'), []);
 });

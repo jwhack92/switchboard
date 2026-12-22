@@ -82,7 +82,7 @@ function drawProjectBranches(project, state, card) {
   if (card._shown === key) return;
   card._shown = key;
   const back = rememberFocus(card);
-  const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+  const el = makeEl;
 
   const head = el('div', 'ws-card-h');
   const count = state.list.length + state.more;

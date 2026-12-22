@@ -18,6 +18,7 @@ const { cleanGroups, NAME_MAX } = require('./folder-groups');
 const { cleanFolderColors, FOLDER_COLORS_KEY } = require('./pin-colors');
 const { cleanColor } = require('./public/pin-colors');
 const { VERSION, PARTS, UNSEEN, FOLDER, SETTINGS, LOOKS, isLine, listOf, valueIn, whyKept } = require('./settings-carry-rules');
+const { isRecord: isObject } = require('./values');
 
 const APP = 'Switchboard';
 const KIND = 'settings';
@@ -29,7 +30,6 @@ const NAMES_OF_OBJECTS = new Set(['__proto__', 'constructor', 'prototype']);
 /** An error whose text the user may read as it is. */
 class Refusal extends Error {}
 
-const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const NAME_OF = Object.fromEntries(PARTS.map((part) => [part.id, part.name]));
 
 /** The rules of paths where the file was made. */

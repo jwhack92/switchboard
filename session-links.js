@@ -23,6 +23,7 @@ const path = require('path');
 const { headLines } = require('./session-head');
 const { linesFromEnd } = require('./transcript-tail');
 const { chainsOf } = require('./public/session-chains');
+const { messageWords } = require('./values');
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (id) => typeof id === 'string' && ID.test(id);
@@ -42,11 +43,7 @@ const noteTime = (value) => (Number.isFinite(value) && value > 0 ? (value < 1e12
 /** The handoff file a first message asks to be read, or null. */
 const requestedFile = (text) => REQUEST.exec(String(text || '').trim())?.[1] || null;
 
-const typedText = (entry) => {
-  const content = entry?.message?.content;
-  if (typeof content === 'string') return content;
-  return Array.isArray(content) ? content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '';
-};
+const typedText = (entry) => messageWords(entry?.message?.content);
 
 /** The handoff file the first message of a transcript asks for. Null: none, or it is the message of the session it was forked from. */
 function handoffFileOf(transcript) {

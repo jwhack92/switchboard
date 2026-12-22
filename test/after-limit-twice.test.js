@@ -123,6 +123,6 @@ test('taken back while the message is on its way: that is not said to have worke
 
 test('main: an archived session that still runs counts as set aside', () => {
   const block = cut('main.js', '  lastDone: (id) => sessionFiles.lastDone(id),', '  autoOn: () =>');
-  const of = (archived) => new Function('isSetAside', 'sessionAside', 'getMeta', `return ({ ${block} }).isAside('a');`)(() => false, { of: () => null }, () => ({ archived }));
+  const of = (archived) => new Function('isAside', 'getMeta', `return ({ ${block} }).isAside('a');`)(() => false, () => ({ archived }));
   assert.deepEqual([of(1), of(0)], [true, false]);
 });

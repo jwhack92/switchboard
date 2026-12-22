@@ -68,7 +68,7 @@
       try { got = await window.api.listScheduleRuns(); } catch (err) { got = { error: err.message }; }
       loading = false;
       if (gone) return;
-      if (got.error) note.textContent = `The runs cannot be read: ${got.error}`;
+      if (got.error) tellIn(note, `The runs cannot be read. ${got.error}`);
       else { runs = got; draw(); }
       if (again) { again = false; load(); }
     }

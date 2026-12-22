@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
 const recentPart = require('./token-usage-recent');
+const { two } = require('./values');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
@@ -93,7 +94,6 @@ const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const SAME_HANDOFF_MS = 5000;
 
 const COUNTER_KEYS = ['input', 'output', 'cache_write', 'cache_write_5m', 'cache_write_1h', 'cache_read'];
-const KINDS = ['main', 'subagent', 'workflow'];
 
 const SUMS = `
   COALESCE(SUM(input), 0)          AS input,
@@ -210,12 +210,8 @@ function num(n) {
   return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
-function pad2(n) {
-  return n < 10 ? '0' + n : String(n);
-}
-
 function fmtDay(y, m, d) {
-  return String(y).padStart(4, '0') + '-' + pad2(m) + '-' + pad2(d);
+  return String(y).padStart(4, '0') + '-' + two(m) + '-' + two(d);
 }
 
 /**
@@ -593,6 +589,16 @@ function decorateResult(name, result, lookups) {
           try { running = isRunning(r.sessionId) === true; } catch { running = false; }
         }
         r.isRunning = running;
+      }
+      if (name === 'recent' && Array.isArray(result.projects)) {
+        // One folder can have two names in the transcripts.
+        const byPath = new Map();
+        for (const { slug, share, sessions } of result.projects) {
+          const projectPath = pathOf(slug);
+          const one = byPath.get(projectPath) || { projectPath, share: 0, sessions: 0 };
+          byPath.set(projectPath, { projectPath, share: one.share + share, sessions: one.sessions + sessions });
+        }
+        result.projects = [...byPath.values()].sort((a, b) => b.share - a.share);
       }
     } else if (name === 'context' && typeof result.sessionId === 'string') {
       result.title = titleOf(result.sessionId);

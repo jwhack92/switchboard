@@ -46,6 +46,7 @@ const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkTextLinks } = require('./text-links');
 const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
@@ -445,6 +446,10 @@ async function runChecks(run, out, results) {
 
   await check('a word is found in the files of a folder, and the list stays for the next one', () => checkFind({
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
+  }));
+
+  await check('a file named in a text opens at its line, from a preview, a code block and a message', () => checkTextLinks({
+    page, run, harbor: run.harbor, session: SESSIONS.main, open, picture,
   }));
 
   await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({

@@ -8,9 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { cut, load, ROOT } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const SHARED = cut('public/answer-outside.js', '  // --- One question, in the list and in a card of the grid ---', '  // --- The list ---');
-const MAKE = cut('public/answer-outside.js', '  function make(tag, className, parent, text) {', '  function open() {');
+const MAKE = ELEMENTS + cut('public/answer-outside.js', '  const make = ', '  function open() {');
 const settle = async () => { for (let i = 0; i < 30; i += 1) await null; };
 const question = (sessionId, key = 'k1', more = {}) => ({ sessionId, key, answered: false, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and don\'t ask\nagain' }], ...more });
 

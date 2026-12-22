@@ -133,13 +133,7 @@
 
   let panel = null; // { draw, close } while it is open
 
-  function make(tag, className, parent, text) {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (text !== undefined) el.textContent = text;
-    parent.append(el);
-    return el;
-  }
+  const make = (...args) => makeIn(...args); // utils.js
 
   /** Over the session on screen, below its header. */
   function open() {

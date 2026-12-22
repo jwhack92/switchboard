@@ -12,7 +12,7 @@ const vm = require('vm');
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-panel.js'), 'utf8');
 
 const PRE_LAUNCH_TEXT = 'Put before the claude command, for example one that sets up an environment. On Windows it runs in Git Bash unless another shell is chosen.';
-const SHELL_TEXT = 'For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded.';
+const SHELL_TEXT = 'For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded. What is open keeps its shell.';
 
 async function renderPanel(profiles) {
   const fakeEl = () => ({

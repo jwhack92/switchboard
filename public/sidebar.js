@@ -830,7 +830,11 @@ function rebindSidebarEvents(projects) {
 // --- What the row's buttons and its menu do ---
 
 async function toggleSessionStar(session) {
-  const { starred } = await window.api.toggleStar(session.sessionId);
+  let starred;
+  try { ({ starred } = await window.api.toggleStar(session.sessionId)); } catch (err) {
+    globalThis.sayFailure?.(`“${archivedName(session)}” is ${session.starred ? 'still pinned' : 'not pinned'}`, err, '');
+    return;
+  }
   session.starred = starred;
   refreshSidebar({ resort: true });
 }
@@ -955,6 +959,8 @@ async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
   const kept = []; // did not stop
+  const failed = []; // main could not archive them
+  let why = null;
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
@@ -969,6 +975,8 @@ async function archiveSessionList(sessions) {
       await window.api.archiveSession(session.sessionId, 1, window.SessionChains?.ownRows(session.sessionId));
     } catch (err) {
       console.error('[archive] not archived:', session.sessionId, err);
+      failed.push(session);
+      why = err;
       continue;
     }
     // Else its error would come back at once under "Not listed here".
@@ -980,6 +988,7 @@ async function archiveSessionList(sessions) {
   pollActiveSessions();
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+  if (failed.length) globalThis.sayFailure?.(`${failed.length === 1 ? `“${archivedName(failed[0])}” was` : `${failed.length} sessions were`} not archived`, why, failed.some((s) => stopped.includes(s)) ? 'What ran in there was stopped. Nothing of the conversation is lost. Archive it again.' : 'Archive it again.');
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
@@ -1178,7 +1187,10 @@ async function saveSessionName(session, typed) {
   const newName = typed.trim();
   const fallback = session.aiTitle || session.summary;
   const nameToSave = (newName && newName !== fallback) ? newName : null;
-  await window.api.renameSession(session.sessionId, nameToSave);
+  try { await window.api.renameSession(session.sessionId, nameToSave); } catch (err) {
+    globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
+    return session.name || fallback;
+  }
   session.name = nameToSave;
   if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
   return nameToSave || fallback;
@@ -1220,7 +1232,13 @@ function startRename(summaryEl, session) {
       drawList();
       return;
     }
-    const title = await saveSessionName(session, input.value);
+    let title;
+    try { title = await saveSessionName(session, input.value); } catch (err) {
+      // The list waits as long as the box is there.
+      input.replaceWith(summaryEl);
+      drawList();
+      throw err; // said by unheard-failure.js
+    }
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';

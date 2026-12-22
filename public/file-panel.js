@@ -625,7 +625,7 @@ async function handleDiffSave() {
     result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
   if (!result.ok) {
-    alert('Not saved: ' + (result.error || 'the file could not be written.'));
+    alert('Not saved. Your text is still here. ' + (result.error || 'The file could not be written.'));
     return;
   }
   tab.savedContent = content;

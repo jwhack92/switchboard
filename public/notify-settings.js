@@ -64,6 +64,7 @@ const notifySettings = {
     button.addEventListener('click', async () => {
       const result = await window.api.notifyExample().catch(() => 'refused');
       say(NOTIFY_ANSWERS[result] || NOTIFY_ANSWERS.unknown, result === 'refused');
+      window.SettingsSay?.show(answer);
     });
   },
 

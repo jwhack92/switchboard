@@ -192,7 +192,7 @@ async function addGitIgnore(project, repo, change, button) {
   } catch (err) {
     error = err?.message || 'Could not change .gitignore.';
   }
-  if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  if (error) await alertDialog(error, { title: 'Still in the list of changes' });
   readGitChangesAgain(project, back);
 }
 
@@ -311,7 +311,7 @@ function gitEmptyState(title, text, action) {
   const line = (className, words) => {
     const el = document.createElement('div');
     el.className = className;
-    el.textContent = words;
+    tellIn(el, words);
     box.append(el);
   };
   line('git-empty-title', title);
@@ -338,7 +338,7 @@ function gitFolderProblem(repo) {
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
-      ['Get Git', () => window.api.openExternal(INSTALL_GIT_URL)]);
+      ['Get Git', () => openWebPage(INSTALL_GIT_URL)]);
   }
   if (repo.missing === 'no-folder') return gitEmptyState('This folder does not exist any more', repo.path);
   return gitEmptyState('This folder is not a Git repository', '“git init” in a terminal makes it one.',
@@ -378,20 +378,21 @@ function paintGitRepository(project, state, body) {
     <div class="git-repo-picker" role="tablist" aria-label="Repositories">
       ${repositories.map((item, index) => `<button type="button" class="git-repo-option ${item.path === repo.path ? 'active' : ''}" data-index="${index}">${escapeHtml(gitRepoName(item))}</button>`).join('')}
     </div>` : '';
+  const top = `<div class="git-tab-top"><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div>`;
 
   if (!repo.git) {
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-top"><div><div class="git-tab-title">Git</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
         ${picker}
+        ${top}
       </div>`;
     body.querySelector('.git-tab-shell').append(gitFolderProblem(repo));
   } else {
     const changed = repo.changes.length;
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-top"><div><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div></div>
         ${picker}
+        ${top}
         <div class="git-overview" id="git-overview">${gitOverviewHtml(repo)}</div>
         ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">

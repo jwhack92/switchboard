@@ -1641,16 +1641,14 @@ async function loadProjectsNow({ resort, reason }) {
   scriptedRuns.leaveOut([cachedProjects, cachedAllProjects], [cachedProjectTree, cachedProjectTreeAll]);
 
   // Reconcile pending sessions: remove ones that now have real data
-  let hasReinjected = false;
   for (const [sid, pending] of [...pendingSessions]) {
     const realExists = allProjects.some(p => p.sessions.some(s => s.sessionId === sid));
     if (realExists) {
       pendingSessions.delete(sid);
     } else {
-      hasReinjected = true;
       // Still pending — re-inject into cached data
       for (const projList of [cachedProjects, cachedAllProjects]) {
-        let proj = projList.find(p => p.projectPath === pending.projectPath);
+        let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(pending.projectPath));
         if (!proj) {
           // Project not in list (no other sessions) — create a synthetic entry
           proj = { folder: pending.folder, projectPath: pending.projectPath, sessions: [] };
@@ -1796,7 +1794,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);
@@ -1913,7 +1911,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'renderProjectList', 'showProjectHome', 'refreshProjectViews', 'leaveProjectViews',
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
-    'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
+    'selectedProject', 'enterWorking', 'onSessionShown',
     'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',
@@ -2501,7 +2499,7 @@ const updaterHandler = (type, data) => {
       const toast = document.getElementById('update-toast');
       const msg = document.getElementById('update-toast-msg');
       const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
-      msg.innerHTML = `New Version Ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
+      msg.innerHTML = `A new version is ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
       toast.classList.remove('hidden');
       logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
@@ -2512,7 +2510,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Update check failed', 5000);
+      setUpdaterStatus('Could not look for updates', 10000);
       break;
   }
 };
@@ -2532,7 +2530,7 @@ const quotaGaugeEl = document.getElementById('status-bar-quota');
 function shortQuotaLabel(row) {
   if (row.kind === 'session') return '5h';
   if (row.kind === 'weekly_all') return 'Week';
-  return row.model || 'Week';
+  return row.model || row.label;
 }
 
 function buildQuotaBar(row) {
@@ -2599,6 +2597,9 @@ function billingChips(usage) {
     }));
   }
 
+  // Only a reading with numbers says what comes next.
+  if (usage && usage.ahead && window.PlanUse) chips.unshift(buildStateChip({ ...window.PlanUse.aheadChip(usage.ahead, Date.now()), tone: usage.ahead.kind === 'reached' ? 'bad' : 'warn' }));
+
   if (usage && usage.tokenExpiresAtMs) {
     const leftMs = usage.tokenExpiresAtMs - Date.now();
     if (leftMs < 45 * 60 * 1000) {
@@ -2640,7 +2641,7 @@ async function refreshQuotaGauge() {
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
       : (usage?.session !== undefined
-        ? [{ kind: 'session', label: 'Current session', percent: usage.session, reset: usage.sessionReset }]
+        ? [{ kind: 'session', label: 'Five hours', percent: usage.session, reset: usage.sessionReset }]
         : []);
     const chips = billingChips(usage);
 

@@ -17,6 +17,7 @@ const { FOLDER_COLORS_KEY, createFolderColors } = require('./pin-colors');
 const { COLORS } = require('./public/pin-colors');
 const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks, taskOptions } = require('./settings-carry-rules');
 const { fullDirs, pathsOf } = require('./settings-carry-file');
+const { isRecord: isObject } = require('./values');
 
 const ORDER_KEY = 'sidebarProjectOrder';
 /** What is here by its key, each to be taken once: a file can have thousands, and two can have one name. */
@@ -29,7 +30,6 @@ function byKey(rows, keyOf) {
     },
   };
 }
-const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const lower = (text) => text.trim().toLowerCase();
 /** The same whatever order the names stand in. */
 const inOrder = (value) => JSON.stringify(value, (_key, one) => (isObject(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one));

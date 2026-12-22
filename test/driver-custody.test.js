@@ -240,3 +240,39 @@ test('isPidAlive is honest about both cases', () => {
   assert.equal(custody.isPidAlive(-1), false);
   assert.equal(custody.isPidAlive(undefined), false);
 });
+
+test('endChild does not stand still until the child is gone, also for one that ignores the first signal', { timeout: 60000 }, async () => {
+  const h = harness();
+  custody.init({ log: { error() {}, warn() {} } }); // this system, and a real process
+  const { once } = require('node:events');
+  const child = require('node:child_process').spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('up')"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await once(child.stdout, 'data');
+    custody.register({ pid: child.pid, tag: 'helper' });
+    const ended = once(child, 'exit');
+    custody.endChild(child);
+    assert.deepEqual(custody.list().map(({ pid }) => pid), [child.pid], 'a quit still knows of it');
+    await ended;
+    assert.deepEqual(custody.list(), []);
+  } finally { child.kill('SIGKILL'); h.cleanup(); }
+});
+
+test('a run nobody could look at in time stays on record, so that a later stop finds it', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, startedAtMs: 1000, tag: 'nightly', cwd: 'C:\\repo' });
+    const { results } = custody.reap({ all: true });
+    assert.deepEqual([results[0].killed, results[0].kept], [false, true]);
+    assert.deepEqual(custody.list().map(({ pid }) => pid), [LIVE]);
+    assert.deepEqual(h.calls.taskkill, []);
+  } finally { h.cleanup(); }
+});
+
+test('Windows: a process that ends a moment after taskkill counts as ended', { skip: process.platform === 'win32' && 'the stand-in for taskkill is a shell' }, (t) => {
+  const { spawn, spawnSync } = require('child_process');
+  // Not a child of this process: that would stay as a zombie while the thread waits.
+  const pid = Number(spawnSync('sh', ['-c', 'sleep 60 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout);
+  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch {} });
+  custody.init({ platform: 'win32', log: { error() {} }, execFileSync: () => { spawn('sh', ['-c', `sleep 0.3; kill -9 ${pid}`], { stdio: 'ignore' }); return ''; } });
+  assert.deepEqual(custody.killTree(pid), { killed: true });
+});

@@ -14,6 +14,8 @@
 // The other handlers of 'before-quit' and 'close' run also when this one holds
 // the quit: each looks at event.defaultPrevented first.
 
+const { bringToFront } = require('./window-front');
+
 /** A page that hangs has this long. */
 const ANSWER_MS = 3000;
 /** An agreed quit that has not begun by then did not happen: an update that could not be installed. */
@@ -42,12 +44,6 @@ function createQuitQuestion({
       const page = win.webContents;
       return !page.isDestroyed() && !page.isCrashed() && !/\/window-down\.html$/.test(page.getURL());
     } catch { return false; }
-  }
-
-  function comeToFront(win) {
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
   }
 
   /**
@@ -105,10 +101,10 @@ function createQuitQuestion({
       const lost = () => settle(null);
       const ends = ['destroyed', 'render-process-gone', 'did-navigate'];
       now.again = () => {
-        comeToFront(win);
+        bringToFront(win);
         ask(now, win, 'ask', question).then((shown) => { if (shown === null) settle('stop'); });
       };
-      comeToFront(win);
+      bringToFront(win);
       const shown = await ask(now, win, 'ask', question);
       if (shown === null) { now.shownIn = null; now.again = null; continue; }
       if (!isOpen(win)) return null;

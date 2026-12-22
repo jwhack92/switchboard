@@ -13,6 +13,8 @@ const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
 const { withoutFolders } = require('./log-detail');
+const { two } = require('./values');
+const { tryWhileHeld } = require('./write-whole');
 const {
   historyBlocks, historyMarkdownOf, historyRole, historyTyped, historyWithoutTags,
 } = require('./public/history-text');
@@ -79,11 +81,10 @@ function toolCall({ name, input }) {
   return `${title}\n\n${fenced(JSON.stringify(input ?? {}, null, 2), 'json')}`;
 }
 
-const pad = (n) => String(n).padStart(2, '0');
 function timeOf(timestamp) {
   const d = new Date(timestamp);
   if (!timestamp || isNaN(d)) return '';
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 /**
@@ -168,7 +169,7 @@ async function writeHistoryExport(source, target, { title, sessionId, tools, onl
     } finally {
       await file.close();
     }
-    await fsp.rename(making, target);
+    await tryWhileHeld(() => fsp.rename(making, target));
   } catch (err) {
     await fsp.rm(making, { force: true }).catch(() => {});
     throw err;
@@ -184,7 +185,8 @@ function exportFileName(title) {
 
 /** sourceOf(sessionId, agentKey) gives the transcript, or null. */
 function registerHistoryExport({ ipcMain, dialog, registry, log, sourceOf }) {
-  ipcMain.handle('export-history', async (event, sessionId, { agentKey = null, title = '', tools = true, only = null, parts = [] } = {}) => {
+  ipcMain.handle('export-history', async (event, sessionId, options) => {
+    const { agentKey = null, title = '', tools = true, only = null, parts = [] } = options || {};
     try {
       const source = typeof sessionId === 'string' && await sourceOf(sessionId, agentKey);
       const sources = [];

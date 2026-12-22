@@ -13,6 +13,7 @@ const vm = require('vm');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { createAppKeys } = require('../public/app-keys');
 const { messageCopyText, MESSAGE_PRESETS } = require('../public/message-all-view');
 
@@ -57,7 +58,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
   vm.runInContext(cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS', '// Not isSessionRunning')
     + cut('public/dialogs.js', 'function isDialogOpen(', '/** launch(project, options)')
     + cut('public/grid-view.js', 'const WINDOW_SHORTCUTS = {', '// Returns true if the key combo is a session nav shortcut'), ctx);
-  vm.runInContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
+  vm.runInContext(ELEMENTS + fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
   terminal.focus();
 
   const all = (name) => page.document.body.querySelectorAll('.' + name);

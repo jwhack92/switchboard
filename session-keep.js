@@ -268,7 +268,7 @@ function createSessionKeep({
   async function forGone(id, does, more = {}) {
     if (!isGone(id)) return { state: 'there' };
     const { folder, bytes } = kept.get(id);
-    let answer = { state: 'failed', error: 'The worker ended early.' };
+    let answer = { state: 'failed', error: 'The reading stopped by itself. Try it again.' };
     await inTurn(() => send([{ does, id, folder, bytes, ...more }], (one) => { answer = one; }));
     if (answer.state === 'failed') throw new Error(answer.error);
     return answer;

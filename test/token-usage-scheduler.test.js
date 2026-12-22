@@ -21,6 +21,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fakeClock } = require('../test-support/fake-clock');
 
 const APP_DIR = path.join(__dirname, '..');
 const MOD = path.join(APP_DIR, 'token-usage.js');
@@ -38,35 +39,6 @@ function tempDirs() {
   assert.ok(dataDir.toLowerCase().startsWith(tmp.toLowerCase() + path.sep),
     'refusing to open a database outside os.tmpdir(): ' + dataDir);
   return { dataDir, projectsDir: path.join(path.dirname(dataDir), 'projects') };
-}
-
-function fakeClock() {
-  let now = 1791000000000;
-  let seq = 0;
-  const timers = new Map();
-  function earliest(limit) {
-    let best = null;
-    for (const t of timers.values()) {
-      if (t.at > limit) continue;
-      if (!best || t.at < best.at || (t.at === best.at && t.id < best.id)) best = t;
-    }
-    return best;
-  }
-  return {
-    now: () => now,
-    setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { id, fn, at: now + Math.max(0, ms || 0) }); return id; },
-    clearTimeout: (id) => { timers.delete(id); },
-    count: () => timers.size,
-    advance(ms) {
-      const target = now + ms;
-      for (let t = earliest(target); t; t = earliest(target)) {
-        timers.delete(t.id);
-        if (t.at > now) now = t.at;
-        t.fn();
-      }
-      now = target;
-    },
-  };
 }
 
 function stubWorkers(failFirst) {

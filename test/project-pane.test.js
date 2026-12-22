@@ -10,7 +10,7 @@ const { cut, load } = require('../test-support/source-cut');
 const PANE = [
   cut('public/projects-view.js', '/** Hide every piece of project chrome.', "/** Restore this project's own last view"),
   cut('public/projects-view.js', '/** Called when the user leaves the Projects tab. */', '/**\n * Re-render whatever project view'),
-  cut('public/projects-view.js', '/** Called at the end of showSession().', 'function onMessagesShown('),
+  cut('public/projects-view.js', '/** Called at the end of showSession().', '/**\n * Called by showTaskLog.'),
 ].join('\n');
 
 function boot({ tab = 'projects', grid = false, open = [], active = null, filed = ['a'], shown = 'projectViewer' } = {}) {

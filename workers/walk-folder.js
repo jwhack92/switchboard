@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parentPort, workerData } = require('worker_threads');
+const { isInside } = require('../values');
 
 const NAMED = 3; // of each kind; one is enough to say no
 
@@ -22,11 +23,6 @@ function targetOf(link) {
 
 function leadsToFile(link) {
   try { return fs.statSync(link).isFile(); } catch { return false; }
-}
-
-function isInside(folder, file) {
-  const rest = path.relative(folder, file);
-  return rest !== '..' && !rest.startsWith('..' + path.sep) && !path.isAbsolute(rest);
 }
 
 /** The lower half: on Windows the number of one and the same disk comes with 64 bits or with 32, as the file was asked for. */

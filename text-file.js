@@ -60,7 +60,7 @@ function currentText(filePath) {
 function refusal(disk, content, base) {
   if (!disk) return null;   // nothing there that could be lost
   if (disk.notUtf8) return { ok: false, code: 'NOT_UTF8', error: NOT_UTF8 };
-  if (typeof base !== 'string') return { ok: false, error: 'The save did not say which text it started from.' };
+  if (typeof base !== 'string') return { ok: false, error: 'The file on disk may be newer than your text, so it was not replaced. Copy your text, open the file again, and paste it there.' };
   const now = plainText(disk.content);
   if (now === plainText(base) || now === plainText(content)) return null;
   return { ok: false, code: 'CONFLICT', error: CONFLICT, disk: disk.content };

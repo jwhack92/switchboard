@@ -49,3 +49,15 @@ test('a .vscode folder that went and came back, as with a branch, is watched aga
   assert.equal(h.on(h.vscode).length, 1);
   assert.notEqual(h.on(h.vscode)[0], old);
 });
+
+test('while a folder is renamed nothing in it is watched, and what is still there is watched again', async (t) => {
+  const h = boot(t);
+  await h.manager.without(path.dirname(h.project), () => assert.equal(h.open.length, 0));
+  assert.equal(h.open.length, 2);
+  await h.manager.without(h.vscode, () => assert.equal(h.open.length, 0));
+  await h.manager.without(h.project + '-other', () => assert.equal(h.open.length, 2));
+  await assert.rejects(h.manager.without(h.project, () => { throw new Error('refused'); }), /refused/);
+  assert.equal(h.open.length, 2);
+  await h.manager.without(h.project, () => fs.rmSync(h.project, { recursive: true, maxRetries: 10, retryDelay: 200 }));
+  assert.equal(h.open.length, 0);
+});

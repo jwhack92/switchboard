@@ -60,16 +60,7 @@
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children);
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
 
   let noteTimer = 0;
   function note(text) {
@@ -136,11 +127,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.start-box-option')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.start-box-option'), index);
       if (rows[index]) folder.setAttribute('aria-activedescendant', `${id}-folder-${index}`);
       else folder.removeAttribute('aria-activedescendant');
     }
@@ -228,7 +215,7 @@
     /** What the + of the folder would start it with, and with `send` the text. Throws the reason why it cannot start. */
     async function optionsFor(item, text, send) {
       const { projectPath } = item.target;
-      if (!await window.api.folderExists(projectPath)) throw new Error(`the folder ${projectPath} does not exist any more.`);
+      if (!await window.api.folderExists(projectPath)) throw new Error(`The folder ${projectPath} does not exist any more.`);
       const options = await resolveDefaultSessionOptions(item.target);
       if (item.runtime) options.runtime = item.runtime;
       const why = send ? window.SavedPrompts.putFirstMessage(options, text) : '';
@@ -251,7 +238,7 @@
         const stillWanted = background ? null : takeViewTurn();
         let options;
         try { options = await optionsFor(item, text, send); } catch (err) {
-          problem.textContent = `Not started: ${err.message}`;
+          tellIn(problem, `Not started. Your text is still here. ${err.message}`);
           return;
         }
         if (left) return;

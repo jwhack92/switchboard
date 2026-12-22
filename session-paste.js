@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { quoteArgForShell, isWslShell, isCmdShell, windowsToWslPath } = require('./shell-profiles');
 const { quoteCmdArg } = require('./windows-quote');
 const { atPath } = require('./public/at-path');
+const { two } = require('./values');
 
 const MAX_PICTURE_BYTES = 50 * 1024 * 1024;
 const KEEP_DAYS = 14;
@@ -99,7 +100,6 @@ function textForField(paths, folder, terminal, platform) {
 function createPictureFolder({ dir, now = () => new Date() }) {
   /** Writes the picture into a new file and gives its path. */
   async function save(bytes) {
-    const two = (n) => String(n).padStart(2, '0');
     const at = now();
     const day = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`;
     const time = `${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;

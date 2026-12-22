@@ -13,6 +13,7 @@
 // typed, for a list that a whole turn has left alone is an old one.
 
 const { historyTyped } = require('./public/history-text');
+const { isRecord } = require('./values');
 
 const TEXT_MOST = 120;
 const LISTED_MOST = 100;      // the list goes to every window with each change
@@ -28,7 +29,6 @@ const NOT_TYPED = ['"isMeta":true', '"isSidechain":true'].map((text) => Buffer.f
 const NAMES = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList']);
 const STATES = new Set(['pending', 'in_progress', 'completed']);
 
-const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const idOf = (value) => (typeof value === 'number' || isText(value) ? String(value) : null);
 const stateOf = (value) => (STATES.has(value) ? value : 'pending');

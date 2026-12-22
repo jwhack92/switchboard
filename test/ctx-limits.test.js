@@ -216,7 +216,7 @@ test('ctx-limits: a file whose version is not the integer 1 reads as 400K / 150K
       assert.equal(r.code, 'EVERSION', text);
       const w = ctxLimits.writeProjectLimits(t.dir, PO, 600000, null);
       assert.equal(w.ok, false, 'refused: ' + text);
-      assert.match(w.error, /not version 1/);
+      assert.match(w.error, /from another version/);
       assert.equal(fs.readFileSync(t.file, 'utf8'), text, 'left as it was');
       assert.equal(readHandoffTrigger(SID, PO, t.dir).limit, 400000, 'the token chart too: ' + text);
     }

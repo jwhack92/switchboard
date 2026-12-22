@@ -26,6 +26,10 @@
 .is-high .pu-fill { background: var(--c-failed-fill-63); }
 .pu-pace { margin-top: 2px; }
 .pu-pace.is-short { color: var(--c-waiting-83); font-weight: 600; }
+.pu-view .pu-problem { margin-top: 10px; color: var(--c-waiting-83); }
+.pu-problem > div { margin-top: 6px; }
+.pu-view .pu-only { margin-top: 8px; }
+.pu-only .pu-link { margin-left: 4px; }
 
 .pu-chart { margin: 0; }
 .pu-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 18px; font-size: 11.5px; }
@@ -63,7 +67,8 @@
 .pu-link:hover { text-decoration: underline; }
 .pu-hint .pu-link { margin: -1px 0 0; }
 
-.pu-used-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.pu-used-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pu-used-head h3 { margin-right: auto; }
 .pu-range { display: flex; gap: 2px; }
 .pu-choice { padding: 3px 10px; border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; }
 .pu-choice:hover { background: rgb(var(--c-veil) / 0.06); }
