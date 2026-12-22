@@ -59,7 +59,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     await tab('projects');
     await page.eval(`selectProject(${id}, { tab: 'git' }); 1`);
     await why('Nothing is staged');
-    await page.waitFor('the sessions of the files', `document.querySelectorAll('.git-file-line .gd-by').length === 4`);
+    await page.waitFor('the sessions of the files', `document.querySelector('.gd-by-hint')?.textContent.startsWith('Known from') && document.querySelectorAll('.git-file-line').length === 4`);
 
     // The message stays over another view and a load of the page. The first line is counted.
     await type(`Paint ${'the hull '.repeat(8)}`);
