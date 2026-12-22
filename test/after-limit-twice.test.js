@@ -103,3 +103,12 @@ test('one that was set aside when its turn came is in the notice when it is back
   h.plan.signals('a', { live: true, busy: false });
   assert.deepEqual(noticeOf(h), { kind: 'over', count: 1 });
 });
+
+test('a session the user stopped, whose program has not ended yet, gets nothing', async () => {
+  const h = await stopped(['a', 'b'], { auto: true });
+  h.map.get('a').stopRequested = true;
+  await h.goTo(OVER);
+  assert.deepEqual(ids(h).filter((id) => id === 'a'), []);
+  await h.goTo(h.T + 5000);
+  assert.deepEqual(ids(h), ['b']);
+});

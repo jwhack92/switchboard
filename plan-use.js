@@ -163,7 +163,7 @@ function createPlanUse({
 
   // --- The sessions that stopped ---
 
-  const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal && session.sig?.limit);
+  const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.stopRequested && !session.isPlainTerminal && session.sig?.limit);
 
   /** The time in the words of the message, or the better one of the service. Later when another limit is used up too. */
   function untilOf({ which, atMs, textMs }, knownMs = null) {
@@ -531,7 +531,7 @@ function createPlanUse({
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
-    else if (isAside(id)) return; // it can wait: that is what the user said last
+    else if (session.stopRequested || isAside(id)) return; // it can wait: that is what the user said last
     else if (!byHand && dueOf(session) > now()) { // another limit is used up since, or the clock was set back
       goOn.set(session, tickedIn);
       keep();
