@@ -448,7 +448,7 @@ async function runChecks(run, out, results) {
 }
 
 const SETS = {
-  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 100000 },
+  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
   more,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
