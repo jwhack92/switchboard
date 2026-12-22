@@ -28,6 +28,9 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026, 22:00', entries: [
+    { id: 'knowledge', group: 'files', text: 'Read your own folders of notes, and the handoffs of your sessions, beside the agent files, with links you can follow.', where: 'The Agent files tab. Choose the folders under Knowledge folders in Global settings', key: 'note-row', show: 'setting:sv-knowledge', also: 'markdown wiki obsidian vault backlinks documentation' },
+    { id: 'note-graph', group: 'files', text: 'See your notes and the links between them as a picture, or as a list.', where: 'Graph, over the list of the Agent files tab', key: 'graph-dot', also: 'map network connections orphan' },
+    { id: 'search-also', group: 'files', text: 'Find notes and sessions with one search: what matches of the other kind stands above the list.', where: 'The search box over the Sessions list and the Agent files', also: 'memory knowledge both' },
     { id: 'answer-box', group: 'alerts', text: 'Answer what waits in a small window over any program, one session after the other, without leaving your work.', where: 'Settings: Key for a small answer window. It is off at first. Also in the menu of the icon beside the clock', show: 'setting:sv-answerKey', also: 'global hotkey reply question popup' },
     { id: 'pull-make', group: 'git', text: 'Make a pull request on GitHub for the branch of a session: see first what goes and what is pushed.', where: 'Git tab of a project, Changes, and More in the menu of a session. It needs gh, the program of GitHub', show: 'git-changes', also: 'pr push publish draft' },
     { id: 'pull-log', group: 'git', text: 'Read what a failed check of a pull request said, and hand that part of its log to the session.', where: 'Show the log, in the menu of a pull request whose check failed', show: 'setting:sv-pullChecks', also: 'ci actions build error repair' },
@@ -47,6 +50,7 @@ const HELP_NEWS = [
     { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height', also: 'spacing font' },
     { id: 'parts', group: 'keyboard', text: 'Go from the terminal to the list of sessions and back with one key.', where: 'It goes through the file panel too, when that is open. None under Keys in Global settings leaves F6 to the program', key: 'parts', also: 'focus sidebar' },
     { id: 'full-screen', group: 'keyboard', text: 'Switch to full screen while the keyboard is in a terminal too.', where: 'Under Keys in Global settings, None leaves F11 to the program', key: 'full-screen', also: 'fullscreen maximize' },
+    { id: 'keep-limit', group: 'safety', text: 'Limit the space for copies of sessions: over it the oldest go, but none that is pinned, open or the last one.', where: 'Space for copies of sessions, in Global settings', show: 'setting:sv-keep-copies', also: 'kept copy disk size full delete 2 GB' },
     { id: 'at-rest', group: 'safety', text: 'Keep several windows open for less processor time: one unused for a minute, or covered, stands still.', where: 'By itself, for the signs that move, such as the ring of a working session', also: 'performance cpu battery slow idle' },
   ] },
   { title: '22 December 2026', entries: [
@@ -103,7 +107,7 @@ const HELP_NEWS = [
     { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes', also: 'seen viewed' },
     { id: 'commit-staged', group: 'git', text: 'Stage files, commit them, and take changes back; what a file held goes to the recycle bin.', where: 'Git tab of a project, Changes: below the list, and the menu of a file', key: 'commit-staged', show: 'git-changes', also: 'discard revert index' },
     { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'Git history in the terminal header, or History in the Git tab of a project', show: 'action:git', also: 'log' },
-    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees', also: 'branch branches parallel' },
+    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees, and the menu of a worktree in the list of sessions', show: 'git-worktrees', also: 'branch branches parallel' },
     { id: 'merge-into', group: 'git', text: 'Merge the branches of your sessions: see first what comes and whether it fits, and undo it afterwards.', where: 'Git tab of a project, Worktrees: Merge into…, and the menu of a worktree in the list of sessions', show: 'git-worktrees', also: 'land rebase conflict' },
     { id: 'attempts', group: 'git', text: 'Let two to four sessions try one task, each in a worktree of its own, compare them, and keep the best.', where: 'Several attempts…, behind the + of a folder and in the menu beside the + over the list', show: 'action:attempts', also: 'parallel variants' },
 

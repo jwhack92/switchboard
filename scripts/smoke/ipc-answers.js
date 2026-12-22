@@ -21,7 +21,7 @@ const MOST_BYTES = 1.25 * 1024 * 1024;
 const LONG = 3000000;
 
 // Left out: they end or cover the app, or open a box of the system that nobody here can close.
-const NOT_ASKED = new Set(['restartProgram', 'updaterInstall', 'updaterCheck', 'browseFolder', 'toggleFullScreen', 'newWindow', 'reopenClosedWindow',
+const NOT_ASKED = new Set(['restartProgram', 'updaterInstall', 'updaterCheck', 'browseFolder', 'addKnowledgeFolder', 'toggleFullScreen', 'newWindow', 'reopenClosedWindow',
   'diagOpenFolder', 'openMainLog', 'showLog', 'reloadAfterCrash', 'pasteHere', 'refreshStats', 'getUsage', 'sessionDragStart',
   'openPath', 'diagCapture', // the file manager; a picture of the window for each
   'reportScheduleNotStarted']); // a fault is what it is for

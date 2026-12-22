@@ -26,7 +26,7 @@
 
   /** On screen in a window that has the keyboard: the single terminal, or a card of the grid. */
   function isSeen(sessionId) {
-    if (!document.hasFocus() || !isTerminalUncovered(sessionId)) return false;
+    if (!document.hasFocus() || document.hidden || !isTerminalUncovered(sessionId)) return false;
     const box = openSessions.get(sessionId).element.getBoundingClientRect();
     return box.bottom > 0 && box.right > 0 && box.top < window.innerHeight && box.left < window.innerWidth;
   }

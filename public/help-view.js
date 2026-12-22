@@ -44,6 +44,20 @@ function helpMatches(text, query) {
   });
 }
 
+const HELP_SMALL_WORDS = new Set(("a an the and or of to in on at by for from with as is are am be do does did can could should would will how what where when why which who "
+  + "i me my we you your it its this that these those there have has get want need please").split(' '));
+
+/**
+ * A question without its small words, for a search that found nothing: "How do I see what
+ * a session changed?" → "see session changed". '' when that is the same, or nothing is left.
+ */
+function helpQuestion(query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const left = words.map((word) => word.replace(/[?!.,;:]+$/, '')).filter((word) => word && !HELP_SMALL_WORDS.has(word));
+  const plain = left.join(' ');
+  return plain === words.join(' ') ? '' : plain;
+}
+
 /** What the search reads of an entry of help-news.js or help-more.js. */
 const helpEntryText = ({ text, where, also }, title) => [title, text, where, also].join('\n');
 
@@ -283,11 +297,13 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
 
     function search() {
       const query = input.value.trim();
-      let count = 0;
-      for (const row of rows) {
-        row.el.hidden = !helpMatches(row.text, query);
-        if (!row.el.hidden) count++;
-      }
+      const find = (words) => {
+        for (const row of rows) row.el.hidden = !helpMatches(row.text, words);
+        return rows.filter((row) => !row.el.hidden).length;
+      };
+      let count = find(query);
+      const question = count ? '' : helpQuestion(query);
+      if (question) count = find(question);
       for (const box of sections) box.hidden = !box.querySelector('.help-row:not([hidden])');
       nothing.hidden = count > 0;
       found.textContent = query ? `${count} found` : '';
@@ -348,4 +364,4 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   window.Help = { open, isOpen };
 })();
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpEntryText, helpKey, helpNewsIds };
+if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpQuestion, helpEntryText, helpKey, helpNewsIds };

@@ -40,6 +40,10 @@
 // than that never compares equal.
 const TASK_OUTPUT_KEPT = 256 * 1024;
 const taskLogViews = new Map();
+// So many logs of tasks that have ended stay as they were left, with their
+// scroll position. An older one is made anew from what main keeps of it when it
+// is opened again (letGoOfOldTaskLogs).
+const ENDED_TASK_LOGS_KEPT = 5;
 let activeTaskView = null;
 let openTaskPopover = null;
 // Every folder's tasks by path, including folders that only a project knows
@@ -652,13 +656,32 @@ function fitTaskLog(entry) {
 //
 // Note on teardown: terminal-manager clears _repaintTimer in
 // teardownSessionView() so a queued refresh cannot land on a disposed
-// terminal. Task log terminals are never disposed -- nothing removes an entry
-// from taskLogViews -- so there is no matching call to make here. If a task log
-// ever gains a teardown path, it must clear entry._repaintTimer.
+// terminal; dropTaskLogView below does the same for a task log.
 function repaintTaskLogWhenSettled(entry) {
   if (!entry || !activeTaskView) return;
   if (entry.projectPath !== activeTaskView.projectPath || entry.label !== activeTaskView.label) return;
   if (typeof scheduleSettledRepaint === 'function') scheduleSettledRepaint(entry);
+}
+
+/** Takes the terminal of a task's log away. What the task printed is still with main. */
+function dropTaskLogView(entry) {
+  clearTimeout(entry._repaintTimer);
+  clearTimeout(entry._fitTimer);
+  taskLogViews.delete(entry.key);
+  try { entry.terminal.dispose(); } catch {}
+  if (webglPool) webglPool.remove(entry);
+  entry.element.remove();
+}
+
+/**
+ * A terminal takes about a megabyte, and a day has many tasks. One that still
+ * runs keeps its log, and so does the one on screen; of the others the last
+ * ENDED_TASK_LOGS_KEPT that were looked at do (the Map is in that order).
+ */
+function letGoOfOldTaskLogs() {
+  const ended = [...taskLogViews.values()].filter((entry) => entry.ended && !entry.loading
+    && !(activeTaskView?.projectPath === entry.projectPath && activeTaskView.label === entry.label));
+  for (const entry of ended.slice(0, -ENDED_TASK_LOGS_KEPT)) dropTaskLogView(entry);
 }
 
 function updateTaskHeader(run) {
@@ -723,6 +746,10 @@ async function showTaskLog(projectPath, label) {
   }
   entry.queued = [];
   entry.loading = false;
+  entry.ended = !run?.running;
+  // Looked at last: to the end of the Map.
+  if (taskLogViews.delete(entry.key)) taskLogViews.set(entry.key, entry);
+  letGoOfOldTaskLogs();
   updateTaskHeader(run || { projectPath, label, state: 'idle', running: false });
 }
 
@@ -759,6 +786,7 @@ function leaveTaskLogView() {
   if (!previous) return;
   const entry = taskLogViews.get(taskViewKey(previous.projectPath, previous.label));
   if (entry) entry.element.classList.remove('visible');
+  letGoOfOldTaskLogs();
 }
 
 // (c) The one place a task is allowed through the gate. Both runProjectTask and
@@ -828,6 +856,9 @@ function applyTaskRun(run) {
   }
   const byPath = tasksByPath.get(run.projectPath)?.tasks?.find(item => item.label === run.label);
   if (byPath) byPath.run = run;
+  const log = taskLogViews.get(taskViewKey(run.projectPath, run.label));
+  if (log) log.ended = !run.running;
+  letGoOfOldTaskLogs();
   updateProjectTaskButtons(run.projectPath);
   updateTaskHeader(run);
   if (openTaskPopover?.projectPaths?.includes(run.projectPath)) {

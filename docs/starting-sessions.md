@@ -30,7 +30,13 @@ Defaults for some of these are in **Global settings**, and for one folder in **F
 
 A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
 
+A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
+
 **Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
+
+### When it goes the wrong way
+
+`Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`.
 
 ### When the context is full
 
@@ -38,7 +44,7 @@ A meter in the terminal header shows how full the context of a session is. **Han
 
 This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. With the hook the header also has **Auto handoff**, which says whether it may ask this session by itself.
 
-**Ultracode**, beside it, types `/effort ultracode` for you, or turns that off.
+**Ultracode**, beside it, types `/effort ultracode` for you, or turns that off. Both need the hook `ctx-handoff`: without it they are not there.
 
 The details of a session that does not run say how full its context was at the end, also without that hook.
 
@@ -64,6 +70,8 @@ To let sessions go on while Switchboard is closed instead, turn on **Keep sessio
 
 ## Keep or delete old ones
 
-Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Global settings**, **Sessions**, says what is set and how much space the copies may use: 2 GB at first. When it is full no newer copies are made, and 0 turns them off.
+Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Global settings**, **Sessions**, says what is set and how much space the copies may use.
+
+All copies together may use 2 GB at first; the setting takes 0.5 to 50 GB. Over that the copies of the sessions used longest ago are deleted until it is enough, and a line in the status bar says how many and how much, at most once an hour. The sessions themselves stay. Never deleted for this are the copies of pinned sessions, of open ones, and the last copy of a session that Claude Code has deleted. When only those are left, nothing goes, and a new copy that does not fit is not made: the status bar, the settings and the card beside the row say so. 0 makes no new copies and leaves the ones there are.
 
 **Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay. To delete many, use [Tidy up sessions](finding-sessions.md#tidy-up-many-old-sessions).

@@ -413,6 +413,13 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   assert.deepEqual(entries.map((one) => one.sessions.running), [1, 1, 0]);
   assert.equal(channel.folderOf('p', place), place);
   assert.throws(() => channel.folderOf('q', repo), /not attached/);
+  // The menu in the list of sessions names a folder a session was in, and can look and remove there, no more.
+  assert.match((await ask('check', null, place, place)).stays[0], /session/i);
+  assert.equal((await ask('check', null, sibling, sibling)).error, 'This folder is not known.');
+  for (const action of ['list', 'add', 'prune']) assert.equal((await ask(action, null, place)).error, 'This folder is not known.');
+  assert.deepEqual((await ask('check', null, place, place, { atRest: 1 })).stays, [], 'the user is asked about the one that rests');
+  assert.match((await ask('remove', null, place, place, await ask('check', null, place, place, { atRest: 1 }))).error, /A session is running/, 'and it has to be stopped before');
+  assert.equal((await ask('check', null, place, `${place}${path.sep}.`)).path, place, 'spelled in another way');
   live = [];
   const seen = await ask('check', 'p', repo, place);
   assert.deepEqual([seen.ok, seen.stays, seen.attached], [true, [], ['Project q']]);

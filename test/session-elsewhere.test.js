@@ -265,3 +265,9 @@ test('a file that a scanner holds, or that is half written, does not say that no
   assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false }, 'held for long: what it said before counts');
   assert.equal(await h.elsewhere.check('other'), null);
 });
+
+test('the sessions that may be open are known before anybody watches: those whose process is there', async (t) => {
+  const h = setup(t, { files: [file(10, 'live'), file(11, 'gone'), file(12, 'other', {})], processes: { 10: NOW - 500, 12: 'other user' } });
+  assert.deepEqual([...await h.elsewhere.maybeOpen()].sort(), ['live', 'other']);
+  assert.deepEqual([h.elsewhere.snapshot(), h.samples], [{}, 0], 'no process list for that');
+});

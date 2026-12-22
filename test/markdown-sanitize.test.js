@@ -495,11 +495,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-// viewer-panel.js goes through renderFilePreview, which viewer-toolbar.js builds
+// viewer-panel.js goes through drawMarkdownPreview, which viewer-toolbar.js builds
 // on renderMarkdownSafe.
 const CONSUMERS = {
   'viewer-toolbar.js': 'renderMarkdownSafe',
-  'viewer-panel.js': 'renderFilePreview',
+  'viewer-panel.js': 'drawMarkdownPreview',
   'jsonl-viewer.js': 'renderMarkdownSafe',
 };
 

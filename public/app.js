@@ -20,7 +20,7 @@ const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content, base) => window.api.savePlan(filePath, content, base),
+  onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -32,7 +32,7 @@ const memoryContent = document.getElementById('memory-content');
 const statsViewer = document.getElementById('stats-viewer');
 const statsViewerBody = document.getElementById('stats-viewer-body');
 const memoryViewer = document.getElementById('memory-viewer');
-const memoryPanel = new ViewerPanel(memoryViewer, {
+const memoryPanel = new NotePanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
@@ -94,6 +94,7 @@ function setActiveSession(id) {
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
   window.HeaderMore?.showInHeader(id);
+  window.EndedTerminals?.letGo();
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -212,7 +213,8 @@ function isTerminalUncovered(sessionId) {
 }
 
 function isUserLookingAt(sessionId) {
-  return document.hasFocus() && isTerminalShown(sessionId);
+  // A window that is hidden can still say that it has the focus.
+  return document.hasFocus() && !document.hidden && isTerminalShown(sessionId);
 }
 
 // The idle title that ends a turn also comes with a question, and the question
@@ -650,10 +652,11 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
-        // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
-        if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
+        // What a shell answers when there is no such program, and what an old claude says, are in exit-advice.js.
+        if (!session?.cloud && exitCode !== 127) entry.exitBanner += '\x1b[33mClick it in the list to start it again and go on.\x1b[0m\r\n';
         if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
+        window.ExitAdvice.follow(entry, { exitCode, cloud: !!session?.cloud });
       } catch {}
     }
     // A pending session that died never wrote a .jsonl, so loadProjects keeps
@@ -1036,6 +1039,8 @@ function sessionOnScreenSeen() {
 window.addEventListener('focus', sessionOnScreenSeen);
 // The terminal area comes back from behind another view.
 new ResizeObserver(() => { if (document.hasFocus()) sessionOnScreenSeen(); }).observe(terminalArea);
+// Hidden with the focus, and back with it: no 'focus' comes then.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.hasFocus()) sessionOnScreenSeen(); });
 
 // --- CLI busy state (OSC 0 title spinner detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
@@ -1171,6 +1176,7 @@ function forgetSearch() {
   searchReading = false;
   setSearchPassages();
   showSearchStatus('');
+  hideSearchAlso();
 }
 
 function clearSearch() {
@@ -1209,7 +1215,9 @@ searchInput.addEventListener('input', () => {
   searchDebounceTimer = setTimeout(runSearch, 100);
 });
 
-const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
+const SEARCH_SESSIONS = 'Search sessions and notes…';
+searchInput.placeholder = SEARCH_SESSIONS;
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'notes' };
 
 async function runSearch() {
   clearTimeout(searchDebounceTimer);
@@ -1224,7 +1232,13 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
+    // A limit of the box (search-in.js) is one of sessions: no notes beside them then.
+    const only = window.SearchIn?.sessionIds();
+    // The notes draw their own list (plans-memory-view.js).
+    const asked = tab === 'memory' ? searchMemories(query, searchTitlesOnly, () => mine === searchVersion) : window.api.search(type, query, searchTitlesOnly, only);
+    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly);   // asked for second, shown when it is there
+    answer = await asked;
+    if (tab === 'memory') return;
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1243,11 +1257,6 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     const found = new Set(ids);
     renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
     showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
-    return;
-  }
-  if (tab === 'memory') {
-    renderMemories(new Set(ids), lines, words);
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file', instead }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
@@ -1334,7 +1343,11 @@ async function confirmAndStopSession(sessionId) {
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
-  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
+  if (globalThis.StopTurn?.works(currentId())) {
+    const what = await StopTurn.ask(name); // stop-turn.js
+    if (what === 'other') StopTurn.stop(currentId());
+    if (what !== true) return;
+  } else if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1460,14 +1473,24 @@ function noteOutputForCheck(sessionId) {
   if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
 }
 
+function showWhoRuns() {
+  updateRunningIndicators();
+  updateTerminalHeader();
+  if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+}
+
+/** Main says of a session that it runs, before the next check has asked (signals-client.js). */
+function noteRunning(sessionId) {
+  activePtyIds.add(sessionId);
+  showWhoRuns();
+}
+
 async function pollActiveSessions(byTimer = false) {
   sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
-    updateRunningIndicators();
-    updateTerminalHeader();
-    if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+    showWhoRuns();
   } catch {}
   try {
     if (typeof window.api.getStopStates === 'function') {
@@ -2226,11 +2249,12 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     memoryContent.style.display = 'none';
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
+    showNoteGraphButton(tabName === 'memory');
 
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions…';
+      searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2281,7 +2305,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files…';
+      searchInput.placeholder = 'Search notes and sessions…';
       memoryContent.style.display = '';
       loadMemories();
     }

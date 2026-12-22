@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
@@ -16,6 +16,10 @@
 //   npm run smoke -- --rounds <count> [--snapshots] [--out <dir>]
 //
 // A week of clicks in some minutes, and which list keeps something of each (rounds.js).
+//
+//   npm run smoke -- --long-day <rounds> [--every <rounds>] [--snapshots] [--out <dir>]
+//
+// A day without a quit: sessions, tasks and windows that come and end, and what stays of them (long-day.js).
 //
 //   npm run smoke -- --day [--out <dir>]
 //
@@ -61,16 +65,19 @@ const attempts = require('./attempts');
 const firstStart = require('./first-start');
 const startSets = require('./start-sets');
 const seams = require('./seams');
+const staysOld = require('./stays-old');
 const twoWindows = require('./two-windows');
 const smallGets5 = require('./small-gets-5');
 const textKept = require('./text-kept');
 const pullMake = require('./pull-make');
 const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
+const notes = require('./notes');
 const ipcAnswers = require('./ipc-answers');
 const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
+const longDay = require('./long-day');
 const day = require('./day');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
@@ -87,6 +94,7 @@ const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
 const { makeSteps } = require('../random-user/steps');
 const { runSteps } = require('../random-user/session');
+const { encodeProjectPath } = require('../../encode-project-path');
 
 const QUIT_MS = 15000;
 const SHORT_RUN = { seed: 500, steps: 150 };
@@ -109,6 +117,10 @@ function fill(run) {
   git('add', '.');
   git('commit', '-q', '-m', 'Open the harbor');
   writeTranscripts(run.home, run, Date.now());
+  const memory = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), 'memory');
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, 'tide.md'), '# Tide\n\nHigh at noon, see [[pier]] and [[nothing yet]].\n');
+  fs.writeFileSync(path.join(memory, 'pier.md'), '# Pier\n\nBuilt of wood.\n');
 }
 
 async function runChecks(run, out, results) {
@@ -642,6 +654,35 @@ async function runChecks(run, out, results) {
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
 
+  await check('the graph of the notes opens, opens a note and closes', async () => {
+    await tab('memory');
+    await page.waitFor('the notes in the list', '["tide.md", "pier.md"].every((name) => [...document.querySelectorAll("#memory-content .memory-item .session-summary")].some((el) => el.textContent === name))');
+    const settled = () => page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
+    await page.click('#note-graph-btn', 'Graph');
+    await settled();
+    await page.waitFor('what it shows, in words', '/^\\d+ notes, 2 links\\. 1 linked note does not exist/.test(document.querySelector(".note-graph-count").textContent)');
+    await picture();
+    // The keyboard is on the picture; the dot with the most links is the first one it goes to.
+    await page.key('ArrowRight', { keyCode: 39 });
+    await page.waitFor('the title of the dot', 'document.querySelector(".note-graph-tip-title")?.textContent === "tide.md"');
+    await page.enter();
+    await page.waitFor('the note in place of the graph', `!document.querySelector('.note-graph') && (${shown('#memory-viewer')}) && memoryPanel.getContent().startsWith('# Tide')`);
+    await page.click('#note-graph-btn', 'Graph once more');
+    await settled();
+    await page.escape();
+    await page.waitFor('it to close', '!document.querySelector(".note-graph") && document.activeElement.id === "note-graph-btn" && !document.querySelector("#main > [inert]")');
+    await tab('sessions');
+    await page.waitFor('the terminals', shown('#terminal-area'));
+  });
+
+  await check('the search box finds notes beside the sessions', async () => {
+    await page.fill('#search-input', 'pier', 'the search box');
+    await page.waitFor('the notes', 'document.getElementById("search-also").textContent.startsWith("2 notes match too")');
+    await picture();
+    await page.click('#search-clear', 'Clear search');
+    await page.waitFor('them to go', 'document.getElementById("search-also").hidden');
+  });
+
   await check('the Projects tab opens a project and closes', async () => {
     const made = await page.eval('window.api.createProject({ name: "Smoke harbor" })');
     if (made.error) throw new Error(made.error);
@@ -760,17 +801,20 @@ const SETS = {
   firstStart,
   startSets,
   seams,
+  staysOld,
   twoWindows,
   smallGets5,
   textKept,
   pullMake,
   catchUp,
   answerBox,
+  notes,
   ipcAnswers,
   twoCopies,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
   rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
+  longDay: (count) => ({ ...longDay, totalMs: (count * 20 + 600) * 1000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
@@ -838,11 +882,17 @@ async function main() {
     const count = Number(process.argv[process.argv.indexOf('--rounds') + 1]);
     if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
     await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
+  } else if (process.argv.includes('--long-day')) {
+    const count = Number(process.argv[process.argv.indexOf('--long-day') + 1]);
+    const every = process.argv.includes('--every') ? Number(process.argv[process.argv.indexOf('--every') + 1]) : 20;
+    if (!(Number.isInteger(every) && every > 0 && Number.isInteger(count) && count >= every * 4)) throw new Error('--long-day needs a number of rounds, at least four times that of --every (20)');
+    await runSet(SETS.longDay(count), out, results, { rounds: count, every, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
   else if (process.argv.includes('--seams')) await runSet(SETS.seams, out, results);
+  else if (process.argv.includes('--stays-old')) await runSet(SETS.staysOld, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
@@ -850,6 +900,7 @@ async function main() {
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
   else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
+  else if (process.argv.includes('--notes')) await runSet(SETS.notes, out, results);
   else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
   else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
@@ -863,12 +914,14 @@ async function main() {
     await runSet(keepRunning, out, results);
     await runSet(SETS.startSets, out, results);
     await runSet(SETS.seams, out, results);
+    await runSet(SETS.staysOld, out, results);
     await runSet(SETS.twoWindows, out, results);
     await runSet(SETS.smallGets5, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);
     await runSet(SETS.answerBox, out, results);
+    await runSet(SETS.notes, out, results);
     await runSet(SETS.ipcAnswers, out, results);
     await runSet(SETS.twoCopies, out, results);
     await runSet(tour, out, results);

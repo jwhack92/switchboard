@@ -141,6 +141,9 @@ function readJsonFile(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
+/** What was started at that time ended with an earlier run of the computer. Its number may be somebody else's now. */
+const isBeforeBoot = (ms) => ms < Date.now() - os.uptime() * 1000;
+
 const stateFile = (dir) => path.join(dir, 'holder.json');
 /**
  * { protocol, version, pid, startedAt, pipe, secret } of the holder that was started
@@ -159,7 +162,7 @@ function readState(dir) {
   try { state = JSON.parse(text); } catch {}
   if (state && typeof state.pipe === 'string' && isNonce(state.secret)) return state;
   // A power cut can leave such a file. It is older than this run of the computer then, and so was its holder.
-  if (fs.statSync(file).mtimeMs < Date.now() - os.uptime() * 1000) return null;
+  if (isBeforeBoot(fs.statSync(file).mtimeMs)) return null;
   throw new Error('holder.json is damaged.');
 }
 const writeState = (dir, state) => writeJson(stateFile(dir), state);
@@ -252,6 +255,6 @@ function isAlive(pid) {
 module.exports = {
   PROTOCOL, JSON_FRAME, OUTPUT_FRAME, SCREEN_FRAME, MAX_FRAME, MAX_GREETING, MAX_NOTE, MAX_SCREEN, GREET_MS,
   jsonFrame, bytesFrame, readBytes, readJson, createFrameReader,
-  newSecret, newNonce, isNonce, proofOf, isProof, newAddress,
+  isBeforeBoot, newSecret, newNonce, isNonce, proofOf, isProof, newAddress,
   makeFolder, readState, writeState, removeState, askToEnd, takeEndAsked, readEnded, writeEnded, dropEnded, clearEnded, ENDED_KEPT_MS, MAX_ENDED_SCREENS, isAlive,
 };

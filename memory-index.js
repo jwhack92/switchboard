@@ -31,8 +31,9 @@ const folderToShortPath = (folder) => folder.split('-').filter(Boolean).slice(-2
  * reachable(paths)               those whose drive or share answers
  * surface(filePath)              the file is one the Memory tab offers: it may be read and saved there
  * keepRows(ids), writeRows(rows) drop the memory rows with other ids; write these
+ * passed()                       a pass has ended, also one that failed
  */
-function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, reachable = async (paths) => paths, surface, keepRows, writeRows, log }) {
+function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, reachable = async (paths) => paths, surface, keepRows, writeRows, passed = () => {}, log }) {
   // path → { mtimeMs, size, empty, title } of what is in the index.
   const indexed = new Map();
   let closed = false;
@@ -205,7 +206,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
       own.promise = last.then(() => {
         waiting = null;
         return pass(own.surfaceAll);
-      });
+      }).finally(() => { passed(); }); // not waited for
       last = own.promise.catch(() => {});
     }
     waiting.surfaceAll = waiting.surfaceAll || surfaceAll;
@@ -222,4 +223,4 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
   };
 }
 
-module.exports = { createMemoryIndex };
+module.exports = { createMemoryIndex, folderToShortPath };

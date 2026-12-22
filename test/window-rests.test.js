@@ -178,3 +178,17 @@ test('stop state: looked at each minute and on every return of the window, drawn
   await settle();
   assert.equal(drawn, before + 1);
 });
+
+test('a session main says runs is counted and shown at once, without a question to main', () => {
+  const shown = [];
+  const running = new Set(['a']);
+  const page = load(cut(FILE, 'function showWhoRuns() {', 'async function pollActiveSessions('), {
+    file: FILE,
+    globals: {
+      activePtyIds: running, projectsLoadedOnce: true, updateRunningIndicators: () => shown.push('rows'),
+      updateTerminalHeader: () => shown.push('header'), renderDefaultStatus: () => shown.push(`${running.size} running`),
+    },
+  });
+  page.noteRunning('b');
+  assert.deepEqual(shown, ['rows', 'header', '2 running']);
+});

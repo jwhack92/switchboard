@@ -144,6 +144,8 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     globals: {
       window,
       document: {
+        get hidden() { return page.hidden === true; },
+        addEventListener: (type, cb) => { listeners[type] = cb; },
         hasFocus: () => page.focused,
         querySelector: (selector) => {
           const m = /^\.session-item\[data-session-id="([^"]*)"\]$/.exec(selector);
@@ -186,6 +188,8 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     page,
     focus: () => { page.focused = true; listeners.focus(); },
     blur: () => { page.focused = false; },
+    hide: () => { page.hidden = true; listeners.visibilitychange(); },
+    show: () => { page.hidden = false; listeners.visibilitychange(); },
     window,
     classes: (id) => items.get(id).classes(),
     needsYou: peek(ctx, 'attentionSessions'),
@@ -955,4 +959,14 @@ test('app activity: what is told outside the app comes with the same events as t
   quiet.busy('front', false);
   quiet.passHold();
   assert.deepEqual([quiet.told.length, quiet.said.filter(([what]) => what === 'announceFinished').length], [1, 1]);
+});
+
+test('app activity: a window that is hidden and still says that it has the focus tells of the session on screen, until it is seen again', () => {
+  const page = bootPage({ onScreen: 'front', focused: true });
+  page.hide();
+  page.notify('front', 'Claude needs your permission');
+  assert.ok(page.needsYou.has('front'));
+  assert.deepEqual(page.said.map(([what, id]) => [what, id]), [['announceAttention', 'front']]);
+  page.show();
+  assert.ok(!page.needsYou.has('front'), 'seen without a focus event');
 });

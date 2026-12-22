@@ -764,7 +764,7 @@ function rebindSidebarEvents(projects) {
     if (!session || boundRows.get(item) === session) return;
     boundRows.set(item, session);
 
-    item.onclick = () => openSession(session);
+    item.onclick = () => openFromRow(session); // read-first.js
 
     // The drag handle has a right-click of its own ("move to another window",
     // session-drag.js), which runs first: without the checks the second menu
@@ -954,7 +954,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     star: ProjectStars.item(project.projectPath),
     color: window.PinColors?.folderItem(project.projectPath),
     // The branch that is checked out there: git-land.js.
-    merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
+    removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }

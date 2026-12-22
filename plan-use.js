@@ -63,7 +63,7 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * turns             typing-turns.js: no other part of the app types into the session at the same time
  */
 function createPlanUse({
-  activeSessions, registry, log, load, save, findSession, noteLimit, readLimit, lastUsage, recent, titleOf, noticeOn, halted, programId = () => null,
+  activeSessions, registry, log, load, save, findSession, noteLimit, noteFailed = () => {}, readLimit, lastUsage, recent, titleOf, noticeOn, halted, programId = () => null,
   isAside = () => false, autoOn = () => false, lastDone = async () => '', turns = ALONE,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
@@ -295,6 +295,7 @@ function createPlanUse({
         return;
       }
       if (end.atMs >= sinceMs) { // the end of this turn is written, and is no limit
+        if (isWatched && end.failed) noteFailed(session, lookedAt, end.failed);
         hasGuessed = false;
         heldTicks.delete(session);
         queue.worked(session);

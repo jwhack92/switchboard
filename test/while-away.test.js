@@ -45,6 +45,19 @@ function setUp() {
   });
 }
 
+test('a turn that ended with an error of the service has failed, and is not said to be done', () => {
+  const h = setUp();
+  h.begin('a');
+  h.turn('a', 5000);
+  assert.deepEqual(h.states(), { a: 'done' });
+  h.signals.noteFailed(h.sessions.get('a'), 'a', 'API Error: 529 Overloaded');
+  assert.deepEqual(h.states(), { a: 'failed' });
+  assert.equal(h.signals.entry('a').failed, 'API Error: 529 Overloaded');
+  h.turn('a', 5000); // it was told to go on
+  assert.deepEqual(h.states(), { a: 'done' });
+  assert.equal('failed' in h.signals.entry('a'), false);
+});
+
 test('each session says how it stands, and one that did nothing is not there', () => {
   const h = setUp();
   for (const id of ['idle', 'done', 'asks', 'works', 'died', 'ended', 'stopped']) h.begin(id);

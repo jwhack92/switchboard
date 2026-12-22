@@ -436,6 +436,29 @@ test('an app that comes back while they are being ended gets none of them, and t
   await again.next('started');
 });
 
+test('a terminal that was closed and stays is ended once the app has gone, and an app that comes back before that still has it', LIMIT, async (t) => {
+  const timers = handTimers();
+  const s = await startHolder(t, timers);
+  const { peer, pty } = await withTerminal(t, s);
+  peer.send(spawnMessage('two'));
+  await peer.next('started');
+  peer.send({ type: 'kill', key: 'one' });
+  await until(() => pty.kills === 1);
+  assert.equal(timers.waiting(FORCE_MS).length, 0, 'while the app is there the user says when');
+  peer.socket.destroy();
+  await until(() => timers.waiting(FORCE_MS).length === 1);
+  const next = await connectApp(t, s);
+  assert.deepEqual(next.hello.terminals.map(({ key }) => key), ['one', 'two']);
+  next.socket.destroy();
+  await until(() => s.log.filter((line) => line === 'the app has gone').length === 2);
+  assert.equal(timers.waiting(FORCE_MS).length, 1, 'one wait and not one for each app');
+  timers.run(FORCE_MS);
+  assert.equal(pty.kills, 2);
+  pty.end(0, 9);
+  timers.run(FORCE_MS);
+  assert.deepEqual(s.ptys.map(({ kills }) => kills), [2, 0]);
+});
+
 test('the app left the wish to end all as a file: it is looked for when a connection ends', LIMIT, async (t) => {
   let wanted = false;
   const s = await startHolder(t, { isToEnd: () => wanted });

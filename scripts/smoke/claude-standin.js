@@ -27,7 +27,7 @@
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
-//           "permit" does too and says in the status file that it waits, "plain" ends the box,
+//           "permit" does too and says in the status file that it waits, "plain" and "unbox" end the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
@@ -321,7 +321,7 @@ function drawBox(ended) {
         read += ch.length;
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
+        if (draft === 'plain' || draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
         if (draft === 'menu' || draft === 'permit') {
           menu = true;
           waits = draft === 'permit';

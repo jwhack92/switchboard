@@ -142,6 +142,9 @@
   <link rel="stylesheet" href="one-look.css">
   <link rel="stylesheet" href="project-page.css">
   <link rel="stylesheet" href="forced-colors.css">
+  <link rel="stylesheet" href="notes.css">
+  <link rel="stylesheet" href="search-also.css">
+  <link rel="stylesheet" href="note-graph.css">
 </head>
 <body>
   <div id="app-container">
@@ -166,12 +169,13 @@
       </div>
       <div id="session-filters">
         <button id="view-menu-btn" title="View: filters, grid, windows and lists" aria-label="View"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></svg></button>
-        <button id="new-tmp-btn" data-key-of="scratch" title="New Scratch session" aria-label="New Scratch session"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+        <button id="new-tmp-btn" data-key-of="scratch" title="New session without a project, in the folder Scratch" aria-label="New session without a project, in the folder Scratch"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
         <button id="new-menu-btn" title="More to start" aria-label="More to start"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
         <span id="loading-status" style="display:none;"></span>
       </div>
     </div>
     <div id="search-status" role="status" hidden></div>
+    <div id="search-also" role="group" aria-label="Also found" aria-live="polite" hidden></div>
     <div id="message-all-slot"><button id="message-all-chip" type="button" hidden></button></div>
     <div id="sidebar-content"></div>
     <!-- renderProjectList() morphdoms into this and returns early when it is
@@ -180,6 +184,9 @@
     <div id="plans-content" style="display:none;"></div>
     <div id="stats-content" style="display:none;">
       <div class="plans-empty">Activity shows the days you worked and your usage limits. Tokens shows what each folder and session used.</div>
+    </div>
+    <div id="note-graph-tools" style="display:none;">
+      <button id="note-graph-btn" type="button" aria-expanded="false" title="The notes and the links between them as a picture"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="9" r="3"/><circle cx="9" cy="18" r="3"/><path d="M8.9 6.7l6.2 1.6M6.8 8.9l1.4 6.2M16 11.2l-5 4.6"/></svg>Graph</button>
     </div>
     <div id="memory-content" style="display:none;"></div>
   </div>
@@ -346,6 +353,12 @@
   <script defer src="symbol-picker.js"></script>
   <script defer src="preview-place.js"></script>
   <script defer src="viewer-panel.js"></script>
+  <!-- After viewer-panel.js, whose ViewerPanel note-view.js extends, and before
+       app.js, which makes the panel of the memory notes. -->
+  <script defer src="note-markup.js"></script>
+  <script defer src="note-list.js"></script>
+  <script defer src="note-view.js"></script>
+  <script defer src="knowledge-settings.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
        file browser. Declarations only at load; its calls back into
        showContextMenu / showPromptDialog / applyProjectFileAction
@@ -387,6 +400,7 @@
   <script defer src="snooze.js"></script>
   <script defer src="session-state.js"></script>
   <script defer src="signals-client.js"></script>
+  <script defer src="ended-terminals.js"></script>
   <script defer src="while-visible.js"></script>
   <script defer src="session-check.js"></script>
   <script defer src="session-marks.js"></script>
@@ -453,10 +467,15 @@
   <script defer src="unsaid-failure.js"></script>
   <script defer src="keep-awake.js"></script>
   <script defer src="closed-window.js"></script>
+  <script defer src="kept-copies-note.js"></script>
   <script defer src="view-turn.js"></script>
   <script defer src="unsaved-reload.js"></script>
   <script defer src="replace-in-editors.js"></script>
+  <script defer src="exit-advice.js"></script>
   <script defer src="open-failure.js"></script>
+  <script defer src="read-first.js"></script>
+  <script defer src="stop-turn.js"></script>
+  <script defer src="plan-session.js"></script>
   <script defer src="folder-moved.js"></script>
   <script defer src="archive-undo.js"></script>
   <script defer src="session-delete.js"></script>
@@ -483,6 +502,7 @@
   <script defer src="process-view.js"></script>
   <script defer src="session-memory.js"></script>
   <script defer src="search-view.js"></script>
+  <script defer src="search-also.js"></script>
   <script defer src="search-order.js"></script>
   <script defer src="worktree-groups.js"></script>
   <script defer src="folder-groups.js"></script>
@@ -582,6 +602,7 @@
   <script defer src="branch-behind.js"></script>
   <script defer src="pull-make.js"></script>
   <script defer src="git-worktrees-view.js"></script>
+  <script defer src="worktree-remove.js"></script>
   <script defer src="folder-told.js"></script>
   <script defer src="attempts.js"></script>
   <script defer src="attempts-start.js"></script>
@@ -606,6 +627,12 @@
   <script defer src="review-place.js"></script>
   <script defer src="turn-files.js"></script>
   <script defer src="plans-memory-view.js"></script>
+  <!-- The graph of the notes; note-graph-layout.js runs in its worker and has no tag. -->
+  <script defer src="note-graph-model.js"></script>
+  <script defer src="note-graph-geometry.js"></script>
+  <script defer src="note-graph-draw.js"></script>
+  <script defer src="note-graph-list.js"></script>
+  <script defer src="note-graph-view.js"></script>
   <script defer src="speech-text.js"></script>
   <script defer src="tts.js"></script>
   <script defer src="voice-queue.js"></script>

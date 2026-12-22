@@ -3,7 +3,9 @@
 // knows of its sessions and projects for git-worktrees.js.
 //
 // The page names a project, a folder attached to it, and a worktree of the list
-// it was given; main looks each of them up. Every answer is an object:
+// it was given; main looks each of them up. Without a project the folder is one that a
+// session was in, for the menu of a worktree in the list of sessions: that menu can only
+// look and remove. Every answer is an object:
 // { ok: true, ... } or { ok: false, error }.
 
 const { fileKey, fullPath } = require('./file-identity');
@@ -55,8 +57,8 @@ function registerGitWorktreesIpc({
     list: async (folder) => ({ entries: await worktrees.list(folder) }),
     details: (folder, _by, target) => worktrees.details(folder, target),
     size: (folder, by, target) => worktrees.size(folder, target, by),
-    async check(folder, by, target) {
-      return { ...await worktrees.check(folder, target, by), attached: [...new Set(attachedIn(target).map(({ projectId }) => projectName(projectId)))] };
+    async check(folder, by, target, { atRest } = {}) {
+      return { ...await worktrees.check(folder, target, by, { atRest }), attached: [...new Set(attachedIn(target).map(({ projectId }) => projectName(projectId)))] };
     },
     merged: (folder, by) => worktrees.mergedOnes(folder, by),
     async remove(folder, _by, target, seen) {
@@ -69,13 +71,21 @@ function registerGitWorktreesIpc({
   };
 
   const CHANGES = new Set(['remove', 'prune', 'add']);
+  const OF_SESSIONS = new Set(['check', 'remove']);
+
+  function folderFor(action, projectId, folderPath) {
+    if (projectId !== null) return projects.attachedFolder(projectId, folderPath).path;
+    const isKnown = typeof folderPath === 'string' && uses().some(({ folder }) => folder === folderPath);
+    if (!isKnown || !OF_SESSIONS.has(action)) throw new Error('This folder is not known.');
+    return folderPath;
+  }
 
   ipcMain.handle('git-worktrees', async (event, action, projectId, folderPath, ...args) => {
     const by = event.sender.id;
     try {
       if (action === 'stop') { worktrees.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      const answer = await actions[action](projects.attachedFolder(projectId, folderPath).path, by, ...args);
+      const answer = await actions[action](folderFor(action, projectId, folderPath), by, ...args);
       if (CHANGES.has(action)) told(event, folderPath, { wide: true });
       return { ok: true, ...answer };
     } catch (err) {
