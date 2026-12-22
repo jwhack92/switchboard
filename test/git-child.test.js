@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
 
+require('../test-support/git-here');
 const git = require('../git');
 const { groupLister, parseGroups, endedGroups } = require('../git-child');
 const { heldTimers } = require('../test-support/git-repo');
