@@ -44,7 +44,7 @@
     if (pace.isWhole) {
       // Days away: the hour is all that can be said.
       return pace.kind === 'lasts' ? `At the pace since it began: about ${pace.percent}% used by then.`
-        : `At the pace since it began: full about ${timeText(Math.round(pace.atMs / HOUR) * HOUR, nowMs)}.`;
+        : `At the pace since it began: full around ${timeText(Math.round(pace.atMs / HOUR) * HOUR, nowMs)}.`;
     }
     const since = pace.spanMs >= 50 * MINUTE ? 'hour' : `${Math.round(pace.spanMs / (5 * MINUTE)) * 5} minutes`;
     return pace.kind === 'lasts' ? `At the pace of the last ${since}: lasts until then.`
@@ -53,10 +53,11 @@
 
   /** What the status bar says beside the numbers: { text, title } of the limit that ends the work first. */
   function aheadChip({ name, kind, atMs, resetsAtMs }, nowMs) {
+    const short = name === NAMES.five ? '5h' : /^Week \((.+)\)$/.exec(name)?.[1] || name; // as beside its bar
     const again = timeText(toMinute(resetsAtMs), nowMs);
-    if (kind === 'reached') return { text: `again at ${again}`, title: `${name}: used up. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
+    if (kind === 'reached') return { text: `${short} again at ${again}`, title: `${name}: used up. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
     const full = timeText(about(atMs), nowMs);
-    return { text: `full at ${full}`, title: `${name}: at the pace of the last hour it is used up at about ${full}. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
+    return { text: `${short} full at ${full}`, title: `${name}: at the pace of the last hour it is used up at about ${full}. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
   }
 
   const percent = (share) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
@@ -263,9 +264,11 @@
         track.append(fill);
         const isIdle = limit.resetsAtMs === null;
         const isOver = !isIdle && limit.resetsAtMs <= nowMs;
-        card.append(head, track, el('p', 'pu-reset', isIdle ? 'All of it is left. It begins with your next message.'
+        card.append(head, track);
+        if (!isIdle && !isOver) card.append(el('p', '', `${Math.max(0, 100 - limit.percent)}% left`));
+        card.append(el('p', 'pu-reset', isIdle ? 'All of it is left. It begins with your next message.'
           : isOver ? 'Has begun anew. The new number comes within 5 minutes.'
-            : `${Math.max(0, 100 - limit.percent)}% left. Begins anew ${T().runTime(toMinute(limit.resetsAtMs), nowMs)}.`));
+            : `Begins anew ${T().runTime(toMinute(limit.resetsAtMs), nowMs)}.`));
         const words = isOver ? '' : paceText(limit.pace, nowMs);
         if (words) card.append(el('p', `pu-pace${limit.pace.kind === 'lasts' ? '' : ' is-short'}`, words));
         return card;
@@ -282,7 +285,7 @@
 
     /** Why there is no newer reading. */
     function problemOf(reason) {
-      const line = el('p', 'pu-problem', usageProblem({ _reason: reason }));
+      const line = el('p', 'pu-problem', `${usageProblem({ _reason: reason })} Switchboard asks again by itself.`);
       if (reason === 'no_token') statsNextStep(line, 'signed-out');
       return line;
     }
@@ -477,7 +480,6 @@
       const isModel = by === 'models';
       const id = isModel ? one.model : one.projectPath;
       const name = isModel ? one.name : shortProjectPath(id);
-      const count = answer.sessions.filter((session) => (isModel ? session.models.includes(id) : session.projectPath === id)).length;
       const run = () => {
         only = { by, id, name };
         by = 'sessions';
@@ -485,7 +487,7 @@
         drawUsed();
         used.querySelector('[data-key="all sessions"]')?.focus();
       };
-      return { id, name, share: one.share, where: `${count} ${count === 1 ? 'session' : 'sessions'}`, run };
+      return { id, name, share: one.share, where: `${one.sessions} ${one.sessions === 1 ? 'session' : 'sessions'}`, run };
     }
 
     /** Above the sessions of one project or model: which it is, the way back, and to the page of the project. */

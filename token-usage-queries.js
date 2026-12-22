@@ -597,11 +597,12 @@ function decorateResult(name, result, lookups) {
       if (name === 'recent' && Array.isArray(result.projects)) {
         // One folder can have two names in the transcripts.
         const byPath = new Map();
-        for (const { slug, share } of result.projects) {
+        for (const { slug, share, sessions } of result.projects) {
           const projectPath = pathOf(slug);
-          byPath.set(projectPath, (byPath.get(projectPath) || 0) + share);
+          const one = byPath.get(projectPath) || { projectPath, share: 0, sessions: 0 };
+          byPath.set(projectPath, { projectPath, share: one.share + share, sessions: one.sessions + sessions });
         }
-        result.projects = [...byPath].map(([projectPath, share]) => ({ projectPath, share })).sort((a, b) => b.share - a.share);
+        result.projects = [...byPath.values()].sort((a, b) => b.share - a.share);
       }
     } else if (name === 'context' && typeof result.sessionId === 'string') {
       result.title = titleOf(result.sessionId);

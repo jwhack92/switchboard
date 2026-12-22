@@ -238,7 +238,7 @@ function usageProblem(usage) {
     case 'http_429': return 'The limits were asked for too often, so the service answers later.';
     case 'no_five_hour': case 'no_reset_instant': case 'bad_json':
       return 'The answer about your limits has a form that this version of Switchboard cannot read.';
-    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection and try again.';
+    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection.';
     default: return 'The limits could not be read. Try again later.';
   }
 }

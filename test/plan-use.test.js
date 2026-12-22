@@ -383,11 +383,11 @@ test('the status bar says the time of the limit that ends the work first, and no
   const five = rising(2);
   assert.deepEqual([five.name, five.kind, five.atMs], ['Five hours', 'until', T0 + 30 * MIN + 95 * MIN]);
   assert.equal(rising(2, 4).name, 'Week');
-  assert.match(aheadChip(five, T0).text, /^full at /);
+  assert.match(aheadChip(five, T0).text, /^5h full at /);
   const h = boot();
   h.read([100, T0 + HOUR], [100, T0 + 30 * HOUR]);
   assert.deepEqual([h.plan.ahead().name, h.plan.ahead().resetsAtMs], ['Week', T0 + 30 * HOUR], 'the one that keeps waiting longest');
-  assert.match(aheadChip(h.plan.ahead(), T0).text, /^again at /);
+  assert.match(aheadChip(h.plan.ahead(), T0).text, /^Week again at /);
 });
 
 test('hidden hints stay hidden over a restart and can be brought back', () => {
@@ -413,7 +413,7 @@ test('the words of the page', () => {
   assert.equal(paceText({ kind: 'lasts', spanMs: HOUR }, T0), 'At the pace of the last hour: lasts until then.');
   assert.match(paceText({ kind: 'until', atMs: T0 + 92 * MIN, spanMs: 21 * MIN }, T0), /^At the pace of the last 20 minutes: full at about .*30/);
   assert.equal(paceText({ kind: 'lasts', percent: 80, isWhole: true }, T0), 'At the pace since it began: about 80% used by then.');
-  assert.match(paceText({ kind: 'until', atMs: T0 + 50 * HOUR, isWhole: true }, T0), /^At the pace since it began: full about [A-Z][a-z]+/);
+  assert.match(paceText({ kind: 'until', atMs: T0 + 50 * HOUR, isWhole: true }, T0), /^At the pace since it began: full around [A-Z][a-z]+/);
   assert.equal(percent(0.004), '<1%');
   assert.match(hintText({ kind: 'context', tokens: 412345, share: 0.18 }, 'Fix it').text, /“Fix it” has 412,000 tokens .* 18% of what was used here/);
   assert.match(hintText({ kind: 'agents', agents: 12, model: 'Opus 5.5', share: 0.2 }, '').text, /^12 agents .* Opus 5\.5/);

@@ -158,12 +158,13 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
   const list = [...sessions.values()].sort((a, b) => b.cost - a.cost || (a.id < b.id ? -1 : 1));
   const byCost = (costs) => [...costs].filter(([, cost]) => cost > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   const shares = (costs) => byCost(costs).slice(0, MAX_SESSIONS).map(([id, cost]) => ({ id, share: cost / total }));
+  const count = (test) => list.filter((session) => session.cost > 0 && test(session)).length; // of all, not only the listed ones
   // A session counts to one project, as in the list of sessions.
   const projects = new Map();
   for (const { slug, cost } of list) projects.set(slug, (projects.get(slug) || 0) + cost);
   return {
-    projects: shares(projects).map(({ id, share }) => ({ slug: id, share })),
-    models: shares(models).map(({ id, share }) => ({ model: id, name: labelOf(id), share })),
+    projects: shares(projects).map(({ id, share }) => ({ slug: id, share, sessions: count((one) => one.slug === id) })),
+    models: shares(models).map(({ id, share }) => ({ model: id, name: labelOf(id), share, sessions: count((one) => one.models.get(id) > 0) })),
     sessions: list.slice(0, MAX_SESSIONS).map((session) => ({
       sessionId: session.id, slug: session.slug, share: total ? session.cost / total : 0,
       agents: session.agents.size, agentShare: session.cost ? 1 - session.main / session.cost : 0,

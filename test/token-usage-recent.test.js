@@ -41,8 +41,10 @@ test('projects and models have the same shares as their sessions, and each adds 
     row({ session_id: 'b', slug: 'Q', input: 25000 }), row({ session_id: 'c', input: 0 }),
   ]);
   assert.deepEqual(sessions.map((s) => [s.sessionId, s.share, s.models]), [['a', 0.75, [OPUS, HAIKU]], ['b', 0.25, [OPUS]], ['c', 0, []]]);
-  assert.deepEqual(projects, [{ slug: 'P', share: 0.75 }, { slug: 'Q', share: 0.25 }]);
-  assert.deepEqual(models, [{ model: OPUS, name: OPUS, share: 0.75 }, { model: HAIKU, name: HAIKU, share: 0.25 }]);
+  assert.deepEqual(projects, [{ slug: 'P', share: 0.75, sessions: 1 }, { slug: 'Q', share: 0.25, sessions: 1 }]);
+  assert.deepEqual(models, [{ model: OPUS, name: OPUS, share: 0.75, sessions: 2 }, { model: HAIKU, name: HAIKU, share: 0.25, sessions: 1 }]);
+  const many = use(times(60, (i) => row({ session_id: `s${i}`, input: 100 })));
+  assert.deepEqual([many.sessions.length, many.projects[0].sessions, many.models[0].sessions], [50, 60, 60], 'also those that are not listed');
 });
 
 test('a model without a price counts like one of its family, and that is said', () => {
@@ -93,7 +95,7 @@ test('many agents with small tasks on the most expensive model', () => {
 });
 
 test('a folder with two names in the transcripts is one project', () => {
-  const result = { sessions: [], projects: [{ slug: 'B', share: 0.4 }, { slug: 'A-1', share: 0.35 }, { slug: 'A-2', share: 0.25 }] };
+  const result = { sessions: [], projects: [{ slug: 'B', share: 0.5, sessions: 1 }, { slug: 'A-1', share: 0.375, sessions: 2 }, { slug: 'A-2', share: 0.25, sessions: 1 }] };
   const { projects } = decorateResult('recent', result, { folderMeta: (slug) => (slug === 'B' ? null : { projectPath: '/a' }) });
-  assert.deepEqual(projects, [{ projectPath: '/a', share: 0.6 }, { projectPath: 'B', share: 0.4 }]);
+  assert.deepEqual(projects, [{ projectPath: '/a', share: 0.625, sessions: 3 }, { projectPath: 'B', share: 0.5, sessions: 1 }]);
 });

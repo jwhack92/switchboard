@@ -26,9 +26,9 @@
 .is-high .pu-fill { background: var(--c-failed-fill-63); }
 .pu-pace { margin-top: 2px; }
 .pu-pace.is-short { color: var(--c-waiting-83); font-weight: 600; }
-.pu-problem { margin-top: 8px; color: var(--c-waiting-83); }
+.pu-view .pu-problem { margin-top: 10px; color: var(--c-waiting-83); }
 .pu-problem > div { margin-top: 6px; }
-.pu-only { margin-top: 8px; }
+.pu-view .pu-only { margin-top: 8px; }
 .pu-only .pu-link { margin-left: 4px; }
 
 .pu-chart { margin: 0; }
