@@ -253,3 +253,23 @@ test('the real file system: this folder, and one that is gone', () => {
   assert.match(access.whatIsWrong(__dirname + '-gone'), /no longer exists/);
   assert.equal(access.realPath(__dirname), fs.realpathSync(__dirname));
 });
+
+test('a share that has just let a click wait is not looked at by the lists either, however short ago it answered', async () => {
+  for (const before of ['\\\\server\\share\\', 'ENOENT']) {
+    const shares = { '\\\\server\\share\\': before };
+    const { access, skip } = boot(shares);
+    await access.answers(DEAD);
+    skip(RETRY_MS - 1);
+    if (before !== 'ENOENT') await access.answers(DEAD);
+    delete shares['\\\\server\\share\\'];
+    skip(FRESH_MS);
+    const click = access.answers(DEAD, 5);
+    assert.equal(access.mayLook(DEAD), true, 'the question has only just been asked');
+    skip(FRESH_MS);
+    assert.equal(await click, false);
+    assert.equal(access.mayLook(DEAD), false, before);
+    shares['\\\\server\\share\\ later']('\\\\server\\share\\');
+    await settle();
+    assert.equal(access.mayLook(DEAD), true, 'it is back');
+  }
+});

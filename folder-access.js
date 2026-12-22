@@ -13,7 +13,8 @@ const { createDriveLook } = require('./drive-look');
  * time per drive or share (drive-look.js).
  *
  * What this cannot prevent: a share that goes away while it is in use. For TRUST_MS after its last
- * answer the lists still look at it directly, and for FRESH_MS so does what the user asks for.
+ * answer the lists still look at it directly, and for FRESH_MS so does what the user asks for. But
+ * not once a new question to it has been out for FRESH_MS.
  *
  * On other systems and for a local drive all of this says yes at once.
  */
@@ -96,7 +97,9 @@ function createFolderAccess({
   }
 
   const age = (entry) => now() - entry.at;
-  const isGood = (entry, trustMs = TRUST_MS) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < trustMs);
+  // It is being asked again and takes long: what it said before is no longer good.
+  const isLate = (entry) => !!entry.looking && now() - entry.since >= FRESH_MS;
+  const isGood = (entry, trustMs = TRUST_MS) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < trustMs && !isLate(entry));
 
   /**
    * Whether main may look at this path right now without a long wait. If not, it is asked in the
@@ -106,7 +109,7 @@ function createFolderAccess({
     const entry = entryOf(p);
     if (!entry || isGood(entry)) return true;
     if (entry.state === 'answers' || age(entry) >= RETRY_MS) look(entry);
-    if (entry.state === 'away') return true;
+    if (entry.state === 'away' && !isLate(entry)) return true;
     if (tell) entry.turnedAway = true;
     return false;
   }
