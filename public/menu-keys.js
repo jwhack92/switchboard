@@ -11,13 +11,16 @@
 //
 // Up and Down go round, Home and End to the ends, Enter and Space choose, Right
 // opens a submenu and Left closes it, Escape closes the menu on top, Tab all.
+// So does a shortcut, or another window, that goes on to something else.
 // An item with a submenu has _openSub and _closeSub, and _sub while it is open.
 //
 // Depends on globals, when a menu closes: ignoreHeldKey (quick-switcher.js),
-// restoreFocusAfterAppDialog (dialogs.js).
+// restoreFocusAfterAppDialog (dialogs.js); and activeSessionId (app.js).
 
 function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   const previous = document.activeElement;
+  const sessionNow = () => (typeof activeSessionId === 'undefined' ? null : activeSessionId);
+  const session = sessionNow();
   let last = menu;
 
   const itemsOf = (one) => [...one.querySelectorAll(items)].filter((el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true');
@@ -78,10 +81,14 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     e.stopPropagation();
   }
 
-  // A repaint of the sidebar gives the keyboard to the terminal.
+  // A repaint of the sidebar gives the keyboard to the terminal, which is no
+  // reason to go. The terminal of another session is, and so is a list or dialog
+  // that has opened over the menu: its keys would all end here.
   function onFocusIn(e) {
-    if (menus().some((one) => one.contains(e.target))) last = e.target;
-    else if (!e.target.closest?.('[class*="overlay"]')) (last.isConnected ? last : menu).focus({ preventScroll: true });
+    if (menus().some((one) => one.contains(e.target))) { last = e.target; return; }
+    const over = e.target.closest?.('[class*="overlay"]');
+    if (over ? !over.contains(previous) : sessionNow() !== session && e.target.closest?.('#terminals')) close();
+    else if (!over) (last.isConnected ? last : menu).focus({ preventScroll: true });
   }
 
   dress(menu);
