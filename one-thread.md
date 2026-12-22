@@ -1,0 +1,9 @@
+# claude/one-thread: work that went on in several sessions is one thing in the list
+Start from origin/integ/features (newest). Long work goes through several sessions: /clear gives a new id (clear detection and session-handover.js), "Hand off" starts a new session that reads a handoff file, a fork copies one, and Resume after a compaction goes on. In the list these are separate rows with nearly the same name, and nobody knows which is the newest.
+1. Work out, from what the app stores and what the transcripts say, which session continues which: handoff and /clear are a continuation, a fork is a branch and stays its own row. Only sure links, never by name alone. Keep them in the database, filled for old sessions by the scan, in slices.
+2. The Sessions list shows one row for a chain: the newest part, with a small "3" for its parts; the details card lists the parts with their dates, a click opens one for reading. Archive, pin, labels and name of the user belong to the chain (a new part takes them over); stop, and what is running, to the part. If an older part still runs, it has its own row. In the View menu: "One row for work that goes on in a new session", on by default.
+3. The message history of the newest part: at its beginning "Goes on from ..., show", which puts the earlier part above it without a jump.
+4. Search finds text in every part and opens that part; the row found is the chain's.
+5. Tokens in the details card: of the part and of the whole.
+Look at every place that asks about a session by id (restore, needs you, set aside, schedules, answers from outside, two windows) and keep them on the part. An older version of the app must be able to use the same database.
+Tests for the links with transcripts of all shapes, a loop and a missing part; a smoke step. claude/list-views changes the grouping of the list at the same time: keep your changes in public/sidebar*.js small, the logic in files of its own.

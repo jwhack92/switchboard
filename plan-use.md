@@ -1,0 +1,9 @@
+# claude/plan-use: what uses up the plan, and will it last
+Start from origin/integ/features (newest). Read usage-source.js, token-usage*.js, token-prices.js, public/token-stats-view.js and the usage chip in the status bar first; look what is there by now.
+A user with 15 sessions meets the five hour limit and the weekly one, and asks: will it last, and which session takes it?
+1. The chip of the usage opens a small page: both limits with the share used and when they begin anew; at the pace of the last 30 minutes, "lasts until about 3:40 PM" or "lasts" (only with enough data, else say nothing); a line of the last hours.
+2. Below: the sessions of this window of time by their share of the tokens (weighted by price, cache reads cheap), with their agents counted to them; a click goes there. The share of the plan is only known as a whole: do not show a percentage of the plan for a session, show its share of what was used here.
+3. What stands out, in one plain sentence each and only when it is sure from the numbers: a session whose context is very large and is read again with every turn; a session whose cache ran out and was written again often; many agents on the most expensive model for small tasks. Each with what one can do, and "Do not show again".
+4. A note once when the pace would meet the limit more than 45 minutes before it begins anew, in the app's own way of notices, off in Settings.
+5. When a session has stopped because of the limit: its row says so with the time it can go on, and in the page there is "Go on when the limit is over" for the sessions the user ticks: at that time each gets one message (the user's words, "continue" to begin with) through the same gate as a saved prompt, never into a prompt with text in it. Needs the app to be open: say so there.
+No network request the app does not make today. Numbers come from the stored tokens: no second scan. Times by injected clocks in the tests, also over the change of the hour.
