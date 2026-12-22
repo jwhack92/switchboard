@@ -5,6 +5,7 @@
 // settings, [{ folder, color }], so that they go into a backup and an export.
 
 const { cleanColor } = require('./public/pin-colors');
+const { folderKey } = require('./project-stars');
 
 const FOLDER_COLORS_KEY = 'folderColors';
 
@@ -14,11 +15,7 @@ const cleanFolderColors = (stored) => (Array.isArray(stored) ? stored : [])
   .map(({ folder, color }) => ({ folder, color }));
 
 function createFolderColors({ getSetting, setSetting, broadcast, platform = process.platform }) {
-  // One folder, however it is written.
-  const key = (folder) => {
-    const plain = platform === 'win32' ? folder.replace(/\\/g, '/').toLowerCase() : folder;
-    return plain.length > 1 ? plain.replace(/\/+$/, '') : plain;
-  };
+  const key = (folder) => folderKey(folder, platform);
 
   const get = () => cleanFolderColors(getSetting(FOLDER_COLORS_KEY));
 

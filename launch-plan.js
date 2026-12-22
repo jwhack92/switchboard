@@ -291,6 +291,7 @@ function planTerminal({ platform, profile }) {
 }
 
 module.exports = {
+  isPowerShell,
   findExecutable,
   cmdStartsBatch,
   windowsCommandLine,
