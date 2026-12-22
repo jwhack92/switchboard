@@ -595,3 +595,12 @@ test('an Enter that the terminal did not take is no message sent', async () => {
     assert.deepEqual([(await h.view()).count, (await h.view()).paused], [1, true]);
   }
 });
+
+test('the disk is full: Pause pauses all the same', async () => {
+  const h = rig();
+  await h.add('one');
+  h.full = true;
+  assert.equal((await h.call('pause', 'a')).error, undefined);
+  await h.pass(60000);
+  assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
+});

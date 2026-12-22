@@ -398,7 +398,12 @@ function createNextMessages({
     pause(anyId) {
       const { id, list } = listFor(anyId);
       if (list.job) list.job.held = true;
-      commit(id, list, { paused: true, why: WHY.user });
+      // Known already: it holds also when it cannot be saved. At the next start of the app every list is paused.
+      if (!lists.has(id)) { commit(id, list, { paused: true, why: WHY.user }); return; }
+      rest(list);
+      Object.assign(list, { paused: true, why: WHY.user });
+      keep(id, list);
+      tell(id, list);
     },
     goOn(anyId) {
       const { id, session, list } = listFor(anyId);
