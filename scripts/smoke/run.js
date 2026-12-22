@@ -160,7 +160,8 @@ async function runChecks(run, out, results) {
     const pin = `${row(SESSIONS.long)} .session-pin`;
     const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
     await rowMenu(page, SESSIONS.long, 'Pin');
-    await second.waitFor('the pin in the other window', isPinned);
+    // Its row slides to the top of its folder: a click on the way there lands on what is beside it.
+    await second.waitFor('the pin in the other window, and the rows at rest', `${isPinned} && !document.getElementById('sidebar-content').getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity)`);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
   });
