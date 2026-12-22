@@ -13,6 +13,10 @@
 // These files are read when the list is asked for, and only their beginning. They come from
 // repositories and strangers: a name that is not plain letters is left out, for it is typed
 // into a terminal, and a description is one line of text.
+//
+// A drive that does not answer holds the thread of each call, of four that all of main
+// shares: so only AT_ONCE calls are under way, whatever is asked, and nobody waits longer
+// than LONGEST_MS.
 
 const nodeFs = require('fs');
 const os = require('os');
@@ -23,7 +27,8 @@ const HEAD_BYTES = 16 * 1024;     // the block at the top of a file
 const JSON_BYTES = 4 * 1024 * 1024;
 const MOST_FILES = 1000;          // of one folder with everything in it
 const DEEPEST = 5;
-const AT_ONCE = 16;
+const AT_ONCE = 2;
+const LONGEST_MS = 5000;
 const DESCRIPTION = 400;
 const NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}(?::[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}){0,5}$/u;
 
@@ -60,6 +65,11 @@ function readHead(text) {
 
 const isOff = (value) => /^(?:false|no|off)$/i.test(value || '');
 const list = (value) => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((one) => typeof one === 'string') : null);
+
+const BUILT_IN = [
+  ...COMMANDS.map(([name, takes, what]) => ({ kind: 'command', text: '/' + name, takes, what, from: 'Claude Code' })),
+  ...AGENTS.map(([name, what]) => ({ kind: 'agent', text: '@agent-' + name, takes: '', what, from: 'Claude Code' })),
+];
 
 /** configDir: ~/.claude. */
 function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), fs = nodeFs.promises } = {}) {
@@ -202,7 +212,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     const up = [];
     for (let at = path.resolve(folder); ; at = path.dirname(at)) {
       up.push(at);
-      if (await fs.stat(path.join(at, '.git')).then(() => true, () => false)) return up;
+      if (await inTurn(() => fs.lstat(path.join(at, '.git'))).then(() => true, () => false)) return up;
       if (path.dirname(at) === at) return up.slice(0, 1);
     }
   }
@@ -227,15 +237,11 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     const asPlugins = await Promise.all([...mine[0].plugins, ...(theirs[0]?.[0].plugins || [])]
       .map((root) => plugin(root, path.basename(root), (manifest, name) => on[`${name}@skills-dir`] ?? manifest.defaultEnabled !== false)));
 
-    const builtIn = [
-      ...COMMANDS.map(([name, takes, what]) => ({ kind: 'command', text: '/' + name, takes, what, from: 'Claude Code' })),
-      ...AGENTS.map(([name, what]) => ({ kind: 'agent', text: '@agent-' + name, takes: '', what, from: 'Claude Code' })),
-    ];
     const skills = [...mine[0].skills, ...theirs.flatMap((one) => one[0].skills)].filter((one) => one && hidden[one.text.slice(1)] !== 'off');
     // Of one name the first: a skill of the user before that of the project, an agent the other way round.
     const all = [
       ...skills, ...mine[1], ...theirs.flatMap((one) => one[1]), ...theirs.flatMap((one) => one[2]), ...mine[2],
-      ...installed, ...asPlugins.flat(), ...builtIn,
+      ...installed, ...asPlugins.flat(), ...BUILT_IN,
     ].filter(Boolean);
     const seen = new Set();
     const once = all.filter(({ text }) => !seen.has(text) && seen.add(text));
@@ -247,11 +253,22 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
 }
 
 /** folderOf(sessionId): where the session works. The page says which session, never which folder. */
-function registerSessionCommands({ ipcMain, folderOf, log, commands = createSessionCommands() }) {
+function registerSessionCommands({ ipcMain, folderOf, log, commands = createSessionCommands(), longestMs = LONGEST_MS }) {
+  const reading = new Map(); // folder → the look that is under way: a second one would wait for the same drive
+  function look(folder) {
+    if (!reading.has(folder)) {
+      const work = commands.read(folder).finally(() => reading.delete(folder));
+      work.catch(() => {}); // it may fail once nobody waits any more
+      reading.set(folder, work);
+    }
+    let timer;
+    const late = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('the folder does not answer')), longestMs); });
+    return Promise.race([reading.get(folder), late]).finally(() => clearTimeout(timer));
+  }
   ipcMain.handle('session-commands', async (_event, sessionId) => {
-    try { return { commands: await commands.read(folderOf(String(sessionId)) || null) }; } catch (err) {
+    try { return { commands: await look(folderOf(String(sessionId)) || null) }; } catch (err) {
       log.error('[session-commands] not read:', err);
-      return { error: err.message };
+      return { commands: BUILT_IN, error: err.message };
     }
   });
 }

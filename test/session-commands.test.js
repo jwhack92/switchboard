@@ -98,8 +98,27 @@ test('main answers for a session, not for a folder the page names', async () => 
     folderOf: (id) => (id === 's1' ? '/work' : undefined), commands: { read: async (folder) => { asked.push(folder); if (!folder) throw new Error('no'); return []; } },
   });
   assert.deepEqual(await handler({}, 's1'), { commands: [] });
-  assert.deepEqual(await handler({}, '/etc'), { error: 'no' });
+  const none = await handler({}, '/etc');
+  assert.equal(none.error, 'no');
+  assert.ok(none.commands.length && none.commands.every((one) => one.from === 'Claude Code'), 'what needs no file is still there');
   assert.deepEqual(asked, ['/work', null]);
+});
+
+test('a folder that does not answer: few calls are held up, the answer comes anyway, and nobody asks it twice', async () => {
+  let calls = 0;
+  const never = () => { calls++; return new Promise(() => {}); };
+  const fs = Object.fromEntries(['stat', 'lstat', 'readlink', 'open', 'readdir'].map((name) => [name, never]));
+  let handler;
+  registerSessionCommands({
+    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: { error() {} }, longestMs: 20,
+    folderOf: (id) => path.resolve('/gone', id), commands: createSessionCommands({ configDir: path.resolve('/home/.claude'), fs }),
+  });
+  for (const id of ['a', 'a', 'b', 'c', 'd', 'e']) {
+    const answer = await handler({}, id);
+    assert.match(answer.error, /does not answer/);
+    assert.ok(answer.commands.length > 60);
+  }
+  assert.ok(calls <= 2, `${calls} of the four threads that main shares`);
 });
 
 test('the own commands of Claude Code are whole, and each is there once', () => {
