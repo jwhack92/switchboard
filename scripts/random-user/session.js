@@ -10,6 +10,7 @@ const { App, Page, waitFor, sleep } = require('../smoke/app');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('../smoke/transcripts');
 const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
+const { openOlder, newWindow } = require('../smoke/checks');
 const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
 const { alive, preparePage } = require('../smoke/measure');
@@ -96,6 +97,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     await app.windows(1);
     await app.pages[0].waitFor('the page', READY, 20000);
     await inMain(WATCH_MAIN);
+    await openOlder(app.pages[0]); // none of them runs: they are all behind that line
     await app.pages[0].waitFor('the list', `document.querySelectorAll('#sidebar-content .session-item').length === ${SESSIONS.length}`, 20000);
     const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
     if (made.error) throw new Error(made.error);
@@ -104,9 +106,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
     }
     await app.pages[0].eval('loadProjects()');
-    await app.pages[0].click('#new-window-btn', 'the button for a new window');
+    await newWindow(app.pages[0]);
     await app.windows(2);
     await app.pages[1].waitFor('the page', READY, 20000);
+    await openOlder(app.pages[1]);
 
     // --- What the programs got ---
     let readTo = 0;
