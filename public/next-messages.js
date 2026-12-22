@@ -1,0 +1,312 @@
+// --- Next messages: the panel, the button and the menu entries -------------------
+//
+// Several messages for one session, sent one after the other, each when the turn
+// before it has ended. The list and the decision are main's (next-messages.js in
+// the root), the typing is in next-messages-send.js. Here is what the user sees:
+// the button in the terminal header with the number that waits, the entry for
+// both menus of a session, and the panel. All windows show the same.
+//
+// The texts are the user's own or out of a repository: all go in as textContent.
+//
+// Reads when called: sessionMap, openSessions, activeSessionId (app.js),
+// projectForSession, PICONS (projects-view.js), cleanDisplayName (utils.js),
+// ignoreHeldKey (quick-switcher.js), holdDialogKeys (dialog-keys.js),
+// confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js).
+
+(function () {
+  'use strict';
+
+  const ABOUT = 'Each one goes when the turn before it has ended. What you type while Claude works is mixed into the running turn; this list is for what comes after it.';
+
+  const waiting = new Map(); // id → { count, paused, why }, of every session that has a list
+  const drafts = new Map();  // id → text that was written and not added
+  let shown = null;          // { id, refresh, follow } of the open panel
+
+  async function call(...args) {
+    const reply = await window.api.nextMessages(...args);
+    if (reply?.error) throw new Error(reply.error);
+    return reply;
+  }
+
+  function el(tag, className, props = {}, ...children) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    for (const [key, value] of Object.entries(props)) {
+      if (key in node) node[key] = value;
+      else node.setAttribute(key, value);
+    }
+    node.append(...children.filter((child) => child != null));
+    return node;
+  }
+  const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
+
+  // --- The button in the header, and the menus ---
+
+  const infoOf = (id) => waiting.get(id) || { count: 0, paused: false, why: '' };
+  const sessionOf = (id) => sessionMap.get(id) || openSessions.get(id)?.session || null;
+  const pausedNow = ({ count, paused }) => paused && count > 0;
+
+  let header = null;
+  function showInHeader(id) {
+    if (!header) {
+      const controls = document.getElementById('terminal-header-controls');
+      if (!controls) return;
+      header = button('fp-toolbar-btn header-icon-btn', '', () => open(header.dataset.sessionId));
+      header.id = 'next-messages-btn';
+      header.append(el('span', 'header-btn-label', { textContent: 'Next' }), el('span', 'nm-count'));
+      controls.append(header);
+    }
+    const session = id ? sessionOf(id) : null;
+    header.hidden = !id || session?.type === 'terminal';
+    header.dataset.sessionId = id || '';
+    const info = infoOf(id);
+    const { count } = info;
+    header.querySelector('.nm-count').textContent = count || '';
+    header.classList.toggle('nm-paused', pausedNow(info));
+    const state = count ? `${count} ${count === 1 ? 'waits' : 'wait'}${info.paused ? ', paused' : ''}` : 'none waits';
+    header.setAttribute('aria-label', `Next messages: ${state}`);
+    header.title = `Messages for after this turn: ${state}${pausedNow(info) ? `. ${info.why}` : ''}`;
+  }
+
+  /** For both menus of a session. */
+  function menuItems(session) {
+    if (session.type === 'terminal') return [];
+    const info = infoOf(session.sessionId);
+    return [{
+      label: 'Next messages…', icon: PICONS.list(14), onClick: () => open(session.sessionId),
+      hint: info.count ? `${info.count}${info.paused ? ', paused' : ''}` : '',
+    }];
+  }
+
+  function changed({ id, was, ...info }) {
+    if (was) {
+      waiting.delete(was);
+      if (drafts.has(was)) { drafts.set(id, drafts.get(was)); drafts.delete(was); }
+      if (shown?.id === was) shown.id = id;
+    }
+    waiting.set(id, info);
+    if (header && [id, was].includes(header.dataset.sessionId)) showInHeader(activeSessionId);
+    if (shown?.id === id) shown.refresh();
+  }
+
+  // --- The panel ---
+
+  const timeOf = (ms) => new Date(ms).toLocaleString(undefined, new Date(ms).toDateString() === new Date().toDateString()
+    ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  function open(sessionId) {
+    if (shown || !sessionId) return;
+    const session = sessionOf(sessionId);
+    let isOpen = true;
+    let view = null;
+    let editing = null; // { itemId, row, isChanged } while one message is edited
+    let asked = 0;      // the newest answer of main counts, not the last to arrive
+    const rows = new Map(); // id of a message → its row
+
+    // new-session-overlay: one of the classes by which the app knows a dialog.
+    const overlay = el('div', 'new-session-overlay nm-overlay');
+    const box = el('div', 'nm-box');
+    const state = el('span', 'nm-state', { role: 'status' });
+    const toggle = button('nm-btn', 'Pause', () => act(() => call(view?.paused ? 'goOn' : 'pause', shown.id)));
+    const problem = el('div', 'nm-problem', { role: 'alert' });
+    const notice = el('div', 'nm-notice', { role: 'status' });
+    const list = el('ol', 'nm-list', { 'aria-label': 'Messages that wait' });
+    const field = el('textarea', 'settings-input nm-field', { rows: 3, 'aria-label': 'New message', placeholder: 'What comes after this turn?', value: drafts.get(sessionId) || '' });
+    const addBtn = button('new-session-start-btn', 'Add', add, { title: 'Ctrl/Cmd+Enter' });
+    const form = el('div', 'nm-form', {}, field);
+    const sentTitle = el('h4', 'nm-sent-title', { textContent: 'Sent last', id: 'nm-sent-title' });
+    const sent = el('ul', 'nm-sent', { 'aria-labelledby': 'nm-sent-title' });
+    box.append(
+      el('h3', 'nm-title', { textContent: 'Next messages' }),
+      el('div', 'nm-name', { textContent: cleanDisplayName(session?.name || session?.aiTitle || session?.summary) || 'New session' }),
+      el('p', 'nm-about', { textContent: ABOUT }),
+      el('div', 'nm-bar', {}, state, toggle), problem, notice, list, form, sentTitle, sent,
+      el('div', 'nm-foot', {}, button('new-session-cancel-btn', 'Close', close), addBtn));
+    overlay.append(box);
+
+    function close() {
+      if (!isOpen) return;
+      isOpen = false;
+      if (field.value.trim()) drafts.set(shown.id, field.value);
+      else drafts.delete(shown.id);
+      shown = null;
+      overlay.remove();
+      keys.release();
+    }
+    /** Not with a change to a message that is not saved. What stands in the field below is kept. */
+    async function leave() {
+      if (editing?.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+      close();
+    }
+
+    /** Runs one action of main and says what went wrong. */
+    async function act(action, then) {
+      problem.textContent = '';
+      notice.replaceChildren();
+      try {
+        const reply = await action();
+        await refresh();
+        if (isOpen) then?.(reply);
+        return true;
+      } catch (err) {
+        if (isOpen) problem.textContent = err.message;
+        return false;
+      }
+    }
+
+    let adding = false;
+    async function add() {
+      if (adding) return;
+      adding = true;
+      const text = field.value;
+      await act(() => call('add', shown.id, text), () => {
+        if (field.value === text) field.value = '';
+        field.focus();
+        list.lastElementChild?.scrollIntoView({ block: 'nearest' });
+      });
+      adding = false;
+    }
+
+    async function refresh() {
+      const mine = ++asked;
+      const answer = await call('list', shown.id);
+      if (!isOpen || mine !== asked) return;
+      view = answer;
+      draw();
+    }
+
+    // --- One message ---
+
+    function rowOf(item) {
+      const row = el('li', 'nm-item', { 'data-id': item.id });
+      const tool = (action, label, name, onclick) => button('nm-btn nm-tool', label, onclick, { 'data-action': action, title: name });
+      const move = (by, action) => () => act(() => call('move', shown.id, item.id, by), () => focusOn(item.id, action));
+      row.append(
+        el('div', 'nm-text', { textContent: item.text }),
+        el('div', 'nm-tools', {},
+          tool('send', 'Send now', 'Send now, before the others', () => act(() => call('sendNow', shown.id, item.id), ({ sent: gone, why }) => {
+            if (!gone) problem.textContent = `Not sent. ${why}`;
+            else focusOn();
+          })),
+          tool('edit', 'Edit', 'Edit', () => edit(item.id)),
+          tool('up', '↑', 'Move up', move(-1, 'up')),
+          tool('down', '↓', 'Move down', move(1, 'down')),
+          tool('delete', 'Delete', 'Delete', () => remove(item.id))));
+      return row;
+    }
+
+    function remove(itemId) {
+      const { text } = view.items.find((one) => one.id === itemId) || {};
+      act(() => call('remove', shown.id, itemId), ({ at }) => {
+        const undo = button('nm-btn', 'Undo', () => act(() => call('add', shown.id, text, at), (made) => focusOn(made.itemId, 'delete')));
+        notice.replaceChildren('The message was deleted. ', undo);
+        undo.focus();
+      });
+    }
+
+    function edit(itemId) {
+      if (editing) { editing.row.querySelector('textarea').focus(); return; }
+      const item = view.items.find((one) => one.id === itemId);
+      if (!item) return;
+      const input = el('textarea', 'settings-input nm-field', { rows: 5, value: item.text, 'aria-label': 'Message' });
+      const start = input.value;
+      const back = () => { editing = null; draw(); focusOn(itemId, 'edit'); };
+      const save = () => act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+      const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
+        el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), button('nm-btn', 'Save', save, { title: 'Ctrl/Cmd+Enter' })));
+      editing = {
+        itemId, row, save, isChanged: () => input.value !== start,
+        async cancel() {
+          if (editing.isChanged() && !await confirmDialog('Discard your changes to this message?', { confirm: 'Discard', danger: true })) return;
+          problem.textContent = '';
+          back();
+        },
+      };
+      draw();
+      input.focus();
+    }
+
+    /** A button of a message; else the field for a new one. */
+    function focusOn(itemId, action) {
+      const found = itemId && rows.get(itemId)?.querySelector(`[data-action="${action}"]`);
+      (found || field).focus();
+    }
+
+    function draw() {
+      const at = document.activeElement?.closest?.('.nm-item') ? { id: document.activeElement.closest('.nm-item').dataset.id, action: document.activeElement.dataset.action } : null;
+      const { items } = view;
+      const texts = new Map(items.map((item) => [item.id, item.text]));
+      for (const [id, row] of rows) if (row.querySelector('.nm-text')?.textContent !== texts.get(id)) rows.delete(id);
+      for (const item of items) if (!rows.has(item.id)) rows.set(item.id, rowOf(item));
+      const wanted = items.map((item) => (item.id === editing?.itemId ? editing.row : rows.get(item.id)));
+      // The message was sent while it was edited: what is typed stays until the user lets it go.
+      if (editing && !texts.has(editing.itemId)) wanted.unshift(editing.row);
+      for (const row of [...list.children]) if (!wanted.includes(row)) row.remove();
+      wanted.forEach((row, i) => { if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null); });
+
+      items.forEach((item, i) => {
+        const row = rows.get(item.id);
+        const isSending = view.sending === item.id;
+        row.classList.toggle('nm-sending', isSending);
+        for (const tool of row.querySelectorAll('.nm-tool')) {
+          const { action } = tool.dataset;
+          const off = isSending || (action === 'up' && i === 0) || (action === 'down' && i === items.length - 1);
+          tool.setAttribute('aria-disabled', String(off));
+          tool.setAttribute('aria-label', `${tool.title}: message ${i + 1}, ${item.text.trim().slice(0, 60)}`);
+        }
+      });
+
+      state.textContent = view.paused ? `Paused. ${view.why}`
+        : view.sending ? 'The next one is being sent.' : items.length ? view.state : 'No message waits.';
+      state.classList.toggle('nm-is-paused', view.paused);
+      toggle.textContent = view.paused ? 'Go on' : 'Pause';
+      sentTitle.hidden = sent.hidden = !view.sent.length;
+      sent.replaceChildren(...view.sent.map(({ text, atMs }) => el('li', '', {},
+        el('time', 'nm-time', { dateTime: new Date(atMs).toISOString(), textContent: timeOf(atMs) }),
+        el('span', 'nm-sent-text', { textContent: text.trim().split('\n')[0].slice(0, 300), title: text.slice(0, 2000) }))));
+      // The row that had the keyboard was drawn again, or is gone.
+      if (at && !list.contains(document.activeElement)) focusOn(at.id, at.action);
+    }
+
+    box.addEventListener('click', (e) => { // before the button's own
+      if (e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    overlay.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // nothing typed here is a shortcut of the page
+      if (e.isComposing || e.keyCode === 229) return;
+      const inEdit = !!editing?.row.contains(e.target);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        ignoreHeldKey();
+        if (inEdit) editing.cancel(); else leave();
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.matches('textarea')) {
+        e.preventDefault();
+        if (!e.repeat) { if (inEdit) editing.save(); else add(); }
+      } else if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.matches('button')) e.preventDefault();
+    });
+    let pressed = false;
+    overlay.addEventListener('mousedown', (e) => { pressed = e.target === overlay; if (pressed) e.preventDefault(); });
+    overlay.addEventListener('click', (e) => { if (pressed && e.target === overlay) leave(); });
+
+    const safeRefresh = () => refresh().catch((err) => { if (isOpen) problem.textContent = err.message; });
+    shown = { id: sessionId, refresh: safeRefresh };
+    window.SavedPrompts?.addButton(field, {
+      place: () => ({ folder: session?.projectPath || '', name: (session && projectForSession(session)?.project.name) || '' }),
+    });
+    document.body.append(overlay);
+    const keys = holdDialogKeys(overlay, { start: () => field.focus() });
+    field.focus();
+    safeRefresh();
+  }
+
+  /** "Continue in new session": what still waits goes along (ctx-handoff.js). */
+  const follow = (oldId, newId) => call('follow', oldId, newId).catch((err) => console.error('[next-messages]', err));
+
+  window.NextMessages = { open, menuItems, showInHeader, follow };
+
+  window.api.onNextMessagesChanged(changed);
+  call('all').then((all) => {
+    for (const [id, info] of Object.entries(all)) if (!waiting.has(id)) waiting.set(id, info);
+    if (header) showInHeader(activeSessionId);
+  }, (err) => console.error('[next-messages]', err));
+})();

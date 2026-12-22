@@ -87,6 +87,7 @@ function redrawIfStateChanged() {
   const key = signalsStateKey();
   if (key === signalsDrawnKey) return;
   signalsDrawnKey = key;
+  if (typeof gitCommit !== 'undefined') gitCommit.sessionsChanged();
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;

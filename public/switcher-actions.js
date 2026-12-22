@@ -14,6 +14,7 @@
 //   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   message-all-view.js: messageRecipients
 //   task-list.js: TaskList
+//   next-messages.js: NextMessages
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -162,8 +163,10 @@ function switcherActions(here) {
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'agents', 'Agents of this session', () => window.AgentsPage.open(idNow()), { also: 'subagents running hang failed', shortcut: AppKeys.label('agents') });
+    add(isClaude, 'next', 'Next messages of this session', () => window.NextMessages.open(idNow()), { also: 'queue list after turn send later pause' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
     add(!!window.TaskList?.canOpen(), 'tasks', 'Tasks of this session', () => window.TaskList.open(), { also: 'todo list progress' });
+    add(isClaude, 'work', 'Work of this session', () => openSessionWork(idNow()), { also: 'commits pushed committed branches tasks standup summary left' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });

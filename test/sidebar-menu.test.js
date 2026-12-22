@@ -13,7 +13,7 @@ const s = { sessionId: 's1' };
 const live = { alive: true, dismissible: false, unread: false, starred: false, muted: false, isTerminal: false, archived: false };
 const calls = [];
 const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'messageHistory', 'changedFiles', 'toggleUnread', 'resumeWithOptions',
-  'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
+  'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'work', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
 const names = (items) => items.map((i) => (i.sep ? '-' : i.label));
 const labels = (items) => names(items).filter((name) => name !== '-');
 const disabled = (items) => items.filter((i) => i.disabled).map((i) => i.label);
@@ -24,7 +24,7 @@ const all = (items) => items.flatMap((i) => (i.submenu ? [i, ...all(i.submenu)] 
 test('session menu of a live Claude session: reading first, stopping and archiving last, the rest behind "More"', () => {
   const items = M.sessionItems(s, live, act);
   assert.deepEqual(names(items), ['Message history', 'Changed files', 'Fork', '-', 'Rename…', 'Pin', 'Mark as unread', '-', 'Move to window…', 'More', '-', 'Stop', 'Archive']);
-  assert.deepEqual(names(more(items)), ['Agents', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
+  assert.deepEqual(names(more(items)), ['Agents', 'Work of this session', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
 });
 
 test('no more than ten entries come before "More", whatever the session is', () => {
@@ -97,7 +97,7 @@ test('where it can be filed is one row, and none when there is nowhere', () => {
 
 test('each item calls its own action once and nothing else', () => {
   const wanted = { 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Fork: 'fork', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread',
-    'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
+    'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Work of this session': 'work', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
   const items = all(M.sessionItems(s, { ...live, canSetAside: true }, act)).filter((i) => i.onClick);
   assert.deepEqual(items.map((i) => i.label), Object.keys(wanted));
   for (const item of items) {

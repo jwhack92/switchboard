@@ -47,6 +47,17 @@ function gitText(input, repo, args) {
 
 const tidy = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
+/** Not fs.cpSync: on Windows it copies into another folder when the name has an umlaut or accent. */
+function copyTree(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const one of fs.readdirSync(from, { withFileTypes: true })) {
+    const [source, target] = [path.join(from, one.name), path.join(to, one.name)];
+    if (one.isDirectory()) copyTree(source, target);
+    else if (one.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(source), target);
+    else fs.copyFileSync(source, target);
+  }
+}
+
 /** The folder of what is built once and copied. It goes when the process ends. */
 let store = null;
 function stored(name) {
@@ -65,7 +76,7 @@ function initRepo(folder) {
     gitIn(empty, 'init', '-q', '-b', 'main', '--template=');
     configure(empty, { 'user.name': 'Test', 'user.email': 'test@example.com', 'core.autocrlf': 'false', 'commit.gpgSign': 'false' });
   }
-  fs.cpSync(empty, folder, { recursive: true });
+  copyTree(empty, folder);
   return folder;
 }
 
@@ -108,7 +119,7 @@ function repoWith(files, folder, { key = '', past = false } = {}) {
     commitAll(first, 'init');
     built.set(wanted, first);
   }
-  fs.cpSync(built.get(wanted), folder, { recursive: true });
+  copyTree(built.get(wanted), folder);
   age(folder);
   // The index holds the times of the files it was made for, not of the copies.
   gitIn(folder, 'update-index', '-q', '--refresh');

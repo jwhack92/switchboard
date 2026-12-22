@@ -112,11 +112,6 @@ function createSessionSignals({
     try { return faults().filter((f) => !f.dismissed && f.sessionId); } catch { return []; }
   }
 
-  /** The database is closed before the last sessions end. */
-  function nameFor(id) {
-    try { return nameOf(id); } catch { return ''; }
-  }
-
   /** The newest undismissed fault naming one of the ids; faults() is newest first. */
   function faultIdFor(ids, list) {
     const found = list.find((f) => ids.includes(f.sessionId));
@@ -131,6 +126,13 @@ function createSessionSignals({
     return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
+  /** At a quit the last sessions end after the database was closed: then without a name. */
+  function titleOf(id, projectPath) {
+    let name = '';
+    try { name = nameOf(id); } catch {}
+    return { name, projectPath: projectPath ?? null };
+  }
+
   function entryFrom(key, list) {
     if (typeof key !== 'string' || !key) return null;
     const session = activeSessions.get(key);
@@ -143,7 +145,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameFor(key), projectPath: kept.projectPath },
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: titleOf(key, kept.projectPath),
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -171,7 +173,7 @@ function createSessionSignals({
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs } }),
-      ...(sig.needsYou && !session.exited && { title: { name: nameFor(key), projectPath: session.projectPath ?? null } }),
+      ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath) }),
     };
   }
 

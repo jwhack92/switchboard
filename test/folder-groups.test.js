@@ -16,7 +16,7 @@ function store(order = ['a', 'b', 'c', 'd', 'e']) {
   let n = 0;
   const groups = createFolderGroups({ ...parts, projectOrder, newId: () => 'g' + ++n });
   const put = (folders, group, next) => groups.change({ type: 'place', folders, group, next });
-  return { rows, sent, groups, put, change: groups.change,
+  return { rows, sent, groups, put, projectOrder, change: groups.change,
     order: () => projectOrder.get().join(''),
     has: () => groups.get().map(({ name, folders }) => `${name}: ${[...folders].sort().join('')}`).join(', ') };
 }
@@ -132,6 +132,69 @@ test('all groups fold in one go, and the windows are told once', () => {
   s.change({ type: 'fold', ids: ['g1', 'g2'], folded: true });
   assert.deepEqual(s.groups.get().map(({ folded }) => folded), [true, true]);
   assert.deepEqual(s.sent.map(([channel]) => channel), ['folder-groups']);
+});
+
+test('Undo after the name was given to another group: the folders join that one, and no name is there twice', () => {
+  const s = store();
+  s.put(['a', 'b', 'd'], { name: 'Shop' });
+  const [before] = s.groups.get();
+  s.change({ type: 'dissolve', id: 'g1' });
+  s.put(['c'], { name: 'shop' });
+  s.put(['d'], { name: 'Tools' });
+  s.change({ type: 'restore', group: before });
+  assert.equal(s.has(), 'shop: abc, Tools: d');
+});
+
+test('folders of a group that were moved apart, after dissolving it or in an older version of the app, stand together again', () => {
+  const s = store([...'abcdef']);
+  s.put(['a', 'b'], { name: 'Shop' });
+  const [before] = s.groups.get();
+  s.change({ type: 'dissolve', id: 'g1' });
+  s.projectOrder.move('b', null);
+  s.change({ type: 'restore', group: before });
+  assert.equal(s.order(), 'abcdef');
+  // An older version moves each folder by itself. What is dropped behind the group then lands right behind it.
+  s.projectOrder.move('b', null);
+  assert.equal(s.order(), 'acdefb');
+  s.put(['e'], null, { group: 'g1', after: true });
+  assert.equal(s.order(), 'abecdf');
+});
+
+test('beside what is not of the group, a worktree with a place of its own or a folder that joined another group meanwhile, no group is torn', () => {
+  const s = store(['w', 'a', 'b', 'c', 'd', 'e']);
+  s.put(['c', 'd'], { name: 'Shop' });
+  s.put(['a'], { id: 'g1' }, { path: 'w', after: true });
+  assert.equal(s.order(), 'wbcdae');
+  s.put(['b'], null, { path: 'd', after: false });
+  assert.equal(s.order(), 'wbcdae');
+  s.put(['e'], null, { path: 'c', after: true });
+  assert.equal(s.order(), 'wbcdae');
+  assert.equal(s.has(), 'Shop: acd');
+});
+
+test('a worktree whose repository is not in the list lands where it is dropped, and goes where its group goes', () => {
+  const [repo, tree] = ['/r', '/r/.claude/worktrees/w'];
+  const s = store([tree, 'a', repo, 'b', 'c']);
+  s.put([tree], { name: 'Shop' }, { path: 'b', after: true });
+  assert.deepEqual(s.groups.get()[0].folders, [repo]);
+  assert.deepEqual(s.projectOrder.get(), ['a', 'b', tree, repo, 'c']);
+  s.change({ type: 'move', id: 'g1', next: { path: 'a', after: false } });
+  assert.deepEqual(s.projectOrder.get(), [tree, repo, 'a', 'b', 'c']);
+  s.put([tree], null, { path: 'c', after: false });
+  assert.deepEqual(s.projectOrder.get(), ['a', 'b', tree, repo, 'c']);
+  assert.deepEqual(s.groups.get(), []);
+});
+
+test('a name is cut between two characters and has something to see, and the same letters are the same name', () => {
+  const s = store();
+  const name = (text) => s.put(['a'], { name: text }).groups[0]?.name;
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+  assert.equal(name('x'.repeat(59) + family), 'x'.repeat(59));
+  assert.equal(name(family), family);
+  for (const unseen of ['\u200B', '\u202E \u2069', '\uFEFF', '\u3164']) assert.equal(name(unseen), family);
+  s.put(['b'], { name: 'Caf\u00E9' });
+  s.put(['c'], { name: 'Cafe\u0301' });
+  assert.equal(s.groups.get().at(-1).folders.join(''), 'bc');
 });
 
 test('whatever is done, the folders of a group stand together and each folder is in the order once', () => {

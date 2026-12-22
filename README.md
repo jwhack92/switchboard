@@ -36,12 +36,14 @@ More to read:
 - **Message all sessions** — `Ctrl+Shift+Y`, or **Message all sessions…** beside the **+**, sends one text to all running Claude sessions of all windows, or to the ones you leave ticked. Each gets it when it can be typed safely. A session that works gets it at once, and Claude Code takes it up as a message you type meanwhile. One that asks something gets it after your answer, and one with text at its prompt after that text is gone. Until then **✉ 2 waiting** over the list of sessions counts them. A click shows what became of each copy, and **Cancel** takes back one that still waits. A text that starts with `/`, `!`, `#` or `&`, or is only `exit` or `quit`, is not sent. What still waits when you quit is not sent later.
 - **Since you were away** — `Ctrl+Shift+S`, or the View menu, shows what each session of all windows did since you last looked at it: waiting with its question, failed, done or still working, how long it worked, what it said last, and the files it changed. A click on the name goes to the session, a click on the files to their changes, and **Mark all as seen** empties the list. A session counts as looked at while it is on screen and you use the window. When you come back after more than 10 minutes and something finished or waits, one line in the status bar offers the list, in one window only. Nothing is sent anywhere for it.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Saved prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all folders or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New session dialog and the scheduled task dialog offer the same list.
+- **Next messages** — **Next** in the terminal header, **Next messages…** in the menu of a session, or the quick switcher, holds a list of messages for one session: up to 50, each with up to 20,000 characters. The first goes when the running turn has ended and the prompt is empty, the next when the turn after that has ended, and so on, also while another session is on screen. (What you type while Claude works is mixed into the running turn; this list is for what comes after it.) The list pauses, and says why, when a turn is stopped with `Esc`, ends with an error or at a usage limit, when the session ends, and when it gets a new ID, by `/clear` or **Continue in new session** for example. It outlasts a restart of the app and is paused then too: only **Go on** starts it again. **Send now** sends one message out of its turn. The last three that were sent stay listed with their time.
 - **Commands, skills and agents** — The same list has what can be typed into the session on screen: the commands of Claude Code, and the commands, skills and agents of you, of the project and of the plugins that are on, each with its description. Any word of it finds one; `/` shows only commands and skills, `@` only agents. `Enter` puts it at the prompt if nothing stands there and no question is open, and never sends it. The files are read each time the list opens. The commands of Claude Code itself come from its documentation of December 2026, so another version may not know each of them.
 - **Menu of the terminal** — A right click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, scroll to the end, and clear the scrollback. A program that uses the mouse gets the right click itself, and with `Shift` held nothing opens; the keys work there too.
 - **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
-- **Remote Control** — **Turn on Remote Control** in the menu of a session, or in the quick switcher, puts `/remote-control` at its prompt; `Enter` sends it. While Claude Code shows the session as connected, its row and the terminal header have a mark, and the menus offer **Open in the browser** and **Copy link**. The mark is read from the line under the input box, within some seconds and while the session does not work. In the fullscreen mode of Claude Code that line is not there, so no mark is shown.
+- **Remote Control** — **Turn on Remote Control** under **More** in the menu of a session, or in the quick switcher, puts `/remote-control` at its prompt; `Enter` sends it. While Claude Code shows the session as connected, its row and the terminal header have a mark, and the menus offer **Open in the browser** and **Copy link**. The mark is read from the line under the input box, within some seconds and while the session does not work. In the fullscreen mode of Claude Code that line is not there, so no mark is shown.
 - **Message history** — **Message history** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file. Mermaid diagrams are drawn, here and in the preview of Markdown files. **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them.
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session, lists the files the session and its agents changed or read. When a turn changed files, the header says how many. [More about it](docs/reviewing-changes.md)
+- **Work of this session** — **Work** in the terminal header, and the menu of a session, open one page about what the session left behind: whether anything is only on this computer, its commits, files and branches in each repository, its pull requests, open tasks and agents, and what it said last. **Copy as text** gives the same as short Markdown. [More about it](docs/reviewing-changes.md#one-session-what-it-left-behind)
 - **Context handoff** — A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it. This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**.
 - **Runs elsewhere** — A session that runs in another terminal or editor has the mark **elsewhere**, and one in the background service of Claude Code the mark **background**. Switchboard asks before it opens such a session a second time.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it a few short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
@@ -53,7 +55,7 @@ More to read:
 
 ## Projects
 
-The Projects tab puts folders, sessions, a plan, files and Git of one project on one page. Tracks divide the sessions of a project. **Attach folder…** in the menu of a project adds a folder, as it is or as a new Git worktree. A project can be set aside: it leaves the list until a time you choose, or until one of its sessions needs you.
+The Projects tab puts folders, sessions, a plan, files and Git of one project on one page. Tracks divide the sessions of a project. **Attach folder…** under **More** in the menu of a project adds a folder, as it is or as a new Git worktree. A project can be set aside: it leaves the list until a time you choose, or until one of its sessions needs you.
 
 ## Start again and delete
 
@@ -67,7 +69,7 @@ What you choose for a session in the start dialog, such as the permission mode, 
 
 Choose rows with a click, `Shift` and a click, or `Space` and the arrow keys; `Ctrl+A` chooses all that are shown. A session that is pinned, has a label, or that a project, a scheduled task or the history of another session points to has a mark. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click. **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used in the meantime, or runs again, stays. A long run can be stopped, and at its end the page says what was not done, and why. Closing the page stops it too.
+**Archive** and **Take out of the archive** can be undone with one click. **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays. A long run can be stopped, and at its end the page says what was not done, and why. Closing the page stops it too.
 
 ## Several windows
 
@@ -120,7 +122,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 ## Git
 
-- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, and marked as reviewed. [More about it](docs/reviewing-changes.md)
+- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, taken back, and marked as reviewed, and what is staged can be committed. [More about it](docs/reviewing-changes.md)
 - **History** — Another view of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 - **Worktrees** — The third view of the Git tab. It lists the worktrees of the repository with their sessions and what is not committed or pushed in each, makes new ones, and removes those that nothing is lost with. [More about it](docs/reviewing-changes.md)
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
@@ -247,6 +249,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
+| `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A` | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A` | Select up to a file, one more, all. `Escape` selects none | List of files in Changes |
 | `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |
@@ -263,7 +267,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Shift+Enter` | same | New line | New session field |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the list for a new session: show the options first | Saved prompts |
-| `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit, Next messages |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |
@@ -272,7 +276,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

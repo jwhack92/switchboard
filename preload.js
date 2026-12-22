@@ -54,6 +54,16 @@ contextBridge.exposeInMainWorld('api', {
   onSessionReturned: (callback) => {
     ipcRenderer.on('session-returned', (_event, id) => callback(id));
   },
+  // Next messages for one session (next-messages.js). Answers { error } when it says no.
+  nextMessages: (action, ...args) => ipcRenderer.invoke('next-messages', action, ...args),
+  nextMessageDone: (no, result) => ipcRenderer.send('next-message-done', no, result),
+  nextMessageLook: (id) => ipcRenderer.send('next-message-look', id),
+  onNextMessagesChanged: (callback) => {
+    ipcRenderer.on('next-messages-changed', (_event, change) => callback(change));
+  },
+  onNextMessageSend: (callback) => {
+    ipcRenderer.on('next-message-send', (_event, job) => callback(job));
+  },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   // "Message all sessions": message-all.js decides and types; the window that shows a session reads its screen.
   messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
@@ -93,6 +103,7 @@ contextBridge.exposeInMainWorld('api', {
   openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
   measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
   goneFolders: (folders) => ipcRenderer.invoke('tidy-sessions-folders', folders),
+  sessionsNow: (ids) => ipcRenderer.invoke('tidy-sessions-now', ids),
   archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
   closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
@@ -217,6 +228,10 @@ contextBridge.exposeInMainWorld('api', {
   setProjectGitReviewed: (id, folderPath, filePath, mark) => ipcRenderer.invoke('set-project-git-reviewed', id, folderPath, filePath, mark),
   projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   projectGitStage: (id, folderPath, files, on) => ipcRenderer.invoke('project-git-stage', id, folderPath, files, on),
+  projectGitCommit: (id, folderPath, request) => ipcRenderer.invoke('project-git-commit', id, folderPath, request),
+  projectGitCommitStop: (id, folderPath) => ipcRenderer.invoke('project-git-commit-stop', id, folderPath),
+  projectGitLastCommit: (id, folderPath) => ipcRenderer.invoke('project-git-last-commit', id, folderPath),
+  projectGitDiscard: (id, folderPath, files) => ipcRenderer.invoke('project-git-discard', id, folderPath, files),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
@@ -399,6 +414,10 @@ contextBridge.exposeInMainWorld('api', {
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // "Work of this session" (work-page.js): what is known without git, then each repository of that answer.
+  sessionWork: (sessionId) => ipcRenderer.invoke('session-work', sessionId),
+  sessionWorkRepository: (sessionId, root) => ipcRenderer.invoke('session-work-repository', sessionId, root),
+  onSessionWorkTouched: (callback) => ipcRenderer.on('session-work-touched', (_event, sessionId) => callback(sessionId)),
   // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),

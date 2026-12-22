@@ -6,10 +6,11 @@
 //     .el          the line above the list: how many are staged, and both buttons for all
 //     .buttons(change)   those of a header
 //     .toggle(change)    what the key S does
+//     .run(changes, on)  for several, as they are in the list
 //
 // Main does it (git-stage.js in the root) and answers with the new list, which is
 // on screen at once. It is told what was on screen here, and leaves out a file
-// that is another one by now. No commit, no push.
+// that is another one by now.
 
 /** Something of it is not staged. Not a conflict (to stage it says it is solved), and no repository inside this one. */
 const gitCanStage = (change) => change.status !== 'conflicted' && change.worktreeStatus !== ' ' && !change.path.endsWith('/');
@@ -116,6 +117,7 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
   return {
     el,
     paintAll,
+    run,
     /** The two buttons of one file. The same ones for as long as its header lives. */
     buttons(change) {
       const one = {

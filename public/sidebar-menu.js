@@ -21,6 +21,7 @@
       unread: unread ? ICONS.markRead(14) : ICONS.markUnread(14),
       files: PICONS.list(14),
       agents: ICONS.agents(14),
+      work: ICONS.work(14),
       config: ICONS.launchConfig(14),
       pin: ICONS.pin(14),
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
@@ -69,6 +70,7 @@
    * stops it or puts it away. What is rarely wanted is behind "More".
    *
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
+   * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
    * parts: a menu of the parts of its work (session-chains.js), when there is more than one
@@ -100,6 +102,8 @@
         { label: 'More', icon: icon.more, submenu: inGroups([
           [
             claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
+            claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
+            ...(facts.nextMessages || []),
             parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
           ],
           [

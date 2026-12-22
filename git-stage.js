@@ -1,7 +1,7 @@
 'use strict';
 // git-stage.js: "Stage" and "Unstage" in the Git tab: what `git add` and `git
-// reset` do to the index, for the files somebody has seen in the list. No
-// commit, no push, and no file on disk is ever written.
+// reset` do to the index, for the files somebody has seen in the list. No file
+// on disk is ever written. A commit is git-commit.js's.
 //
 //   setStaged(dir, files, on) → { changes, left }
 //
@@ -125,11 +125,18 @@ async function stillOpen(root, wanted, changes) {
   return open;
 }
 
+/** The repositories (their top folders) in which a commit runs now: its hooks can take minutes, and what they find staged goes in. */
+const committing = new Set();
+function notWhileCommitting(root) {
+  if (committing.has(root)) throw new Error('A commit is being made in this repository. Try again when it is done.');
+}
+
 const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path === 'string');
 
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
   const { root, changes, off, ownFilters } = await git.changedFiles(dir);
+  notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
   // Both names of a file that is renamed on the side this is about, or half of it would stay.
@@ -169,11 +176,12 @@ async function apply(dir, files, on, options) {
 
 // One after the other: two clicks would lock each other out.
 let last = Promise.resolve();
-
-function setStaged(dir, files, on, options) {
-  const result = last.then(() => apply(dir, files, on, options));
+function inTurn(act) {
+  const result = last.then(act);
   last = result.catch(() => {});
   return result;
 }
 
-module.exports = { setStaged, indexFree };
+const setStaged = (dir, files, on, options) => inTurn(() => apply(dir, files, on, options));
+
+module.exports = { setStaged, inTurn, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };

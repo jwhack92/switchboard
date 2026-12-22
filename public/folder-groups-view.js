@@ -21,6 +21,13 @@ const FolderGroupsView = (() => {
     return el;
   };
 
+  /** Its direction is its own: one from right to left is cut at its end too, not at its beginning. */
+  function nameOf(group) {
+    const el = make('span', 'folder-group-name', group.name);
+    el.dir = 'auto';
+    return el;
+  }
+
   /** sessions: [[id, state]] of the group. An alarm is counted once, as what it is and not as running too. */
   function countOf(sessions) {
     const count = { error: 0, attention: 0, runs: 0 };
@@ -71,7 +78,7 @@ const FolderGroupsView = (() => {
     head.title = `${name}: ${size}`;
     head.setAttribute('aria-label', [`Group ${name}`, size, countText(count)].filter(Boolean).join(', '));
     head.classList.toggle('collapsed', filtered ? shut[place].has(id) : group.folded);
-    head.append(make('span', 'arrow', '▼'), make('span', 'folder-group-name', name), buildCounts(count), moreButton());
+    head.append(make('span', 'arrow', '▼'), nameOf(group), buildCounts(count), moreButton());
     wire(head, place, id);
     const list = make('div', 'folder-group-folders');
     list.id = `fgl-${place}-${id}`;
@@ -216,7 +223,7 @@ const FolderGroupsView = (() => {
         const button = make('button', 'folder-group-choice');
         button.type = 'button';
         button.setAttribute('aria-pressed', String(group === now));
-        button.append(make('span', 'folder-group-name', group.name),
+        button.append(nameOf(group),
           make('span', 'folder-group-size', group === now ? 'it is in here' : `${group.folders.length} folder${group.folders.length === 1 ? '' : 's'}`));
         button.onclick = () => done(group === now ? null : () => FolderGroups.put([path], { id: group.id }));
         list.append(button);

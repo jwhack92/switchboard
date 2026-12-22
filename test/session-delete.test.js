@@ -38,6 +38,7 @@ function setUp(t, more = {}) {
       if (state.full(file)) throw new Error('no bin on this drive');
       binned.push(path.relative(claudeDir, file).split(path.sep).join('/'));
       fs.rmSync(file, { recursive: true });
+      if (state.late?.(file)) throw new Error('it took too long');
     },
     isArchived: () => state.archived, runsHere: () => state.running, elsewhere: async () => state.elsewhere,
     oneAtATime: createLaunchGate(), deleted: (...args) => state.deleted.push(args), ...more,
@@ -112,6 +113,12 @@ test('it is in the bin, and the lists cannot be brought up to date: that is no "
   const s = setUp(t, { deleted: () => { throw new Error('database is locked'); }, log: { info() {}, warn() {}, error() {} } });
   assert.deepEqual(await s.remove(ID, (await s.look(ID)).usedMs), { ok: true, left: [] });
   assert.equal(s.binned.length, 6);
+});
+
+test('what went although the bin said no is not said to be still there', async (t) => {
+  const s = setUp(t);
+  s.state.late = (file) => file.includes(`${path.sep}${ID}`) && !file.endsWith('.jsonl');
+  assert.deepEqual(await s.remove(ID, (await s.look(ID)).usedMs), { ok: true, left: [] });
 });
 
 test('an id that is none reaches no file', async (t) => {
