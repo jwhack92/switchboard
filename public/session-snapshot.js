@@ -27,6 +27,25 @@ function unserialized({ terminal, ptyTitle }) {
     + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');
 }
 
+// After a wrapped line with room at its end (the window was made wider since) the
+// serialize addon writes "-" up to the edge and one more, and takes them away
+// again: one step back, up, and to the first of them.
+const FORCED_WRAP = /\x1b\[1D\x1b\[1X\x1b\[A\x1b\[\d+C\x1b\[(\d+)X\x1b\[\d+D\x1b\[B/g;
+
+/**
+ * In a window of another width that hits the wrong cells, and the dashes stay in
+ * the middle of a word. Without them the line goes on, as the program printed it.
+ */
+function withoutForcedWraps(text) {
+  let out = '';
+  let from = 0;
+  for (const found of text.matchAll(FORCED_WRAP)) {
+    out += text.slice(from, found.index - Number(found[1]) - 1);
+    from = found.index + found[0].length;
+  }
+  return out + text.slice(from);
+}
+
 /**
  * The terminal's whole text as escape sequences, and the number of the last
  * piece of output in it. Null when this window has nothing to hand over: main
@@ -45,7 +64,7 @@ function snapshotSession(sessionId) {
     entry.terminal.write('', () => {
       clearTimeout(timer);
       let text = null;
-      try { text = entry.serializeAddon.serialize() + unserialized(entry); } catch (e) { console.warn('[tearoff] could not serialize, main will replay its buffer', e); }
+      try { text = withoutForcedWraps(entry.serializeAddon.serialize()) + unserialized(entry); } catch (e) { console.warn('[tearoff] could not serialize, main will replay its buffer', e); }
       resolve(text === null ? null : { text, mark });
     });
   });

@@ -2336,6 +2336,7 @@ const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentit
   } else if (activeSessionId && !openSessions.has(activeSessionId)) {
     if (isOwnedElsewhere(activeSessionId)) {
       setActiveSession(null);
+      refreshSidebar(); // the list was drawn with its row marked
     } else {
       const session = sessionMap.get(activeSessionId);
       if (session) opening = openSession(session);
