@@ -355,6 +355,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     searchStore: { changed: note('searchChanged'), check: note('searchCheck') },
     sessionFiles: { noteTranscript: note('noteTranscript'), recheck: note('recheck') },
     sessionWork: { noteTranscript() {}, recheck() {} },
+    sessionLinks: { changed: (ids) => calls.push(['links', ids]) }, getCachedSession() {},
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
     reconcileCacheFromFilesystem: note('reconcile', true),
@@ -369,7 +370,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   options.noteTranscript('F/s1.jsonl');
   assert.equal(options.recover(), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}],
+    ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}], ['links', {}],
     ['noteChanged', 'F/s1.jsonl'], ['noteTranscript', 'F/s1.jsonl'],
     ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
   ]);

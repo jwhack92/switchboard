@@ -16,6 +16,7 @@ test('a pin, a name and an archive are told to every window, after they are stor
     toggleStar: () => { log.push('stored'); return 1; }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
     sessionAside: { takeBack: (id) => back.push(id) },
+    isOneRow: () => true, sessionLinks: { pinnedBehind: () => assert.fail('it was pinned, not unpinned'), archiveWith: () => [] },
     notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),
   };
   load(cut('main.js', '// --- IPC: toggle-star ---', '// --- IPC: transcripts, read from the end'), { file: 'main.js', globals });

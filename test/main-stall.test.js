@@ -132,7 +132,7 @@ test('main stall: the work of the projects watcher has a name in the line', () =
       watchProjects: (options) => { watched = options; },
       PROJECTS_DIR: '/p', projectsWatcher: null, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
       tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
-      detectSessionTransitions: (folder) => steps.push('detect ' + folder),
+      detectSessionTransitions: (folder) => steps.push('detect ' + folder), sessionLinks: { changed() {} }, getCachedSession() {},
       refreshFolder: () => 'refreshed', reconcileCacheFromFilesystem: () => 'reconciled',
     },
   });
