@@ -9,6 +9,7 @@ It holds for sessions started after you turned it on. One that was running befor
 | Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and end them**. With **Ask before quitting** off they go on. |
 | Restart for an update | Sessions go on, without a question about them. |
 | Switchboard crashes | Sessions go on. |
+| The part that keeps them running ends or is ended | They end, and keep their text on screen. The next start offers to reopen the Claude sessions. |
 | Sign out, shut down, restart the computer | Everything ends. The next start offers to reopen the Claude sessions, as without the setting. |
 
 **Reopen last sessions at startup** is not needed for this, and does not ask about sessions that went on.
@@ -18,7 +19,8 @@ It holds for sessions started after you turned it on. One that was running befor
 - **They work and cost while nobody looks.** A session that works goes on using your plan. One that asks waits, and no notification comes while Switchboard is closed.
 - **Tasks end** with Switchboard, and text that is not saved is lost, as before. The question still names both.
 - **A schedule starts nothing** while Switchboard is closed. A run that has already started goes on.
-- **A session that ended meanwhile** is named in the status bar at the next start. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once the output is there again, at a start more than a week later without showing it, and when you turn the setting off.
+- **A session that ended meanwhile** is named in the status bar at the next start. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once a window has the output, at a start more than a week later without showing it, and when you turn the setting off.
+- **A session you stopped that does not end** is ended by force 20 seconds after Switchboard has closed.
 - **Turning the setting off** does not stop anything at once. Sessions that were kept end at the next quit.
 
 ## Limits

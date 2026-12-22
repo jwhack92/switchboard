@@ -60,6 +60,8 @@ async function runChecks(run, out, results) {
     await waitFor('the process of the app to end', () => app.exit, 15000);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);
   };
+  /** After a kill the app says that it was not closed. That is right, and no fault of this run. */
+  const forgetTheKill = () => page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'last-run').map((f) => window.api.clearMainFault(f.id))))`);
   const file = (name) => path.join(run.root, name);
   const pidsOf = () => Object.fromEntries(running(run).map((p) => [p.sessionId, p.pid]));
 
@@ -100,6 +102,7 @@ async function runChecks(run, out, results) {
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.harbor)} })`);
     terminal = await page.waitFor('the terminal', `![${JSON.stringify(asks.id)}, ${JSON.stringify(works.id)}].includes(activeSessionId) && activeSessionId`);
     await hasKeyboard(page, terminal);
+    await sleep(1000); // on Linux the app types a line of its own first, and that clears the screen
     await page.typeLine('echo boats');
     await says(page, terminal, '\nboats');
     await newWindow(page);
@@ -154,13 +157,35 @@ async function runChecks(run, out, results) {
     app.pages = [];
     for (const pid of Object.values(before)) if (!isAlive(pid)) throw new Error('a session ended with the app');
     await start(2);
-    // It says that it was not closed. That is right, and no fault of this run.
-    await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'last-run').map((f) => window.api.clearMainFault(f.id))))`);
+    await forgetTheKill();
     await allIsThere(before, (one, two) => [
       [one, asks.id, ['heard: before', 'heard: yes']], [one, works.id, ['the tide is high']], [two, calm.id, ['heard: calm', 'heard: and on']],
     ]);
     await open(second, calm);
     await talk(second, calm.id, 'still here');
+  });
+
+  await check('when the process that keeps them is killed they say so, and the next start offers to reopen them', async () => {
+    const before = Object.values(pidsOf());
+    process.kill(heldBy(run), 'SIGKILL');
+    await says(page, works.id, 'The part of Switchboard that keeps sessions running has ended', 15000);
+    await waitFor('their programs to end', () => !before.some(isAlive));
+    await sleep(1000);
+    await app.kill();
+    app.pages = [];
+    await start(1);
+    await forgetTheKill();
+    await page.waitFor('the question', `document.querySelector('.restore-bar-text')?.textContent === 'Reopen 3 sessions in 2 windows from last time?'`);
+    await picture(page);
+    await page.click('.restore-bar-btn--primary', 'Reopen');
+    second = (await app.windows(2)).find((p) => p !== page);
+    await page.waitFor('both in the first window', `${has(asks.id)} && ${has(works.id)}`, 15000);
+    await second.waitFor('the other one in the second', has(calm.id), 15000);
+    await waitFor('their programs', () => [asks.id, works.id, calm.id].every((id) => pidsOf()[id]), 15000);
+    await openOlder(page);
+    await open(page, works);
+    await page.typeLine('work');
+    await page.waitFor('it to work', `stateForId(${JSON.stringify(works.id)}).state === 'running'`);
   });
 
   await check('after a quit that ends them nothing is left running', async () => {
@@ -171,4 +196,4 @@ async function runChecks(run, out, results) {
   });
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 180000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 };

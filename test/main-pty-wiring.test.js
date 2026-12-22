@@ -228,7 +228,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
-    sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost() {} },
+    inRecord: (id, session) => ({ id, session }),
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     // The real one with the setting off, as it is for everybody who has not turned it on:
     // every test in this file fails when it so much as asks for the other process.
@@ -1551,10 +1552,14 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
 
   await t.test('one that ended because what kept it running has ended says that', async () => {
     const env = spawnFakes();
-    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const offered = [];
+    const h = boot({ blocks: ['resolve', 'open'], globals: {
+      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }) => offered.push([id, h.registry.ownerId(id)]) },
+    } });
     const a = h.window();
     const { proc } = await start(h, env, a, 's1');
     proc.emitExit({ exitCode: 1, lost: true });
+    assert.deepEqual(offered, [['s1', a.id]], 'the next start offers it, in the window it still had then');
     const [, , , , , notStarted, reason] = got(a, 'process-exited')[0];
     assert.equal(notStarted, null, 'it had started: its text has to stay');
     assert.match(reason, /that keeps sessions running has ended/);
@@ -1562,6 +1567,14 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     early.proc.pid = 0;
     early.proc.emitExit({ exitCode: 1, lost: true });
     assert.match(got(a, 'process-exited')[1][5], /that keeps sessions running has ended/);
+
+    // One that came back after a start of the app: kept-return.js listens through an object of its own.
+    let end;
+    const session = { pty: { pid: 77 }, exited: false, outputBuffer: [], outputBufferSize: 0 };
+    h.activeSessions.set('back', session);
+    h.contexts.open.listenTo('back', session, { onData() {}, onExit: (tell) => { end = tell; }, on() {} });
+    end({ exitCode: 1, lost: true });
+    assert.equal(got(a, 'process-exited')[2][5], null, 'it had started long ago: its text has to stay');
   });
 
   await t.test('the record and the owner are cleared and its MCP server is shut down; the session next to it is untouched', async () => {
