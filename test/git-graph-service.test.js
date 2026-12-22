@@ -485,6 +485,36 @@ test('log: more refs than the limit: the answer says so', needsGit, async (t) =>
   assert.ok(cut.refs.length > 1 && cut.refs.every(ref => ref.hash === few.head));
 });
 
+test('log: the names of branches and tags cannot be read: the commits still come, and it is said', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  assert.equal((await service.log(repo)).refsUnknown, false);
+  // A branch whose commit is not there. Such a branch is no reason for "git log" to stop.
+  fs.writeFileSync(path.join(repo, '.git', 'refs', 'heads', 'broken'), '1234567890'.repeat(4) + '\n');
+  const broken = await service.log(repo);
+  assert.deepEqual([broken.commits.map(c => c.subject), broken.refs, broken.refsUnknown], [['init'], [], true]);
+
+  // The commits are not asked for after the names, but with them.
+  const order = [];
+  let namesEnd;
+  const slow = setup({
+    runBounded: (args, cwd, options) => {
+      if (args.includes('for-each-ref')) { order.push('names'); return new Promise((_, reject) => { namesEnd = () => reject(Object.assign(new Error('git for-each-ref timed out'), { timedOut: true })); }); }
+      if (args.includes('--date-order')) { order.push('commits'); setImmediate(() => namesEnd()); }
+      return realGit.runBounded(args, cwd, options);
+    },
+  });
+  const late = await slow.service.log(repo);
+  assert.deepEqual(order, ['names', 'commits']);
+  assert.deepEqual([late.commits.length, late.refsUnknown, late.repo.branch], [1, true, 'main']);
+  assert.equal((await service.log(repo, { more: true })).refsUnknown, false, 'a further page brings no names');
+
+  const empty = initRepo(tmp());
+  t.after(() => rm(empty));
+  const none = await setup({ runBounded: (args, cwd, options) => (args.includes('for-each-ref') ? Promise.reject(new Error('no')) : realGit.runBounded(args, cwd, options)) }).service.log(empty);
+  assert.deepEqual([none.commits, none.refsUnknown], [[], true]);
+});
+
 test('log: a very long subject is cut, and separators in it do no harm', needsGit, async (t) => {
   const repo = makeRepo(t);
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'S'.repeat(5000));

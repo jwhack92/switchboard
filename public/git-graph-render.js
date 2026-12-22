@@ -60,6 +60,15 @@
     return rows;
   }
 
+  /** What the list does not show, a line each. */
+  function gitGraphNotes({ refs, statusUnknown, refsUnknown, refsTruncated }) {
+    const notes = [];
+    if (statusUnknown) notes.push('Uncommitted changes are not shown: git could not list them.');
+    if (refsUnknown) notes.push('The names of the branches and tags are missing: git could not list them.');
+    if (refsTruncated) notes.push(`Only ${refs.length.toLocaleString()} of the names of branches and tags are shown: this repository has more.`);
+    return notes;
+  }
+
   // --- The lanes ---
 
   const laneX = (lane) => LANE / 2 + 2 + lane * LANE;
@@ -163,7 +172,7 @@
     });
   }
 
-  const api = { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
+  const api = { gitGraphDate, gitGraphRows, gitGraphNotes, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

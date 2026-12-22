@@ -125,7 +125,7 @@
 .gg-root { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
 .gg-at { flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #83cd92; unicode-bidi: isolate; }
 .gg-detached { color: #e3ad67; }
-.gg-note { color: #e3ad67; }
+.gg-note { color: #e3ad67; white-space: pre-line; }
 .gg-note:empty { display: none; }
 
 .gg-message { padding: 60px 20px; text-align: center; color: #9090a8; }

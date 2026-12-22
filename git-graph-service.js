@@ -285,22 +285,26 @@ function createGitGraphService({ git = require('./git') } = {}) {
     if (repo.state !== 'ok') return { ok: true, state: repo.state, folder };
     const { root } = repo;
 
-    const [head, branch, refsOut, refFound] = await Promise.all([
+    // The commits do not wait for the names, and come without them if need be:
+    // one branch whose commit is gone, and git lists no name at all.
+    const naming = more ? { refs: null, truncated: false }
+      : read(['for-each-ref', `--count=${LIMITS.refs + 1}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
+        'refs/heads', 'refs/remotes', 'refs/tags'], root).then(refList).catch(() => ({ refs: [], truncated: false, unknown: true }));
+    const [head, branch, refFound] = await Promise.all([
       textOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root, ''),
       textOr(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, ''),
-      more ? null : read(['for-each-ref', `--count=${LIMITS.refs + 1}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
-        'refs/heads', 'refs/remotes', 'refs/tags'], root),
       ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
     ]);
-    const { refs, truncated: refsTruncated } = refsOut ? refList(refsOut) : { refs: null, truncated: false };
     const refMissing = ref != null && !refFound;
     if (refMissing) wanted.ref = null;
     const revspec = revspecFor(wanted).filter(entry => entry !== 'HEAD' || head);
     // No commit at all: asked for nothing, "git log" would fail over HEAD.
-    const nothing = !revspec.length || (!head && refs && !refs.length);
+    const without = head ? null : await naming;
+    const nothing = !revspec.length || (without && without.refs && !without.refs.length && !without.unknown);
 
     let statusUnknown = false;
-    const [page, stashes, uncommitted] = await Promise.all([
+    const [{ refs, truncated: refsTruncated, unknown: refsUnknown = false }, page, stashes, uncommitted] = await Promise.all([
+      naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
       more || !repo.worktree ? null : filterArgs(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
@@ -317,6 +321,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
       hasMore: page.hasMore,
       refs,
       refsTruncated,
+      refsUnknown,
       stashes,
       uncommitted,
       statusUnknown,

@@ -447,6 +447,34 @@ test('a branch that is gone falls back to everything, with a word about it', asy
   assert.match(page.byClass('gg-note')[0].textContent, /gone/);
 });
 
+test('names that are missing, or too many, are said in a line; the commits are there', async () => {
+  let log = baseLog({ refs: [], refsUnknown: true });
+  const page = harness({ log: () => log });
+  await page.open();
+  const note = () => page.byClass('gg-note')[0].textContent;
+  assert.deepEqual(page.subjects(), ['subject c', 'subject b', 'subject a']);
+  assert.equal(note(), 'The names of the branches and tags are missing: git could not list them.');
+  log = baseLog({ refsTruncated: true, statusUnknown: true });
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.deepEqual(note().split('\n'), ['Uncommitted changes are not shown: git could not list them.', 'Only 4 of the names of branches and tags are shown: this repository has more.']);
+  log = baseLog();
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.equal(note(), '');
+
+  // The branch that is shown stays the one that is chosen.
+  const select = page.byClass('gg-ref')[0];
+  select.value = 'refs/heads/main';
+  select.fire('change');
+  await page.settle();
+  log = baseLog({ refs: [], refsUnknown: true });
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.equal(select.value, 'refs/heads/main');
+  assert.ok(select.all().some(el => el.tag === 'option' && el.value === 'refs/heads/main' && el.textContent === 'main'));
+});
+
 test('the choice of remote branches and tags is kept for the next view', async () => {
   const page = harness();
   await page.open();
