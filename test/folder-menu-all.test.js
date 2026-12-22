@@ -8,22 +8,25 @@ const fs = require('fs');
 const path = require('path');
 const { load } = require('../test-support/source-cut');
 const M = require('../public/sidebar-menu.js');
+const { WORKTREE_PATH, repositoryOf, samePathKey } = require('../public/worktree-groups.js');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function bootStop({ running, busy = [], yes = true, meanwhile = () => {} }) {
+function bootStop({ running, busy = [], states = {}, worktrees = [], yes = true, meanwhile = () => {} }) {
   const asked = [];
+  const said = [];
   const stopped = [];
   const active = new Set(running);
   const sessions = ['a', 'b', 'c'].map((sessionId) => ({ sessionId }));
   const ctx = load(read('public/folder-stop.js'), { file: 'public/folder-stop.js', globals: {
-    window: {}, SidebarMenu: M, cachedAllProjects: [{ projectPath: '/w/harbor', sessions }, { projectPath: '/w/other', sessions: [{ sessionId: 'x' }] }],
+    window: {}, SidebarMenu: M, cachedAllProjects: [{ projectPath: '/w/harbor', sessions }, { projectPath: '/w/other', sessions: [{ sessionId: 'x' }] }, ...worktrees],
+    WORKTREE_PATH, repositoryOf, samePathKey, stateForId: (id) => ({ state: states[id] || 'idle' }),
     isSessionRunning: (id) => active.has(id), sessionBusyState: new Map(busy.map((id) => [id, true])), shortProjectPath: (one) => one.slice(1),
-    confirmStopWork: async (project, work) => { asked.push(plain({ name: project.name, ids: work.sessions.map((s) => s.sessionId), busy: work.busy.map((s) => s.sessionId), tasks: work.tasks })); meanwhile(active); return yes; },
+    confirmStopWork: async (project, work, { goesOn }) => { said.push(goesOn); asked.push(plain({ name: project.name, ids: work.sessions.map((s) => s.sessionId), busy: work.busy.map((s) => s.sessionId), tasks: work.tasks })); meanwhile(active); return yes; },
     stopRunningWork: async (work) => { stopped.push(...work.sessions.map((s) => s.sessionId)); assert.equal(work.tasks.length, 0); }, loadProjects() {},
   } });
-  return { item: (folder = '/w/harbor') => ctx.window.FolderStop.item(folder), asked, stopped, sessions, active };
+  return { item: (folder = '/w/harbor') => ctx.window.FolderStop.item(folder), asked, said, stopped, sessions, active };
 }
 
 test('stop all: only where something runs, with how many; one question names them, and only those of this folder stop', async () => {
@@ -49,6 +52,24 @@ test('stop all: a no stops nothing, and one that started while it asked was not 
   ended.active.clear();
   await item.onClick();
   assert.deepEqual([ended.asked, ended.stopped], [[], []]);
+});
+
+test('stop all: one that works in another window is said to work, and one whose agents go on after its turn', async () => {
+  const page = bootStop({ running: ['a', 'b', 'c'], states: { a: 'long', b: 'running', c: 'attention' } });
+  assert.equal(page.item().hint, '3 running, 2 working');
+  await page.item().onClick();
+  assert.deepEqual(page.asked[0].busy, ['a', 'b']);
+});
+
+test('stop all: the question says what goes on in the worktrees of the folder, which stand under it in the list', async () => {
+  const at = (path, ...ids) => ({ projectPath: path, sessions: ids.map((sessionId) => ({ sessionId })) });
+  const worktrees = [at('/w/harbor/.claude/worktrees/one', 'd', 'e'), at('/w/harbor/.claude/worktrees/one/.claude/worktrees/in', 'f'), at('/w/other/.claude/worktrees/two', 'g')];
+  const ask = async (running, folder) => { const page = bootStop({ running, worktrees }); await page.item(folder).onClick(); return page; };
+  const all = await ask(['a', 'd', 'f', 'g']);
+  assert.deepEqual([all.said, all.stopped], [['2 more run in its worktrees and go on.'], ['a']]);
+  assert.deepEqual((await ask(['a', 'e'])).said, ['1 more runs in its worktrees and goes on.']);
+  assert.deepEqual((await ask(['a', 'g'])).said, ['']);
+  assert.deepEqual((await ask(['d', 'e'], '/w/harbor/.claude/worktrees/one')).said, [''], 'the menu of a worktree is for that one');
 });
 
 function bootArchive({ fails = [], running = [] } = {}) {
@@ -92,6 +113,7 @@ test('both stand with "Archive all sessions…", and are left out where there is
   const did = [];
   const { last } = M.headerItems(project, { start: {}, stopAll, unarchiveAll: () => did.push('unarchive') });
   assert.deepEqual(last.map((item) => item.label), ['Stop all sessions…', 'Unarchive all sessions', 'Archive all sessions…']);
+  assert.equal(last[1].hint, '1 archived', 'a search leaves fewer in the list than the folder has');
   last[1].onClick();
   assert.deepEqual(did, ['unarchive']);
   assert.deepEqual(M.headerItems(project, { start: {}, stopAll: null, unarchiveAll: null }).last.map((item) => item.label), ['Archive all sessions…']);

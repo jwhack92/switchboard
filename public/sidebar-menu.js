@@ -174,7 +174,7 @@
       ].filter(Boolean),
       last: [
         act.stopAll, // of folder-stop.js, while something runs there
-        act.unarchiveAll && { label: 'Unarchive all sessions', icon: icon.archive, onClick: act.unarchiveAll },
+        act.unarchiveAll && { label: 'Unarchive all sessions', icon: icon.archive, hint: `${project.sessions.filter((s) => s.archived).length} archived`, onClick: act.unarchiveAll },
         { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
       ].filter(Boolean),
     };
