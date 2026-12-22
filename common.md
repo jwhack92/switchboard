@@ -2,7 +2,7 @@
 
 This repository is Switchboard, an Electron desktop app in plain JavaScript for running many Claude Code sessions in several windows. Its user runs 5 to 20 sessions all day on Windows, with three windows open and scaling between 125 and 200 percent.
 
-Nobody watches this run. Do not ask questions: take the safest sensible option and write it in the report.
+Nobody watches this run. Do not ask questions: take the safest sensible option and write it in the report. The report ends without a question or a "decision for you": such a run stays in the user's list as one that waits for them. Write open points as "Left open:" with what you would do next.
 
 **Setup.** `git fetch origin && git checkout --no-track -b <your branch> origin/integ/next` (the job says if another start is right; if the environment demands another branch name, use that name but start from the same commit). Node 22.12 or later, `npm ci` (`--ignore-scripts` if the Electron download fails). If node-pty or better-sqlite3 was not built, build it in a copy outside the repository. Do not change package.json dependencies or the lock file.
 
