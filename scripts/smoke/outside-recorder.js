@@ -15,7 +15,7 @@ const { pathToFileURL } = require('url');
 const electron = require('electron');
 
 const dir = process.env.SMOKE_OUTSIDE;
-const note = (what, more) => fs.appendFileSync(path.join(dir, 'log'), JSON.stringify({ what, ...more }) + '\n');
+const note = (what, more) => fs.appendFileSync(path.join(dir, 'log'), JSON.stringify({ what, at: Date.now(), ...more }) + '\n');
 let newest = null;
 
 // Electron's own objects, with the parts that reach the system replaced: the class itself cannot be.
@@ -46,21 +46,27 @@ electron.shell.openExternal = async (url) => { note('opened', { url }); };
 electron.shell.openPath = async (file) => { note('opened path', { file }); return ''; };
 electron.shell.showItemInFolder = (file) => { note('shown in folder', { file }); };
 
-// The key that works everywhere: a run takes none from the system, and a file `key`
-// is a press of it. One key is another program's.
-let everywhere = null;
+// The keys that work everywhere: a run takes none from the system, and a file `key`
+// is a press of the one it names, or of the one there is. One key is another program's.
+const everywhere = new Map();
 electron.globalShortcut.register = (key, run) => {
   if (key === 'Ctrl+Alt+F9') return false;
-  everywhere = run;
+  everywhere.set(key, run);
   note('key', { key });
   return true;
 };
-electron.globalShortcut.unregister = (key) => { note('key-gone', { key }); };
+electron.globalShortcut.unregister = (key) => { everywhere.delete(key); note('key-gone', { key }); };
 electron.BrowserWindow.prototype.blur = function blur() { note('back'); };
 electron.BrowserWindow.prototype.isFocused = function isFocused() { return this === front; };
 let front = null; // without a desktop no window is reliably in front: the one that was asked to be
 const { focus } = electron.BrowserWindow.prototype;
 electron.BrowserWindow.prototype.focus = function focusIt() { front = this; note('front', { id: this.id }); return focus.call(this); };
+
+// The small window for answers: when it comes and goes.
+const isBox = (win) => win.webContents.getURL().endsWith('/answer-box.html');
+const { show, hide } = electron.BrowserWindow.prototype;
+electron.BrowserWindow.prototype.show = function showIt() { show.call(this); if (isBox(this)) note('box-shown', this.getBounds()); };
+electron.BrowserWindow.prototype.hide = function hideIt() { hide.call(this); if (isBox(this)) note('box-hidden'); };
 
 // The icon in the notification area: `tray` is a click on it, `tray-menu` one on the
 // line of its menu that begins with the text in the file.
@@ -98,7 +104,7 @@ electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count
 
 const requests = {
   click: () => newest?.emit('click', {}),
-  key: () => { note('pressed'); everywhere?.(); },
+  key: (name) => { note('pressed'); (everywhere.get(name) || [...everywhere.values()][0])?.(); },
   away: () => { front = null; },
   tray: () => tray?.emit('click', {}),
   'tray-menu': (text) => {
