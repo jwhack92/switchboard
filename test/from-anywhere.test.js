@@ -289,6 +289,24 @@ test('an icon the system refuses stops nothing', () => {
 
 // --- The field in the settings ---
 
+test('the settings say that the last window quits the app only where it does', (t) => {
+  const { anywhereSettings } = require('../public/from-anywhere');
+  t.after(() => { for (const name of ['isMac', 'window', 'escapeHtml']) delete globalThis[name]; });
+  const text = (platform) => {
+    Object.assign(globalThis, { isMac: platform === 'darwin', window: { api: { platform } }, escapeHtml: (value) => value });
+    return anywhereSettings.html({ everywhereKey: '', trayIcon: false });
+  };
+  for (const platform of ['win32', 'linux']) assert.match(text(platform), /Closing the last window still quits\./);
+  assert.doesNotMatch(text('darwin'), /last window still quits/);
+  assert.match(text('darwin'), /goes on running without a window/);
+});
+
+const { everywhereKeyOf } = require('../public/from-anywhere');
+const press = (keyCode, mods = '', extra = {}) => ({
+  keyCode, key: String.fromCharCode(keyCode), ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('m'),
+  getModifierState: () => false, ...extra,
+});
+
 test('the field takes a key with two of Ctrl, Alt and Shift, and names it as Electron does', () => {
   const key = (e, platform = 'win32') => everywhereKeyOf(e, platform).key;
   assert.equal(key(press(74, 'ca')), 'Ctrl+Alt+J');
