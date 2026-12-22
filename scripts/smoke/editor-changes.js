@@ -80,6 +80,16 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await letter('s');
     await countIs('1 of 4 staged');
     if (staged() !== 'src/app/main/lamp.js') throw new Error(`staged: ${staged()}`);
+    // A session writes one of the files between the look and the click.
+    write('src/app/view.js', 'nobody has seen this\n');
+    await button('Stage all');
+    await page.waitFor('the file that was left out', `/Not staged.*src\\/app\\/view\\.js.*changed after/s.test(document.querySelector('.app-dialog')?.textContent)`);
+    if (staged().includes('view.js')) throw new Error('what nobody has seen was staged');
+    await pictures('not-staged');
+    await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
+    await page.enter();
+    await page.waitFor('the box to close', `!document.querySelector('.app-dialog')`);
+    await countIs('3 of 4 staged');
     await button('Stage all');
     await countIs('4 of 4 staged');
     const lock = path.join(repo, '.git', 'index.lock');
