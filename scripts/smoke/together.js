@@ -85,7 +85,7 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   await page.click('#sv-cancel-btn', 'Cancel');
   await hasKeyboard(page, spaced.id);
   await page.eval('goInViewHistory(-1)');
-  await page.waitFor('Settings as they are stored', `(${shown('#settings-viewer')}) && document.querySelector('#sv-visible-count')?.value === '5'`);
+  await page.waitFor('Settings as they are stored', `(${shown('#settings-viewer')}) && document.querySelector('#sv-visible-count')?.value === String(visibleSessionCount)`);
   await page.click('#sv-cancel-btn', 'Cancel');
 
   // A folder that is gone is still offered, and a start there says why it fails.
