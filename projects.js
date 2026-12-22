@@ -1813,6 +1813,7 @@ function hasBody(content) {
 function readProjectPlan(projectId) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  watchPlanFolder(project);
   const planPath = path.join(project.root, 'plan.md');
   const trackerPath = path.join(project.root, TRACKER_FILE);
   const todosPath = path.join(project.root, TODOS_FILE);
@@ -1840,6 +1841,7 @@ function readProjectSideFile(projectId, name) {
   if (!PROJECT_SIDE_FILES.includes(name)) return { error: `Unknown file: ${String(name)}` };
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  watchPlanFolder(project);
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
 
@@ -1945,7 +1947,7 @@ function adoptPlan(projectId, filename, { replace = false } = {}) {
 // The watcher: one fs.watch per project folder, looking only at the two
 // checklist files. When a tick appears that the page did not make, the most
 // recently started running session of that project gets the credit.
-const planWatchers = new Map(); // projectId → { watcher, snapshots: Map<name, content> }
+const planWatchers = new Map(); // projectId → { watcher, snapshots: Map<name, content>, folder: folderIdentity }
 let planCtx = null;             // { activeSessions, send }
 
 function initPlanWatch(ctx) {
@@ -1962,15 +1964,38 @@ function refreshPlanWatchers() {
     try { entry.watcher.close(); } catch {}
     planWatchers.delete(id);
   }
-  for (const row of rows) {
-    if (planWatchers.has(row.id) || !isDirectory(row.root)) continue;
-    startPlanWatcher(row);
-  }
+  for (const row of rows) watchPlanFolder(row);
 }
 
-function startPlanWatcher(row) {
-  const snapshots = new Map();
-  for (const name of [TRACKER_FILE, TODOS_FILE]) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
+/** Tells a folder from another one that has its name later. null when there is none. */
+function folderIdentity(dir) {
+  try {
+    const stat = fs.statSync(dir, { bigint: true });
+    return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeNs}` : null;
+  } catch { return null; }
+}
+
+/**
+ * Watch the project's folder, unless it is watched already. A folder that was
+ * deleted and is there again (restored, or made anew by another program) is not
+ * the one the old watch is on: that would stay silent until the next start. So
+ * this is asked again whenever a page reads the plan.
+ */
+function watchPlanFolder(row) {
+  if (!planCtx) return;
+  const folder = folderIdentity(row.root);
+  const entry = planWatchers.get(row.id);
+  if (entry && entry.folder === folder) return;
+  if (entry) {
+    try { entry.watcher.close(); } catch {}
+    planWatchers.delete(row.id);
+  }
+  if (folder) startPlanWatcher(row, folder, entry?.snapshots);
+}
+
+function startPlanWatcher(row, folder, known) {
+  const snapshots = known || new Map();
+  for (const name of [TRACKER_FILE, TODOS_FILE]) if (!snapshots.has(name)) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
   const pending = new Set();
   let timer = null;
   let watcher;
@@ -1993,8 +2018,13 @@ function startPlanWatcher(row) {
     log.error?.(`[projects] could not watch ${row.root}`, err);
     return;
   }
-  watcher.on('error', (err) => log.error?.(`[projects] watcher error for ${row.root}`, err));
-  planWatchers.set(row.id, { watcher, snapshots });
+  watcher.on('error', (err) => {
+    log.error?.(`[projects] watcher error for ${row.root}`, err);
+    // Windows reports a deleted folder this way, and cannot let go of its name while it is watched.
+    try { watcher.close(); } catch {}
+    if (planWatchers.get(row.id)?.watcher === watcher) planWatchers.delete(row.id);
+  });
+  planWatchers.set(row.id, { watcher, snapshots, folder });
 }
 
 /** The running session of a project that most recently started, or null. */

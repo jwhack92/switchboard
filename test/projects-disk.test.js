@@ -145,3 +145,19 @@ test('a session\'s tick is credited to it, also when the page writes right after
   assert.deepEqual(links(), [['a', 's1']]);
   assert.equal(fs.readFileSync(file, 'utf8'), '- [x] a\n- [x] b\n');
 });
+
+test('a project folder deleted and made again outside the app is watched again once a page reads it', async (t) => {
+  const { project, file, sent, links } = await watched(t, '- [ ] a\n');
+  fs.rmSync(project.root, { recursive: true });
+  await heard();
+  assert.equal(projects.readProjectPlan(project.id).hasTodos, false);
+  fs.mkdirSync(project.root);
+  fs.writeFileSync(file, '- [ ] a\n');
+  projects.readProjectSideFile(project.id, 'todos.md');
+  await heard();
+  sent.length = 0;
+  fs.writeFileSync(file, '- [x] a\n');
+  await heard();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(links(), [['a', 's1']]);
+});
