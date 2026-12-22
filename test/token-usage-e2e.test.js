@@ -448,6 +448,8 @@ async function scenarioPipeline() {
   const asked = t.summary({ from: range.from, to: range.to, opened: true });
   assert.equal(typeof asked.then, 'function', 'a query returns a Promise');
   facts.firstSummary = await asked;
+  // Another thread gave that answer: the scan worker may not have said hello yet.
+  await waitFor('the walk request', () => held.length > 0);
   facts.walksHeld = releaseWalk();
   await waitFor('the backfill', () => walkSettled(t));
 
