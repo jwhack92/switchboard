@@ -205,13 +205,18 @@ class WarmSummarizer {
     this.buf = '';
     log.info(`[speech] warm summarizer started, pid ${child.pid}`);
 
-    child.stdout.on('data', (d) => this._consume(d.toString()));
+    // A process that was stopped says its last words, and ends, after the next
+    // one was started: only the present one may answer or end a turn.
+    child.stdout.on('data', (d) => { if (this.child === child) this._consume(d.toString()); });
     child.stderr.on('data', (d) => {
       const t = d.toString().trim();
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
     });
-    child.on('error', (err) => this._died('process-error: ' + (err && err.message)));
-    child.on('exit', (code) => this._died('exited with code ' + code));
+    // Written to after it had gone. The exit says so too; an 'error' event
+    // nobody hears would end the app.
+    child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no more input:', err.message));
+    child.on('error', (err) => { if (this.child === child) this._died('process-error: ' + (err && err.message)); });
+    child.on('exit', (code) => { if (this.child === child) this._died('exited with code ' + code); });
 
     this._touchIdle();
     return { ok: true };
@@ -228,6 +233,7 @@ class WarmSummarizer {
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.unregister(child.pid); } catch {}
     try { custody.killTree(child.pid); } catch {}
+    this._failTurn('stopped: ' + reason);
   }
 
   /** The child went away on its own: fail the turn in flight. The next request
@@ -236,6 +242,10 @@ class WarmSummarizer {
     const child = this.child;
     this.child = null;
     if (child) { try { custody.unregister(child.pid); } catch {} }
+    this._failTurn(why);
+  }
+
+  _failTurn(why) {
     const p = this.pending;
     this.pending = null;
     if (p) {
