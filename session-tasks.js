@@ -21,7 +21,7 @@ const NO_LIST_BYTES = 32 * 1024 * 1024; // without one word of a list in so much
  * onChange(key)    tasksOf() of this session gives another answer
  */
 function createSessionTasks({ projectsDir, activeSessions, log, onChange = () => {} }) {
-  const known = new WeakMap(); // record -> { id, file, offset, lines, reading, again }
+  const known = new WeakMap(); // record -> { id, file, offset, lines, reading, again, mustTell }
   const reported = new WeakMap(); // record -> the answer the windows have, as text
   const readings = new Set();
   let firstReadings = Promise.resolve(); // one after the other: at a start there are many
@@ -35,7 +35,8 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
     let place = known.get(session);
     if (place?.id === id && (!file || place.file === file)) return place;
     if (!file && !session.projectFolder) return null;
-    place = { id, file: file || path.join(projectsDir, session.projectFolder, `${id}.jsonl`), offset: null, lines: createTaskLines(), reading: false, again: false };
+    // mustTell: until a new place is read there is no list, and the windows may have been told so.
+    place = { mustTell: !!place, id, file: file || path.join(projectsDir, session.projectFolder, `${id}.jsonl`), offset: null, lines: createTaskLines(), reading: false, again: false };
     known.set(session, place);
     return place;
   }
@@ -127,7 +128,8 @@ function createSessionTasks({ projectsDir, activeSessions, log, onChange = () =>
 
   function report(session, place) {
     const text = JSON.stringify(place.lines.current());
-    if (text === (reported.get(session) ?? 'null')) return;
+    if (!place.mustTell && text === (reported.get(session) ?? 'null')) return;
+    place.mustTell = false;
     reported.set(session, text);
     // It can have got another key while it was read.
     for (const [key, held] of activeSessions) if (held === session) { onChange(key); return; }

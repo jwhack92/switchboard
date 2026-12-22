@@ -202,6 +202,20 @@ test('/clear: the new transcript has no list. A fork goes on with its copy', asy
   assert.equal(h.of('cleared'), null);
 });
 
+test('the windows are told of the list of a fork, though it is the one they had before', async (t) => {
+  const h = rig(t);
+  await h.write(create(1, 'Read'), update(1, 'in_progress'));
+  const session = h.sessions.get('a');
+  fs.copyFileSync(h.file('a'), h.file('fork'));
+  h.sessions.clear();
+  h.sessions.set('fork', session);
+  session.realSessionId = 'fork';
+  h.changes = [];
+  assert.equal(h.of('fork'), null, 'main tells them of the new id at once, before its transcript is read');
+  await h.tasks.settled();
+  assert.deepEqual([h.changes, h.of('fork').doing], [['fork'], 'Read']);
+});
+
 test('a transcript that became shorter is read anew; a terminal and an ended session have no list', async (t) => {
   const h = rig(t);
   await h.write(typed('x'.repeat(5000)), create(1, 'Read'));
