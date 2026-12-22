@@ -9,7 +9,7 @@
 //          'action:<id>' of the quick switcher (switcher-actions.js), or
 //          'setting:<element>' of the global settings
 //
-// 15 to 25 entries to a batch, the useful ones first, and nothing that was only
+// 15 to 30 entries to a batch, the useful ones first, and nothing that was only
 // repaired. test/help-news.test.js checks the form, and that every key and place
 // is there.
 
@@ -26,11 +26,14 @@ const HELP_NEWS_GROUPS = [
 const HELP_NEWS = [
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher', key: 'switcher', show: 'switcher' },
+    { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
+    { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'With its key, or on the page without a session', key: 'start', show: 'action:start' },
     { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
     { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
     { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, with blanks for the branch, the date or a word it asks for, and put one into a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
     { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run in the windows they were in.', where: 'A bar at the top after the start. Settings: Reopen last sessions at startup', show: 'setting:sv-restore-startup' },
     { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'View messages on a session', key: 'my-messages', show: 'action:messages' },
+    { id: 'terminal-menu', group: 'sessions', text: 'Copy, paste, search or open what is under the pointer from a menu in the terminal.', where: 'Right click in a terminal', key: 'terminal-menu' },
     { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and end one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
@@ -48,6 +51,7 @@ const HELP_NEWS = [
 
     { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify When a Session Needs You. It is off at first', show: 'setting:sv-notifyNeedsYou' },
     { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'The count in the status bar', key: 'answers', show: 'action:waiting' },
+    { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'A line in the status bar when you come back, or its key', key: 'away', show: 'action:away' },
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },
 
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
@@ -55,6 +59,7 @@ const HELP_NEWS = [
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
+    { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake. It is off at first', show: 'setting:sv-keep-awake' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row' },
   ] },
 ];

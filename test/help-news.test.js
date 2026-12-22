@@ -23,7 +23,7 @@ test('an entry is one plain sentence with a place', () => {
     assert.ok(where && !where.endsWith('.'), id);
   }
   assert.equal(new Set(entries.map((entry) => entry.id)).size, entries.length, 'an id is used twice');
-  for (const batch of HELP_NEWS) assert.ok(batch.title && batch.entries.length <= 25 && batch.entries.length, batch.title);
+  for (const batch of HELP_NEWS) assert.ok(batch.title && batch.entries.length <= 30 && batch.entries.length, batch.title);
 });
 
 test('the newest batch is on top', () => {

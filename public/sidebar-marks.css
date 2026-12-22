@@ -38,6 +38,9 @@
   #sidebar-content .session-data { gap: 3px; }
 }
 
+/* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
+.older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
+
 /* ---- The keyboard ---- */
 #sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
 #sidebar-content [role="treeitem"]:focus { outline: none; }
@@ -55,7 +58,7 @@
 @media (forced-colors: active) {
   .session-pill:not([hidden]),
   .edge-chip { border: 1px solid CanvasText; }
-  .ctx-bar { forced-color-adjust: none; }
+  .ctx-bar { forced-color-adjust: none; outline: 1px solid GrayText; }
   #sidebar-content .session-item.jumped .session-row,
   .sessions-more-toggle.jumped { outline: 2px solid Highlight; outline-offset: -2px; }
   #sidebar-content [role="treeitem"]:focus-visible { outline-color: Highlight; }

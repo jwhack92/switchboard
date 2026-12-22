@@ -116,7 +116,8 @@ class Page {
       const place = await this.eval(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) return null;
-        el.scrollIntoView({ block: 'nearest' });
+        // The whole row: it knows what lies over the edges of the list (scroll-margin).
+        (el.closest('.session-item') || el).scrollIntoView({ block: 'nearest' });
         const box = el.getBoundingClientRect();
         const middle = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
         if (box.width) return middle(box);
