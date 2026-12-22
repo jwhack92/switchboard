@@ -8,19 +8,21 @@ const { cut, load } = require('../test-support/source-cut');
 
 const VIEW = 'public/projects-view.js';
 
-async function asked({ schedules = [], panel = null, openIn = 'p1' }) {
-  let question;
+async function asked({ schedules = [], tracks = [], folders = [], panel = null, openIn = 'p1' }) {
+  let question = null;
   const page = load([
     cut(VIEW, 'function pathBasename(p) {', '/**\n * Label for a Folder'),
     cut(VIEW, '/** Files of this project with text typed', '// --- "Sessions start in" select'),
   ].join('\n'), {
     file: VIEW,
     globals: {
+      samePathKey: require('../public/worktree-groups').samePathKey,
       projectEditor: panel && { panel, projectId: openIn }, schedulesForProject: () => schedules,
+      window: { api: { deleteProject: async () => ({ ok: true, undo: 'u' }) } }, projectsUi: { navigationByProject: new Map() }, loadProjects() {}, noteRemoved: (text, undo) => { question = [text, undo]; },
       confirmDialog: async (text) => { question = text; return false; },
     },
   });
-  await page.removeProjectFlow({ id: 'p1', name: 'Harbor', root: 'C:\\sw\\harbor' });
+  await page.removeProjectFlow({ id: 'p1', name: 'Harbor', root: 'C:\\sw\\harbor', tracks, folders });
   return question;
 }
 const panel = (filePath, dirty, drafts = []) => ({ filePath, isDirty: () => dirty, _drafts: new Map(drafts.map((d) => [d, {}])) });
@@ -31,9 +33,18 @@ test('unsaved text and scheduled tasks are named', async () => {
   assert.match(question, /Its 2 scheduled tasks are deleted\./);
 });
 
-test('nothing more is said when nothing goes, or it is of another project', async () => {
-  const plain = 'Remove Harbor from Switchboard?\n\nThe folder C:\\sw\\harbor and all sessions stay on disk.';
-  assert.equal(await asked({}), plain);
-  assert.equal(await asked({ panel: panel('C:\\sw\\harbor\\plan.md', false) }), plain);
-  assert.equal(await asked({ panel: panel('C:\\sw\\other\\plan.md', true), openIn: 'p2' }), plain);
+test('tracks are named, and each on a line of its own', async () => {
+  assert.match(await asked({ schedules: [{}], tracks: [{}, {}] }), /Its scheduled task is deleted\.\nIts 2 tracks are deleted\./);
+});
+
+test('nothing is asked when nothing is lost, or it is of another project: it has Undo', async () => {
+  const done = ['Removed “Harbor” from Switchboard. Its folder and sessions stay', 'u'];
+  assert.deepEqual(await asked({}), done);
+  assert.deepEqual(await asked({ panel: panel('C:\\sw\\harbor\\plan.md', false) }), done);
+  assert.deepEqual(await asked({ panel: panel('C:\\sw\\other\\plan.md', true), openIn: 'p2' }), done);
+});
+
+test('the folders attached to it are named: that list is nowhere else', async () => {
+  assert.match(await asked({ folders: [{}] }), /Its attached folder is detached, and stays on disk\./);
+  assert.match(await asked({ folders: [{}, {}] }), /Its 2 attached folders are detached, and stay on disk\./);
 });

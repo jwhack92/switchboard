@@ -8,7 +8,7 @@ const { spawnSync } = require('child_process');
 require('../test-support/patient-git'); // before git.js
 const realGit = require('../git');
 const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS } = require('../git-graph-service');
-const { gitIn, gitWith, initRepo, configure } = require('../test-support/git-repo');
+const { gitIn, gitWith, initRepo, configure, commitSame, repoWith } = require('../test-support/git-repo');
 
 // The history service (git-graph-service.js), against throwaway repositories.
 // First ported from doctly/switchboard fedffd5 test/git-graph-service.test.js
@@ -21,34 +21,27 @@ function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+/** On Windows another program can hold one of thousands of small files for long: the folder is in the temp folder then. */
+function rm(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== 'win32') throw err; }
+}
 
-let shared = null;
-test.after(() => { if (shared) rm(shared); });
+const FILES = { 'README.md': '# hello\n' };
 
 /**
  * The repository of the tests that change nothing in it: one commit on main.
  * Built once for the file. A test that writes, commits or configures takes
  * makeRepo instead.
  */
-function sharedRepo() {
-  if (!shared) {
-    shared = initRepo(tmp());
-    write(shared, 'README.md', '# hello\n');
-    commit(shared, 'init');
-  }
-  return shared;
-}
+let shared = null;
+test.after(() => { if (shared) rm(shared); });
+const sharedRepo = () => (shared ||= repoWith(FILES, tmp()));
 
-/** A copy of the shared repository for one test alone, removed when it ends. */
+/** The same repository for one test alone, removed when it ends. */
 function makeRepo(t) {
-  const source = sharedRepo();
   const repo = tmp();
   t.after(() => rm(repo));
-  fs.cpSync(source, repo, { recursive: true });
-  // The index holds the times of the files it was made for, not of the copies.
-  gitIn(repo, 'update-index', '-q', '--refresh');
-  return repo;
+  return repoWith(FILES, repo);
 }
 
 function write(repo, name, text) {
@@ -331,8 +324,15 @@ test('log: an empty repository, a plain folder, a missing folder and a bare repo
 
   const plain = tmp();
   t.after(() => rm(plain));
-  assert.deepEqual(await service.log(plain), { ok: true, state: 'not-a-repo', folder: plain }, 'the page names the folder');
-  assert.equal((await service.log(path.join(plain, 'gone'))).state, 'no-folder');
+  assert.deepEqual(await service.log(plain), { ok: true, state: 'not-a-repo', problem: null, folder: plain }, 'the page names the folder');
+  const gone = await service.log(path.join(plain, 'gone'));
+  assert.equal(gone.state, 'no-folder');
+  assert.match(gone.problem, /no longer exists/);
+  // An open commit says the same as the list beside it.
+  for (const ask of [() => service.commit(gone.folder, 'a'.repeat(40)), () => service.compare(gone.folder, 'a'.repeat(40), null), () => service.fileDiff(gone.folder, { to: 'a'.repeat(40), path: 'a.txt' })]) {
+    await assert.rejects(ask, { message: gone.problem });
+  }
+  await assert.rejects(service.commit(plain, 'a'.repeat(40)), /not a Git repository/);
 
   const repo = makeRepo(t);
   const bare = tmp();
@@ -349,9 +349,19 @@ test('log: no git on this computer is told apart from a broken repository', asyn
   const dir = tmp();
   t.after(() => rm(dir));
   const missing = setup({ runBounded: async () => { throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }); } });
-  assert.equal((await missing.service.log(dir)).state, 'no-git');
+  const { state, problem } = await missing.service.log(dir);
+  assert.deepEqual([state, problem], ['no-git', null]);
   const broken = setup({ runBounded: async () => { throw Object.assign(new Error('fatal: detected dubious ownership in repository'), { code: 128 }); } });
   await assert.rejects(broken.service.log(dir), /dubious ownership/);
+});
+
+test('log: on Windows a folder too long to start git in is not "git was not found"', { skip: process.platform !== 'win32' }, async (t) => {
+  const base = tmp();
+  t.after(() => rm(base));
+  const long = path.join(base, 'x'.repeat(100), 'y'.repeat(200));
+  fs.mkdirSync(long, { recursive: true });
+  const { service } = setup({ runBounded: async () => { throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }); } });
+  assert.match((await service.log(long)).problem, /Windows can start a program only in one of at most 258/);
 });
 
 test('log: from a folder below the top, paths are those of the repository', needsGit, async (t) => {
@@ -493,8 +503,8 @@ test('log: the names of branches and tags cannot be read: the commits still come
 
 test('log: a very long subject is cut, and separators in it do no harm', needsGit, async (t) => {
   const repo = makeRepo(t);
-  gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'S'.repeat(5000));
-  gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'odd\x1e\x1f <img src=x> end');
+  commitSame(repo, 'S'.repeat(5000));
+  commitSame(repo, 'odd\x1e\x1f <img src=x> end');
   const { commits } = await setup().service.log(repo);
   assert.equal(commits.length, 3);
   assert.match(commits[0].subject, /^odd.* <img src=x> end$/);
@@ -504,7 +514,7 @@ test('log: a very long subject is cut, and separators in it do no harm', needsGi
 
 test('log: too much output gives the whole commits that came, and more to load', needsGit, async (t) => {
   const repo = makeRepo(t);
-  for (const n of ['b', 'c', 'd']) gitIn(repo, 'commit', '-q', '--allow-empty', '-m', n);
+  for (const n of ['b', 'c', 'd']) commitSame(repo, n);
   const { service } = setup({
     runBounded: (args, cwd, options) => realGit.runBounded(args, cwd, args.includes('log') ? { ...options, maxBytes: 1700 } : options),
   });
@@ -549,7 +559,15 @@ test('log: the size of a page is capped, and odd numbers do no harm', needsGit, 
   await service.log(repo, { limit: 1e9, skip: -5 });
   await service.log(repo, { limit: 'x; rm', skip: 'y', more: true });
   const counts = calls.flatMap(c => c.args).filter(a => /^--(max-count|skip)/.test(a));
-  assert.deepEqual(counts, [`--max-count=${LIMITS.commitsPerPage + 1}`, '--max-count=50', '--max-count=301']);
+  assert.deepEqual(counts, [`--max-count=${LIMITS.commitsPerPage + 1}`, '--max-count=301']);
+});
+
+test('log: no more than fifty stashes are asked for', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'update-ref', '--create-reflog', '-m', 'one', 'refs/stash', 'HEAD');
+  const { service, calls } = setup();
+  assert.equal((await service.log(repo)).stashes.length, 1);
+  assert.ok(calls.some(({ args }) => args.includes('refs/stash') && args.includes(`--max-count=${LIMITS.stashes}`)));
 });
 
 // --- One commit, two commits, one file ---
@@ -762,6 +780,9 @@ test('fileDiff: output over the limit is stopped, not refused', needsGit, async 
 test('only a few git processes run at once', async (t) => {
   const dir = tmp();
   t.after(() => rm(dir));
+  // Each its own: for the same folder they share one git.
+  const folders = Array.from({ length: 40 }, (_, i) => path.join(dir, String(i)));
+  for (const one of folders) fs.mkdirSync(one);
   let running = 0;
   let most = 0;
   const { service } = setup({
@@ -773,7 +794,7 @@ test('only a few git processes run at once', async (t) => {
       throw Object.assign(new Error('fatal: not a git repository'), { code: 128 });
     },
   });
-  await Promise.all(Array.from({ length: 40 }, () => service.log(dir)));
+  await Promise.all(folders.map(one => service.log(one)));
   assert.equal(most, LIMITS.processes);
   assert.equal(running, 0);
 });

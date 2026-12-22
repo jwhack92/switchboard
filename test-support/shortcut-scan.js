@@ -56,7 +56,10 @@ function keysIn(source, { main = false, byName = false } = {}) {
   take(String.raw`keymap\.of\(\[([\s\S]*?)\]\)`, ([, list]) => { for (const [name] of list.matchAll(/\b\w+(?:Keymap|WithTab)\b/g)) keys.add(name); });
   // A table of functions by key, with arrow functions in it: const act = { n: () => ... }[e.key.toLowerCase()]
   take(String.raw`= \{\n((?:\s+\w+: \(\) => .*\n)+)\s+\}\[${EVENT}(?:\.toLowerCase\(\))?\]`, ([, body]) => { for (const [, name] of body.matchAll(/^\s+(\w+):/gm)) keys.add(name); });
-  take(String.raw`WINDOW_SHORTCUTS = \{\n([\s\S]*?)\n\};`, ([, body]) => { for (const [, name] of body.matchAll(/^ {2}(\w+):/gm)) keys.add(name); });
+  // The keys the user can change: the names of their actions (app-keys.js).
+  take(String.raw`AppKeys\.actionOf\(e\)\s*[!=]==\s*'([\w-]+)'`, ([, id]) => keys.add(id));
+  take(String.raw`\{([^{}]*)\}\s*\[AppKeys\.actionOf\(e(?:, \{[^{}]*\})?\)\]`, ([, body]) => names('{' + body));
+  take(String.raw`(?:WINDOW_SHORTCUTS|SESSION_NAV) = \{\n([\s\S]*?)\n\};`, ([, body]) => { for (const [, name] of body.matchAll(/^ {2}'?([\w-]+)'?:/gm)) keys.add(name); });
 
   const left = rest.split('\n').filter((line) => new RegExp(EVENT + String.raw`\b`).test(line)).map((line) => line.trim());
   return { keys, left };

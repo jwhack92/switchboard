@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 
+const folderAccess = { mustAnswer: async () => {} };
 const block = cut('main.js', "ipcMain.handle('read-file-for-panel'", '// Containment (audit prerequisite S3)');
 
 async function read(options, extra = {}) {
@@ -17,6 +18,7 @@ async function read(options, extra = {}) {
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     readPreviewFile: filePath => { readPaths.push(filePath); return { filePath, content: 'text' }; },
     panelPaths: { surface: filePath => surfaced.push(filePath) },
+    folderAccess,
     ...extra,
   } });
   const args = options === undefined ? ['/work/a.md'] : ['/work/a.md', options];
@@ -74,6 +76,8 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
     saveTextFile: (...args) => { written.push(args); return { ok: true }; },
     log: { warn: message => warned.push(message) },
     panelPaths: { allows: one => allowed.includes(one) },
+    folderTold: { after: (handler) => handler },
+    folderAccess,
   } });
   return { result: { ...await handlers['save-file-for-panel']({}, filePath, content, base) }, written, warned };
 }
@@ -81,7 +85,7 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
 test('a save to a path main never opened is refused and writes nothing', async () => {
   const { result, written, warned } = await save('/work/other.md', 'x', { allowed: ['/resolved/work/a.md', '/work/other.md'] });
   assert.equal(result.ok, false);
-  assert.match(result.error, /did not open this file/);
+  assert.match(result.error, /only files that it has opened/);
   assert.deepEqual(written, []);
   assert.equal(warned.length, 1);
 });

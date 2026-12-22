@@ -25,7 +25,7 @@ const MAX_INPUT_CHARS = 60_000;   // ~15k tokens; longer replies are truncated f
 // The main process reads it, and every window waits meanwhile. A longer turn is read from its later part.
 const MAX_TURN_BYTES = 8 * 1024 * 1024;
 
-let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody;
+let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody, planClaude;
 
 function resolveClaudeBin() {
   // Windows installs it as claude.exe; libuv's PATH search handles PATHEXT, but
@@ -176,8 +176,17 @@ class WarmSummarizer {
 
     const startedAtMs = Date.now();
     let child;
+    let plan = { file: resolveClaudeBin(), args: WARM_ARGS };
+    // On Windows npm installs a claude.cmd, which cannot be started as a program.
+    if (plan.file === 'claude' && planClaude) plan = planClaude(WARM_ARGS);
+    if (plan.how === 'none') {
+      this.failures++;
+      log.error('[speech] warm summarizer could not start:', plan.error);
+      return { ok: false, error: 'spawn-failed', detail: plan.error };
+    }
     try {
-      child = spawn(resolveClaudeBin(), WARM_ARGS, {
+      child = spawn(plan.file, plan.args, {
+        windowsVerbatimArguments: !!plan.verbatim,
         cwd: os.homedir(),
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...cleanEnv, FORCE_COLOR: '0' },
@@ -190,6 +199,7 @@ class WarmSummarizer {
     // Not started: there is no process to take custody of, and an 'error' event
     // nobody hears would end the app.
     if (child.pid === undefined) {
+      this.failures++;
       child.once('error', (err) => log.error('[speech] warm summarizer could not start:', err.message));
       return { ok: false, error: 'spawn-failed' };
     }
@@ -244,8 +254,7 @@ class WarmSummarizer {
     if (p) { clearTimeout(p.timer); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
-    try { custody.unregister(child.pid); } catch {}
-    try { custody.killTree(child.pid); } catch {}
+    try { custody.endChild(child); } catch (err) { log.warn(`[speech] pid ${child.pid} could not be ended:`, err.message); }
   }
 
   /** The child went away on its own: fail the turn in flight. The next request
@@ -399,6 +408,7 @@ function init(ctx) {
   getCachedFolder = ctx.getCachedFolder;
   driverStore = ctx.driverStore;
   custody = ctx.custody;
+  planClaude = ctx.planClaude || null; // only on Windows
 
   ipcMain.handle('speech-new-text', (_event, sessionId, sinceBytes) =>
     newTextSince(sessionId, sinceBytes));

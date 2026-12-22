@@ -509,13 +509,14 @@ function messageViewer() {
     prepend(child) { this.children.unshift(child); }
     contains(other) { return other === this || this.children.some(child => child.contains(other)); }
   }
-  const document = { body: new Element('body'), createElement: tag => new Element(tag) };
+  const document = { body: new Element('body'), createElement: tag => new Element(tag), addEventListener() {} };
   const jsonlViewer = new Element('div');
   jsonlViewer.style.display = 'flex';
   const context = vm.createContext({
     document,
     jsonlViewer,
     historyCopyButton: () => new Element('button'),
+    HistoryMarks: { dress() {} },
     escapeHtml: text => { const div = new Element('div'); div.textContent = text; return div.innerHTML; },
     ViewerPanel: class {
       constructor(container, opts) { this.opts = opts; this.opened = []; this.destroyed = 0; panels.push(this); }
@@ -635,4 +636,11 @@ test('a document written in parts: each part is added, and what was there stays'
   assert.deepEqual([...page.observed], [one, two]);
   page.refs.clear();
   assert.equal(page.observed.size, 0);
+});
+
+test('a path with a drive letter is a file and no address, also as marked writes it', () => {
+  const parse = FileRefs.parseLink;
+  assert.deepEqual(parse('C:/dev/app.js#L3'), { reference: 'C:/dev/app.js', line: 3, column: 1 });
+  assert.deepEqual(parse('c:%5Cdev%5Ca.md'), { reference: 'c:\\dev\\a.md' });
+  for (const other of ['c:alert(1)', 'javascript:x', 'vscode://file/C:/a.js', '//host/a.md', '\\\\host\\a.md']) assert.equal(parse(other), null, other);
 });

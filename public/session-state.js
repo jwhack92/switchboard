@@ -9,7 +9,7 @@
   const STATE_ORDER = ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside'];
   const STATE_LABEL = {
     error: 'Error', attention: 'Needs you', long: 'Long turn', running: 'Working',
-    ready: 'Finished, not read yet', idle: 'Open', aside: 'Set aside',
+    ready: 'Finished, not read yet', idle: 'Idle', aside: 'Set aside',
   };
 
   /** The user set it aside (session-aside.js) and it has not come back. Then it calls for nobody, whatever it does. */
@@ -27,6 +27,13 @@
   function asideText(aside, nowMs = Date.now()) {
     if (aside.untilMs === null) return 'set aside';
     return `until ${snoozeWakeDescription(new Date(aside.untilMs).toISOString(), new Date(nowMs))}`;
+  }
+
+  /** 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js). */
+  function limitText({ untilMs, goOn = false }, nowMs = Date.now()) {
+    if (untilMs === null) return goOn ? 'goes on soon' : 'limit reached';
+    if (untilMs <= nowMs) return goOn ? 'goes on soon' : 'limit over';
+    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(new Date(Math.round(untilMs / 60000) * 60000).toISOString(), new Date(nowMs))}`;
   }
 
   const isAlarm = (state) => state === 'error' || state === 'attention';
@@ -66,7 +73,7 @@
   /** The state in words: "Working", "Error: exited 1". */
   function stateText(st) {
     if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
-    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '');
+    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
   }
 
   function sessionStateOf({ signals, alive, responseReady, nowMs }) {
@@ -107,6 +114,9 @@
       aside,
       asideText: aside ? asideText(aside, nowMs) : '',
       agents,
+      // Only while it rests: also under the menu Claude Code shows then.
+      limitText: alive && sig.limit && ['attention', 'ready', 'idle'].includes(state) ? limitText(sig.limit, nowMs) : '',
+      ...(alive && sig.limit?.goOn && { goesOn: true }),
       behind: state === 'running' && !running,    // only the agents work
       work: sig.work || null,
     };
@@ -114,6 +124,7 @@
 
   function pillFor(st) {
     if (st.state === 'error') return { kind: 'error', text: st.word };
+    if (st.limitText) return { kind: 'limit', text: st.limitText, ...(st.goesOn && { goesOn: true }) };
     if (st.state === 'attention') return { kind: 'attention', text: 'needs you' };
     if (st.state === 'aside') return { kind: 'aside', text: st.asideText };
     if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
@@ -175,7 +186,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, isSetAside, callsUser, asideText, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

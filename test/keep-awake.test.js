@@ -107,4 +107,6 @@ test('agents in the background are work, a shell there is none', () => {
   assert.equal(h.held.size, 0);
   h.now({ a: { ...resting, work: { agents: 1, list: [] } } });
   assert.equal(h.held.size, 1);
+  h.now({ a: { ...resting, needsYou: true, work: { agents: 1, list: [] } } });
+  assert.equal(h.timers.size, 0, 'they go on while the session asks something');
 });

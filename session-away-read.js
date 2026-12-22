@@ -6,6 +6,7 @@
 
 const { linesFromEnd } = require('./transcript-tail');
 const { plainLine } = require('./session-notify');
+const { messageWords } = require('./values');
 
 const TEXT_MAX = 420;                 // three lines in a wide panel
 const BYTES_MAX = 16 * 1024 * 1024;   // further back than this it is no news
@@ -23,8 +24,11 @@ function plainParagraph(text) {
   return plainLine(words.replace(/\s+/g, ' '), TEXT_MAX);
 }
 
-/** The last thing Claude itself said, '' when there is nothing. An agent's words are not its own. */
-async function lastWords(file) {
+/**
+ * The last thing Claude itself said since then, '' when there is nothing. An agent's words are not its own.
+ * While a question is open its turn is not in the file yet: without `since` the answer before it would stand there.
+ */
+async function lastWords(file, since = 0) {
   let left = BYTES_MAX;
   for await (const { line } of linesFromEnd(file)) {
     left -= line.length;
@@ -33,10 +37,9 @@ async function lastWords(file) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; } // it is being written
     if (entry?.type !== 'assistant' || entry.isSidechain === true) continue;
+    if (Date.parse(entry.timestamp) < since) break;
     const body = entry.message?.content;
-    const text = Array.isArray(body)
-      ? body.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n') : '';
-    const plain = plainParagraph(text);
+    const plain = plainParagraph(Array.isArray(body) ? messageWords(body) : '');
     if (plain) return plain;
   }
   return '';

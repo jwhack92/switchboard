@@ -26,14 +26,15 @@ function formatProcessCpu(percent) {
 }
 
 function processViewName(item) {
-  const session = sessionMap.get(item.sessionId);
+  // Opened while the page still loads: app.js, which has the sessions, comes later. The next reading has the names.
+  const session = typeof sessionMap === 'undefined' ? null : sessionMap.get(item.sessionId);
   const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
   return name || (item.isPlainTerminal ? 'Terminal' : 'Session ' + item.sessionId.slice(0, 8));
 }
 
 function processViewNote(list) {
   if (list.state === 'starting') return 'Reading the process list\u2026';
-  if (list.state === 'error') return `Cannot read the process list: ${list.error}. Trying again in ${Math.round(list.retryMs / 1000)} s.`;
+  if (list.state === 'error') return `The processes could not be read: ${list.error}. Trying again in ${Math.round(list.retryMs / 1000)} s.`;
   return list.sessions.length ? '' : 'No session is running.';
 }
 
@@ -100,7 +101,7 @@ function openProcessView() {
     row.memory.textContent = formatProcessMemory(item && item.memoryBytes);
     row.cpu.textContent = formatProcessCpu(item && item.cpu);
     row.count.textContent = item && item.processCount ? String(item.processCount) : NOT_KNOWN;
-    row.end.textContent = !item ? 'Ended' : item.stop === 'stopping' ? 'Stopping\u2026' : 'End';
+    row.end.textContent = !item ? 'Stopped' : item.stop === 'stopping' ? 'Stopping\u2026' : 'Stop';
     row.end.disabled = !item || item.stop === 'stopping';
     row.state.textContent = item && (item.stop === 'stalled' || item.stop === 'failed') ? 'Did not stop' : '';
     if (item) {
@@ -160,7 +161,7 @@ function openProcessView() {
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
       if (list && processView === mine) render(list);
     }, () => {
-      note.textContent = 'Cannot read the process list. Restart Switchboard and open this again.';
+      note.textContent = 'The processes could not be read. Close this and open it again. If it stays so, restart Switchboard.';
     });
   }
 

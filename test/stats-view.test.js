@@ -112,7 +112,7 @@ if (process.env.STATS_VIEW_SCENARIO) {
       assert.deepEqual(got.bars, ['Dec 19 / 5.0K tokens / 5 messages', 'Dec 20 / 7.0K tokens / 7 messages', 'Dec 21 / 9.0K tokens / 9 messages', 'Dec 22 / Not counted yet']);
       assert.deepEqual(got.labels, ['21', '22']);
       assert.deepEqual(got.cells, ['Dec 19, 2026: 5 messages', 'Dec 20, 2026: 7 messages', 'Dec 21, 2026: 9 messages', 'Dec 22, 2026: Not counted yet']);
-      assert.equal(got.cards['Current Streak'], '3d');
+      assert.equal(got.cards['Current streak'], '3d');
     });
   }
 
@@ -134,7 +134,7 @@ if (process.env.STATS_VIEW_SCENARIO) {
 
   test('the current streak is one that still goes on', async () => {
     const run = (from, n) => Array.from({ length: n }, (_, i) => [new Date(Date.UTC(2026, 0, from + i)).toISOString().slice(0, 10), 1]);
-    const streaks = async (days, more) => { const c = await cardsOf(stats(days, more)); return [c['Current Streak'], c['Longest Streak']]; };
+    const streaks = async (days, more) => { const c = await cardsOf(stats(days, more)); return [c['Current streak'], c['Longest streak']]; };
     const upTo = (lastComputedDate) => ({ lastComputedDate });
     assert.deepEqual(await streaks(run(10, 40), upTo('2026-12-21')), ['0d', '40d'], 'a streak that ended in February');
     assert.deepEqual(await streaks([['2026-12-18', 1], ['2026-12-19', 1]], upTo('2026-12-21')), ['0d', '2d']);
@@ -169,8 +169,8 @@ if (process.env.STATS_VIEW_SCENARIO) {
   test('limits: the values, and when they were read', async () => {
     const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: async () => ({ ...limits, ageMs: 90 * 1000 }) });
     await app.load();
-    assert.deepEqual(usageOf(app), { text: 'Usage Limits \u00b7 as of 11:58Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
-    assert.match((await refreshed(app)).text, /^Usage Limits \u00b7 as of 11:58/);
+    assert.deepEqual(usageOf(app), { text: 'Usage limits \u00b7 as of 11:58Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
+    assert.match((await refreshed(app)).text, /^Usage limits \u00b7 as of 11:58/);
     assert.equal(app.body.all('usage-container').length, 1);
   });
 
@@ -210,8 +210,8 @@ if (process.env.STATS_VIEW_SCENARIO) {
 
   test('the number of days is not shown as the number of sessions', async () => {
     const days = [['2026-12-20', 1], ['2026-12-21', 1]];
-    assert.equal((await cardsOf(stats(days, { totalSessions: 1234 })))['Total Sessions'], (1234).toLocaleString());
-    assert.equal((await cardsOf(stats(days)))['Total Sessions'], '4', 'two on each day');
-    assert.equal((await cardsOf({ dailyActivity: { '2026-12-21': 5 } }))['Total Sessions'], '\u2013');
+    assert.equal((await cardsOf(stats(days, { totalSessions: 1234 })))['All sessions'], (1234).toLocaleString());
+    assert.equal((await cardsOf(stats(days)))['All sessions'], '4', 'two on each day');
+    assert.equal((await cardsOf({ dailyActivity: { '2026-12-21': 5 } }))['All sessions'], '\u2013');
   });
 }

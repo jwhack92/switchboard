@@ -37,6 +37,9 @@ const historySeek = (() => {
     for (const el of page.el.querySelectorAll('.history-sought')) el.classList.remove('history-sought');
     call.classList.add('history-sought');
     call.tabIndex = -1;
+    // It gets the keyboard, and a screen reader says what it is on.
+    call.setAttribute('role', 'group');
+    call.setAttribute('aria-label', ['name', 'summary'].map((part) => call.querySelector(`.jsonl-tool-${part}`)?.textContent.trim()).filter(Boolean).join(' ') || 'Tool call');
     const go = () => historyGoTo({ entry: call, from: HISTORY_SEEK_FROM_TOP });
     go();
     call.focus({ preventScroll: true });

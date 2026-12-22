@@ -24,7 +24,7 @@
 .start-box-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .start-box-in { color: var(--c-quiet-79); font-size: 13px; }
 .start-box-folder { position: relative; flex: 1; min-width: 0; }
-.start-box-folder-name { padding: 7px 10px; font-size: 13px; text-overflow: ellipsis; }
+.start-box-folder-name { padding: 7px 10px; font-size: 13px; line-height: 16px; text-overflow: ellipsis; }
 .start-box-start { flex-shrink: 0; }
 .start-box-folders {
   position: absolute;
@@ -48,6 +48,7 @@
 .start-box-option-name, .start-box-option-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-box-option-name { color: var(--c-text-89); font-size: 13px; }
 .start-box-option-path { color: var(--c-quiet-73); font-size: 11px; }
+.selected > .start-box-option-path { color: var(--c-quiet-79); }
 .start-box-none { padding: 6px 10px; color: var(--c-quiet-78e); font-size: 12px; }
 .start-box-problem { color: var(--c-failed-82); font-size: 12.5px; overflow-wrap: anywhere; }
 .start-box-problem:not(:empty) { margin-top: 8px; }

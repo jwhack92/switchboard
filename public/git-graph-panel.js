@@ -35,7 +35,7 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   panel.setAttribute('aria-label', title);
   const top = makeEl('div', 'gg-panel-top');
   const closeBtn = makeEl('button', 'gg-btn', 'Close');
-  closeBtn.title = 'Close (Escape)';
+  closeBtn.title = 'Close (Esc)';
   top.append(makeEl('span', 'gg-panel-title', title), makeEl('span', 'gg-panel-name', name), closeBtn);
   const body = makeEl('div', 'gg-panel-body');
   panel.append(top, body);

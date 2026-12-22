@@ -18,12 +18,15 @@
 // (public/schedule-time.js).
 
 let cachedSchedules = [];
+let schedulesRead = false; // whether that is what main said last, or main did not answer
 
 async function loadSchedules() {
   try {
     const list = await window.api.listSchedules();
-    cachedSchedules = Array.isArray(list) ? list : [];
-  } catch { cachedSchedules = []; }
+    schedulesRead = Array.isArray(list);
+    cachedSchedules = schedulesRead ? list : [];
+  } catch { cachedSchedules = []; schedulesRead = false; }
+  if (typeof schedulesToStopChanged === 'function') schedulesToStopChanged();
   window.SchedulesPage?.schedulesChanged();
   return cachedSchedules;
 }
@@ -34,7 +37,7 @@ function scheduleById(id) {
 
 /** Folder schedules of a Sessions-tab folder. */
 function schedulesForFolder(projectPath) {
-  return cachedSchedules.filter(s => !s.projectId && s.cwd === projectPath);
+  return cachedSchedules.filter(s => !s.projectId && s.cwd && samePathKey(s.cwd) === samePathKey(projectPath));
 }
 
 /** A project's schedules, from the tree node when it has them, else the cache. */
@@ -94,23 +97,23 @@ async function launchScheduledSession(launch) {
 /** makesUp: the missed run this one makes up for, if it does. */
 async function runScheduleNow(schedule, makesUp) {
   const launch = await window.api.startScheduleRun(schedule.id, makesUp);
-  if (launch?.error) { alert(launch.error); return; }
+  if (launch?.error) { sayFailure(`“${schedule.name}” was not started`, launch.error, ''); return; }
   try { await launchScheduledSession(launch); } catch (err) {
     window.api.reportScheduleNotStarted(schedule.name, err.message, launch.runId, true);
-    alert(`“${schedule.name}” was not started. ${err.message}`);
+    sayFailure(`“${schedule.name}” was not started`, err, '');
   }
 }
 
 async function toggleScheduleEnabled(schedule) {
   const result = await window.api.updateSchedule(schedule.id, { enabled: !schedule.enabled });
-  if (result?.error) alert(result.error);
+  if (result?.error) sayFailure(`“${schedule.name}” was not turned ${schedule.enabled ? 'off' : 'on'}`, result.error, '');
   else await refreshSchedules();
 }
 
 async function deleteScheduleFlow(schedule) {
-  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nSessions it already started are kept.`, { confirm: 'Delete', danger: true })) return;
+  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nIts prompt and its times are lost. Sessions it already started are kept.`, { confirm: 'Delete', danger: true })) return;
   const result = await window.api.deleteSchedule(schedule.id);
-  if (result?.error) alert(result.error);
+  if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
   else await refreshSchedules();
 }
 
@@ -289,13 +292,13 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" aria-label="Prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
     </div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">CLI</span></div>
+      <div class="settings-field-info"><span class="settings-label">Program</span></div>
       <div class="settings-field-control">
-        <select class="settings-select" id="sd-cli" aria-label="CLI"></select>
+        <select class="settings-select" id="sd-cli" aria-label="Program"></select>
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Session Settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
+      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
       <div class="settings-field-control"><select class="settings-select" id="sd-config-mode" aria-label="Session settings" disabled>
         <option value="defaults">Use folder defaults</option><option value="custom">Customize</option>
       </select></div>
@@ -419,7 +422,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       saveButton.disabled = false;
     } catch (err) {
       if (version !== configVersion || !dialog.isConnected) return;
-      defaultsFolder.textContent = 'Could not load session settings';
+      defaultsFolder.textContent = 'The settings of the folder could not be read. What is wrong stands at the bottom.';
       showError(err.message);
     }
   }
@@ -484,7 +487,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   renderPresets();
 
   function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
-  function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
+  function showError(msg) { tellIn(errorEl, msg); errorEl.hidden = false; }
 
   let saving = false;
   async function save() {

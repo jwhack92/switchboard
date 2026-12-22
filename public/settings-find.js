@@ -5,7 +5,9 @@
 // then. The header, the list and the listeners are there once. Nothing runs while the
 // page is closed: scrolling and typing are all that starts something.
 //
+//   SettingsFind.arrange()                   the groups of a form just written get their order
 //   SettingsFind.attach({ project, leave })  a new form is on the page. leave(): Escape was pressed
+//   SettingsFind.search(query)               as typed into the filter
 //   SettingsFind.clear()                     every setting is shown again
 //   SettingsFind.show(id)                    opens the global settings at this control
 //
@@ -54,10 +56,21 @@ function settingsKey(e, { mac, typing }) {
   const control = (row) => row.querySelector('.settings-field-control :is(input, select, button):not(:disabled)')
     || row.querySelector('input:not(:disabled)'); // a project that uses the global value
 
+  // What is changed most comes first, what is needed once in a long while last. A group that is not named here stays before the last.
+  const ORDER = ['claude', 'handoff', 'look', 'sessions', 'alerts', 'folders', 'keys', 'voice', 'anywhere', 'carry', 'help'];
+
+  /** Before anything in the new form has the keyboard: what is moved loses it. */
+  function arrange() {
+    const place = (el) => { const at = ORDER.indexOf(el.dataset.group); return at < 0 ? ORDER.length - 1.5 : at; };
+    body.querySelector('.settings-foot').before(...[...body.querySelectorAll('.settings-section')].sort((a, b) => place(a) - place(b)));
+  }
+
   function attach({ project = false, leave }) {
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;
+      title.setAttribute('role', 'heading');
+      title.setAttribute('aria-level', '3');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'settings-group-btn';
@@ -125,10 +138,15 @@ function settingsKey(e, { mac, typing }) {
   function filter() {
     const query = input.value.trim();
     let count = 0;
+    let byKey = false; // only what is in the table of keys is found
     for (const { el, title, button, rows } of form.groups) {
       let any = false;
       for (const row of rows) {
         row.hidden = !SettingsList.settingMatches(textOf(row, title.textContent), query);
+        if (row.hidden && row.querySelector('#sv-keys') && window.KeysSettings?.has((text) => SettingsList.settingMatches(text, query))) {
+          row.hidden = false;
+          byKey = true;
+        }
         if (row.hidden || !row.querySelector('.settings-label')) continue;
         any = true;
         count++;
@@ -137,20 +155,29 @@ function settingsKey(e, { mac, typing }) {
       for (const row of rows) if (!row.querySelector('.settings-label')) row.hidden = !any;
       el.hidden = button.hidden = !any;
     }
+    window.KeysSettings?.search(byKey ? query : '');
     found.textContent = query ? `${count} found` : '';
     form.nothing.hidden = count > 0;
     if (!count) {
       const elsewhere = form.project ? SettingsList.SETTINGS
         .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.group} ${one.label} ${one.words}`, query)).map((one) => one.label) : [];
-      form.nothing.textContent = elsewhere.length ? `Not in the settings of a project. In Global Settings: ${elsewhere.join(', ')}.` : 'Nothing matches.';
+      form.nothing.textContent = elsewhere.length ? `Not in the settings of a folder. In Global settings: ${elsewhere.join(', ')}.` : !form.project && query.toLowerCase() === 'changed' ? 'Nothing is changed: every setting has its default.' : 'Nothing matches. Try another word, or look through the groups.';
     }
+    const about = document.getElementById('settings-about');
+    if (about) about.hidden = !!query;
     chosen = null;
     showPlace();
   }
 
+  function search(query) {
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+  }
+
   function clear() {
     if (!input.value) return;
-    const row = body.contains(document.activeElement) && document.activeElement.closest('.settings-field');
+    const row = body.contains(document.activeElement) && document.activeElement.closest('.ks-row, .settings-field');
     input.value = typed = '';
     filter();
     // Found and in use: it stays in view.
@@ -208,7 +235,7 @@ function settingsKey(e, { mac, typing }) {
     el.focus({ preventScroll: true });
   }
 
-  window.SettingsFind = { attach, clear, show };
+  window.SettingsFind = { arrange, attach, search, clear, show };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { settingsGroupAt, settingsKey };

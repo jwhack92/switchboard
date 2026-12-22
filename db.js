@@ -4,6 +4,7 @@ const os = require('os');
 const { isShort, quoted } = require('./search-text');
 const dbBackup = require('./db-backup');
 const { meaningOf } = require('./db-trouble');
+const { ROW_VERSION, WRITTEN_BY_OLDER } = require('./session-row-version');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -117,7 +118,10 @@ db.exec(`
     firstTimestamp TEXT,
     lastTimestamp TEXT,
     cwd TEXT,
-    scripted INTEGER
+    scripted INTEGER,
+    pulls TEXT,
+    forkedFrom TEXT,
+    cloud TEXT
   )
 `);
 
@@ -231,8 +235,11 @@ if (migrations.length > currentDbVersion) {
   // crash in between would keep those rows for good.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
   // scripted: 1 for a run of claude -p or the Agent SDK, 0 for another session,
-  // null when the transcript does not say. The same goes for it.
-  const added = ['cwd TEXT', 'scripted INTEGER'].filter((col) => !cols.has(col.split(' ')[0]));
+  // null when the transcript does not say. The same goes for it, and for pulls:
+  // the addresses of the pull requests it opened, as JSON (public/pull-requests.js),
+  // for forkedFrom, the id of the session it was forked from, and for cloud, the
+  // ids of the cloud sessions it reports, as JSON (public/cloud-link.js).
+  const added = ['cwd TEXT', 'scripted INTEGER', 'pulls TEXT', 'forkedFrom TEXT', 'cloud TEXT'].filter((col) => !cols.has(col.split(' ')[0]));
   if (added.length) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
   const wantScan = "INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')";
   if (added.length) {
@@ -241,20 +248,26 @@ if (migrations.length > currentDbVersion) {
       db.prepare(wantScan).run();
     })();
   }
-  // The same for rows of a version from before cwd that ran on this database
-  // since: it gives a session the path of its folder, and the head hash says
-  // 'v1:' (hashHead in harnesses/claude.js). They are marked as seen, so that one
-  // the scan does not come to is no reason for a scan at every start. The index
-  // holds only such rows; an older version keeps it up to date too.
-  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
-  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
-  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
+  // The same for rows of an older version that ran on this database since: they
+  // lack what it does not know (session-row-version.js), and b5bfedf gives a
+  // session the path of its folder. They are marked as seen, so that one the scan
+  // does not come to is no reason for a scan at every start. The index holds only
+  // such rows; an older version keeps it up to date too.
+  db.exec('CREATE INDEX IF NOT EXISTS idx_session_cache_cloud ON session_cache(sessionId) WHERE cloud IS NOT NULL'); // few have one
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_before_v${ROW_VERSION} ON session_cache(headHash) WHERE ${WRITTEN_BY_OLDER}`);
+  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value;
+  const wholeScanWanted = scanWanted === 'true' || scanWanted === '"list"'; // see session-cache.js
+  if (!wholeScanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${WRITTEN_BY_OLDER} LIMIT 1`).get()) {
     db.transaction(() => {
-      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${olderRow}`);
+      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${WRITTEN_BY_OLDER}`);
       db.prepare(wantScan).run();
     })();
   }
+  // Only search entries were missing, and they are written from the rows. A version from before
+  // textContent that ran since has made or changed rows without it, and session-cache.js would put
+  // no text or an old one over the search entry. In a row of ours modified follows from the others.
+  if (scanWanted === '"search"' && db.prepare(`SELECT 1 FROM session_cache
+    WHERE headHash IS NULL OR modified IS NOT COALESCE(lastTimestamp, fileMtime) LIMIT 1`).get()) db.prepare(wantScan).run();
 }
 
 // --- Project View schema ---
@@ -495,6 +508,9 @@ requireShape('schedules', {
   primaryKey: ['id'],
 });
 const scheduleRuns = require('./schedule-runs-db').scheduleRunsStore(db, { ensureColumns, requireShape });
+const bookmarks = require('./session-bookmarks').createBookmarksTable(db);
+const keepTable = require('./session-keep').createKeepTable(db, { ensureColumns });
+const sessionLinks = require('./session-links-db').sessionLinksStore(db, { ensureColumns, requireShape });
 
 // Record successful imports separately from schedule rows: deleting an
 // imported task must not make its source file eligible for import again.
@@ -574,6 +590,9 @@ requireShape('saved_prompts', {
 ensureColumns('session_meta', [
   'projectId TEXT', 'trackId TEXT', 'formerTrackName TEXT',
   'scheduleId TEXT', 'scheduledAt TEXT',
+  'labels TEXT', // a JSON list, null for none (public/session-labels.js)
+  'startOptions TEXT', // JSON, null for none (public/start-options.js)
+  'color TEXT', // of its pin, null for none (public/pin-colors.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -627,18 +646,30 @@ const stmts = {
     INSERT INTO session_meta (sessionId, archived) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET archived = excluded.archived
   `),
+  upsertLabels: db.prepare(`
+    INSERT INTO session_meta (sessionId, labels) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET labels = excluded.labels
+  `),
+  upsertColor: db.prepare(`
+    INSERT INTO session_meta (sessionId, color) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET color = excluded.color
+  `),
+  upsertStartOptions: db.prepare(`
+    INSERT INTO session_meta (sessionId, startOptions) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET startOptions = excluded.startOptions
+  `),
   // Session cache statements
   cacheCount: db.prepare('SELECT COUNT(*) as cnt FROM session_cache'),
   // Frequent sidebar/title refreshes do not need the potentially large search
   // text or the parser's resume state.
   cacheGetAll: db.prepare(`
     SELECT sessionId, folder, projectPath, summary, firstPrompt, created, modified,
-           messageCount, slug, aiTitle, fileMtime, scripted
+           messageCount, slug, aiTitle, fileMtime, scripted, pulls, forkedFrom
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted, pulls, forkedFrom, cloud)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -648,8 +679,9 @@ const stmts = {
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
       firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
-      cwd = excluded.cwd, scripted = excluded.scripted
+      cwd = excluded.cwd, scripted = excluded.scripted, pulls = excluded.pulls, forkedFrom = excluded.forkedFrom, cloud = excluded.cloud
   `),
+  cacheCloudReports: db.prepare('SELECT sessionId, projectPath, modified, summary, aiTitle, customTitle, cloud FROM session_cache WHERE cloud IS NOT NULL'),
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
@@ -678,6 +710,7 @@ const stmts = {
   searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
   searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
   searchTitles: db.prepare('SELECT search_map.id, search_fts.title FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
+  searchTexts: db.prepare('SELECT search_map.id, search_fts.title, search_fts.body FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -808,10 +841,41 @@ function setArchived(sessionId, archived) {
   stmts.upsertArchived.run(sessionId, archived ? 1 : 0);
 }
 
+function setLabels(sessionId, labels) {
+  stmts.upsertLabels.run(sessionId, labels.length ? JSON.stringify(labels) : null);
+}
+
+/** The session goes on under another id, or was forked. Labels the new one has already stay. */
+function copyLabels(fromId, toId) {
+  const labels = stmts.get.get(fromId)?.labels;
+  if (!labels || stmts.get.get(toId)?.labels) return false;
+  stmts.upsertLabels.run(toId, labels);
+  return true;
+}
+
+function setColor(sessionId, color) {
+  stmts.upsertColor.run(sessionId, color);
+}
+
+function setStartOptions(sessionId, text) {
+  stmts.upsertStartOptions.run(sessionId, text);
+}
+
+/** The session goes on under another id. */
+function copyStartOptions(fromId, toId) {
+  const text = stmts.get.get(fromId)?.startOptions;
+  if (text) stmts.upsertStartOptions.run(toId, text);
+}
+
 // --- Session cache functions ---
 
 function isCachePopulated() {
   return stmts.cacheCount.get().cnt > 0;
+}
+
+/** The sessions whose transcript reports a cloud session (cloud-sessions.js). */
+function listCloudReports() {
+  return stmts.cacheCloudReports.all();
 }
 
 function getAllCached() {
@@ -825,7 +889,7 @@ const upsertCachedSessionsBatch = writing((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null, s.pulls || null, s.forkedFrom || null, s.cloud || null
     );
   }
 });
@@ -976,6 +1040,14 @@ function searchByType(type, words, { titleOnly = false } = {}) {
 /** The titles of the entries of a type, as they are searched: [{ id, title }]. */
 function getSearchTitles(type) {
   return stmts.searchTitles.all(type);
+}
+
+/** The same with the text, of these ids or of all. For plans and agent files: of sessions it would be a lot. */
+function getSearchTexts(type, ids = null) {
+  const rows = stmts.searchTexts.all(type);
+  if (!ids) return rows;
+  const wanted = new Set(ids);
+  return rows.filter((row) => wanted.has(row.id));
 }
 
 function isSearchIndexPopulated() {
@@ -1291,11 +1363,13 @@ function copySessionAssignment(fromId, toId) {
   return true;
 }
 
+/** The pin with its color. One the new id has already stays, with its own. */
 function copyStar(fromId, toId) {
   const from = stmts.get.get(fromId);
   const to = stmts.get.get(toId);
   if (!from || !from.starred || (to && to.starred)) return false;
   stmts.upsertStar.run(toId);
+  if (from.color || to?.color) stmts.upsertColor.run(toId, from.color);
   return true;
 }
 
@@ -1308,6 +1382,9 @@ function moveSessionAssignment(fromId, toId) {
   return copied;
 }
 
+const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
+const settingsCarry = require('./settings-carry-db').settingsCarryStore(db, { writing });
+
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
 function getWriteCount() {
@@ -1318,23 +1395,26 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
+const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing, onDisk });
+
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived,
-  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setColor, setStartOptions, copyStartOptions,
+  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
-  searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns,
+  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns, ...bookmarks, ...keepTable, ...projectUndo,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
-  listSavedPrompts, putSavedPrompts, deleteSavedPrompt,
+  listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
+  ...sessionLinks, ...settingsCarry,
   closeDb,
 };
 }
@@ -1378,7 +1458,7 @@ function noteDamage(err) {
 const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
-  'searchByType', 'getSearchTitles', 'isSearchIndexPopulated']);
+  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
 let faultListener = null;
 const BUSY_AGAIN_WAIT_MS = 50;
 /** While another program holds the database: the write count at the first refusal. Else null. */

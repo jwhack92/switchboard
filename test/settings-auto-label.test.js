@@ -4,15 +4,15 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-// Task L, part e: the Settings panel's Shell Profile option for "auto" names the
+// Task L, part e: the Settings panel's Shell option for "auto" names the
 // shell Auto picks, and the two descriptions say what the launch now does.
 // public/settings-panel.js runs whole in a vm context against a fake window and
 // document, so what is tested is the text that ships.
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-panel.js'), 'utf8');
 
-const PRE_LAUNCH_TEXT = 'Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.';
-const SHELL_TEXT = 'Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.';
+const PRE_LAUNCH_TEXT = 'Put before the claude command, for example one that sets up an environment. On Windows it runs in Git Bash unless another shell is chosen.';
+const SHELL_TEXT = 'For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded. What is open keeps its shell.';
 
 async function renderPanel(profiles) {
   const fakeEl = () => ({
@@ -71,7 +71,7 @@ test('settings-auto-label: the Auto option reads "Auto (detect)" when no profile
   assert.doesNotMatch(html, /Auto \(PowerShell 7\)/);
 });
 
-test('settings-auto-label: the Pre-launch and Shell Profile descriptions hold the new strings exactly', async () => {
+test('settings-auto-label: the Pre-launch and Shell descriptions hold the new strings exactly', async () => {
   const html = await renderPanel([]);
   assert.ok(html.includes(`<div class="settings-description">${PRE_LAUNCH_TEXT}</div>`), 'pre-launch description');
   assert.ok(html.includes(`<div class="settings-description">${SHELL_TEXT}</div>`), 'shell profile description');

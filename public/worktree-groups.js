@@ -14,6 +14,13 @@ function samePathKey(p) {
   return /^(?:[a-z]:|\\\\)/i.test(p) ? p.replace(/\\/g, '/').toLowerCase() : p;
 }
 
+/** The folder a worktree was made in, also for a worktree of a worktree; any other folder itself. */
+function repositoryOf(projectPath) {
+  let path = projectPath;
+  for (let at = WORKTREE_PATH.exec(path); at; at = WORKTREE_PATH.exec(path)) path = at[1];
+  return path;
+}
+
 /**
  * Worktrees to draw inside their project: Map of project -> its worktrees.
  * A worktree is drawn nowhere else, so it is only taken when its project is in
@@ -44,7 +51,7 @@ function hiddenTest(hiddenProjects) {
   const hidden = new Set(hiddenProjects || []);
   const keys = new Set([...hidden].map(samePathKey));
   return (projectPath) => {
-    if (hidden.has(projectPath)) return true;
+    if (hidden.has(projectPath) || keys.has(samePathKey(projectPath))) return true;
     // A worktree can have been made in another worktree.
     for (let at = WORKTREE_PATH.exec(projectPath); at; at = WORKTREE_PATH.exec(at[1])) {
       if (keys.has(samePathKey(at[1]))) return true;
@@ -53,4 +60,4 @@ function hiddenTest(hiddenProjects) {
   };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { nestWorktrees, worktreeName, hiddenTest, samePathKey, WORKTREE_PATH };
+if (typeof module !== 'undefined' && module.exports) module.exports = { nestWorktrees, worktreeName, repositoryOf, hiddenTest, samePathKey, WORKTREE_PATH };

@@ -5,7 +5,8 @@
 // holdMenuKeys (menu-keys.js)
 
 // --- New session dialog ---
-async function resolveDefaultSessionOptions(project) {
+/** sessionId: of one that is started again: with what was chosen for it (start-options.js). */
+async function resolveDefaultSessionOptions(project, sessionId = null) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
   const options = {};
   if (effective.dangerouslySkipPermissions) {
@@ -21,7 +22,7 @@ async function resolveDefaultSessionOptions(project) {
   if (effective.preLaunchCmd) options.preLaunchCmd = effective.preLaunchCmd;
   if (effective.addDirs) options.addDirs = effective.addDirs;
   if (effective.mcpEmulation === false) options.mcpEmulation = false;
-  return options;
+  return sessionId ? StartOptions.apply(options, await StartOptions.of(sessionId)) : options;
 }
 
 async function forkSession(session, project) {
@@ -35,11 +36,14 @@ async function launchScheduleCreator(project) {
   const options = await resolveDefaultSessionOptions(project);
   // Pre-create a JSONL session with the schedule creation prompt, then resume into it
   const result = await window.api.createScheduleSession(project.projectPath);
-  if (!result || !result.sessionId) return;
+  if (!result || !result.sessionId) {
+    await sayFailure('No session was started for the new scheduled task', result?.error, 'Nothing was changed. Try it again.');
+    return;
+  }
 
   const session = {
     sessionId: result.sessionId,
-    summary: 'Create scheduled task',
+    summary: 'New scheduled task',
     firstPrompt: '',
     projectPath: project.projectPath,
     name: null,
@@ -55,7 +59,7 @@ async function launchScheduleCreator(project) {
   pendingSessions.set(result.sessionId, { session, projectPath: project.projectPath, folder });
   sessionMap.set(result.sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === project.projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(project.projectPath));
     if (!proj) {
       proj = { folder, projectPath: project.projectPath, sessions: [] };
       projList.unshift(proj);
@@ -106,14 +110,26 @@ function showNewSessionPopover(project, anchorEl) {
   promptBtn.innerHTML = '<span class="popover-option-icon">' + ICONS.claude(16) + '</span> Claude with a saved prompt…';
   promptBtn.onclick = () => { popover.remove(); window.SavedPrompts.startSession(project); };
 
+  const attemptsBtn = document.createElement('button');
+  attemptsBtn.className = 'popover-option';
+  attemptsBtn.innerHTML = '<span class="popover-option-icon">' + PICONS.fork(16) + '</span> Several attempts…';
+  attemptsBtn.onclick = () => { popover.remove(); window.AttemptsStart.open(project); };
+
   const termBtn = document.createElement('button');
   termBtn.className = 'popover-option popover-option-terminal';
   termBtn.innerHTML = '<svg class="popover-option-icon terminal-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> Terminal';
   termBtn.onclick = () => { popover.remove(); launchTerminalSession(project); };
 
+  const cloudBtn = document.createElement('button');
+  cloudBtn.className = 'popover-option';
+  cloudBtn.innerHTML = '<span class="popover-option-icon">' + ICONS.cloud(16) + '</span> New cloud session…';
+  cloudBtn.onclick = () => { popover.remove(); window.CloudSessions.startNew(project.projectPath); };
+
   popover.appendChild(claudeBtn);
   popover.appendChild(claudeOptsBtn);
   popover.appendChild(promptBtn);
+  popover.appendChild(attemptsBtn);
+  popover.appendChild(cloudBtn);
   popover.appendChild(termBtn);
 
   // Position relative to anchor, flip upward if it would overflow
@@ -142,13 +158,14 @@ function showNewSessionPopover(project, anchorEl) {
   setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
-async function launchTerminalSession(project) {
+/** cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
+async function launchTerminalSession(project, { cloud = null } = {}) {
   const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
   const projectPath = project.projectPath;
   const session = {
     sessionId,
-    summary: 'Terminal',
+    summary: cloud ? CloudLink.titleOf(cloud) : 'Terminal',
     firstPrompt: '',
     projectPath,
     name: null,
@@ -158,6 +175,7 @@ async function launchTerminalSession(project) {
     modified: new Date().toISOString(),
     created: new Date().toISOString(),
     type: 'terminal',
+    ...(cloud && { cloud }),
   };
 
   // Track as pending
@@ -167,7 +185,7 @@ async function launchTerminalSession(project) {
   // Inject into cached project data
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);
@@ -179,7 +197,7 @@ async function launchTerminalSession(project) {
 
   const entry = createTerminalEntry(session);
 
-  const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
+  const result = await askForTerminal(sessionId, projectPath, true, cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' });
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
@@ -197,7 +215,7 @@ async function launchTerminalSession(project) {
  * replaces could not: it runs the folder defaults through
  * SessionConfig.resolveOptions, and a stored value the registry does not
  * recognise — an old permissionMode left behind by a previous version, say —
- * raises "Invalid Permission Mode" before a single field is rendered. Letting
+ * raises "Invalid Permission mode" before a single field is rendered. Letting
  * that escape would leave an empty dialog with a dead Start button, so the
  * message is shown and the dialog still opens.
  */
@@ -207,7 +225,7 @@ function mountSessionConfig(dialog, defaults) {
   try {
     return SessionConfigForm.mount(host, { runtime: 'claude', defaults });
   } catch (err) {
-    errorEl.textContent = `Could not read these settings: ${err.message}`;
+    errorEl.textContent = `The settings of this folder cannot be used. ${err.message} Do that in the settings of the folder and save them, then come back.`;
     return null;
   }
 }
@@ -216,7 +234,7 @@ function mountSessionConfig(dialog, defaults) {
  * Read the form, or show why it will not launch and return null.
  *
  * getOptions() validates, so this is a real failure path — a control
- * character pasted into Allowed Tools throws here. The old code could not
+ * character pasted into Allowed tools throws here. The old code could not
  * throw at all, so without the catch a bad value would kill the click handler
  * and the button would simply stop responding.
  */
@@ -294,7 +312,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   // Keyboard support
   function onKey(e) {
     if (e.key === 'Escape') close();
-    // textarea is new here: Additional System Prompt is multi-line, and Enter
+    // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
     // button the browser presses that button: Cancel cancels.
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) start();
@@ -303,7 +321,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
 }
 
 async function showResumeSessionDialog(session) {
-  const effective = await window.api.getEffectiveSettings(session.projectPath);
+  const effective = StartOptions.apply(await window.api.getEffectiveSettings(session.projectPath), await StartOptions.of(session.sessionId));
 
   const overlay = document.createElement('div');
   overlay.className = 'new-session-overlay';
@@ -352,6 +370,9 @@ async function showResumeSessionDialog(session) {
     delete options.worktree;
     delete options.worktreeName;
     close({ focus: false });
+    const settings = resolveDefaultSessionOptions({ projectPath: session.projectPath });
+    StartOptions.keep(session.sessionId, options, settings);
+    RelaunchOptions.chose(pendingSessions.get(session.sessionId)?.launch, options, settings);
     openSession(session, options);
   }
 
@@ -396,11 +417,13 @@ async function openFirstSession(target, { runtime = null } = {}) {
     return true;
   } catch (err) {
     console.error('[auto-open] no session was started in the new project:', err);
+    globalThis.sayFailure?.(`No session was started in “${pathBasename(target.projectPath)}”`, err, 'The folder itself is in the list. Start a session with the + beside its name.');
     return false;
   }
 }
 
-function showAddProjectDialog() {
+/** path: from the quick switcher. It is added at once, and the dialog stays only if that does not work. */
+function showAddProjectDialog(path = '') {
   const overlay = document.createElement('div');
   overlay.className = 'add-project-overlay';
 
@@ -408,10 +431,10 @@ function showAddProjectDialog() {
   dialog.className = 'add-project-dialog';
 
   dialog.innerHTML = `
-    <h3>Add project folder</h3>
+    <h3>Add folder</h3>
     <div class="add-project-hint">The folder appears in the list, and a first session starts in it. For another session in a folder of the list, use the + beside its name.</div>
     <div class="folder-input-row">
-      <input type="text" id="add-project-path" placeholder="/path/to/project" autocomplete="off" spellcheck="false">
+      <input type="text" id="add-project-path" placeholder="/path/to/folder" autocomplete="off" spellcheck="false">
       <button class="add-project-browse-btn">Browse</button>
     </div>
     <div class="add-project-error" id="add-project-error"></div>
@@ -476,7 +499,7 @@ function showAddProjectDialog() {
     if (!result || result.error) {
       adding = false;
       addBtn.disabled = false;
-      errorEl.textContent = result?.error || 'The folder could not be added.';
+      tellIn(errorEl, result?.error || 'The folder was not added. Try it again.');
       errorEl.style.display = 'block';
       return;
     }
@@ -510,6 +533,11 @@ function showAddProjectDialog() {
     if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
   document.addEventListener('keydown', onKey);
+
+  if (typeof path === 'string' && path) {
+    pathInput.value = path;
+    addProject();
+  }
 }
 
 // --- In-page confirm and alert ---
@@ -578,9 +606,13 @@ function confirmDialog(message, { title, confirm = 'OK', cancel = 'Cancel', dang
   return queueAppDialog({ message, title, confirm, cancel, danger, other });
 }
 
-/** Show a message in the page. Resolves, with nothing, once it is closed. */
-function alertDialog(message, { title, ok = 'OK' } = {}) {
-  return queueAppDialog({ message, title, confirm: ok, cancel: null, danger: false }).then(() => {});
+/**
+ * Show a message in the page. Resolves, with nothing, once it is closed.
+ *   raw    what a program said, for the button "Details". Found in the message by itself (plain-words.js).
+ *   asIs   true: the message is what a program said, and is shown word for word
+ */
+function alertDialog(message, { title, ok = 'OK', raw = '', asIs = false } = {}) {
+  return queueAppDialog({ message, title, confirm: ok, cancel: null, danger: false, raw, asIs }).then(() => {});
 }
 
 // One box at a time, first in first out. Two failures can arrive together (a
@@ -646,6 +678,22 @@ function restoreFocusAfterAppDialog(previous) {
   }
   // Only if it is still on the page: the row or menu that asked may be gone.
   if (there) { try { previous.focus({ preventScroll: true }); } catch {} }
+  keyboardSomewhere();
+}
+
+/**
+ * What had the keyboard is gone or out of sight, and nothing took it: then it goes to
+ * the tab that is open, from where Tab leads into its list. Without that a screen
+ * reader is at the top of the page, and the next Tab too. The key that closed a dialog
+ * may still be down, and would press the button again and again.
+ */
+function keyboardSomewhere() {
+  const at = document.activeElement;
+  if (at && at !== document.body && at.isConnected !== false && at.getClientRects?.().length !== 0) return;
+  const seen = (el) => !!el?.getClientRects().length;
+  const tab = document.querySelector?.('.sidebar-tab.active');
+  if (typeof ignoreHeldKey === 'function') ignoreHeldKey(); // quick-switcher.js
+  (seen(tab) ? tab : document.getElementById?.('sidebar-expand-btn'))?.focus({ preventScroll: true });
 }
 
 function openAppDialog(request, done) {
@@ -655,19 +703,33 @@ function openAppDialog(request, done) {
   dialog.className = 'add-project-dialog app-dialog';
   dialog.setAttribute('role', 'alertdialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-describedby', 'app-dialog-message');
+  // The heading is its name and the text what it says; without one the text is both, and said once.
+  dialog.setAttribute('aria-labelledby', request.title ? 'app-dialog-title' : 'app-dialog-message');
+  if (request.title) dialog.setAttribute('aria-describedby', 'app-dialog-message');
 
   // Text, never markup: messages carry session, project and file names.
   if (request.title) {
     const heading = document.createElement('h3');
+    heading.id = 'app-dialog-title';
     heading.textContent = String(request.title);
     dialog.appendChild(heading);
   }
   const text = document.createElement('div');
   text.className = 'app-dialog-message';
   text.id = 'app-dialog-message';
-  text.textContent = String(request.message);
+  // What Node, SQLite or Git said in plain words, and behind "Details" as it was.
+  const said = (!request.asIs && globalThis.plainWords?.(request.message)) || { text: String(request.message), raw: '' };
+  text.textContent = said.text;
   dialog.appendChild(text);
+  const raw = request.raw || said.raw;
+  const rawText = raw ? document.createElement('div') : null;
+  if (raw) {
+    rawText.className = 'app-dialog-message app-dialog-raw';
+    rawText.id = 'app-dialog-raw';
+    rawText.textContent = raw;
+    rawText.hidden = true;
+    dialog.appendChild(rawText);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'add-project-actions';
@@ -681,10 +743,13 @@ function openAppDialog(request, done) {
   };
   // Cancel first, the action last, as in every other dialog here. An alert
   // has the one button.
+  const detailsBtn = raw ? makeButton('add-project-cancel-btn app-dialog-details', 'Details') : null;
+  detailsBtn?.setAttribute('aria-expanded', 'false');
+  detailsBtn?.setAttribute('aria-controls', 'app-dialog-raw');
   const cancelBtn = request.cancel === null ? null : makeButton('add-project-cancel-btn', request.cancel);
   const otherBtn = request.other ? makeButton('add-project-cancel-btn', request.other) : null;
   const confirmBtn = makeButton('add-project-add-btn' + (request.danger ? ' app-dialog-danger' : ''), request.confirm);
-  const buttons = [cancelBtn, otherBtn, confirmBtn].filter(Boolean);
+  const buttons = [detailsBtn, cancelBtn, otherBtn, confirmBtn].filter(Boolean);
   const answerOf = (btn) => (btn === otherBtn ? 'other' : btn === confirmBtn);
   dialog.appendChild(actions);
   overlay.appendChild(dialog);
@@ -710,6 +775,13 @@ function openAppDialog(request, done) {
     overlay.remove();
     restoreFocusAfterAppDialog(previous);
     done(result);
+  }
+
+  /** A button was pressed. "Details" is no answer: it opens and closes what the program said. */
+  function press(btn) {
+    if (btn !== detailsBtn) { finish(answerOf(btn)); return; }
+    rawText.hidden = !rawText.hidden;
+    detailsBtn.setAttribute('aria-expanded', String(!rawText.hidden));
   }
 
   // On the window, in the capture phase: ahead of xterm, of the other dialogs'
@@ -754,13 +826,13 @@ function openAppDialog(request, done) {
       // the focus on no button (after a click on the text), the first press
       // puts the ring back and the second one answers.
       const pressed = buttons.find((btn) => btn === document.activeElement);
-      if (pressed) finish(answerOf(pressed));
+      if (pressed) press(pressed);
       else confirmBtn.focus();
     }
   }
 
   for (const btn of buttons) {
-    btn.addEventListener('click', () => { if (!tooSoonToClick()) finish(answerOf(btn)); });
+    btn.addEventListener('click', () => { if (!tooSoonToClick()) press(btn); });
   }
   // The backdrop is a way out here, unlike in the dialogs that hold typed
   // work: there is nothing in this box to lose. Only a click that began on it,

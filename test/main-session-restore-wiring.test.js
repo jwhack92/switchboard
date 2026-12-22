@@ -24,7 +24,7 @@ const BLOCKS = {
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal, lost }) => {', '}\n\nasync function openTerminal('],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
-  startup: ['main.js', 'const restoreMode = ', "    startProjectsWatcher();\n    require('./older-main')"],
+  startup: ['main.js', 'const restoreMode = ', "    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
   open: ['main.js', '// --- IPC: open-terminal ---', "ipcMain.handle('get-window-info', (event) => {"],
   lock: ['main.js', 'const gotSingleInstanceLock = app.requestSingleInstanceLock();', '// Focus the existing window when a second launch is attempted.'],
@@ -54,6 +54,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
 
   const registryModule = { exports: {} };
   run('registry', { module: registryModule }, {
+    './window-front': null,
     electron: {
       BrowserWindow: {
         // Newest first: the saved order must not lean on Electron's.
@@ -73,7 +74,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
       existsSync: (p) => files.has(p),
       readdirSync: () => [...new Set([...files].map((p) => path.basename(path.dirname(p))))],
     },
-    PROJECTS_DIR: path.join('home', 'projects'),
+    PROJECTS_DIR: path.join('home', 'projects'), getMeta: (id) => ({ name: id === 'named' ? 'Logs' : null }),
     getSetting: (key) => (key === 'sessionRestore' ? record : key === 'global' && mode ? { restoreOnStartup: mode } : null),
     setSetting: (key, value) => {
       steps.push('write');
@@ -87,12 +88,14 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
-    taskbar: { noteWindow() {} },
+    messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
+    scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
+    taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null,
     keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
     keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
-  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
+  const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './session-restore-plan': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');
   shared.sessionRestore = peek(controller, 'sessionRestore');
   if (startup) {
@@ -305,8 +308,9 @@ test('before-quit flushes and freezes before the kill loop', () => {
     sessionMove: { dragCancel: noop },
     dragProxy: { destroy: noop },
     projectsWatcher: null,
+    ctxWatch: { close: noop },
     memoryIndex: { close: noop },
-    sessionCache: { close: noop },
+    sessionCache: { close: noop }, sessionLinks: { close: noop },
     searchStore: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
@@ -339,6 +343,7 @@ test('the Windows session ending (shutdown, log off) saves and freezes: no quit 
   h.session('a', first);
   h.session('b', second);
   first.fire('session-end');
+  assert.deepEqual(h.steps, ['write', 'runs', 'limits'], 'the runs and the sessions that wait for a limit are kept as they are too');
   h.activeSessions.get('a').exited = true;
   second.fire('session-end');
   h.advance(60000);
@@ -423,7 +428,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   const real = require('../session-transitions');
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,
-    sessionTransitions: { init: real.init },
+    sessionTransitions: { init: real.init }, nextMessages: { rekey() {} },
     sessionSignals: { changed() {} }, keptSessions: { saveNote() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
     claudeCtxDir: () => root,
     rekeyMcpServer() {}, copySessionAssignment() {}, rekeyPlanLinks() {}, dbModule: {},
@@ -455,7 +460,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
@@ -479,7 +484,7 @@ test('a session that ends is shown by no window any more, and every window is to
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
   });
@@ -637,6 +642,13 @@ test('a session whose transcript moved to another project folder still comes bac
   h.launch();
   h.ask('restore-accept', h.windows[0]);
   assert.deepEqual(h.ask('restore-take', h.windows[0]).sessions, [entry('moved')]);
+});
+
+test('at a start without the drive of the transcripts, the sessions of the last run are still offered', () => {
+  const h = boot({ record: recordOf([['a', 'b']]), startup: false });
+  h.shared.fs.readdirSync = () => { throw Object.assign(new Error('no such folder'), { code: 'ENOENT' }); };
+  h.launch();
+  assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 1 });
 });
 
 test('open-terminal takes a session it attaches to off the waiting list', async () => {

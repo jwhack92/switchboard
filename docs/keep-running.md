@@ -1,6 +1,6 @@
 # Keeping sessions over a quit, an update or a crash
 
-**Global Settings > Keep sessions running when Switchboard closes** lets Claude sessions and plain terminals go on without Switchboard. The next start has them again: in the windows they were in, with their text, and saying whether they work, wait for you or have ended. It is off at first.
+**Global settings > Keep sessions running when Switchboard closes** lets Claude sessions and plain terminals go on without Switchboard. The next start has them again: in the windows they were in, with their text, and saying whether they work, wait for you or have ended. It is off at first.
 
 It holds for sessions started after you turned it on. One that was running before ends with Switchboard; start it again to have it kept.
 
@@ -26,7 +26,7 @@ It holds for sessions started after you turned it on. One that was running befor
 - **The text is not endless.** Of what a session prints while Switchboard is closed, the last 4 MB are kept. After a crash there is no picture of the screen from before it, so the text is drawn again from those 4 MB.
 - **A question a program asks its terminal**, for its size or colors for example, gets no answer while Switchboard is closed. Few programs mind.
 - **The program Switchboard was started from can end them.** On Windows some programs end everything that was started from them when they end. Where that is so, the text at the setting says it. Start Switchboard from the Start menu instead.
-- **IDE Emulation.** Claude Code looks for Switchboard again by itself, but only for a short time. In one try each with version 2.1.355 it was connected again after 6 and after 15 seconds, and not after 28 and 45 seconds. A restart is usually quick enough. After a longer time the session goes on, but its diffs and files no longer open in Switchboard, and its header says **No IDE Emulation**. To get that back, stop the session and open it again.
+- **IDE emulation.** Claude Code looks for Switchboard again by itself, but only for a short time. In one try each with version 2.1.355 it was connected again after 6 and after 15 seconds, and not after 28 and 45 seconds. A restart is usually quick enough. After a longer time the session goes on, but its diffs and files no longer open in Switchboard, and its header says **No IDE emulation**. To get that back, stop the session and open it again.
 - **An update can bring a new version of the part that keeps sessions running.** Usually the two still understand each other. When they do not, the status bar says how many sessions run in the older version, and **End them…** stops them. Their conversations can be resumed.
 - **The part that keeps sessions running can hang.** The status bar then says that it does not answer. Sessions from last time may still run in it, so they are not offered for reopening, and a click on one asks first. They come back by themselves when it answers again. If it does not, restart the computer; that ends them, and their conversations can be resumed.
 - **Two Switchboards with the same data folder:** only one can have the sessions. The other says so.
@@ -42,7 +42,7 @@ With the setting off none of this is started, and the copy is removed.
 
 Claude Code can also run a session without a terminal, in a service of its own (`/background`, `claude --bg`, `claude agents`). That has nothing to do with this setting. What Switchboard does with such sessions:
 
-- One in the background service has the mark `background` in its row, with `works` or `asks` when it does.
+- One in the background service has the mark `background` in its row, or `works` or `asks` when it does.
 - A click offers **Attach**. A version of Claude Code that does not know this gives no id, and then only the messages are offered.
 - A session sent to the background from a terminal in Switchboard keeps its mark when that terminal has ended.
 - Not marked: a background session whose process the service has ended to save memory. A click resumes it as usual.

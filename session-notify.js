@@ -30,6 +30,9 @@ function plainLine(text, max) {
   return cutTo(hideSecrets(line).replace(/\s+/g, ' ').trim(), max);
 }
 
+/** The news of a pull request (pull-checks.js), not of the session itself. */
+const isOfPull = (kind) => kind === 'checks' || kind === 'merged';
+
 const isAre = (n) => (n === 1 ? 'needs' : 'need');
 
 /** Title and text for these alerts, already plain. */
@@ -40,11 +43,13 @@ function wordingOf(items) {
   }
   const asking = items.filter((item) => item.kind === 'question').length;
   const done = items.length - asking;
-  const title = !done ? `${asking} sessions need you`
+  const title = items.some((item) => isOfPull(item.kind)) ? 'News of your sessions'
+    : !done ? `${asking} sessions need you`
     : !asking ? `${done} sessions finished`
       : `${items.length} sessions: ${asking} ${isAre(asking)} you, ${done} finished`;
-  const names = items.slice(0, LISTED_NAMES).map((item) => cutTo(item.name, 28)).join(', ');
-  const more = items.length - LISTED_NAMES;
+  const all = [...new Map(items.map((item) => [item.sessionId, item.name])).values()]; // one can be there twice
+  const names = all.slice(0, LISTED_NAMES).map((name) => cutTo(name, 28)).join(', ');
+  const more = all.length - LISTED_NAMES;
   return { title, body: more > 0 ? `${names} and ${more} more` : names };
 }
 
@@ -143,7 +148,8 @@ function createSessionNotify({
         text: plainLine(text, TEXT_MAX),
       };
       if (!stands(item)) return false;
-      keep((other) => !isOf(id)(other)); // the new one takes the place of the old
+      // The new one takes the place of the old, but a question stays beside the news of a pull request.
+      keep((other) => !isOf(id)(other) || isOfPull(other.kind) !== isOfPull(kind));
       coming.push(item);
       if (!timer) timer = setTimer(show, GROUP_MS);
       return true;
@@ -184,4 +190,4 @@ function createSessionNotify({
   };
 }
 
-module.exports = { createSessionNotify, plainLine };
+module.exports = { createSessionNotify, plainLine, isOfPull };

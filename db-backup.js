@@ -17,15 +17,19 @@
 const fs = require('fs');
 const path = require('path');
 const { meaningOf } = require('./db-trouble');
+const { two } = require('./values');
+const { renameHeld } = require('./write-whole');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
   'saved_prompts', // made by a newer version; here only kept safe
+  'session_links', // most can be found again, but not what the user or the app chose (session-links.js)
+  'bookmarks', 'kept_sessions', // without its row nobody knows of a copy (session-keep.js)
 ];
 const LABELS = {
   session_meta: 'session names and stars', settings: 'settings', projects: 'projects', project_folders: 'projects',
   tracks: 'projects', plan_links: 'projects', schedules: 'schedules', legacy_schedule_imports: 'schedules',
-  saved_prompts: 'saved prompts',
+  saved_prompts: 'saved prompts', session_links: 'links between sessions', bookmarks: 'bookmarks', kept_sessions: 'list of kept copies',
 };
 const FORMAT = 1;
 const KEEP_NEWEST = 7;
@@ -48,7 +52,6 @@ function damageError(message) {
 
 /** 2026-12-21-143005, in local time. */
 function stamp(at) {
-  const two = (n) => String(n).padStart(2, '0');
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
 }
 
@@ -89,7 +92,7 @@ function writeBackupFile(dir, tables, reason, at) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(part, file);
+    renameHeld(part, file); // a scanner looks at a new file at once
   } catch (err) {
     try { fs.unlinkSync(part); } catch {}
     throw err;

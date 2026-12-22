@@ -19,7 +19,7 @@
 const os = require('os');
 const { createProcessSampler } = require('./process-sampler');
 const { measureSessions } = require('./process-table');
-const { totalMemory, createMemoryLow } = require('./session-memory');
+const { totalMemory, mostMemory, createMemoryLow } = require('./session-memory');
 
 /** From one answer to the next question. */
 const INTERVAL_MS = 3000;
@@ -36,12 +36,14 @@ const GOOD_AGAIN = 5;
  *   stopState   (session) => 'none' | 'stopping' | 'stalled' | 'failed' (pty-guard.js)
  *   watch(event, mode)   what a page says about its view; returns what to show now
  *   watchTotal(event, mode)   the same for the number in the status bar: 'visible' or 'hidden'
+ *   memoryOf(sessionId)  asked for once, by the card beside a row: { bytes, processes }, or null
  *   shutdown()           the app quits
+ *   diskLow(changed)     disk-space.js: a disk with little space left, or null
  */
 function createProcessView({
   registry, sessions, stopState, log, cores = os.cpus().length || 1,
   setTimer = setTimeout, clearTimer = clearTimeout, createSampler = createProcessSampler,
-  now = () => performance.now(), memoryLow = createMemoryLow(),
+  now = () => performance.now(), memoryLow = createMemoryLow(), diskLow = () => null,
 }) {
   const views = new Map();         // window id → 'visible' | 'hidden'
   const bars = new Set();          // the windows whose status bar can be seen
@@ -52,6 +54,7 @@ function createProcessView({
   let total = null;    // the number the status bars show
   let totalAt = -Infinity;
   let asking = null;   // the question that is out; an answer to any other counts for nothing
+  let answer = null;   // the promise of a sample that is on its way: the sampler takes one question at a time
   let before = null;   // the last sample, for CPU
   let shown = null;    // what was sent last
   let failures = 0;
@@ -61,6 +64,13 @@ function createProcessView({
   const sampler = createSampler({
     onHelperEnded: (err) => { if (views.size || bars.size) failed(err); },
   });
+
+  function sampleNow() {
+    if (!answer) {
+      const mine = answer = sampler.sample().finally(() => { if (answer === mine) answer = null; });
+    }
+    return answer;
+  }
 
   const anyVisible = () => [...views.values()].includes('visible');
 
@@ -87,7 +97,15 @@ function createProcessView({
   /** sample: null when no session runs. */
   function showTotal(sample) {
     totalAt = now();
-    total = { ...totalMemory(sample ? payload('ok', sample).sessions : []), low: memoryLow() };
+    const measured = sample ? payload('ok', sample).sessions : [];
+    const low = memoryLow();
+    total = { ...totalMemory(measured), low: low && { ...low, most: mostMemory(measured, total?.low?.most) }, disk: diskLow(diskChanged) };
+    for (const id of bars) registry.sendTo(id, 'session-memory', total);
+  }
+
+  function diskChanged() {
+    if (!total || !bars.size) return; // with the next number, then
+    total = { ...total, disk: diskLow(() => {}) };
     for (const id of bars) registry.sendTo(id, 'session-memory', total);
   }
 
@@ -131,7 +149,7 @@ function createProcessView({
     const forTotal = !anyVisible();
     let sample = null;
     let error = null;
-    try { sample = await sampler.sample(); } catch (err) { error = err; }
+    try { sample = await sampleNow(); } catch (err) { error = err; }
     if (asking !== mine) return;
     asking = null;
     if (error) { failed(error); return; }
@@ -151,6 +169,7 @@ function createProcessView({
       disarm();
       asking = null;
       failures = good = 0;
+      answer = null;
       sampler.stop();
       return;
     }
@@ -196,6 +215,18 @@ function createProcessView({
     return mode === 'closed' ? null : shown || payload('starting', null);
   }
 
+  async function memoryOf(sessionId) {
+    if (closed || !sessions.has(sessionId) || sessions.get(sessionId).exited) return null;
+    let sample = null;
+    try { sample = await sampleNow(); } catch { /* the card has no such line then */ }
+    // Nobody else needs the helper of Windows, so it does not stay for this one question.
+    if (!views.size && !bars.size && !answer) sampler.stop();
+    const session = sessions.get(sessionId);
+    if (!sample || !session || session.exited) return null;
+    const [{ memoryBytes: bytes, processCount: processes }] = measureSessions([{ pid: session.pty.pid }], null, sample, cores);
+    return bytes === null ? null : { bytes, processes };
+  }
+
   function shutdown() {
     closed = true;
     views.clear();
@@ -203,7 +234,7 @@ function createProcessView({
     update();
   }
 
-  return { watch, watchTotal, shutdown };
+  return { watch, watchTotal, memoryOf, shutdown };
 }
 
 module.exports = { createProcessView, INTERVAL_MS, TOTAL_INTERVAL_MS, RETRY_MAX_MS };

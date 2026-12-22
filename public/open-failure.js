@@ -35,10 +35,8 @@ function noteNoWorktree(projectPath) {
 
 function openFailureReason(error) {
   const text = String(error || '').replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
-  const gone = /^the folder of this session does not exist any more: ([\s\S]*)$/.exec(text);
-  if (gone) return `The folder ${gone[1]} does not exist any more.`;
   if (/^session ended before it could be adopted$/.test(text)) return 'It ended while this window was loading.';
-  const spawn = /^Error spawning PTY: ([\s\S]*)$/.exec(text);
+  const spawn = /^The terminal could not be started: ([\s\S]*)$/.exec(text);
   if (spawn) return `The terminal could not be started: ${spawn[1]}`;
   return text || 'Switchboard gave no reason.';
 }
@@ -47,10 +45,10 @@ function openFailureReason(error) {
  * The options a stopped session is asked for with. One whose first start failed
  * gets that start again: its fork, first prompt or project (relaunch-options.js).
  *   chosen   what the user has just chosen in the Resume dialog, or null: the
- *            folder's settings as they are now
+ *            folder's settings as they are now, and what was chosen for it before
  */
 async function sessionStartOptions(sessionId, projectPath, chosen) {
-  const now = chosen || await resolveDefaultSessionOptions({ projectPath });
+  const now = chosen || await resolveDefaultSessionOptions({ projectPath }, sessionId);
   return RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, now, chosen);
 }
 
@@ -109,7 +107,7 @@ function focusSessionView(entry) {
 
 /**
  * A click on the row of a session that failed to open. It is a retry with
- * options (Resume with config), and when the session runs by now: opened in
+ * options (Resume with options), and when the session runs by now: opened in
  * another window, it is attached here. Resolves like retryOpen.
  */
 async function showOpenFailure(entry, options = null) {
@@ -132,7 +130,7 @@ async function retryOpen(entry, newOptions = null) {
   let result;
   try {
     const isTerminal = session.type === 'terminal';
-    const sent = isTerminal ? { type: 'terminal' } : { ...await sessionStartOptions(sessionId, projectPath, options), ...known };
+    const sent = isTerminal ? (session.cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' }) : { ...await sessionStartOptions(sessionId, projectPath, options), ...known };
     entry.closed = false;
     result = await askForTerminal(sessionId, projectPath, isTerminal, sent);
   } catch (err) {
@@ -189,14 +187,15 @@ function buildOpenFailurePanel(entry, reason) {
     btn.addEventListener('click', onClick);
     actions.appendChild(btn);
   };
-  button('open-failure-retry', 'Retry', () => retryOpen(entry));
+  button('open-failure-retry', 'Try again', () => retryOpen(entry));
   // Not for a session whose instructions came with the launch (hasTranscript:
   // "create scheduled task"): the settings form would put its own over them.
   if (isClaude && !pending?.launch?.options.hasTranscript) {
     button('', 'Change settings…', () => showResumeSessionDialog(session));
   }
   if (isClaude && !pending) {
-    button('', 'View messages', () => showJsonlViewer(session));
+    button('', 'Message history', () => showJsonlViewer(session));
   }
+  window.FolderMoved?.offer(reason, button);
   return panel;
 }

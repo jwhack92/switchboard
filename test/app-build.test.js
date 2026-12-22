@@ -113,6 +113,23 @@ test('app-build: the session a window shows stands before the name, also when th
   assert.equal(win.title, 'Mend the gate \u2013 Switchboard \u2013 source in board, 0123456');
 });
 
+test('app-build: a second copy with a data folder of its own is Switchboard (2)', async (t) => {
+  const usual = path.join(os.homedir(), '.switchboard');
+  for (const [dir, name] of [['/tmp/own data', 'Switchboard (2)'], [usual, 'Switchboard'], [undefined, 'Switchboard']]) {
+    const h = boot(installed(t), { packaged: true, env: dir ? { SWITCHBOARD_DATA_DIR: dir } : {} });
+    const win = h.window(1);
+    await h.start();
+    assert.equal(win.title, name);
+    win.emit('page-title-updated', { preventDefault() {} }, 'Harbor \u2013 Switchboard');
+    assert.equal(win.title, `Harbor \u2013 ${name}`);
+  }
+  const fromSource = boot(source(t), { env: { SWITCHBOARD_DATA_DIR: '/tmp/own' } });
+  const win = fromSource.window(1);
+  await fromSource.start();
+  assert.equal(win.title, 'Switchboard (2) \u2013 source in board, 0123456');
+  assert.match(fromSource.build.state(1).where, /It has data of its own\. While both run, only one of them starts scheduled tasks/);
+});
+
 test('app-build: the drag ghost keeps its title', (t) => {
   const h = boot(source(t));
   const ghost = Object.assign(new EventEmitter(), { setTitle: () => assert.fail('renamed') });

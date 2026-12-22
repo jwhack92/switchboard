@@ -264,8 +264,12 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   const stopCalls = [];
   const notes = [];
   const dismissed = [];
+  const said = [];
   const activePtyIds = new Set(running);
   const globals = {
+    sayFailure: (...words) => said.push(words),
+    archivedName: (session) => session.sessionId,
+    ARCHIVE_NEXT: '',
     dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
     confirmDialog: async () => { log.push('ask'); whileAsked(); return yes; },
@@ -293,7 +297,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   globals.stopSessionForArchive = load(STOP_FLOW, { file: 'public/app.js', globals: { window: globals.window } }).stopSessionForArchive;
   // The one function both tabs' rows call.
   globals.toggleArchiveSession = load(PROJECTS_ARCHIVE, { file: 'public/projects-view.js', globals }).toggleArchiveSession;
-  return { log, notes, stopCalls, dismissed, activePtyIds, globals };
+  return { log, notes, stopCalls, dismissed, said, activePtyIds, globals };
 }
 
 /** An element that answers only the selectors a test put in it. */
@@ -311,14 +315,14 @@ const LISTS = ['folder', 'group', 'older'];
 
 /**
  * The sidebar with three lists that hold DIFFERENT sessions: one folder
- * ("tools", whose sessions come from the project), one slug group and one
- * "older" list (theirs come from the rows inside them).
+ * ("tools", whose sessions come from the project), one slug group (its
+ * come from the rows inside it) and one "older" list (most of its have no row).
  *   list   the one that holds the five sessions: 'folder' (default), 'group'
  *          or 'older'
  * The two other lists hold x-run and x-idle, and y-run and y-idle. The page
  * knows all four, none is archived, and the two -run ones are running, so a
  * handler that reaches past its own list shows in the log as a stop or an
- * archive of one of them. The group and the older list also hold a row
+ * archive of one of them. The group and the older list also show a row
  * ("ghost-...") whose session the page does not know. Every row is in the
  * sidebar and has an archive button of its own.
  */
@@ -351,7 +355,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
   const groupHeader = element({ '.slug-group-archive-btn': buttons.group }, {}, {
     parentElement: element({}, { '.session-item': groupRows }),
   });
-  const olderList = element({}, { '.session-item': olderRows, '.session-item:not(.archived-item)': olderRows }, {
+  const olderList = element({}, {}, {
+    id: 'older-list-tools', dataset: {},
     classList: { contains: (name) => name === 'sessions-older' },
     style: {},
   });
@@ -368,6 +373,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       ...world.globals,
       sessionMap,
       sidebarContent,
+      olderSessions: new Map([['older-list-tools', held.older]]),
+      boundRows: new WeakMap(),
       activeSessionId: null,
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',
@@ -540,8 +547,9 @@ test('stop answer: each of the five Archive paths archives a running session onl
     await t.test(`${path.name}: an archive call that rejects leaves the session's own mark as it was, and the list is not reloaded`, async () => {
       const refused = new Error('the database is locked');
       const page = path.boot({ archive: () => { throw refused; } });
-      assert.equal(await rejection(path.run(page, 'idle1')), refused);
+      assert.equal(await rejection(path.run(page, 'idle1')), null);
       assert.deepEqual(page.log, ['archive idle1 1']);
+      assert.deepEqual(page.said.map(([what, err]) => [/ was not archived$/.test(what), err]), [[true, refused]], 'and it is said');
       assert.equal(archivedMarks(page), 'run1=0 idle1=0 done1=1 run2=0 idle2=0', 'the mark is set only after main answered');
     });
   }
@@ -815,6 +823,7 @@ test('stop answer: a list Archive loop whose archive call rejects leaves that se
       ]);
       assert.equal(archivedMarks(page), 'run1=1 idle1=0 done1=1 run2=1 idle2=1');
       assert.deepEqual(page.globals.console.calls, [['[archive] not archived:', 'idle1', refused]], 'the rejection is written to the console, once, with the full id');
+      assert.deepEqual(page.said.map(([what, err]) => [what, err]), [['“idle1” was not archived', refused]], 'and it is said, once');
       assertOtherListsUntouched(page);
     });
 
@@ -1037,7 +1046,7 @@ test('a mark does not keep the click of the pin or mute that was in its place be
   const row = element({ '.session-pin': pin }, { '.session-marks > *': [pin, bolt, other] }, { dataset: { sessionId: 's1' } });
   load(SIDEBAR_ARCHIVE, {
     file: 'public/sidebar.js',
-    globals: { sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
+    globals: { boundRows: new WeakMap(), sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
   }).rebindSidebarEvents([]);
   assert.deepEqual([bolt.onclick, other.onclick], [null, null]);
   assert.ok(pin.onclick && pin.onclick !== stale, 'the pin has its own');

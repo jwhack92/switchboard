@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createFileCalls } = require('../session-files-read');
-const { createFilesOfSessions, RECENT_MS } = require('../workers/session-files');
+const { createFilesOfSessions, RECENT_MS, ASKED_KEPT } = require('../workers/session-files');
 
 const NOW = Date.parse('2026-12-22T12:00:00.000Z');
 const MIN = 60000;
@@ -109,7 +109,7 @@ function thread(t) {
   const root = folder(t);
   const posts = [], timers = [];
   let now = NOW;
-  const { handle } = createFilesOfSessions({
+  const { handle, known } = createFilesOfSessions({
     post: (msg) => posts.push(JSON.parse(JSON.stringify(msg))), now: () => now,
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.at(-1); }, clearTimer: (timer) => { if (timer) timers.splice(timers.indexOf(timer), 1); },
   });
@@ -123,7 +123,7 @@ function thread(t) {
     return { id, dir: dir(id), file, relative };
   };
   return {
-    root, posts, timers, write,
+    root, posts, timers, write, known,
     running: (...ids) => handle({ type: 'running', sessions: ids.map((id) => ({ id, dir: dir(id) })) }),
     changed: (...transcripts) => handle({ type: 'changed', transcripts }),
     async list(id) { await handle({ type: 'list', ask: 1, id, dir: dir(id) }); return posts.pop().list.files; },
@@ -202,4 +202,20 @@ test('the same path in two worktrees is two files', async (t) => {
   h.write(B, done('2', 'Edit', path.join(h.root, 'two', 'a.js')));
   await h.running(A, B);
   assert.equal(h.overlaps(), undefined);
+});
+
+test('the thread runs for days: of the sessions that do not run it keeps only those a page asked for last', async (t) => {
+  const h = thread(t);
+  const ids = Array.from({ length: 12 }, (_, n) => ID(n.toString(16)));
+  const written = ids.map((id) => h.write(id, done(`call-${id}`, 'Edit', '/work/a.js')));
+  await h.running(ids[0], ids[1]);
+  for (const id of ids.slice(2)) assert.equal((await h.list(id)).length, 1);
+  assert.deepEqual(h.known(), [ids[0], ids[1], ...ids.slice(-ASKED_KEPT)]);
+  assert.equal((await h.list(ids[2])).length, 1, 'one that was let go of is read again');
+
+  // The last lines of a session can be told of after its end.
+  await h.running(ids[1]);
+  for (const one of written.slice(2, 9)) await h.changed(one);
+  assert.equal(h.known().length, 1 + ASKED_KEPT);
+  assert.ok(h.known().includes(ids[1]), 'one that runs stays');
 });

@@ -7,6 +7,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -15,7 +16,9 @@ const { realFolders, refuseFolders, smokeEnv } = require('../scripts/smoke/folde
 const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
 const { createChecks } = require('../scripts/smoke/checks');
 const { trend } = require('../scripts/smoke/measure');
+const { LOOK } = require('../scripts/smoke/growth');
 const { report } = require('../scripts/smoke/endurance');
+const { createLogErrors } = require('../scripts/smoke/log-errors');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -129,4 +132,39 @@ test('smoke programs: one that has ended is not taken for the program that got i
     fs.utimesSync(record, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
     assert.deepEqual(running({ runDir }), [], 'no sign of life for a minute');
   } finally { fs.rmSync(runDir, { recursive: true, force: true }); }
+});
+
+test('smoke log: a handler that threw, a promise nobody waited for and a missing function are faults, whatever the pieces', () => {
+  const told = [];
+  const look = createLogErrors((line) => told.push(line));
+  look("12:00 \u203a [startup] fine\nError occurred in handler for 'get-pro");
+  look("ject-lists': TypeError: x\n    at one (main.js:1:1)\n");
+  look('\x1b[31m12:00 \u203a [main-fault] kind=internal id=f1 origin=unhandledRejection Error: late\x1b[0m\r\n');
+  look('12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function\n');
+  look('12:00 \u203a [renderer:1] Uncaught TypeError: x is not a function (index.html:1)\n'); // the page has said it
+  look('12:00 \u203a [files] Error: not a folder\n');
+  look('(node:7) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 before-quit listeners added\n');
+  assert.deepEqual(told, [
+    "Error occurred in handler for 'get-project-lists': TypeError: x",
+    '12:00 \u203a [main-fault] kind=internal id=f1 origin=unhandledRejection Error: late',
+    '12:00 \u203a [schedule] tick failed TypeError: sessions.of is not a function',
+    '(node:7) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 before-quit listeners added',
+  ]);
+});
+
+test('the rounds name a list that got longer at each of three looks, and only that', () => {
+  const context = vm.createContext({});
+  const [grows, stays, shrinks, starts] = [new Map(), new Set([1, 2]), new Map([[1, 1], [2, 2]]), new Map()];
+  let found;
+  for (let look = 1; look <= 3; look++) {
+    grows.set(`session-${look}`, { title: 'x' });
+    if (look === 2) shrinks.clear();
+    if (look > 1) starts.set(look, 1); // not known at the first look
+    context.all = look > 1 ? [grows, stays, shrinks, starts] : [grows, stays, shrinks];
+    found = vm.runInContext(LOOK.replace('KIND', '"Map"'), context);
+    if (look < 3) assert.equal(found.length, 0);
+  }
+  assert.equal(found.length, 1);
+  assert.deepEqual([...found[0].sizes], [1, 2, 3]);
+  assert.equal(found[0].last, '"session-3" => Object {title}');
 });

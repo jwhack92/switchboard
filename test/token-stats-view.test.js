@@ -566,7 +566,7 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.equal(sq.limit, 200);
   assert.equal(button(app.tokensBody, '30d').classList.contains('active'), true);
 
-  assert.match(text, /Scanned 3,017 files \u00b7 updated 14:02/);
+  assert.match(text, /3,017 conversations read \u00b7 updated 14:02/);
   const cards = byClass(app.tokensBody, 'token-headline')[0].children;
   assert.deepEqual(cards.map(c => c.children[1].textContent),
     ['Input', 'Output', 'Cache write', 'Cache read', 'Weighted (est.)', 'Responses counted']);
@@ -600,9 +600,9 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.match(sorted[0].textContent, /^Weighted/);
 
   assert.match(text, /Select a session to see its context over time\./);
-  assert.match(text, /Each API response is counted once/);
+  assert.match(text, /Each response is counted once/);
   assert.match(text, /as of 2026-09-25 \u2014 not a bill\. Output is a lower bound: 2 responses never recorded a final count\./);
-  assert.match(text, /Scanned 3,017 files, last update Oct 3 14:02\./);
+  assert.match(text, /3,017 conversations read, last update Oct 3 14:02\./);
   assert.equal(/no longer on disk/.test(text), false);
 });
 
@@ -666,17 +666,17 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   await openTokens(app);
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
-  assert.match(app.tokensBody.textContent, /^Token counting is off: disabled by token-usage\.off\.Enable$/);
+  assert.match(app.tokensBody.textContent, /^Token counting is off: disabled by token-usage\.off\.Turn on$/);
 
   app.knobs.confirm = false;
-  button(app.tokensBody, 'Enable').fire('click');
+  button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
   assert.deepEqual({ ...app.confirmOptions[0] }, { confirm: 'Turn on' });
   assert.equal(app.count('enableTokenStats'), 0, 'a declined confirm must not enable');
 
   app.knobs.confirm = true;
-  button(app.tokensBody, 'Enable').fire('click');
+  button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(app.count('enableTokenStats'), 1);
   assert.equal(byClass(app.tokensBody, 'token-headline').length, 1, 'the tab comes back without a restart');
@@ -687,7 +687,7 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   await openTokens(broken);
   assert.equal(broken.tokensBody.children.length, 1);
   assert.equal(broken.tokensBody.textContent, 'Token counting is off: database is corrupt.Try again');
-  assert.equal(button(broken.tokensBody, 'Enable'), undefined);
+  assert.equal(button(broken.tokensBody, 'Turn on'), undefined);
 });
 
 // ── the way back from a failed store (stage 2) ──────────────────────────────
@@ -727,7 +727,7 @@ test('reasonCode "failure": Try again, no confirm, one enableTokenStats call, an
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
   assert.equal(app.tokensBody.textContent, 'Token counting is off: SQLITE_CANTOPEN: unable to open database file.Try again');
-  assert.equal(button(app.tokensBody, 'Enable'), undefined);
+  assert.equal(button(app.tokensBody, 'Turn on'), undefined);
 
   app.knobs.confirm = false;               // a confirm, if one were asked, would say no
   const btn = button(app.tokensBody, 'Try again');
@@ -769,7 +769,7 @@ test('reasonCode "failure" and the store still will not open: the reload shows t
 test('reasonCode "kill-switch": Enable only, whatever the reason text says', async () => {
   const app = boot({ respond: () => offAnswer('switched off by the user', 'kill-switch') });
   await openTokens(app);
-  assert.equal(app.tokensBody.textContent, 'Token counting is off: switched off by the user.Enable');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: switched off by the user.Turn on');
   assert.equal(button(app.tokensBody, 'Try again'), undefined);
   assert.equal(byTag(app.tokensBody, 'button').length, 1);
 
@@ -777,14 +777,14 @@ test('reasonCode "kill-switch": Enable only, whatever the reason text says', asy
   // does not bring Enable back.
   const failed = boot({ respond: () => offAnswer('disabled by token-usage.off', 'failure') });
   await openTokens(failed);
-  assert.equal(button(failed.tokensBody, 'Enable'), undefined);
+  assert.equal(button(failed.tokensBody, 'Turn on'), undefined);
   assert.ok(button(failed.tokensBody, 'Try again'));
 });
 
 test('no reasonCode (an older main process): the kill-switch text gives Enable, every other reason Try again', async () => {
   const flag = boot({ respond: () => offAnswer('disabled by token-usage.off') });
   await openTokens(flag);
-  assert.deepEqual(byTag(flag.tokensBody, 'button').map(b => b.textContent), ['Enable']);
+  assert.deepEqual(byTag(flag.tokensBody, 'button').map(b => b.textContent), ['Turn on']);
 
   for (const reason of ['database is corrupt', 'closed', 'failed']) {
     const app = boot({ respond: () => offAnswer(reason) });
@@ -864,7 +864,7 @@ test('a Try again answer that arrives after the tab was redrawn does not draw ov
   assert.equal(/late failure/.test(app.tokensBody.textContent), false);
 });
 
-test('"Scanned N files" uses scan.files when it is a number, else scan.total', async () => {
+test('"N conversations read" uses scan.files when it is a number, else scan.total', async () => {
   const { tokFileCount } = view;
   assert.equal(tokFileCount({ files: 3017, total: 0 }), 3017);
   assert.equal(tokFileCount({ files: 0, total: 12 }), 0, 'a store with no files says 0, not the walk size');
@@ -877,65 +877,65 @@ test('"Scanned N files" uses scan.files when it is a number, else scan.total', a
   // After a launch: the last walk found nothing, the store holds 3,017 files.
   const app = boot({ respond: (name) => okData({ scan: { done: 0, total: 0, files: 3017 } })[METHODS[name]] });
   await openTokens(app);
-  assert.match(app.tokensBody.textContent, /Scanned 3,017 files \u00b7 updated 14:02/);
-  assert.match(app.tokensBody.textContent, /Scanned 3,017 files, last update Oct 3 14:02\./);
+  assert.match(app.tokensBody.textContent, /3,017 conversations read \u00b7 updated 14:02/);
+  assert.match(app.tokensBody.textContent, /3,017 conversations read, last update Oct 3 14:02\./);
 
   // A change event carries no files field: the count from the last answer stays.
   app.listeners[0]({ phase: 'idle', done: 4, total: 4 });
-  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /^Scanned 3,017 files/);
+  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /^3,017 conversations read/);
 
   // An older main process (no scan.files, or null while the store is closed).
   const old = boot({ respond: (name) => okData({ scan: { total: 42, files: null } })[METHODS[name]] });
   await openTokens(old);
-  assert.match(old.tokensBody.textContent, /Scanned 42 files \u00b7 updated/);
-  assert.match(old.tokensBody.textContent, /Scanned 42 files, last update/);
+  assert.match(old.tokensBody.textContent, /42 conversations read \u00b7 updated/);
+  assert.match(old.tokensBody.textContent, /42 conversations read, last update/);
 });
 
 test('Disable and Rebuild ask first; Rebuild is disabled while a scan runs', async () => {
   const app = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : { ok: true }) });
   await openTokens(app);
   app.knobs.confirm = false;
-  button(app.tokensBody, 'Rebuild').fire('click');
-  button(app.tokensBody, 'Disable').fire('click');
+  button(app.tokensBody, 'Count again').fire('click');
+  button(app.tokensBody, 'Turn off').fire('click');
   await flush();
   assert.equal(app.confirms.length, 2);
   // Each button of the question is the action's own verb.
-  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Rebuild' }, { confirm: 'Turn off' }]);
+  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Count again' }, { confirm: 'Turn off' }]);
   assert.equal(app.count('rescanTokenStats') + app.count('disableTokenStats'), 0);
   // The in-page confirm answers through a Promise, and a Promise is truthy:
   // only an awaited `true` may go ahead.
   for (const notYes of [undefined, 'yes', 1, {}]) {
     app.knobs.confirm = notYes;
-    button(app.tokensBody, 'Rebuild').fire('click');
-    button(app.tokensBody, 'Disable').fire('click');
+    button(app.tokensBody, 'Count again').fire('click');
+    button(app.tokensBody, 'Turn off').fire('click');
     await flush();
   }
   app.run('__saved = confirmDialog; confirmDialog = () => Promise.reject(new Error("dialog failed"))');
-  button(app.tokensBody, 'Rebuild').fire('click');
+  button(app.tokensBody, 'Count again').fire('click');
   await flush();
   app.run('confirmDialog = undefined');
-  button(app.tokensBody, 'Disable').fire('click');
+  button(app.tokensBody, 'Turn off').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats') + app.count('disableTokenStats'), 0, 'anything but true is a no; so is a failing or missing dialog');
   app.run('confirmDialog = __saved');
   app.knobs.confirm = true;
-  button(app.tokensBody, 'Rebuild').fire('click');
+  button(app.tokensBody, 'Count again').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats'), 1);
   assert.equal(app.count('getTokenStatsSummary'), 2, 'the tab reloads after a rebuild is accepted');
 
   const scanning = boot({ respond: (name) => okData({ scan: { phase: 'backfill', done: 412, total: 3017 } })[METHODS[name]] });
   await openTokens(scanning);
-  assert.equal(button(scanning.tokensBody, 'Rebuild').disabled, true);
+  assert.equal(button(scanning.tokensBody, 'Count again').disabled, true);
   const text = scanning.tokensBody.textContent;
-  assert.match(text, /Scanning transcripts\u2026 412 \/ 3,017/);
-  assert.match(text, /Scanning transcripts \(412 \/ 3,017 files\)\. Totals are partial until the scan finishes\./);
+  assert.match(text, /Reading the conversations\u2026 412 \/ 3,017/);
+  assert.match(text, /Reading the conversations \(412 \/ 3,017\)\. The numbers are not complete until all are read\./);
   assert.equal(byClass(scanning.tokensBody, 'token-progress')[0].style.display, '');
 
   // A rejected action is reported, not thrown.
   const dead = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : Promise.reject(new Error('No handler registered'))) });
   await openTokens(dead);
-  button(dead.tokensBody, 'Rebuild').fire('click');
+  button(dead.tokensBody, 'Count again').fire('click');
   await flush();
   assert.equal(byClass(dead.tokensBody, 'token-status')[0].textContent, TOK_NEEDS_RESTART);
   assert.deepEqual(dead.errors, []);
@@ -944,7 +944,7 @@ test('Disable and Rebuild ask first; Rebuild is disabled while a scan runs', asy
 test('files missing: the footer says their history is kept', async () => {
   const app = boot({ respond: (name) => okData({ scan: { filesMissing: 7 } })[METHODS[name]] });
   await openTokens(app);
-  assert.match(app.tokensBody.textContent, /7 transcript files are no longer on disk; their history is kept\./);
+  assert.match(app.tokensBody.textContent, /7 conversations are no longer on disk; what they used is kept\./);
 });
 
 // ── render generation, listener, re-query ───────────────────────────────────
@@ -1001,7 +1001,7 @@ test('change events: one 5 s floor for every phase, one trailing timer, never wh
   fire({ phase: 'catchup', done: 3, total: 9, changedSessions: [] });
   await flush();
   assert.equal(app.count('getTokenStatsSummary'), 1, 'a scan tick inside 5 s must not re-query');
-  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /Scanning transcripts\u2026 3 \/ 9/);
+  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /Reading the conversations\u2026 3 \/ 9/);
   assert.equal(byClass(app.tokensBody, 'stats-spinner').length, 0);
 
   // Idle events are held to the same floor (the store sends one after every
@@ -1013,7 +1013,7 @@ test('change events: one 5 s floor for every phase, one trailing timer, never wh
   assert.equal(app.count('getTokenStatsSummary'), 1, 'an idle event inside 5 s must not re-query');
   assert.equal(byClass(app.tokensBody, 'token-session-row')[0], firstRow, 'the rows were rebuilt inside the floor');
   assert.equal(app.clock.timers.length, 1, 'one trailing timer for all of them');
-  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /^Scanned /, 'the status line still follows every event');
+  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /conversations read/, 'the status line still follows every event');
 
   await app.tick(4999);
   assert.equal(app.count('getTokenStatsSummary'), 1);
@@ -1305,16 +1305,16 @@ test('R-6: an Enable that fails leaves a notice with a usable button and says wh
     return okData()[METHODS[name]];
   } });
   await openTokens(app);
-  assert.deepEqual(byTag(app.tokensBody, 'button').map(b => b.textContent), ['Enable']);
+  assert.deepEqual(byTag(app.tokensBody, 'button').map(b => b.textContent), ['Turn on']);
 
-  button(app.tokensBody, 'Enable').fire('click');
+  button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(app.count('enableTokenStats'), 1);
   assert.equal(app.count('getTokenStatsSummary'), 2, 'the tab asks the store what state it is in now');
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
   assert.equal(app.tokensBody.textContent,
-    'Token counting is off: unable to open <b>database</b> file.Try againEnable failed: unable to open <b>database</b> file.');
+    'Token counting is off: unable to open <b>database</b> file.Try againTurning it on failed: unable to open <b>database</b> file.');
   assert.equal(byClass(app.tokensBody, 'token-off-note').length, 1);
   assert.equal(byTag(app.tokensBody, 'b').length, 0, 'the reason is text');
   assert.equal(app.htmlWrites.length, 0);
@@ -1334,10 +1334,10 @@ test('R-6: an Enable that fails leaves a notice with a usable button and says wh
     ? Promise.reject(new Error('No handler registered'))
     : offAnswer('disabled by token-usage.off', 'kill-switch')) });
   await openTokens(old);
-  button(old.tokensBody, 'Enable').fire('click');
+  button(old.tokensBody, 'Turn on').fire('click');
   await flush();
-  assert.equal(old.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Enable' + TOK_NEEDS_RESTART);
-  button(old.tokensBody, 'Enable').fire('click');
+  assert.equal(old.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Turn on' + TOK_NEEDS_RESTART);
+  button(old.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(old.count('enableTokenStats'), 2, 'the button still works');
   assert.equal(byClass(old.tokensBody, 'token-off-note').length, 1, 'one note, not one per try');
@@ -1365,10 +1365,10 @@ test('R-8: opened: true goes with the opening and with what the user asked for, 
   button(app.tokensBody, '90d').fire('click');
   await flush();
   assert.equal(last().opened, true, 'a range change');
-  button(app.tokensBody, 'Rebuild').fire('click');
+  button(app.tokensBody, 'Count again').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats'), 1);
-  assert.equal(last().opened, true, 'Rebuild');
+  assert.equal(last().opened, true, 'Count again');
   app.run('loadStats()');
   await flush();
   assert.equal(last().opened, true, 'the Stats tab clicked again');
@@ -1507,7 +1507,7 @@ test('R-9 / V2: with the off notice showing, a change event reloads a visible ta
   let off = true;
   const app = boot({ respond: (name) => (off ? offAnswer('disabled by token-usage.off', 'kill-switch') : okData()[METHODS[name]]) });
   await openTokens(app);
-  assert.deepEqual(byTag(app.tokensBody, 'button').map(b => b.textContent), ['Enable']);
+  assert.deepEqual(byTag(app.tokensBody, 'button').map(b => b.textContent), ['Turn on']);
 
   // Inside the floor the reload waits for the trailing timer, like any other.
   off = false;
@@ -1524,14 +1524,14 @@ test('R-9 / V2: with the off notice showing, a change event reloads a visible ta
   await app.tick(5000);
   app.listeners[0]({ phase: 'idle', done: 0, total: 0 });
   await flush();
-  assert.equal(app.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Enable');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Turn on');
   assert.equal(app.clock.timers.length, 0);
 
   // While this window's own Enable is in flight its answer decides, not the event.
   let release;
   app.api.enableTokenStats = () => { app.calls.push(['enableTokenStats']); return new Promise(resolve => { release = resolve; }); };
   await app.tick(5000);
-  button(app.tokensBody, 'Enable').fire('click');
+  button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   const asked = app.count('getTokenStatsSummary');
   app.listeners[0]({ phase: 'idle', done: 0, total: 0 });
@@ -1593,7 +1593,7 @@ test('R-11: an open store whose scanner is not running says so above the headlin
   assert.equal(box.children.length, 1);
   assert.equal(box.children[0].attrs.role, 'status');
   assert.equal(box.textContent,
-    'Scanning is not running: scanner stopped: the worker exited more than 3 times in an <b>hour</b>. Totals may be out of date.');
+    'New tokens are not counted: scanner stopped: the worker exited more than 3 times in an <b>hour</b>. Restart Switchboard to go on.');
   assert.equal(byTag(app.tokensBody, 'b').length, 0, 'the reason is text');
   assert.equal(app.htmlWrites.length, 0);
   const order = app.tokensBody.children;
@@ -1622,32 +1622,32 @@ test('R-11: an open store whose scanner is not running says so above the headlin
   const half = boot({ respond: (name) => okData({ scan: { reason: 'scanner failed to start: no worker', phase: 'backfill', done: 412, total: 3017 } })[METHODS[name]] });
   await openTokens(half);
   assert.deepEqual(byClass(half.tokensBody, 'token-scan-notice')[0].children.map(n => n.textContent), [
-    'Scanning is not running: scanner failed to start: no worker. Totals may be out of date.',
-    'Scanning transcripts (412 / 3,017 files). Totals are partial until the scan finishes.',
+    'New tokens are not counted: scanner failed to start: no worker. Restart Switchboard to go on.',
+    'Reading the conversations (412 / 3,017). The numbers are not complete until all are read.',
   ]);
   half.listeners[0]({ phase: 'backfill', done: 500, total: 3017 });
   await flush();
   assert.deepEqual(byClass(half.tokensBody, 'token-scan-notice')[0].children.map(n => n.textContent), [
-    'Scanning is not running: scanner failed to start: no worker. Totals may be out of date.',
-    'Scanning transcripts (500 / 3,017 files). Totals are partial until the scan finishes.',
+    'New tokens are not counted: scanner failed to start: no worker. Restart Switchboard to go on.',
+    'Reading the conversations (500 / 3,017). The numbers are not complete until all are read.',
   ]);
   assert.deepEqual(app.errors.concat(half.errors), []);
 });
 
 test('R-12: queries running in the main process are named in the status line', async () => {
-  const NOTE = ' · queries are running in the main process (slower)';
+  const NOTE = ' · slower than usual: restart Switchboard';
   const app = boot({ respond: (name) => okData({ scan: { queryMode: 'inline' } })[METHODS[name]] });
   await openTokens(app);
   const status = () => byClass(app.tokensBody, 'token-status')[0].textContent;
-  assert.equal(status(), 'Scanned 3,017 files · updated 14:02' + NOTE);
+  assert.equal(status(), '3,017 conversations read · updated 14:02' + NOTE);
   // A change event carries no queryMode: the note stays while a scan runs too.
   app.listeners[0]({ phase: 'catchup', done: 3, total: 9 });
-  assert.equal(status(), 'Scanning transcripts… 3 / 9' + NOTE);
+  assert.equal(status(), 'Reading the conversations… 3 / 9' + NOTE);
 
   for (const mode of ['worker', undefined, null, 'INLINE']) {
     const fine = boot({ respond: (name) => okData({ scan: { queryMode: mode } })[METHODS[name]] });
     await openTokens(fine);
-    assert.equal(byClass(fine.tokensBody, 'token-status')[0].textContent, 'Scanned 3,017 files · updated 14:02', String(mode));
+    assert.equal(byClass(fine.tokensBody, 'token-status')[0].textContent, '3,017 conversations read · updated 14:02', String(mode));
   }
 });
 
@@ -1655,23 +1655,23 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
   const app = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : { ok: true }) });
   await openTokens(app);
   app.knobs.confirm = false;
-  button(app.tokensBody, 'Rebuild').fire('click');
+  button(app.tokensBody, 'Count again').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
   assert.match(app.confirms[0], /^Count all tokens again\?/);
-  assert.match(app.confirms[0], /The old store is kept beside the new one as token-usage\.db\.before-rebuild-<time>/);
-  assert.match(app.confirms[0], /Transcripts are only read\./);
+  assert.match(app.confirms[0], /The old numbers are kept in the file token-usage\.db\.before-rebuild-<time>/);
+  assert.match(app.confirms[0], /and none is changed\./);
   assert.equal(/no longer on disk/.test(app.confirms[0]), false, 'nothing is missing, so nothing is said about it');
   assert.equal(app.count('rescanTokenStats'), 0);
-  assert.equal(/throw away/i.test(button(app.tokensBody, 'Rebuild').title), false, 'the button no longer says the store is thrown away');
+  assert.equal(/throw away/i.test(button(app.tokensBody, 'Count again').title), false, 'the button no longer says the store is thrown away');
 
-  for (const [n, want] of [[7, /The history of 7 transcript files that are no longer on disk will leave the views\b/],
-    [1, /The history of 1 transcript file that is no longer on disk will leave the views\b/],
-    [1234, /The history of 1,234 transcript files that are no longer on disk will leave the views\b/]]) {
+  for (const [n, want] of [[7, /The history of 7 conversations that are no longer on disk goes\b/],
+    [1, /The history of 1 conversation that is no longer on disk goes\b/],
+    [1234, /The history of 1,234 conversations that are no longer on disk goes\b/]]) {
     const gone = boot({ respond: (name) => (METHODS[name] ? okData({ scan: { filesMissing: n } })[METHODS[name]] : { ok: true }) });
     await openTokens(gone);
     gone.knobs.confirm = false;
-    button(gone.tokensBody, 'Rebuild').fire('click');
+    button(gone.tokensBody, 'Count again').fire('click');
     await flush();
     assert.match(gone.confirms[0], want);
     assert.match(gone.confirms[0], /token-usage\.db\.before-rebuild-<time>/);

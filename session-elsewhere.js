@@ -21,6 +21,8 @@ const CLOCK_SLACK_MS = 1000; // the two times are read by two programs
 const SAMPLE_WITHIN_MS = 6000; // the first PowerShell of a day can take some seconds
 const ANSWER_WITHIN_MS = 10000;  // claude agents
 const ENDS_WITHIN_MS = 1000;    // a program after its terminal
+const HELD_MS = 50;           // Windows: a scanner holds a file that was just written; or it is half written
+const HELD_TRIES = 6;
 const TOGETHER_MS = 100;       // several files change at once
 
 /** True, false, or null when it cannot be told: whether the process with this pid wrote a file at startedAt. */
@@ -116,7 +118,15 @@ function createSessionElsewhere({
     let names = [];
     try { names = await fs.promises.readdir(dir); } catch { return []; } // no Claude has run yet
     const read = await Promise.all(names.filter((name) => FILE.test(name)).map(async (name) => {
-      try { return describe(Number(FILE.exec(name)[1]), JSON.parse(await fs.promises.readFile(path.join(dir, name), 'utf8'))); } catch { return null; }
+      const pid = Number(FILE.exec(name)[1]);
+      for (let tries = 1; ; tries++) {
+        try { return describe(pid, JSON.parse(await fs.promises.readFile(path.join(dir, name), 'utf8'))); } catch (err) {
+          if (err.code === 'ENOENT') return null;
+          // What it said when it was last read counts: "nobody has it" could give a transcript two writers.
+          if (tries === HELD_TRIES) return describe(pid, outsiders().find(([other]) => Number(other) === pid)?.[1]);
+        }
+        await new Promise((resolve) => { later(resolve, HELD_MS); });
+      }
     }));
     return read.filter((file) => file && file.sessionId === sessionId);
   }

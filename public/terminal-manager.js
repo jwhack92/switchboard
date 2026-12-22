@@ -5,7 +5,7 @@
 // gridViewActive, gridCards, gridViewerCount, placeholder, terminalHeader,
 // sessionMap, activePtyIds (app.js)
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
-// wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
+// wrapInGridCard, showGridView, handleWindowShortcut (grid-view.js), AppKeys (app-keys.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
 // Depends on: SessionPaste (session-paste.js), TerminalMenu (terminal-menu.js), focusSessionView (open-failure.js)
 
@@ -123,30 +123,26 @@ function setupTerminalKeyBindings(terminal, container, { onFind, onMenu, isPlain
       return false;
     }
 
-    // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
+    // Which keys these are: app-keys.js. Go to a session, the next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+T → new Scratch session
+    // New Scratch session
     if (window.ViewMenu?.handleScratchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+G, N, O → grid view, new window, tear off
+    // Grid view, new window, tear off and others
     if (handleWindowShortcut(e)) {
       e._handled = true;
       return false;
     }
 
-    // Ctrl+Left/Right is xterm's word jump. Only the grid keeps them, for
-    // moving between cards.
-    if (isWordJumpKey(e) && !gridViewActive) {
-      e._handled = true;
-      return true;
-    }
-
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
+    // Session navigation
     if (isSessionNavKey(e)) {
       if (e.type === 'keydown') { e._handled = true; handleSessionNavKey(e); }
       return false;
     }
+
+    // Any other key of the app: the listeners of the page act on it.
+    if (AppKeys.actionOf(e)) return false;
 
     const enterSequence = modifiedEnterSequence(e, { mac: isMac, plainTerminal: isPlainTerminal() });
     if (enterSequence) {
@@ -562,6 +558,10 @@ const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDep
 // for as long as the window stayed hidden, was parsed in one go when it came
 // back, and the hand-off, which reads the terminal's buffer, read an old screen.
 const HIDDEN_FLUSH_MS = 250;
+// In the grid the card with the keyboard is written to on every frame, and the
+// others together, ten times a second. Each on a frame of its own kept the page
+// and the graphics card drawing without a pause, and a typed key waited for them.
+const CARD_FLUSH_MS = 100;
 // And no more than this waits for a terminal nobody sees (characters), because
 // all of it is parsed at once when the terminal is shown or its screen is read.
 // xterm parses one write without a pause, so no write is larger either. The
@@ -803,13 +803,18 @@ function cancelScheduledFlush(buf) {
 
 function scheduleFlush(sessionId, buf) {
   const seen = isOutputSeen(sessionId);
-  if (!seen && buf.hiddenTimerId && !buf.asks) return; // it is due then already
-  cancelScheduledFlush(buf);
-  if (seen) {
+  if (seen && sessionId === activeSessionId) {
+    cancelScheduledFlush(buf);
     buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
     return;
   }
+  if (buf.hiddenTimerId && !buf.asks) return; // it is due then already
+  cancelScheduledFlush(buf);
   if (buf.asks) { flushTerminalBuffer(sessionId); return; }
+  if (seen) { // a card of the grid, at the same moments as the others
+    buf.hiddenTimerId = setTimeout(() => flushTerminalBuffer(sessionId), CARD_FLUSH_MS - Date.now() % CARD_FLUSH_MS);
+    return;
+  }
   // Due from the first unflushed chunk, not from the latest one: output that
   // never pauses must not push the flush ahead of itself.
   if (!buf.hiddenDue) buf.hiddenDue = Date.now() + HIDDEN_FLUSH_MS;
@@ -889,7 +894,7 @@ function createTerminalEntry(session) {
     // before this file (index.html:117 then :121), but a load failure there
     // should leave the terminal working rather than throw on every click.
     openFile: (...args) => (typeof openFileInPanel === 'function' ? openFileInPanel(...args) : undefined),
-    openExternal: uri => window.api.openExternal(uri),
+    openExternal: uri => openWebPage(uri),
   };
   // `() => entry.session`, never the `sessionId` destructured above: the id is
   // replaced once the real one is detected and again on a fork (app.js
@@ -986,7 +991,7 @@ function createTerminalEntry(session) {
     // null = read-back query or empty payload: consumed, and deliberately not
     // answered. See decodeOsc52Payload.
     if (text === null) return true;
-    window.api.writeClipboard(text).catch(() => {});
+    copyText(text); // the program believes that it was copied: a failure is said
     return true;
   });
 
@@ -1014,6 +1019,7 @@ function createTerminalEntry(session) {
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   terminal.open(container);
+  if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;
 
   // --- Terminal search bar (Cmd/Ctrl+F) ---
@@ -1021,11 +1027,11 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Esc)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
@@ -1139,6 +1145,7 @@ function createTerminalEntry(session) {
   terminal.onData(data => {
     if (data === '\x1b[I' || data === '\x1b[O') return;
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
+    window.PromptTyping?.noteKey(entry, data);
     window.api.sendInput(entry.session.sessionId, data);
   });
   setupTerminalKeyBindings(terminal, container, {

@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const { cut, load, peek } = require('../test-support/source-cut.js');
 const S = require('../public/session-state.js');
@@ -19,7 +20,7 @@ const sig = (fields = {}) => ({
 });
 
 function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
-  const page = { redraws: [] };
+  const page = { redraws: [], polls: 0 };
   const api = {
     snapshot: null, asks: 0, listeners: {},
     getSessionSignals: async () => { api.asks += 1; return api.snapshot; },
@@ -32,12 +33,14 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     static now() { return NOW; }
   }
   const globals = {
-    window: { api },
+    // When it draws is sidebar-motion.js's: sidebar-draws.test.js.
+    window: { api, SidebarMotion: { drawSoon: (how) => { page.redraws.push({ ...how }); } } },
     SessionState: S,
     Date: FakeDate,
     isSessionRunning: (id) => running.includes(id),
     activePtyIds: new Set(running),
     responseReadySessions: new Set(ready),
+    pollActiveSessions: () => { page.polls++; },
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
@@ -46,11 +49,38 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
 
+test('the first session that another window starts is asked for at once, for the next look is up to 30 s away', () => {
+  const first = boot();
+  first.api.listeners.signals('a', sig({ live: true }));
+  assert.equal(first.page.polls, 1);
+  first.api.listeners.signals('a', null);
+  first.api.listeners.signals('a', sig());
+  assert.equal(first.page.polls, 1, 'one that ended is nothing to ask for');
+  const later = boot({ running: ['b'] });
+  later.api.listeners.signals('a', sig({ live: true }));
+  assert.equal(later.page.polls, 0, 'while one runs it is asked every 3 s');
+});
+
+test('the news of a window begin with what main says first, also when session-news.js loads after that or no project is there yet', async () => {
+  for (const early of [true, false]) {
+    const { ctx, api } = boot({ loaded: false });
+    const begun = [];
+    const news = { begin: (list) => begun.push(list.map(({ id }) => id)), alarms() {} };
+    if (early) ctx.window.SessionNews = news;
+    api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
+    ctx.beginSessionNews();
+    assert.deepEqual(begun, [], 'nothing is known before main has answered');
+    await ctx.refreshSessionSignals();
+    if (!early) { ctx.window.SessionNews = news; ctx.beginSessionNews(); }
+    assert.equal(JSON.stringify(begun.at(-1)), '["a"]');
+  }
+});
+
 test('refreshSessionSignals replaces the map with main\'s snapshot and redraws only when a state changed', async () => {
   const { ctx, api, page, signals } = boot();
   api.snapshot = { a: sig({ live: true, needsYou: true }) };
   await ctx.refreshSessionSignals();
-  assert.deepEqual(page.redraws, [{ reason: 'sessions' }]);
+  assert.deepEqual(page.redraws, [{ atOnce: true }]);
   await ctx.refreshSessionSignals();
   assert.equal(page.redraws.length, 1);
   api.snapshot = { b: sig({ live: true }) };
@@ -114,6 +144,17 @@ test('a workflow that moves on, or an error that changes its word, redraws thoug
   assert.equal(page.redraws.length, 4);
 });
 
+test('an alarm that comes, changes or goes is drawn at once; work that goes on can wait for what follows', () => {
+  const { ctx, page } = boot();
+  const atOnce = (id, fields) => { ctx.applySessionSignal(id, sig({ live: true, ...fields })); return page.redraws.at(-1).atOnce; };
+  assert.equal(atOnce('a', { busy: true }), false);
+  assert.equal(atOnce('b', { needsYou: true }), true);
+  assert.equal(atOnce('a', {}), false, 'another one still asks');
+  assert.equal(atOnce('a', { faultId: 'f1' }), true);
+  assert.equal(atOnce('b', { busy: true }), true, 'answered');
+  assert.equal(page.redraws.length, 5);
+});
+
 test('nothing is redrawn before the first project list is in', () => {
   const { ctx, page } = boot({ loaded: false });
   ctx.applySessionSignal('a', sig({ live: true }));
@@ -125,28 +166,6 @@ test('countedStates counts every session in main\'s snapshot, whether or not thi
   api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true, busy: true }), gone: sig({ live: false, faultId: 'f1' }), old: sig({ live: false }) };
   await ctx.refreshSessionSignals();
   assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state]), [['a', 'attention'], ['b', 'running'], ['gone', 'error']]);
-});
-
-test('inFront: only the active session of a focused, visible window', () => {
-  const { ctx } = boot();
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: true }), true);
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: false, visible: true }), false);
-  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: false }), false);
-  assert.equal(ctx.inFront('b', { activeSessionId: 'a', focused: true, visible: true }), false);
-});
-
-test('isSessionInFront reads this window\'s active session, focus and visibility', () => {
-  const { ctx } = boot();
-  let focused = true;
-  ctx.activeSessionId = 'a';
-  ctx.document = { hasFocus: () => focused, visibilityState: 'visible' };
-  assert.equal(ctx.isSessionInFront('a'), true);
-  assert.equal(ctx.isSessionInFront('b'), false);
-  focused = false;
-  assert.equal(ctx.isSessionInFront('a'), false);
-  focused = true;
-  ctx.document.visibilityState = 'hidden';
-  assert.equal(ctx.isSessionInFront('a'), false);
 });
 
 test('needs you from main shows on the session in front too', () => {
@@ -250,7 +269,7 @@ test('the project order of main redraws the list when it changed, and an answer 
 
 test('index.html loads schedule-run-text.js, snooze.js, session-state.js and then signals-client.js, directly after utils.js: a signal can come between two of them', () => {
   assert.match(read('public', 'index.html'),
-    /<script src="utils\.js"><\/script>\r?\n\s*<script src="schedule-run-text\.js"><\/script>\r?\n\s*<script src="snooze\.js"><\/script>\r?\n\s*<script src="session-state\.js"><\/script>\r?\n\s*<script src="signals-client\.js"><\/script>/);
+    /<script defer src="utils\.js"><\/script>\r?\n\s*<script defer src="schedule-run-text\.js"><\/script>\r?\n\s*<script defer src="snooze\.js"><\/script>\r?\n\s*<script defer src="session-state\.js"><\/script>\r?\n\s*<script defer src="signals-client\.js"><\/script>/);
 });
 
 test('a grid card\'s dot reads the one answer when stateForId is there, and the 3 s check paints it with the same code', () => {
@@ -345,6 +364,13 @@ test('a reader that throws, a screen that cannot be read and a closed terminal r
   assert.deepEqual(h.reports, []);
 });
 
+test("a running turn's screen is not reported", async () => {
+  const h = bootScreens({ b: 'working' });
+  h.api.snapshot = { b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual([h.reads, h.reports], [['b'], []]);
+});
+
 test('a terminal that is behind its output catches up before its screen is read; one that cannot is read at the next check', async () => {
   const screens = { a: 'empty', b: 'empty', c: 'empty' };
   const h = bootScreens(screens);
@@ -360,6 +386,32 @@ test('a terminal that is behind its output catches up before its screen is read;
   half = false;
   await h.ctx.refreshSessionSignals();
   assert.deepEqual(h.reports.at(-1), ['b', 'question']);
+});
+
+test('a question behind output that xterm needs long for is found in a hidden window, and then nothing is asked any more', async () => {
+  const h = bootScreens({ b: 'question' });
+  let timer = null;
+  let behind = true;
+  Object.assign(h.ctx, {
+    SessionCheck: require('../public/session-check'),
+    document: { hidden: true },
+    setTimeout: (run, ms, ...args) => { timer = { run: () => run(...args), ms }; return timer; },
+    clearTimeout: (it) => { if (timer === it) timer = null; },
+    catchUpTerminal: () => !behind,
+    updateRunningIndicators() {}, updateTerminalHeader() {},
+  });
+  h.api.getActiveSessions = async () => ['b'];
+  vm.runInContext(cut('public/app.js', 'const POLL_FAST_MS = 3000;', 'function updateGridCardDots() {'), h.ctx);
+  h.api.snapshot = { b: sig({ live: true }) };
+  const nextCheck = async () => { const { run, ms } = timer; timer = null; await run(); return ms; };
+  h.ctx.noteOutputForCheck('b');
+  for (let i = 0; i < 20; i++) assert.equal(await nextCheck(), 3000);
+  assert.deepEqual(h.reports, []);
+  behind = false;
+  await nextCheck();
+  assert.deepEqual(h.reports, [['b', 'question']]);
+  while (timer) await nextCheck();
+  assert.ok(h.api.asks < 25, 'at rest again');
 });
 
 test('with the real prompt-screen reader, an AskUserQuestion screen is reported as a question and the input box as empty', async () => {
@@ -398,4 +450,38 @@ test('the number of agents redraws the list; what else runs tells only the card'
   ctx.applySessionSignal('a', work(2, 'y'));
   assert.equal(page.redraws.length, 2);
   assert.deepEqual(told, ['a', 'a', 'a']);
+});
+
+test('a question that waits in an unknown form is told to main once, when it has looked so for 5 s', async () => {
+  const h = bootScreens({ a: 'unknown' });
+  const told = [];
+  let part = 'hints';
+  let now = NOW;
+  h.ctx.Date.now = () => now;
+  h.api.reportUnknownQuestion = (...args) => { told.push(args); };
+  h.ctx.window.QuestionScreen = { unknownPart: () => part };
+  let asked = 0;
+  h.ctx.checkSessionsSoon = () => { asked += 1; };
+  const check = (ms, needsYou = true) => {
+    now += ms;
+    h.api.snapshot = { a: sig({ live: true, needsYou }) }; // as main sends it: without the time
+    return h.ctx.refreshSessionSignals();
+  };
+  await check(0);
+  await check(3000);
+  assert.deepEqual(told, [], 'it may be half drawn');
+  assert.equal(asked, 2, 'a still screen brings no check, so each look asks for the next');
+  await check(3000);
+  await check(3000);
+  assert.deepEqual(told, [['a', 'hints']]);
+  assert.equal(asked, 2, 'told: no more looks');
+  part = 'top'; // another question
+  await check(3000);
+  part = null;
+  await check(60_000);
+  part = 'top';
+  await check(3000);
+  await check(60_000, false);
+  await check(3000);
+  assert.equal(told.length, 1, 'never the same for 5 s');
 });

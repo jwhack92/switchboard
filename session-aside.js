@@ -8,7 +8,8 @@
 //   - when the user takes it back
 //   - when it asks something new, unless the user chose otherwise. The question
 //     that was open when it was set aside is not new (session-signals.js)
-//   - with no time ("until it does something new"): also when it ends a turn
+//   - with no time ("until it does something new"): also when it ends a turn,
+//     and the agents that go on after it have ended
 //
 // No timer: look() is called with the scanner's tick (main.js), and compares with
 // the clock, so that a computer that slept past the time is no special case.
@@ -31,18 +32,18 @@ function readSaved(saved) {
 /**
  * load(), save(object)   what is kept over a restart
  * findSession(id)        { id, session } under the id it has now; session is null when it does not run
+ * isArchived(id)         asked at the start: an older version of the app archives, and does not know this list
+ * comesBack(id)          a terminal of the last run that is still to be reopened (session-restore.js)
  * errorOf(id)            the error it shows now, or ''
  * changed(id)            its signals are to be sent to the windows again
- * outlives(id)           a plain terminal that goes on without the app (kept-sessions.js)
  */
-function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, outlives = () => false, now = Date.now }) {
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, isArchived = () => false, errorOf, changed, comesBack = () => false, now = Date.now }) {
   const list = readSaved(load());
+  const putAway = new Map(); // archived while it was set aside: for the Undo of that
   let returned = []; // came back while the app was closed: for the window that shows it, else the first that asks
 
   function write() {
-    // Most plain terminals end with the app, and with them what was said of them.
-    save(Object.fromEntries([...list].filter(([id, one]) => !one.isTerminal || outlives(id))
-      .map(([id, { untilMs, sooner, atMs, isTerminal }]) => [id, { untilMs, sooner, atMs, ...(isTerminal && { isTerminal }) }])));
+    save(Object.fromEntries([...list].map(([id, { untilMs, sooner, atMs, isTerminal }]) => [id, { untilMs, sooner, atMs, ...(isTerminal && { isTerminal }) }])));
   }
 
   /** For callers that a failed write must not stop: a terminal's output, the tick. */
@@ -52,17 +53,28 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   const isOver = (one) => one.untilMs !== null && one.untilMs <= now();
 
+  const before = list.size;
   for (const [id, one] of list) {
-    if (isOver(one)) returned.push(id);
+    if (isArchived(id)) { list.delete(id); continue; }
+    if (isOver(one)) { if (!one.isTerminal) returned.push(id); }
     else if (one.untilMs !== null || now() - one.atMs < KEEP_MS) continue;
     list.delete(id);
   }
-  if (returned.length) keep();
+  if (list.size < before) keep();
+
+  /**
+   * { id, session } of the one a page means by an id. One in the list is meant itself: a terminal can have
+   * left it for another conversation (/resume). Else the page may not know yet of the id it has now.
+   */
+  function meant(id) {
+    const found = findSession(id);
+    return found.id !== id && list.has(id) ? { id, session: null } : found;
+  }
 
   function set(id, { untilMs = null, sooner = true } = {}) {
     if (typeof id !== 'string' || !id) return { ok: false, error: 'This is no session.' };
     if (untilMs !== null && !(isTime(untilMs) && untilMs > now())) return { ok: false, error: 'Pick a time in the future.' };
-    const { id: liveId, session } = findSession(id);
+    const { id: liveId, session } = meant(id);
     if (session?.sig?.needsYou) session.sig.movedOn = false; // whatever was typed into it: this question is not new
     const before = list.get(liveId);
     list.set(liveId, {
@@ -88,14 +100,34 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   }
 
   function takeBack(id) {
-    const { id: liveId } = findSession(id);
+    const { id: liveId } = meant(id);
     if (remove(liveId, 'taken back')) changed(liveId);
     return { ok: true };
   }
 
+  /** This one and no other: the session that went on from it can be set aside still. */
+  function archived(id) {
+    putAway.delete(id); // of an earlier time in the archive
+    const one = list.get(id);
+    if (!remove(id, 'archived')) return;
+    putAway.set(id, one);
+    changed(id);
+  }
+
+  /** It is out of the archive again, by Undo for one: set aside as it was, if its time is not over. */
+  function unarchived(id) {
+    const one = putAway.get(id);
+    putAway.delete(id);
+    if (!one || isOver(one) || list.has(id)) return;
+    list.set(id, one);
+    keep();
+    changed(id);
+  }
+
   /** The question it still has is asked once more; one with none is marked as not read. */
   function tellReturned(id) {
-    const { session } = findSession(id);
+    const found = findSession(id);
+    const session = found.id === id ? found.session : null; // else its terminal is with another conversation
     const owner = registry.ownerId(id);
     if (session?.sig?.needsYou && !session.exited) {
       // One that no window shows is told of by session-outside.js.
@@ -118,7 +150,7 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   });
 
   return {
-    takeBack,
+    takeBack, archived, unarchived,
     /** These ended a turn while the app was closed or before, and nobody has seen it. */
     noteReturned(ids) { ids.forEach(tellReturned); },
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
@@ -134,9 +166,18 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
       if (!isOver(one) && !(kind === 'question' ? one.sooner : one.untilMs === null)) return false;
       return remove(id, kind);
     },
+    /** Its program was started: an error from before that is over, and the same one again is a new one. */
+    began(id) {
+      putAway.delete(id); // opened out of the archive: no Undo is about it any more
+      const one = list.get(id);
+      if (one) one.error = errorOf(id);
+    },
     look() {
       for (const [id, one] of [...list]) {
-        if (one.isTerminal && !findSession(id).session) { if (remove(id, 'the terminal has ended')) changed(id); continue; }
+        if (one.isTerminal && !findSession(id).session) { // one with a name comes back after a restart, and is set aside still
+          if ((isOver(one) || !comesBack(id)) && remove(id, 'the terminal has ended')) changed(id);
+          continue;
+        }
         if (!isOver(one)) continue;
         remove(id, 'its time');
         changed(id);

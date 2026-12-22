@@ -36,7 +36,7 @@ test('buildScheduleCommand rejects max-budget-usd that is not a number', () => {
 test('buildScheduleCommand rejects control characters in scalar fields', () => {
   assert.throws(() => {
     buildScheduleCommand('sess', { cli: { model: 'foo\x00bar' } });
-  }, /unsafe characters/);
+  }, /cannot be seen or typed/);
 });
 
 test('buildScheduleCommand allows newlines in append-system-prompt but rejects control chars', () => {
@@ -49,7 +49,7 @@ test('buildScheduleCommand allows newlines in append-system-prompt but rejects c
 
   assert.throws(() => {
     buildScheduleCommand('sess', { cli: { 'append-system-prompt': 'bad\x01stuff' } });
-  }, /unsafe characters/);
+  }, /cannot be seen or typed/);
 });
 
 test('quoteArgForShell neutralizes bash injection', () => {

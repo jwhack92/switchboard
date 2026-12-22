@@ -55,6 +55,9 @@ test('keepFileFormat: with mixed line ends, lines nobody changed keep their own'
   assert.equal(keepFileFormat('a\nb\nc\nNEW\nd\ne\n', mixed), 'a\r\nb\nc\r\nNEW\r\nd\r\ne\n', 'one line more');
   assert.equal(keepFileFormat('a\nb\nd\ne\n', mixed), 'a\r\nb\nd\r\ne\n', 'one line less');
   assert.equal(keepFileFormat('x', mixed), 'x');
+  // What stands between two changes was not changed either.
+  assert.equal(keepFileFormat('a\nNEW\nb\nc\nd\nNEW\ne\n', mixed), 'a\r\nNEW\r\nb\nc\r\nd\r\nNEW\r\ne\n');
+  assert.equal(keepFileFormat('NEW\na\nb\nd\ne\n', mixed), 'NEW\r\na\r\nb\nd\r\ne\n', 'as many lines as before, at other places');
 });
 
 test('keepFileFormat: a line that became empty after a lone CR is not swallowed', () => {

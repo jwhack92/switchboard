@@ -29,9 +29,9 @@ function shortProjectPath(projectPath) {
 const PERMISSION_MODES = [
   { value: null, label: 'Default', desc: 'Asks before every action' },
   { value: 'auto', label: 'Auto', desc: 'Does routine work, stops before risky actions' },
-  { value: 'acceptEdits', label: 'Accept Edits', desc: 'Changes files without asking, asks for the rest' },
-  { value: 'plan', label: 'Plan Mode', desc: 'Reads and plans, changes nothing' },
-  { value: 'dontAsk', label: "Don't Ask", desc: 'Refuses what is not allowed, never asks' },
+  { value: 'acceptEdits', label: 'Accept edits', desc: 'Changes files without asking, asks for the rest' },
+  { value: 'plan', label: 'Plan mode', desc: 'Reads and plans, changes nothing' },
+  { value: 'dontAsk', label: "Don't ask", desc: 'Refuses what is not allowed, never asks' },
   { value: 'bypassPermissions', label: 'Bypass', desc: 'Does everything without asking' },
 ];
 
@@ -83,6 +83,34 @@ function makeEl(tag, className, text) {
   if (className) el.className = className;
   if (text || text === 0) el.textContent = text;
   return el;
+}
+
+/** The same, at the end of `parent` when there is one. */
+function makeIn(tag, className, parent, text) {
+  const el = makeEl(tag, className, text);
+  parent?.append(el);
+  return el;
+}
+
+/** The same with `props`: what is no property of the element becomes an attribute. A child that is null is left out. */
+function makeWith(tag, className, props = {}, ...children) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  for (const [key, value] of Object.entries(props)) {
+    if (key in el) el[key] = value;
+    else el.setAttribute(key, value);
+  }
+  el.append(...children.filter((child) => child != null));
+  return el;
+}
+
+/** The row at `index` is the chosen one of a list, for the eye and for a screen reader, and in view. */
+function markChosen(rows, index) {
+  [...rows].forEach((row, i) => {
+    row.classList.toggle('selected', i === index);
+    row.setAttribute('aria-selected', String(i === index));
+    if (i === index) row.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 function escapeHtml(str) {

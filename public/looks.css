@@ -49,28 +49,29 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ---- Buttons ---- */
 .add-project-add-btn:not(.app-dialog-danger), .new-session-start-btn, .settings-save-btn:not(.saved),
-.first-start-btn--main, .open-failure-actions .open-failure-retry, #update-restart-btn, .proj-new-btn, .ws-btn--primary {
+.first-start-btn--main, .open-failure-actions .open-failure-retry, #update-restart-btn, .proj-new-btn, .ws-btn--primary, .message-all-send, .sa-btn--main {
   background: var(--main-bg);
   border: 1px solid var(--main-line);
   color: var(--main-text);
 }
 .add-project-add-btn:not(.app-dialog-danger):hover:not(:disabled), .new-session-start-btn:hover:not(:disabled), .settings-save-btn:not(.saved):hover,
-.first-start-btn--main:hover, .open-failure-actions .open-failure-retry:hover:not(:disabled), #update-restart-btn:hover, .proj-new-btn:hover, .ws-btn--primary:hover {
+.first-start-btn--main:hover, .open-failure-actions .open-failure-retry:hover:not(:disabled), #update-restart-btn:hover, .proj-new-btn:hover, .ws-btn--primary:hover, .message-all-send:hover:not(:disabled), .sa-btn--main:hover {
   background: var(--main-bg-hover);
   border-color: var(--main-line);
   color: var(--main-text);
 }
 .add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-cancel-btn, .settings-check-updates-btn,
 .first-start-btn:not(.first-start-btn--main), .open-failure-actions button:not(.open-failure-retry),
-.gg-btn, .sp-btn, .process-view-close, .process-view-end,
-#history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
+.gg-btn, .sp-btn, .ks-btn, .message-all-btn:not(.message-all-send), .sa-btn:not(.sa-btn--main), .process-view-close, .process-view-end,
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
   background: var(--plain-bg);
   border: 1px solid var(--plain-line);
   color: var(--plain-text);
 }
 .add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-cancel-btn:hover, .settings-check-updates-btn:hover,
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
-.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .process-view-close:hover {
+.gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .ks-btn:hover:not([aria-disabled="true"]), .message-all-btn:not(.message-all-send):hover:not(:disabled), .sa-btn:not(.sa-btn--main):hover, .process-view-close:hover,
+:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):hover {
   background: var(--plain-bg-hover);
   border-color: rgb(var(--c-veil) / 0.2);
   color: var(--c-text-92b);
@@ -114,7 +115,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .settings-field.settings-field-wide { gap: 4px; }
 .popover-option > .popover-option-icon { display: inline-flex; width: 16px; height: 16px; }
 .process-view-header { padding-bottom: 14px; }
-.add-project-dialog input#np-name { font-family: inherit; }
+.add-project-dialog input:is(#np-name, #ws-prompt-input) { font-family: inherit; }
 
 /* ---- Bars with a name on the left: the name is cut last ---- */
 .viewer-toolbar-title { flex-shrink: 0; max-width: 60%; }
@@ -184,13 +185,16 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 /* The name on a line of its own, the buttons under it. */
 @container terminal-header (max-width: 480px) {
   #terminal-header-info, #terminal-header-controls { flex: 1 1 100%; }
-  #terminal-header-controls { justify-content: flex-start; }
+  /* All of them in one line, down to a window of 800. */
+  #terminal-header-controls { justify-content: flex-start; gap: 4px 6px; }
+  #terminal-header-controls .header-icon-btn { padding-inline: 7px; }
   #terminal-header-id, #terminal-header-pty-title { display: none !important; }
 }
 @container history (max-width: 640px) {
-  #jsonl-viewer-header { flex-wrap: wrap; row-gap: 6px; }
+  #jsonl-viewer-header { flex-wrap: wrap; gap: 6px; }
   #jsonl-viewer-session-id { display: none; }
-  #jsonl-viewer-title { flex: 1 1 120px; }
+  #jsonl-viewer-title { flex: 1 1 80px; }
+  #jsonl-viewer-header button { padding-inline: 8px; }
 }
 @container history (max-width: 450px) {
   /* The time floats here: no second gap for it. */

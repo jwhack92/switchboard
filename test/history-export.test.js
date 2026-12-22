@@ -107,6 +107,14 @@ test('of a selection the chosen messages, a tool call with its result', async (t
   assert.ok(!/I look|Read|this/.test(text), text);
 });
 
+test('with the earlier parts of the work, in order, one Markdown file', async (t) => {
+  const { dir, source, target } = folder(t);
+  const first = path.join(dir, 'first.jsonl');
+  fs.writeFileSync(first, JSON.stringify(user('p1', 0, 'The first part')) + '\n');
+  assert.deepEqual(await writeHistoryExport([first, source], target, options({ only: new Set(['p1', 'u2']) })), { messages: 2 });
+  assert.match(fs.readFileSync(target, 'utf8'), /The first part[^]*Thanks/);
+});
+
 test('a line longer than a chunk, and letters cut in two by one', async (t) => {
   const long = '\u00e9\u20ac'.repeat(200000);
   const { source, target } = folder(t, [user('u1', 0, 'x' + long), user('u2', 1, 'end')]);
@@ -150,4 +158,18 @@ test('main: the user picks the place, and the page names a session and never a f
   answer = { filePath: path.join(dir, 'no', 'x.md') };
   assert.ok((await run('s1', {})).error);
   assert.equal(warned.length, 1);
+});
+
+test('a file that a program holds for a moment is replaced all the same', async (t) => {
+  const { dir, source, target } = folder(t);
+  fs.writeFileSync(target, 'old');
+  const { rename } = fs.promises;
+  let refused = 2;
+  t.mock.method(fs.promises, 'rename', async (...args) => {
+    if (refused-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    return rename(...args);
+  });
+  await writeHistoryExport(source, target, options());
+  assert.match(fs.readFileSync(target, 'utf8'), /^# Look here/);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['out.md', 'source.jsonl']);
 });

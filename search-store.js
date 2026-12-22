@@ -1,5 +1,6 @@
 'use strict';
 const { Worker } = require('worker_threads');
+const { READING_THREAD } = require('./reading-thread');
 
 /**
  * Main's side of the search worker (workers/search.js): starts it, starts it again when it ends by
@@ -75,14 +76,14 @@ function createSearchStore({
     else if (msg.type === 'failed') giveUp(msg.error);
     else if (msg.type === 'answer') {
       if (msg.error) log.warn('[search] a search failed: ' + msg.error);
-      settle(msg.id, msg.error ? null : { places: msg.places, passages: msg.passages });
+      settle(msg.id, msg.error ? null : { places: msg.places, passages: msg.passages, ...(msg.points && { points: msg.points }), ...(msg.instead && { instead: msg.instead }) });
     }
   }
 
   function start() {
     if (worker || restart || closed || state.failed) return;
     let made;
-    try { made = spawn(workerPath, { workerData }); } catch (err) { ended(err.message); return; }
+    try { made = spawn(workerPath, { workerData, ...READING_THREAD }); } catch (err) { ended(err.message); return; }
     worker = made;
     made.on('message', (msg) => { if (made === worker) onMessage(msg); });
     made.on('error', (err) => { if (made === worker) ended(err.message); });
@@ -95,15 +96,24 @@ function createSearchStore({
     /** ids: a Set of session ids, or null for the whole folder. Without a worker there is nothing to tell: it looks at every folder when it starts. */
     changed(folder, ids) { worker?.postMessage({ type: 'changed', folder, ids: ids && [...ids] }); },
     check() { worker?.postMessage({ type: 'check' }); },
-    /** { places, passages } as query() in search-index.js answers, or null: ask elsewhere. Never rejects. */
-    query(request) {
+    /**
+     * { places, passages } as search() in search-index.js answers, or null: ask elsewhere. Never rejects.
+     * signal: an AbortSignal, or none. When it aborts, the search ends and the answer is null.
+     */
+    query(request, signal) {
       start();
       if (!worker) return Promise.resolve(null);
       return new Promise((resolve) => {
         const id = nextId++;
+        const stop = () => {
+          if (!waiting.has(id)) return;
+          worker.postMessage({ type: 'cancel', id });
+          settle(id, null);
+        };
+        signal?.addEventListener('abort', stop, { once: true });
         waiting.set(id, { resolve, timer: setTimer(() => {
           log.warn('[search] no answer within ' + ANSWER_WITHIN_MS / 1000 + ' s');
-          settle(id, null);
+          stop();
         }, ANSWER_WITHIN_MS) });
         worker.postMessage({ type: 'query', id, request });
       });

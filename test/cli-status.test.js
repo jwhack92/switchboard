@@ -21,16 +21,17 @@ function setup(t, { folder = true, ...options } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
   const dir = path.join(root, 'sessions');
   if (folder) fs.mkdirSync(dir);
-  const sessions = new Map(), said = [], outsiders = [];
+  const sessions = new Map(), said = [], outsiders = [], remotes = [];
   const status = createCliStatus({
     dir, sessions, log: LOG, onOutsiders: () => outsiders.push(1), ...options,
     idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
+    onRemote: (id, _record, remote) => remotes.push([id, remote]),
     onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
   });
   t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   let at = 0;
   return {
-    dir, sessions, said, status, outsiders,
+    dir, sessions, said, status, outsiders, remotes,
     open: (id, extra) => { const r = { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), ...extra }; sessions.set(id, r); return r; },
     put: (pid, sessionId, state, extra) => fs.writeFileSync(path.join(dir, pid + '.json'), JSON.stringify({ pid, sessionId, startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra })),
     says: (what) => until(() => said.at(-1) === what, `${what}, had ${said}`),
@@ -50,6 +51,17 @@ test('busy, waiting and idle are told as they change, by the session id in the f
   fs.writeFileSync(path.join(s.dir, '700.json'), fs.readFileSync(path.join(s.dir, '700.json')));
   await quiet();
   assert.equal(s.said.length, n, 'the same status again is no change');
+});
+
+test('the id a program has now is known, also before its terminal has it', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  assert.equal(s.status.idInProgram(a), null);
+  s.status.watch();
+  s.put(700, 'A', 'idle'); await s.says('A idle');
+  assert.equal(s.status.idInProgram(a), 'A');
+  s.put(700, 'cleared', 'idle');
+  await until(() => s.status.idInProgram(a) === 'cleared', 'the new id');
 });
 
 test('a menu the user opened is no question', async (t) => {
@@ -264,6 +276,7 @@ test('the files of other programs are told apart, by the process and not by the 
   s.status.watch();
   const startedAt = Date.now();
   s.put(700, 'A', 'busy', { startedAt });
+  await until(() => s.status.knows(a), 'the file of A'); // before the next one takes its place
   await are('600 A', '601 X');
   s.put(700, 'A2', 'busy', { startedAt });           // /clear in ours
   await quiet();
@@ -326,9 +339,9 @@ test('main.js: what the file says reaches the signals every window draws from', 
   const activeSessions = new Map([['A', record]]);
   const signals = createSessionSignals({ activeSessions, stopStateOf: () => 'none', faults: () => [] });
   const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
-    file: 'main.js', modules: { './cli-status': null },
+    file: 'main.js', modules: { './cli-status': null, './terminal-pids': null },
     globals: {
-      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} },
+      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid() {} },
       sessionTransitions: { keyOf: () => 'A' },
       registry: { sendToOwner() {}, ownerWindow: () => null },
     },
@@ -361,4 +374,159 @@ test('the first read: without the folder it is over at once', async (t) => {
   const s = setup(t, { folder: false });
   await s.status.whenRead();
   assert.deepEqual(s.said, []);
+});
+
+test('main.js: a session taken over is found by the processes in its terminal', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
+  fs.mkdirSync(path.join(root, 'sessions'));
+  const ids = [];
+  const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
+    file: 'main.js',
+    globals: {
+      require: (name) => (name === './terminal-pids' ? { pidsInTerminal: async (pid) => new Set(pid === 1 ? [700] : []) } : { createCliStatus, createStatusEffects }),
+      path, log: LOG, CLAUDE_DIR: root, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid: (...args) => ids.push([args[0], args[2]]) },
+      activeSessions: new Map([['A', { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), takesOver: 'A' }]]),
+      sessionSignals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {}, noteRemote() {} }, sessionTransitions: { keyOf: () => 'A' },
+      registry: { sendToOwner() {}, ownerWindow: () => null },
+    },
+  });
+  const status = peek(main, 'cliStatus');
+  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  status.watch();
+  fs.writeFileSync(path.join(root, 'sessions', '700.json'), JSON.stringify({ sessionId: 'theirs', startedAt: Date.now() }));
+  await until(() => ids.length, 'the id it said');
+  assert.deepEqual(ids[0], ['A', 'theirs']);
+});
+
+test('versionOf: what the file of the terminal says, if it looks like a version', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  assert.equal(s.status.versionOf(a), null);
+  s.status.watch();
+  s.put(700, 'A', 'idle', { version: '2.1.355' }); await s.says('A idle');
+  assert.equal(s.status.versionOf(a), '2.1.355');
+  s.put(700, 'A', 'busy', { version: 'x\ny' }); await s.says('A busy');
+  assert.equal(s.status.versionOf(a), null);
+});
+
+test('Remote Control: told when it is connected, once, and when it is not any more', async (t) => {
+  const s = setup(t);
+  const a = s.open('A'), old = s.open('OLD');
+  s.status.watch();
+  s.put(700, 'OLD', 'idle'); await s.says('OLD idle');
+  assert.equal(s.status.knowsRemote(old), false, 'an older version does not say it');
+  s.put(701, 'A', 'idle', { bridgeSessionId: null }); await s.says('A idle');
+  assert.equal(s.status.knowsRemote(a), true);
+  s.put(701, 'A', 'busy', { bridgeSessionId: 'session_x1' }); await s.says('A busy');
+  s.put(701, 'A', 'idle', { bridgeSessionId: 'session_x1' }); await s.says('A idle');
+  // Nothing else changes in the file.
+  const file = path.join(s.dir, '701.json');
+  const { bridgeSessionId, ...rest } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...rest, bridgeSessionId: null }));
+  await until(() => s.remotes.at(-1)[1] === null && s.remotes.length === 3, `the end of ${bridgeSessionId}`);
+  assert.deepEqual(s.remotes, [['A', null], ['A', 'session_x1'], ['A', null]]);
+});
+
+test('a session taken over behind a shell is found by the processes in its terminal, asked once', async (t) => {
+  const askedFor = [], ids = [];
+  const s = setup(t, { onId: (id, _record, said) => ids.push([id, said]), pidsInTerminal: async (pid) => { askedFor.push(pid); return new Set(pid === 21 ? [30, 700] : [31]); } });
+  s.open('other', { pty: { pid: 20 }, takesOver: 'other' });
+  const mine = s.open('ours', { pty: { pid: 21 }, takesOver: 'ours' });
+  s.status.watch();
+  s.put(700, 'chosen by teleport', 'idle'); await s.says('ours idle');
+  assert.deepEqual([...new Set(ids.map(String))], ['ours,chosen by teleport']);
+  assert.equal(s.status.idInProgram(mine), 'chosen by teleport');
+  assert.deepEqual(s.status.outsiders(), [], 'it does not run elsewhere');
+  const startedAt = Date.now();
+  s.put(701, 'of somebody else', 'idle', { startedAt });
+  await until(() => askedFor.length === 3, 'the question about the other program');
+  s.put(701, 'of somebody else', 'busy', { startedAt });
+  await quiet();
+  assert.deepEqual(askedFor, [20, 21, 20], 'each program is looked for once');
+  assert.equal(s.status.outsiders().length, 1);
+});
+
+test('a terminal that cannot be read does not keep the next one from its answer', async (t) => {
+  const s = setup(t, { log: { ...LOG, warn() {} }, pidsInTerminal: async (pid) => { if (pid === 20) throw new Error('it closes'); return new Set([700]); } });
+  s.open('closing', { pty: { pid: 20 }, takesOver: 'closing' });
+  s.open('ours', { pty: { pid: 21 }, takesOver: 'ours' });
+  s.status.watch();
+  s.put(700, 'chosen by teleport', 'idle'); await s.says('ours idle');
+});
+
+test('of two programs in a terminal the first is the one that was taken over, also when only the second asks', async (t) => {
+  let fails = true;
+  const s = setup(t, { log: { ...LOG, warn() {} }, setTimeout: (fn, ms) => (ms < 1000 ? setTimeout(fn, ms) : null), pidsInTerminal: async () => { if (fails) throw new Error('no helper'); return new Set([700, 701]); } });
+  const ours = s.open('ours', { takesOver: 'ours' });
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(700, 'the first', 'idle', { startedAt });
+  await until(() => s.outsiders.length, 'the first file to be read');
+  await quiet();
+  fails = false;
+  s.put(701, 'started by the first', 'busy', { startedAt: startedAt + 500 }); await s.says('ours idle');
+  assert.equal(s.status.idInProgram(ours), 'the first');
+});
+
+test('a terminal that ends while its processes are read gets no session', async (t) => {
+  let go;
+  const s = setup(t, { pidsInTerminal: () => new Promise((resolve) => { go = resolve; }) });
+  const ours = s.open('ours', { takesOver: 'ours' });
+  s.status.watch();
+  s.put(700, 'theirs', 'busy');
+  await until(() => go, 'the question');
+  ours.exited = true;
+  go(new Set([700]));
+  await quiet();
+  assert.deepEqual(s.said, []);
+  assert.equal(s.status.outsiders().length, 1);
+});
+
+test('without a session that is taken over nobody asks for the processes, and one in the background is no answer', async (t) => {
+  let questions = 0;
+  const s = setup(t, { pidsInTerminal: async () => { questions++; return new Set([700, 701]); } });
+  s.open('A');
+  s.status.watch();
+  s.put(700, 'unknown', 'idle');
+  await until(() => s.outsiders.length, 'the file to be read');
+  s.open('B', { takesOver: 'B' });
+  s.put(701, 'unknown too', 'idle', { kind: 'bg' });
+  await quiet();
+  assert.equal(questions, 0);
+  assert.deepEqual(s.said, []);
+});
+
+test('processes that cannot be read are asked for again, three times at most, and one that has ended meanwhile is left alone', async (t) => {
+  const warned = [];
+  let questions = 0;
+  let answer = async () => { throw new Error('no helper'); };
+  const s = setup(t, { log: { ...LOG, warn: (text) => warned.push(text) }, pidsInTerminal: (pid) => { questions++; return answer(pid); } });
+  s.open('ours', { takesOver: 'ours' });
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(700, 'theirs', 'idle', { startedAt });
+  await until(() => warned.length === 3, 'the third warning, without another word in the file');
+  s.put(700, 'theirs', 'busy', { startedAt });
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  assert.equal(questions, 3);
+  let go;
+  answer = () => new Promise((resolve) => { go = resolve; });
+  s.put(701, 'theirs', 'busy');
+  await until(() => go, 'the question about the next one');
+  for (const pid of [700, 701]) fs.rmSync(path.join(s.dir, `${pid}.json`));
+  await until(() => !s.status.outsiders().length, 'the file to be gone');
+  go(new Set([701]));
+  await quiet();
+  assert.deepEqual(s.said, []);
+});
+
+test('a session that went on without the app: one that its program left meanwhile, or just before, is followed', async (t) => {
+  const moves = [];
+  const s = setup(t, { onMoved: (_record, id) => moves.push(id) });
+  s.open('A', { cliPid: 700, cliOn: 'A' });
+  s.open('B', { cliPid: 701 });
+  s.put(700, 'after-a-clear', 'idle');
+  s.put(701, 'of a resume', 'idle');
+  await s.status.whenRead();
+  assert.deepEqual(moves, ['after-a-clear'], 'of the other nobody knows what it was on');
 });

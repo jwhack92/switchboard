@@ -23,7 +23,7 @@ function setup({ windows = true } = {}) {
     log: { warn() {} },
     registry: { windowOf: (event) => (windows && event.sender === 'page' ? win : null) },
     projectFolder: (id, folder) => {
-      if (id !== 'p1' || folder !== here) throw new Error('Repository is not attached to this project');
+      if (id !== 'p1' || folder !== here) throw new Error('This repository is not attached to the project any more.');
       return folder;
     },
     sessionFolders: (id) => ({ live: [here], moved: [path.join(here, 'gone'), here], lost: [path.join(here, 'gone')] })[id] || [],
@@ -109,8 +109,8 @@ test('main.js: a session\'s folder is its transcript\'s, then the running one\'s
       assert.equal(name, './git-graph-ipc');
       return { registerGitGraphIpc: (options) => { given = options; } };
     },
-    ipcMain: 'ipc', log: 'log', registry: 'registry',
-    projects: { attachedFolder: (id, folder) => ({ path: `${id}:${folder}` }) },
+    ipcMain: 'ipc', log: 'log', registry: 'registry', gitHistory: 'service',
+    gitWorktrees: { folderOf: (id, folder) => `${id}:${folder}` }, // git-worktrees.test.js
     getCachedSession: (id) => ({ worktree: { projectPath: '/worktree' }, old: { projectPath: '/old' } })[id] || null,
     resolveLiveSession: (id) => ({ id, session: id === 'worktree' || id === 'before' ? session : null }),
   });
@@ -147,4 +147,13 @@ test('preload.js offers each channel and the change event', () => {
   api.onGitGraphChanged((...args) => told.push(args));
   heard[0][1]({}, 1, 'stamp');
   assert.deepEqual([heard[0][0], ...told], ['git-graph-changed', [1, 'stamp']]);
+});
+
+test('a folder on a share that does not answer is not looked at; the service says so', async (t) => {
+  const { ask, calls } = setup();
+  t.mock.method(require('../folder-access'), 'reachable', async () => []);
+  const looks = t.mock.method(fs.promises, 'stat');
+  await ask('git-graph-log', { sessionId: 'moved' });
+  assert.equal(looks.mock.callCount(), 0);
+  assert.equal(calls[0][1], path.join(here, 'gone'));
 });

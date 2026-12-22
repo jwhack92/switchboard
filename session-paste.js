@@ -10,6 +10,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { quoteArgForShell, isWslShell, isCmdShell, windowsToWslPath } = require('./shell-profiles');
 const { quoteCmdArg } = require('./windows-quote');
+const { atPath } = require('./public/at-path');
+const { two } = require('./values');
 
 const MAX_PICTURE_BYTES = 50 * 1024 * 1024;
 const KEEP_DAYS = 14;
@@ -78,10 +80,26 @@ function textForPaths(paths, terminal, platform) {
   return { text: seen.map((p) => `${quotePath(p, terminal, platform)} `).join('') };
 }
 
+/**
+ * The same for a text field of the app, whose text goes to Claude Code: '@src/a.js @"/other/b c.md" ',
+ * below `folder` where the file is in it. A name with a quotation mark cannot be written so, and is quoted
+ * as at the prompt.
+ */
+function textForField(paths, folder, terminal, platform) {
+  const quoted = textForPaths(paths, terminal, platform);
+  if (quoted.error) return quoted;
+  const { relative, isAbsolute, sep } = platform === 'win32' ? path.win32 : path.posix;
+  const written = paths.map((file) => {
+    const below = folder ? relative(folder, file) : '';
+    if (below && below !== '..' && !below.startsWith('..' + sep) && !isAbsolute(below)) return atPath(below.split(sep).join('/'));
+    return atPath(terminal.wsl && platform === 'win32' ? pathInWsl(file, terminal.distro) : file);
+  });
+  return { text: written.map((one, i) => (one === null ? textForPaths([paths[i]], terminal, platform).text : `${one} `)).join('') };
+}
+
 function createPictureFolder({ dir, now = () => new Date() }) {
   /** Writes the picture into a new file and gives its path. */
   async function save(bytes) {
-    const two = (n) => String(n).padStart(2, '0');
     const at = now();
     const day = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`;
     const time = `${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
@@ -115,7 +133,7 @@ function createPictureFolder({ dir, now = () => new Date() }) {
 
 function registerSessionPasteIpc({ ipcMain, log, dir, findSession, settingsOf = () => ({}), platform = process.platform }) {
   const folder = createPictureFolder({ dir });
-  // { projectPath }: a session that is about to start there (public/start-box.js).
+  // { projectPath }: a session that is about to start there, and inText: a text field of the app (public/field-files.js).
   const terminalOf = (sessionId) => {
     if (sessionId && typeof sessionId === 'object') {
       const { preLaunchCmd } = settingsOf(String(sessionId.projectPath || ''));
@@ -136,7 +154,7 @@ function registerSessionPasteIpc({ ipcMain, log, dir, findSession, settingsOf = 
   ipcMain.handle('session-paste-paths', (_event, sessionId, paths) => {
     const terminal = terminalOf(sessionId);
     if (!terminal) return ended;
-    const made = textForPaths(paths, terminal, platform);
+    const made = sessionId?.inText === true ? textForField(paths, String(sessionId.projectPath || ''), terminal, platform) : textForPaths(paths, terminal, platform);
     return made.text && terminal.ssh ? { ...made, note: 'Path pasted. The file is on this computer, and the session runs on another one.' } : made;
   });
 
@@ -161,4 +179,4 @@ function registerSessionPasteIpc({ ipcMain, log, dir, findSession, settingsOf = 
   return { clean: folder.clean };
 }
 
-module.exports = { describeTerminal, pathInWsl, textForPaths, createPictureFolder, registerSessionPasteIpc, MAX_PICTURE_BYTES };
+module.exports = { describeTerminal, pathInWsl, textForPaths, textForField, createPictureFolder, registerSessionPasteIpc, MAX_PICTURE_BYTES };

@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const HEADS = '.project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
+  const HEADS = '.folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
   const STOPS = `${HEADS}, .session-item`;
   // What says whether a head is open: a class on itself, or on the group around it.
   const isOpen = (head) => {
@@ -50,26 +50,42 @@
   api.dress = (root) => {
     const lit = list.querySelector('.has-keyboard');
     const litKey = lit && keyOf(lit);
-    for (const stop of root.querySelectorAll(STOPS)) {
+    const hasGroups = !!root.querySelector('.folder-group');
+    for (const stop of SidebarMotion.outline(root, STOPS)) {
+      const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
-      if (keyOf(stop) === litKey) stop.classList.add('has-keyboard');
-      stop.setAttribute('tabindex', keyOf(stop) === currentKey ? '0' : '-1');
+      stop.querySelector('.arrow')?.setAttribute('aria-hidden', 'true');    // aria-expanded says it
+      if (stop.matches('.session-item.active')) stop.setAttribute('aria-current', 'true');
+      if (key === litKey) stop.classList.add('has-keyboard');
+      stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
-      stop.setAttribute('aria-level', stop.matches('.project-header, .older-fold-head') ? '1' : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? '3' : '2');
+      const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? 3 : 2;
+      const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
+      stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
-      reach(stop, keyOf(stop) === litKey);
+      reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
   };
 
+  // Which row is the session on screen is a class that many places set, and a color: said here for all of them.
+  // Only the rows that changed are looked at: twenty sessions at work change classes several times a second.
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      if (!target.classList.contains('session-item')) continue;
+      if (target.classList.contains('active')) set(target, 'aria-current', 'true');
+      else target.removeAttribute('aria-current');
+    }
+  }).observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */
   api.sync = () => {
-    for (const head of list.querySelectorAll(HEADS)) {
+    for (const head of SidebarMotion.outline(list, HEADS)) {
       const open = isOpen(head);
       if (open !== null) set(head, 'aria-expanded', String(open));
     }
-    let current = [...list.querySelectorAll('[tabindex="0"]')].find((el) => el.matches(STOPS));
+    let current = SidebarMotion.outline(list, STOPS).find((el) => el.tabIndex === 0);
     if (current && seen(current)) return;
     current?.setAttribute('tabindex', '-1');
     current = list.querySelector('.session-item.active');
@@ -85,6 +101,17 @@
     stop.setAttribute('tabindex', '0');
     stop.focus();
   }
+
+  let left = null;    // the session that was on screen when the keyboard was here last
+
+  /** F6 (window-parts.js): back to the row it was on, or to that of another session that has come on screen since. False without a row to see. */
+  api.enter = () => {
+    if (!seen(list)) return false;
+    const active = list.querySelector('.session-item.active');
+    const stop = (left !== activeSessionId && active && seen(active) && active) || shownStops().find((el) => el.tabIndex === 0) || shownStops()[0];
+    moveTo(stop);
+    return !!stop;
+  };
 
   /**
    * Before a render. Answers a function for after it, which gives the keyboard back
@@ -102,7 +129,9 @@
       if (document.activeElement === at && seen(at)) return true;
       const stops = shownStops();
       const same = stop && stops.find((el) => keyOf(el) === key);
-      const next = same || stops[Math.min(Math.max(place, 0), stops.length - 1)];
+      // Under a group that is folded: its header is as near as it gets.
+      const fold = !same && stop && [...list.querySelectorAll(STOPS)].find((el) => keyOf(el) === key)?.closest('.folder-group')?.firstElementChild;
+      const next = same || (fold && seen(fold) && fold) || stops[Math.min(Math.max(place, 0), stops.length - 1)];
       if (!next) return false;
       moveTo(next);
       // The row first: its buttons can be reached only while the keyboard is on it.
@@ -113,10 +142,10 @@
 
   /** The head over a stop, or null. */
   function headOver(stop) {
-    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold');
-    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold') ? box.firstElementChild : null;
+    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold');
+    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold') ? box.firstElementChild : null;
     if (head && head !== stop) return head;
-    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold')?.firstElementChild || null;
+    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold')?.firstElementChild || null;
   }
 
   // A class and not :focus-within: on the way from a row to its button nothing has the
@@ -128,6 +157,7 @@
     if (stop.matches(HEADS)) reach(stop, false);
   });
   list.addEventListener('focusin', (e) => {
+    left = activeSessionId;
     const stop = e.target.closest(STOPS);
     if (stop && e.target.tagName !== 'INPUT' && e.target.matches(':focus-visible')) {
       stop.classList.add('has-keyboard');

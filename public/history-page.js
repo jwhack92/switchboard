@@ -28,20 +28,22 @@ const HISTORY_ENTRY_PX = 80; // about the height of one, for slices not laid out
  * says so; readOn() asks them again. head stays above everything.
  * page.loading is true until the whole conversation is written. written() runs
  * each time a page has been.
+ *
+ * goOn({ total, more }, head): once all is written, something is wanted in front
+ * of it after all. As after earlier(), render(i) is about that from then on.
  */
 function createHistoryPage({
   total, render, beforeAdd, isTall, dress = () => {},
-  earlier = null, near = () => false, all = () => false, head = null, written = () => {},
+  earlier = null, more = !!earlier, near = () => false, all = () => false, head = null, written = () => {},
   make = () => document.createElement('div'), now = () => performance.now(), later = (fn) => setTimeout(fn, 0),
   // The browser corrects the scroll offset with the next frame.
   afterFrame = (fn) => requestAnimationFrame(() => setTimeout(fn, 0)),
 }) {
   const waiting = [];
   let next = total - 1;
-  let more = !!earlier;
   let writing = true, reading = false, full = false;
   let stopped = false;
-  const page = { el: make(), count: 0, loading: true, whenDone, stop, start, readOn };
+  const page = { el: make(), count: 0, loading: true, whenDone, stop, start, readOn, goOn };
   page.el.className = 'jsonl-page';
   if (head) page.el.append(head);
 
@@ -110,6 +112,16 @@ function createHistoryPage({
     turn();
   }
 
+  function goOn(got, top = null) {
+    if (stopped || page.loading) return;
+    head = top;
+    if (head) page.el.prepend(head);
+    next = got.total - 1;
+    more = got.more;
+    page.loading = writing = true;
+    later(turn);
+  }
+
   /** The first screen, now. The page has to be in the document for isTall(). */
   function start() {
     while (next >= 0 && !isTall()) write(now() + HISTORY_TURN_MS, true);
@@ -175,6 +187,7 @@ function historyResults(entries, loose = new Map()) {
  * dialog has the keyboard to itself.
  */
 function historyKeyPlace(e) {
+  if (typeof jsonlViewer === 'undefined') return null;    // the page is still loading: app.js names it
   if (e.defaultPrevented || e._handled || e.isComposing || !jsonlViewer.getClientRects().length) return null;
   if (jsonlViewer.contains(e.target)) return 'inside';
   return e.target === document.body || (e.target.closest && e.target.closest('#sidebar')) ? 'beside' : null;

@@ -131,7 +131,12 @@ test('the real process list knows this process, and not a file from before it', 
   const child = spawn(process.execPath, ['-e', 'process.stdout.write(String(Date.now())); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
   const startedAt = Number(await new Promise((done) => child.stdout.once('data', done)));
-  const elsewhere = createSessionElsewhere({ dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } } });
+  const elsewhere = createSessionElsewhere({
+    dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } },
+    // A click waits 6 s for the list. On Windows it takes 1.7 to 5.4 s while five other test files run, most
+    // of it for PowerShell to start, and once took longer. Here only the answer counts; the sampler gives up after 20 s.
+    setTimeout: (run, ms) => setTimeout(run, ms * 10),
+  });
   const put = (at) => fs.writeFileSync(path.join(dir, `${child.pid}.json`), JSON.stringify({ sessionId: 'S', startedAt: at }));
   put(startedAt);
   assert.deepEqual(await elsewhere.check('S'), { background: false, canAttach: false });
@@ -192,7 +197,7 @@ function page(answers, found = null) {
 
 test('a click on one that runs elsewhere: open it anyway, look at its messages, or nothing', async () => {
   const other = { background: false, canAttach: false };
-  const ask = ['ask', 'Pier', 'View messages', 'Open here anyway'];
+  const ask = ['ask', 'Pier', 'Message history', 'Open here anyway'];
   for (const [answer, ...then] of [['other', ['show', 'S'], ['start', 'open']], [true, ['messages', 'S']], [false]]) {
     const { calls, ctx, open } = page([answer], other);
     await open();
@@ -208,14 +213,14 @@ test('a click on one that went on and may still run: the same question in other 
     const { confirmDialog } = ctx;
     ctx.confirmDialog = (message, options) => { asked.push(message, options.title); return confirmDialog(message, options); };
     await open();
-    assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'View messages', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+    assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
     assert.match(asked[0], /It went on when Switchboard closed[^]*two programs write into one conversation/);
     assert.equal(asked[1], 'This session may still run');
   }
 });
 
 test('a click on a background session: attach, messages, or nothing', async () => {
-  const ask = ['ask', 'Pier', 'Attach', 'View messages'];
+  const ask = ['ask', 'Pier', 'Attach', 'Message history'];
   for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
     const { calls, open } = page([answer], { background: true, canAttach: true });
     await open();
@@ -223,7 +228,7 @@ test('a click on a background session: attach, messages, or nothing', async () =
   }
   const lost = page([true], { background: true, canAttach: false });
   await lost.open();
-  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
+  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'Message history', ''], ['messages', 'S']], 'no way to open it is offered');
 });
 
 test('the question does not come over a session that was clicked in the meantime', async () => {
@@ -237,11 +242,26 @@ test('the question does not come over a session that was clicked in the meantime
   assert.equal(ctx.activeSessionId, 'another');
   assert.equal(notes[0].text, 'Pier was not opened: it runs in another program.');
   await notes[0].action.run();
-  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'View messages', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
 });
 
 test('the sessions of the last run are not asked about, and stay closed', async () => {
   const { calls, open } = page([], { background: false, canAttach: false });
   assert.equal((await open(null, { focus: false })).error, 'it runs in another program');
   assert.deepEqual(calls, [['start', ''], ['drop']]);
+});
+
+test('a file that a scanner holds, or that is half written, does not say that nobody runs the session', async (t) => {
+  const h = setup(t, { files: [file(10, 'live')], processes: { 10: NOW - 500 } });
+  const { readFile } = fs.promises;
+  let held = 2;
+  t.mock.method(fs.promises, 'readFile', async (...args) => {
+    if (held-- <= 0) return readFile(...args);
+    if (held) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return '{"pid":10,';
+  });
+  assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false });
+  held = Infinity;
+  assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false }, 'held for long: what it said before counts');
+  assert.equal(await h.elsewhere.check('other'), null);
 });

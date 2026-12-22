@@ -135,7 +135,7 @@ test('fileDiff refuses what git does not list and what is outside', needsGit, as
   const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': 'secret.txt\n' });
   write(repo, 'secret.txt', 'secret\n');
   for (const name of ['secret.txt', 'old.txt', '.git/config', 'nope.txt']) {
-    await assert.rejects(git.fileDiff(repo, name), /not currently changed/, name);
+    await assert.rejects(git.fileDiff(repo, name), /no changes any more/, name);
   }
   for (const name of ['..', '../x', path.join(os.tmpdir(), 'x'), '', null, 5, ['old.txt'], 'a\0b']) {
     await assert.rejects(git.fileDiff(repo, name), /path/, String(name));
@@ -318,10 +318,48 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   const repo = makeRepo(t);
   write(repo, 'x.log', 'x\n');
   projects.init({ db: { getProject: (id) => (id === 'p1' ? { id } : null), listProjectFolders: () => [{ path: repo }] }, log: {} });
-  await assert.rejects(projects.projectGitIgnore('p2', repo, 'x.log'), /Project not found/);
+  await assert.rejects(projects.projectGitIgnore('p2', repo, 'x.log'), /This project is not there any more/);
   await assert.rejects(projects.projectGitIgnore('p1', path.dirname(repo), 'x.log'), /not attached/);
   assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false);
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });
+});
+
+test('a folder that is not there is a problem, not "no repository"; one on a silent share starts no git', async (t) => {
+  const gone = path.join(os.tmpdir(), 'switchboard-gone');
+  let folder = gone;
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: folder }] }, log: {} });
+  const info = async () => (await projects.projectGitInfo('p1')).repositories[0];
+  assert.deepEqual([(await info()).git, (await info()).problem], [false, `This folder no longer exists: ${gone}`]);
+
+  folder = '\\\\server\\share\\work';
+  t.mock.method(require('../folder-access'), 'mustAnswer', async () => { throw new Error('cannot be reached'); });
+  const asked = t.mock.method(git, 'snapshot');
+  assert.equal((await info()).problem, 'cannot be reached');
+  assert.equal(asked.mock.callCount(), 0);
+  await assert.rejects(projects.projectGitDiff('p1', folder, 'a.txt'), /cannot be reached/);
+});
+
+test('a folder "app." does not show the repository of "app" beside it', { skip: needsGit.skip || process.platform !== 'win32' }, async (t) => {
+  const repo = makeRepo(t);
+  const odd = repo + '.';
+  fs.mkdirSync('\\\\?\\' + odd);
+  t.after(() => fs.rmSync('\\\\?\\' + odd, { recursive: true, force: true }));
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: odd }] }, log: {} });
+  const [info] = (await projects.projectGitInfo('p1')).repositories;
+  assert.equal(info.git, false);
+  assert.match(info.problem, /ends with a dot or a space/);
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [odd]: { git: false } });
+  const history = await require('../git-graph-service').createGitGraphService().log(odd);
+  assert.match(history.problem, /ends with a dot or a space/);
+});
+
+test('an attached folder that is gone is told apart from one that is no repository', async (t) => {
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-plain-'));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  t.mock.method(git, 'isGitRepo', async () => false);
+  const lost = path.join(plain, 'lost');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: plain }, { path: lost }] }, log: {} });
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [plain]: { git: false }, [lost]: { git: false, gone: true } });
 });
 
 test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
@@ -351,13 +389,14 @@ test('a repository that git refuses to open says why; a folder that is none does
   assert.match(String(repositories[0].error), /bad config/);
   assert.match(String(repositories[1].error), /version/);
   assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
-  assert.deepEqual(repositories.slice(2).map(repo => repo.missing), [undefined, 'no-folder']);
+  assert.ok(!repositories[2].problem);
+  assert.match(repositories[3].problem, /no longer exists/);
   assert.equal(await git.isGitRepo(damaged), false);
 });
 
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
+  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', folderTold\.after\(guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)\)/);
   assert.match(read('preload.js'), /projectGitIgnore: \(id, folderPath, filePath\) => ipcRenderer\.invoke\('project-git-ignore', id, folderPath, filePath\)/);
 });
 
@@ -369,9 +408,10 @@ function page(changes, ignore) {
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
     setAttribute() {}
+    addEventListener() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
-    append(...els) { this.children.push(...els); }
+    append(...els) { this.children.push(...els.filter((el) => typeof el !== 'string')); }
     replaceChildren(...els) { this.children = els; }
     querySelector(selector) { return (this.found ||= {})[selector] ||= new El('div'); }
     querySelectorAll() { return []; }
@@ -383,7 +423,7 @@ function page(changes, ignore) {
     live: body,
     rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
-    gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, // git-changes-view.js, git-file-viewer.js
+    gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, gitCommit: { place() {} }, // git-commit.js, git-changes-view.js, git-file-viewer.js
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
     alertDialog: async (text) => { calls.push(['alert', text]); },
     api: {
@@ -394,7 +434,7 @@ function page(changes, ignore) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'project-git-view.js'), 'utf8'), ctx);
+  for (const file of ['plain-words.js', 'project-git-view.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx);
   const repo = { path: '/work/repo', git: true, changes };
   Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path });
   ctx.paintGitFileList(body.querySelector('#git-file-list'), changes, { onPick() {}, onIgnore: (change, button) => ctx.addGitIgnore({ id: 'p1' }, repo, change, button) });
@@ -416,7 +456,7 @@ test('the page shows the message of the one that cannot be read, and opens with 
     return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
   };
   assert.match(paint(null), /Working tree clean/);
-  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*Git says: index file corrupt[^]*Details/);
   assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
   repositories[1].missing = 'no-git';
   assert.match(paint('/work/plain'), /Git was not found on this computer[^]*Get Git/);
@@ -428,6 +468,7 @@ test('the page says in one line which filter was left off', () => {
   const { ctx, body } = page([], () => ({}));
   ctx.escapeHtml = (text) => String(text).replace(/</g, '&lt;');
   const paint = (filtersOff) => {
+    body.found = {}; // each time a new page
     ctx.paintGitRepository({ id: 'p1' }, { repositories: [{ path: '/r', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main', filtersOff }] }, body);
     return (/<div class="git-alert">(.*)<\/div>/.exec(body.innerHTML) || [])[1];
   };
@@ -465,6 +506,34 @@ test('the page may be built again, or gone, before main answers', async () => {
   const left = page([change('x.log', 'untracked')], () => { left.ctx.selectedProject = () => ({ id: 'p2' }); return { ok: true }; });
   await left.buttons[0].onclick();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
+});
+
+test('what came with an answer is drawn, and nothing is read again but while an older question is open', async () => {
+  const { ctx, calls } = page([change('m.txt', 'modified')], () => ({}));
+  const state = ctx.gitTabState('p1');
+  const other = { path: '/work/other', git: false };
+  const repo = () => ({ path: '/work/repo', mode: 'in-place', git: true, head: '1', branch: 'main', ahead: 0, behind: 0, stats: {}, commits: [], changes: [change('m.txt', 'modified')] });
+  const now = { git: true, head: '2', branch: 'main', ahead: 1, behind: 0, stats: {}, commits: [], reviewed: [] };
+  const drawn = [];
+  ctx.gitCommit.place = (host, project, { head, changes }) => drawn.push([head, changes.length]);
+  Object.assign(state, { repositories: [other, repo()], request: 4 });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([calls, drawn], [[], [['2', 0]]]);
+  assert.deepEqual([state.repositories[0], state.repositories[1].mode, state.repositories[1].ahead], [other, 'in-place', 1]);
+  // Without the rest of it, as when nothing was done.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', []);
+  assert.deepEqual([calls, state.reading], [[['info', 'p1']], true]);
+  // Its answer is of before this, so there is one more question, and only that one counts.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.equal(calls.length, 2);
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.reading, false);
+  // Another project is on screen by now: known, and not drawn.
+  Object.assign(state, { repositories: [repo()] });
+  drawn.length = 0;
+  ctx.selectedProject = () => ({ id: 'p2' });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([drawn, state.repositories[0].head, calls.length], [[], '2', 2]);
 });
 
 test('a refresh hands the new list to the diffs on screen, and leaves them and the place where they are', async () => {

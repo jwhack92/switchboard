@@ -130,7 +130,7 @@ function createKeptReturn({
     await Promise.all([...returning.values(), ...servers]);
     log.info(`[terminals] ${cameBack.size} sessions are back in ${now() - began} ms, ${ended.size} have ended`);
     await cliStatus.whenRead();
-    const finished = [...cameBack.keys()].filter((id) => correctTurn(sessions.get(id), began));
+    const finished = [...cameBack.values()].filter((session) => idOf(session) !== null && correctTurn(session, began)).map(idOf);
     onRead({ finished });
   }
 

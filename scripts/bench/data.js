@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { CHANGED, RARE } = require('./options');
+const { createRandom: seededRandom } = require('../random-user/steps');
 
 const MB = 1024 * 1024;
 const HOUR_MS = 3600000;
@@ -19,18 +20,6 @@ const SUBAGENT_BYTES = [10e3, 60e3];
 
 const WORDS = ('harbor boat crane tide rope buoy ledger crate gull pier anchor signal lantern cargo quay sail map chart '
   + 'mast hull ferry dock warden fog bell chain barrel net captain log manifest').split(' ');
-
-/** A small generator (mulberry32): Math.random cannot be given a seed. */
-function seededRandom(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6D2B79F5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const idOf = (kind, n) => {
   const h = crypto.createHash('sha1').update(`${kind} ${n}`).digest('hex');
@@ -55,7 +44,7 @@ function planData(options, nowMs) {
     const [, low, high] = SIZES.find(([share]) => (pick -= share) < 0) || SIZES[0];
     const size = between(low, high);
     return {
-      id: idOf('session', n), project: n % options.projects, role,
+      id: idOf('session', n), project: !role && n < options.oneFolder ? 0 : n % options.projects, role, // oneFolder: that many of them lie in one folder
       title: `${role || 'task'} ${n} ${words(5)}`,
       bytes: role === 'big' ? options.bigMb * MB : role ? between(40e3, 250e3) : size,
       // Two months, more of them recent than old.

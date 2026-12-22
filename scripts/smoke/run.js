@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), two copies of the app (two-copies.js), small things (small-gets-5.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
@@ -13,9 +13,25 @@
 //
 // Something else: 20 busy sessions for that long, and what grows (endurance.js).
 //
+//   npm run smoke -- --rounds <count> [--snapshots] [--out <dir>]
+//
+// A week of clicks in some minutes, and which list keeps something of each (rounds.js).
+//
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
+//
+//   npm run smoke -- --page-speed [--out <dir>]
+//
+// The page with 1,100 sessions: how long its parts take, also slowed four times (page-speed.js).
+//
+//   npm run smoke -- --tour [--out <dir>]
+//
+// Every view, menu and dialog opened once, and what the app says to that (tour.js).
+//
+//   npm run smoke -- --only screen-reader [--out <dir>]
+//
+// The same walk: what a screen reader is told on it, and which text is pale (screen-reader.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -39,14 +55,29 @@ const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
+const { checkSearchFinds } = require('./search-finds');
+const keepHistory = require('./keep-history');
+const attempts = require('./attempts');
 const firstStart = require('./first-start');
+const startSets = require('./start-sets');
+const seams = require('./seams');
+const twoWindows = require('./two-windows');
+const smallGets5 = require('./small-gets-5');
+const ipcAnswers = require('./ipc-answers');
+const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
+const rounds = require('./rounds');
 const day = require('./day');
 const keepRunning = require('./keep-running');
+const pageSpeed = require('./page-speed');
+const tour = require('./tour');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
-const { checkNarrow, checkLook } = require('./looks');
+const { checkNarrow, checkLook, checkPressable } = require('./looks');
 const { checkSettings } = require('./settings');
+const { checkEditor } = require('./editor');
+const { checkOwnKeys } = require('./own-keys');
+const { checkAgentsPage } = require('./agents-page');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -67,7 +98,8 @@ function fill(run) {
   const fence = (source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`;
   fs.writeFileSync(path.join(run.harbor, 'diagrams.md'), ['# Diagrams\n',
     ...Object.entries({ ...KINDS, wide: WIDE, broken: 'flowchart TD\nA[' }).map(([name, source]) => `## ${name}\n\n${fence(source)}`)].join('\n'));
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
+  // core.longpaths for these calls only: git for Windows stops at 260 characters, and the app has to cope without it.
+  const git = (...args) => execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
     { cwd: run.harbor, env: run.env, stdio: 'pipe' });
   git('init', '-q');
   git('add', '.');
@@ -163,6 +195,8 @@ async function runChecks(run, out, results) {
     const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
     await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
+    // It has gone up from Older, and the list slides: a click now would meet what stood there before.
+    await second.waitFor('the row to stand still', `!document.getAnimations().some((a) => a.effect?.target?.contains(document.querySelector(${JSON.stringify(pin)})))`);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
   });
@@ -283,6 +317,10 @@ async function runChecks(run, out, results) {
     await backToSession();
   });
 
+  await check('the search puts the best hit first, mends a typing error and says why it found a session', () => checkSearchFinds({
+    page, home: run.home, titled: SESSIONS.short, words: 'boats the red', deep: SESSIONS.long, word: DEEP.word, wrong: 'foghron', folder: path.basename(run.harbor).toLowerCase(), picture,
+  }));
+
   await check('the conversation of an agent opens from the history', async () => {
     await viewMessages(page, SESSIONS.agents);
     await page.waitFor('the link to the agent', `document.querySelector('.jsonl-agent-link')?.title.includes(${JSON.stringify(AGENT.description)})`);
@@ -292,6 +330,11 @@ async function runChecks(run, out, results) {
     await page.click('#history-back-btn', 'Back');
     await page.waitFor('the history of the session', 'document.getElementById("history-back-btn").hidden');
     await backToSession();
+  });
+
+  await check('the Agents page lists what the agents do, grows with one that runs, and gives the keyboard back', async () => {
+    await backToSession();
+    await checkAgentsPage({ page, run, cwd: run.harbor, session: short, picture });
   });
 
   await check('the History (Git) panel opens and closes', async () => {
@@ -314,6 +357,11 @@ async function runChecks(run, out, results) {
     await page.click('.process-view-close', 'Close');
     await page.waitFor('it to close', '!document.querySelector(".process-view")');
     await page.waitFor('the memory of both beside the button', `/^\\d.* (MB|GB)$/.test(document.getElementById('session-memory').textContent) && document.getElementById('session-memory').title.includes('all 2 running sessions')`, 35000);
+  });
+
+  await check('the editor is loaded by the first file, which says that it waits and keeps what is typed', async () => {
+    await backToSession();
+    await checkEditor({ page, folder: run.harbor, picture });
   });
 
   await check('the file panel opens and closes', async () => {
@@ -343,7 +391,7 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-diagrams', 'diagrams.md');
     await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
     const preview = '#file-panel-viewer .markdown-preview';
-    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Toggle markdown preview"]\').click()');
+    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Preview"]\').click()');
     const from = Date.now();
     await page.waitFor('the first drawing', `!!document.querySelector('${preview} .md-diagram-view')`);
     console.log(`     the first drawing after about ${Date.now() - from} ms, with the bundle`);
@@ -431,11 +479,12 @@ async function runChecks(run, out, results) {
         return answer;
       };
     })()`);
+    const LONGEST_PAUSE_MS = 2500; // the slowest takes about 1 s on Windows, and longer beside other work; each time is printed
     const wrong = [];
     for (const { name, source, refused } of HOSTILE) {
       const got = await page.eval(`smokeDiagram(${JSON.stringify(source)})`);
       console.log(`     ${got.drawn ? 'drawn ' : 'source'} ${String(got.ms).padStart(5)} ms, longest pause ${String(got.gap).padStart(4)} ms  ${name}${got.note && ` (${got.note})`}`);
-      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
+      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > LONGEST_PAUSE_MS * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
         refused && got.drawn && 'drawn', got.covers && 'covers the window', got.left && 'left something in the page', got.body === 'none' && 'hid the page'].filter(Boolean);
       if (why.length) wrong.push(`${name}: ${why.join(', ')}`);
     }
@@ -502,7 +551,7 @@ async function runChecks(run, out, results) {
     if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
     if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
     await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
-    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in its usual program')`);
     await page.escape();
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
     await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
@@ -547,7 +596,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
     await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
-    await page.click('#sv-keys-btn', 'Keyboard shortcuts');
+    await page.click('#sv-keys-btn', 'the list of all keys');
     await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
     await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
@@ -557,9 +606,13 @@ async function runChecks(run, out, results) {
 
   await check('a setting is found with the keyboard, put back to its default, and found by the quick switcher', () => checkSettings({ page, project: run.harbor, picture }));
 
+  await check('a key set in the settings works at once in both windows and in a terminal, and Help shows it', () => checkOwnKeys({ pages: [page, second], session: short, picture }));
+
   await check('in a narrow window every setting and every button of a file is in reach', () => checkNarrow({
     page, session: short, file: path.join(run.harbor, 'README.md'), picture,
   }));
+
+  await check('every button of the list and the status bar is large enough, and nothing moves with "reduce motion"', () => checkPressable({ page, picture }));
 
   const tab = async (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
 
@@ -567,7 +620,13 @@ async function runChecks(run, out, results) {
 
   await check('Stats open and close', async () => {
     await tab('stats');
-    await page.waitFor('the activity', `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && document.querySelector('.stats-notice')`, 15000);
+    const drawn = `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && !!document.querySelector('.stats-notice')`;
+    // The app gives its short run a minute, however patient this one is.
+    if (PATIENCE > 1) {
+      await page.waitFor('the activity, or the offer of a longer run', `(${drawn}) || !!document.querySelector('.stats-long-update')`, 15000);
+      if (await page.eval(`!!document.querySelector('.stats-long-update')`)) await page.click('.stats-long-update', 'Update anyway');
+    }
+    await page.waitFor('the activity', drawn, 15000);
     const failed = await page.eval('document.querySelector(".stats-refresh-error")?.textContent');
     if (failed) throw new Error(failed);
     await picture();
@@ -637,6 +696,7 @@ async function runChecks(run, out, results) {
 
   await check('a change that the database does not take is said', async () => {
     const held = await holdDatabase();
+    app.expects = /database is locked/;
     try {
       await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
       await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
@@ -658,6 +718,7 @@ async function runChecks(run, out, results) {
         app.assertRunning();
         return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
       }, 20000);
+      await waitFor('the debugging port of the app', () => app.port); // can come after the line in the log
       if ((await app.targets()).length) throw new Error('it opened a window without its database');
     } catch (err) {
       await app.kill(); // before the database is free: it would start anew by itself
@@ -683,11 +744,20 @@ async function runChecks(run, out, results) {
 }
 
 const SETS = {
-  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
+  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 360000 },
   more,
+  keepHistory,
+  attempts,
   firstStart,
+  startSets,
+  seams,
+  twoWindows,
+  smallGets5,
+  ipcAnswers,
+  twoCopies,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
+  rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
@@ -709,6 +779,12 @@ async function runSet(set, out, results, options) {
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
+    // What came after the last check, a fault of the quit for one.
+    const late = run.app ? run.app.takeErrors() : [];
+    if (late.length) {
+      results.push({ name: 'the end of the app', outcome: 'FAIL' });
+      console.log(`FAIL the end of the app: ${late.join(' | ').replace(/\s*\n\s*/g, ' ')}`);
+    }
   } finally {
     clearTimeout(timer);
     await cleanUp(run);
@@ -733,6 +809,9 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|(app|keep)\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+  if (only !== null && only !== 'screen-reader') throw new Error('--only can be: screen-reader');
+
   const from = Date.now();
   const results = [];
   const forHowLong = process.argv.indexOf('--endurance');
@@ -740,13 +819,36 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else if (process.argv.includes('--rounds')) {
+    const count = Number(process.argv[process.argv.indexOf('--rounds') + 1]);
+    if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
+    await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
+  else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
+  else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
+  else if (process.argv.includes('--seams')) await runSet(SETS.seams, out, results);
+  else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
+  else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
+  else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
+  else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
+  else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
+  else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
+    await runSet(SETS.keepHistory, out, results);
+    await runSet(SETS.attempts, out, results);
     await runSet(SETS.firstStart, out, results);
     await runSet(keepRunning, out, results);
+    await runSet(SETS.startSets, out, results);
+    await runSet(SETS.seams, out, results);
+    await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.smallGets5, out, results);
+    await runSet(SETS.ipcAnswers, out, results);
+    await runSet(SETS.twoCopies, out, results);
+    await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;

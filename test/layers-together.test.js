@@ -8,15 +8,17 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const SOURCE = [
+  ELEMENTS,
   cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS =', ".task-confirm-overlay';", { includeEnd: true }),
   cut('public/quick-switcher.js', 'function quickSwitchKey(', '/** Every session the switcher offers'),
   cut('public/quick-switcher.js', 'function handleQuickSwitchKey(', 'function openQuickSwitcher('),
   cut('public/quick-switcher.js', 'function showFocusedSession(', 'let ignoringHeldKey ='),
   cut('public/dialogs.js', 'function isDialogOpen(', '/** launch(project, options)'),
-  cut('public/view-history.js', 'const SAME_PRESS_MS =', '/** -1 for Alt+Left'),
-  cut('public/view-history.js', 'function goInViewHistory(', '/** A checkbox is an INPUT too'),
+  cut('public/view-history.js', 'const SAME_PRESS_MS =', '/** -1 for the key of Back'),
+  cut('public/view-history.js', 'function goInViewHistory(', '/** True when the key is that of Back'),
   cut('public/view-history.js', 'function startViewHistory(', 'if (typeof module'),
   cut('public/recent-files.js', '(function (root) {', "})(typeof window !== 'undefined' ? window : globalThis);", { includeEnd: true }),
 ].join('\n');
@@ -62,7 +64,7 @@ test('a notification takes the list of recent files away with the session it is 
   assert.ok(calls.includes('open b'));
 });
 
-test('a notification takes Waiting for you and the New session field away too', () => {
+test('a notification takes Needs you and the New session field away too', () => {
   const { app, window, calls } = boot();
   window.AnswerOutside = { close: () => calls.push('answers') };
   window.StartBox = { close: () => calls.push('start box') };

@@ -164,3 +164,11 @@ test('a result shown by itself goes under its call when an earlier page has it; 
   assert.deepEqual([first, second, other].map((el) => !!el.parentElement.gone), [true, true, false]);
   assert.deepEqual([...loose.keys()], ['2']);
 });
+
+test('a key pressed while the page loads is no error: the history has no element yet', () => {
+  // app.js names it, and the keys are heard before that file has run.
+  const { load } = require('../test-support/source-cut');
+  const source = require('node:fs').readFileSync(require.resolve('../public/history-page.js'), 'utf8');
+  const { historyKeyPlace } = load(source, { file: 'public/history-page.js', globals: {} });
+  assert.equal(historyKeyPlace({ key: 'f', target: {} }), null);
+});

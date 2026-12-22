@@ -155,8 +155,8 @@ function assertOnlyKnownChannels(h) {
   for (const e of h.events) assert.ok(e.channel === 'cli-busy-state' || e.channel === 'terminal-notification', e.channel);
 }
 
-function bootBusy(entries) {
-  const ctx = load(BUSY_BLOCK, { file: 'main.js', globals: { activeSessions: new Map(entries) } });
+function bootBusy(entries, agents = {}) {
+  const ctx = load(BUSY_BLOCK, { file: 'main.js', globals: { activeSessions: new Map(entries), sessionWork: { workOf: (id) => (agents[id] ? { agents: agents[id] } : null) } } });
   assert.equal(typeof ctx.isSessionBusy, 'function');
   return ctx.isSessionBusy;
 }
@@ -292,7 +292,7 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
 
   await t.test('a title that says neither changes nothing, and what the last telling title said stays remembered', () => {
     // The mark has to be the very first character: a blank in front of it makes a plain title.
-    const plainTitles = ['my-project', 'MINGW64:/c/Users/jhack', '', ' ', `Fix ${SPIN} the build`, `x${IDLE}`,
+    const plainTitles = ['my-project', 'MINGW64:/c/Users/alice', '', ' ', `Fix ${SPIN} the build`, `x${IDLE}`,
       ` ${SPIN} Fix the build`, ` ${IDLE} Fix the build`, `\t${BRAILLE[2]} Fix the build`];
 
     const never = boot();
@@ -475,14 +475,14 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
     // and left alone by the relaunch work.) A plain terminal whose title DOES
     // carry Claude's marks is the next subtest.
     const h = boot({ startId: 'term-1', session: { isPlainTerminal: true } });
-    feed(h, 'PS C:\\Users\\jhack> ', title('MINGW64:/c/Users/jhack'), title('npm install', ST));
+    feed(h, 'PS C:\\Users\\alice> ', title('MINGW64:/c/Users/alice'), title('npm install', ST));
     assert.equal(h.events.length, 0);
 
     feed(h, progress(3, ';'));
     assert.deepEqual(h.events, [{ to: 'term-1', channel: 'cli-busy-state', id: 'term-1', value: true }]);
 
     feed(h, progress(1, ';10'), progress(1, ';55') + 'added 12 packages' + progress(1, ';100'), progress(0, ';'));
-    feed(h, BEL, 'PS C:\\Users\\jhack> ', title('MINGW64:/c/Users/jhack'));
+    feed(h, BEL, 'PS C:\\Users\\alice> ', title('MINGW64:/c/Users/alice'));
     // Download after download, an error state too, each ended by level 0.
     for (const level of [1, 2, 3, 1]) feed(h, progress(level, ';20'), 'output', progress(0, ';'), progress(0, ';', ST));
     feed(h, progress(2, ';') + progress(0, ';') + progress(1, ';1') + progress(0));
@@ -740,7 +740,9 @@ test('main osc busy (pin): isSessionBusy is true only for a live session with th
       // And the other way round: neither of those makes an idle session count as working.
       ['idle-not-shown', sessionRecord({ _cliBusy: false, rendererAttached: false })],
       ['idle-plain-terminal', sessionRecord({ isPlainTerminal: true })],
-    ]);
+      ['agents-go-on', sessionRecord({ _cliBusy: false })],
+    ], { 'agents-go-on': 1 });
+    assert.equal(isSessionBusy('agents-go-on'), true, 'the next time of its schedule must not start a second run beside them');
     assert.equal(isSessionBusy('busy-stop-requested'), true, 'still working until it has ended');
     assert.equal(isSessionBusy('idle-stop-requested'), false);
     assert.equal(isSessionBusy('busy-not-shown'), true, 'a window showing it is not the question');
@@ -926,7 +928,7 @@ test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Wi
 
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
   const line94 = (level, payload, wasBusy, titleNow) =>
-    `[OSC 9;4] session=${FULL_ID} level=${level} payload="${payload}" wasBusy=${wasBusy} titleNow=${titleNow}`;
+    `[OSC 9;4] session=${FULL_ID} level=${level} wasBusy=${wasBusy} titleNow=${titleNow}`;
   const line0 = (cp, state, wasBusy) => `[OSC 0] session=${FULL_ID} char=${cp} state=${state} wasBusy=${wasBusy}`;
 
   await t.test('(a) idle title, then level 3: the session is not marked busy and no event is sent', () => {

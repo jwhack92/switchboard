@@ -1,8 +1,9 @@
 // Git tab for a project. Repositories are the folders attached to the project;
 // all commands run in main and the renderer only receives data. Read only, but
-// for "Add to .gitignore" on an untracked file.
-// The tab has two views: Changes, here, and History (git-graph-panel.js). The
-// diffs of Changes are git-changes-view.js.
+// for "Add to .gitignore" on an untracked file, "Stage" (git-stage.js), "Commit"
+// (git-commit.js) and "Discard changes…" (git-discard.js).
+// The tab has three views: Changes, here, History (git-graph-panel.js) and
+// Worktrees (git-worktrees-view.js). The diffs of Changes are git-changes-view.js.
 
 const projectGitTabState = new Map();
 
@@ -19,22 +20,24 @@ function gitTabState(projectId) {
   return projectGitTabState.get(projectId);
 }
 
-// --- The two views of the Git tab ---
+// --- The views of the Git tab ---
+
+const GIT_VIEWS = { changes: 'Changes', history: 'History', worktrees: 'Worktrees' };
 
 function projectGitView(projectOrId) {
   const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
-  return projectId && gitTabState(projectId).workspaceView === 'history' ? 'history' : 'changes';
+  return projectId ? gitTabState(projectId).workspaceView : 'changes';
 }
 
 function setProjectGitView(projectOrId, view) {
   const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
-  if (!projectId || !['changes', 'history'].includes(view)) return;
+  if (!projectId || !Object.hasOwn(GIT_VIEWS, view)) return;
   gitTabState(projectId).workspaceView = view;
 }
 
 function gitWorkspaceNavHtml(view) {
   const button = (name, label) => `<button type="button" id="git-workspace-${name}-tab" class="git-workspace-nav-btn${view === name ? ' active' : ''}" data-git-view="${name}" role="tab" aria-selected="${view === name}" aria-controls="git-workspace-view">${label}</button>`;
-  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${button('changes', 'Changes')}${button('history', 'History')}</div></div>`;
+  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${Object.entries(GIT_VIEWS).map(([name, label]) => button(name, label)).join('')}</div></div>`;
 }
 
 function renderProjectGitWorkspace(project, body) {
@@ -51,14 +54,19 @@ function renderProjectGitWorkspace(project, body) {
   });
   const viewBody = body.querySelector('#git-workspace-view');
   if (view === 'history') renderProjectHistoryTab(project, viewBody);
+  else if (view === 'worktrees') renderGitFolderTab(project, viewBody, 'git-tab-body', GitWorktrees.render);
   else renderProjectGitTab(project, viewBody);
   back();
 }
 
-/** The history of one attached folder. Which one is shared with Changes. */
 function renderProjectHistoryTab(project, body) {
+  renderGitFolderTab(project, body, 'git-history-body', renderProjectGitHistory);
+}
+
+/** A view of one attached folder: render(project, body, path). Which folder is shared with Changes. */
+function renderGitFolderTab(project, body, className, render) {
   const state = gitTabState(project.id);
-  body.className = 'git-workspace-view git-history-body';
+  body.className = `git-workspace-view ${className}`;
   const folders = (project.folders || []).map(folder => folder.path);
   if (!folders.length) {
     paintNoGitFolder(project, body);
@@ -79,12 +87,12 @@ function renderProjectHistoryTab(project, body) {
       option.className = 'git-repo-option' + (path === chosen ? ' active' : '');
       option.textContent = gitRepoName({ path });
       option.title = path;
-      option.onclick = () => { state.selectedRepo = path; renderProjectHistoryTab(project, body); };
+      option.onclick = () => { state.selectedRepo = path; renderGitFolderTab(project, body, className, render); };
       picker.appendChild(option);
     }
     body.appendChild(picker);
   }
-  renderProjectGitHistory(project, body, chosen);
+  render(project, body, chosen);
 }
 
 function gitRepoName(repo) {
@@ -184,12 +192,51 @@ async function addGitIgnore(project, repo, change, button) {
   } catch (err) {
     error = err?.message || 'Could not change .gitignore.';
   }
-  if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  if (error) await alertDialog(error, { title: 'Still in the list of changes' });
+  readGitChangesAgain(project, back);
+}
+
+/** Draws the Changes view with what is known and reads the list again, if it is still on screen. */
+function readGitChangesAgain(project, back) {
   // The page may have been built again meanwhile: refresh the one on screen.
   const body = document.getElementById('git-workspace-view');
   if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
     renderProjectGitTab(project, body, back);
   }
+}
+
+/**
+ * The new list that came with an answer. now: the rest of what is known of the repository,
+ * read in the same look: then nothing is read again. Without it, or while an older
+ * question is still open whose answer would come after this one, all is.
+ */
+function showGitChanges(project, repoPath, changes, now = null) {
+  const view = document.getElementById('git-workspace-view');
+  const back = rememberFocus(view);
+  const state = gitTabState(project.id);
+  const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
+  if (at < 0 || !now || state.reading) {
+    if (at >= 0) state.repositories[at].changes = changes;
+    readGitChangesAgain(project, back);
+    return;
+  }
+  // marksAsked -1: a mark may have been set meanwhile, so those on screen count.
+  state.repositories = state.repositories.with(at, { ...state.repositories[at], ...now, changes, marksAsked: -1 });
+  if (view) paintGitAgain(project, state, view, back);
+}
+
+/** Draws what is known now into the Changes view, if that is what somebody looks at. */
+function paintGitAgain(project, state, body, back) {
+  if (!body.isConnected || selectedProject()?.id !== project.id || projectTab(project) !== 'git' || projectGitView(project) !== 'changes') return;
+  // At every change of a session, while somebody reads. The diffs hold
+  // their own place (git-changes-view.js).
+  const top = body.scrollTop;
+  const same = !!body.querySelector('.git-tab-shell');
+  const place = rememberFocus(body);
+  paintGitRepository(project, state, body);
+  if (same) body.scrollTop = top;
+  place();
+  back();
 }
 
 /** [[status, changes]] in the order they are listed. */
@@ -202,13 +249,20 @@ function gitChangeGroups(changes) {
 /**
  * The list of changed files. onPick(change), onIgnore(change, button).
  * groups: [[heading, changes]] in place of those by kind; a heading is a text or an element.
+ * tree: { closed, onFold } for a tree of folders in place of groups (git-file-tree.js).
  * by(change): what stands below a row (changed-by.js), or null.
  */
-function paintGitFileList(list, changes, { onPick, onIgnore, groups, by = () => null }) {
+function paintGitFileList(list, changes, { onPick, onIgnore, groups, tree, by = () => null }) {
   const groupLabels = {
     conflicted: 'Conflicted', modified: 'Modified', added: 'Added',
     deleted: 'Deleted', renamed: 'Renamed', untracked: 'Untracked',
   };
+  const rowOf = (change, { name } = {}) => gitFileRow(change, { onPick, onIgnore, by, name });
+  list.classList.toggle('as-tree', !!tree);
+  if (tree) {
+    paintGitFileTree(list, changes, { rowOf, ...tree });
+    return;
+  }
   list.replaceChildren();
   for (const [heading, group] of groups || gitChangeGroups(changes).map(([kind, of]) => [groupLabels[kind], of])) {
     const label = document.createElement('div');
@@ -216,38 +270,38 @@ function paintGitFileList(list, changes, { onPick, onIgnore, groups, by = () => 
     if (typeof heading === 'string') label.textContent = heading;
     else label.append(heading);
     list.appendChild(label);
-    for (const change of group) {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'git-file-row';
-      row.setAttribute('aria-pressed', 'false');
-      row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
-      row._path = change.path;
-      row.innerHTML = `
-        <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
-        <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
-      row.onclick = () => onPick(change);
-      const below = by(change);
-      if (change.status !== 'untracked' && !below) {
-        list.appendChild(row);
-        continue;
-      }
-      // Beside the row, not in it: a button cannot hold another one.
-      const line = document.createElement('div');
-      line.className = 'git-file-line';
-      line.append(row);
-      if (change.status === 'untracked') {
-        const ignore = document.createElement('button');
-        ignore.type = 'button';
-        ignore.className = 'git-file-ignore';
-        ignore.textContent = 'Add to .gitignore';
-        ignore.onclick = () => onIgnore(change, ignore);
-        line.append(ignore);
-      }
-      if (below) line.append(below);
-      list.appendChild(line);
-    }
+    for (const change of group) list.appendChild(rowOf(change));
   }
+}
+
+/** One file of the list. name: shown in place of its path. */
+function gitFileRow(change, { onPick, onIgnore, by, name }) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'git-file-row';
+  row.setAttribute('aria-pressed', 'false');
+  row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
+  row._path = change.path;
+  row.innerHTML = `
+    <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
+    <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(name || change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
+  row.onclick = () => onPick(change);
+  const below = by(change);
+  if (change.status !== 'untracked' && !below) return row;
+  // Beside the row, not in it: a button cannot hold another one.
+  const line = document.createElement('div');
+  line.className = 'git-file-line';
+  line.append(row);
+  if (change.status === 'untracked') {
+    const ignore = document.createElement('button');
+    ignore.type = 'button';
+    ignore.className = 'git-file-ignore';
+    ignore.textContent = 'Add to .gitignore';
+    ignore.onclick = () => onIgnore(change, ignore);
+    line.append(ignore);
+  }
+  if (below) line.append(below);
+  return line;
 }
 
 /** A Git tab with nothing to show: why, and a button for the next step: [label, what it does]. */
@@ -257,7 +311,7 @@ function gitEmptyState(title, text, action) {
   const line = (className, words) => {
     const el = document.createElement('div');
     el.className = className;
-    el.textContent = words;
+    tellIn(el, words);
     box.append(el);
   };
   line('git-empty-title', title);
@@ -280,10 +334,11 @@ function paintNoGitFolder(project, body) {
 
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
+  if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
-      ['Get Git', () => window.api.openExternal(INSTALL_GIT_URL)]);
+      ['Get Git', () => openWebPage(INSTALL_GIT_URL)]);
   }
   if (repo.missing === 'no-folder') return gitEmptyState('This folder does not exist any more', repo.path);
   return gitEmptyState('This folder is not a Git repository', '“git init” in a terminal makes it one.',
@@ -311,38 +366,47 @@ function paintGitRepository(project, state, body) {
     mountGitChanges(project, repo, shown);
     return;
   }
+  const clean = body.querySelector('#git-clean');
+  if (clean && repo.git && !repo.changes.length && clean.dataset.repo === repo.path && clean.dataset.folders === gitFoldersKey(repositories)) {
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    gitCommit.place(clean, project, repo);
+    return;
+  }
+  const commitFocus = rememberFocus(body); // the box for a commit goes from one page to the other
 
   const picker = repositories.length > 1 ? `
     <div class="git-repo-picker" role="tablist" aria-label="Repositories">
       ${repositories.map((item, index) => `<button type="button" class="git-repo-option ${item.path === repo.path ? 'active' : ''}" data-index="${index}">${escapeHtml(gitRepoName(item))}</button>`).join('')}
     </div>` : '';
+  const top = `<div class="git-tab-top"><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div>`;
 
   if (!repo.git) {
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-top"><div><div class="git-tab-title">Git</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
         ${picker}
+        ${top}
       </div>`;
     body.querySelector('.git-tab-shell').append(gitFolderProblem(repo));
   } else {
     const changed = repo.changes.length;
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-top"><div><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div></div>
         ${picker}
+        ${top}
         <div class="git-overview" id="git-overview">${gitOverviewHtml(repo)}</div>
         ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">
           <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">Working tree clean</span></div>
           <div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>
+          <div id="git-clean"></div>
         </section>`}
       </div>`;
-    if (changed) {
-      const host = body.querySelector('#git-changes');
-      host.dataset.repo = repo.path;
-      host.dataset.folders = gitFoldersKey(repositories);
-      mountGitChanges(project, repo, host);
-    }
+    const host = body.querySelector(changed ? '#git-changes' : '#git-clean');
+    host.dataset.repo = repo.path;
+    host.dataset.folders = gitFoldersKey(repositories);
+    if (changed) mountGitChanges(project, repo, host);
+    else gitCommit.place(host, project, repo);
+    commitFocus();
   }
 
   body.querySelectorAll('.git-repo-option').forEach(button => {
@@ -369,24 +433,17 @@ function renderProjectGitTab(project, body, back = () => {}) {
   const request = ++state.request;
   const marksAsked = gitMarksSet;
   state.error = '';
+  state.reading = true;
   window.api.getProjectGitInfo(project.id).then((result) => {
     if (request !== state.request) return;
+    state.reading = false;
     if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
     state.repositories = result.repositories || [];
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
-      // Asked at every change of a session, while somebody reads. The diffs hold
-      // their own place (git-changes-view.js).
-      const top = body.scrollTop;
-      const same = !!body.querySelector('.git-tab-shell');
-      const place = rememberFocus(body);
-      paintGitRepository(project, state, body);
-      if (same) body.scrollTop = top;
-      place();
-      back();
-    }
+    paintGitAgain(project, state, body, back);
   }).catch((err) => {
     if (request !== state.request) return;
+    state.reading = false;
     state.error = err?.message || 'Git gave no answer.';
     if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });

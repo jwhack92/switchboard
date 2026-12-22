@@ -119,7 +119,7 @@ function historyIndexOf(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
     const { classList } = node;
-    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-part', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -134,7 +134,7 @@ const historyFind = (() => {
   if (typeof document === 'undefined') return null;
   let bar = null, input, count;
   let index = null, matches = { starts: [], ends: [] }, now = -1;
-  let typing = null, scrolling = null;
+  let typing = null, scrolling = null, linked = null;
   let waitsFor = null; // the page a search waits for
   let askedFor = null; // the uuid of the message a search from elsewhere was about
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
@@ -152,7 +152,7 @@ const historyFind = (() => {
     input = document.createElement('input');
     input.type = 'text';
     input.className = 'terminal-search-input';
-    input.placeholder = 'Find...';
+    input.placeholder = 'Find…';
     input.setAttribute('aria-label', 'Find in the message history');
     count = document.createElement('span');
     count.className = 'terminal-search-count';
@@ -161,13 +161,14 @@ const historyFind = (() => {
     for (const [name, sign, title, run] of [
       ['prev', '\u25B2', 'Previous (Shift+Enter)', () => step(-1)],
       ['next', '\u25BC', 'Next (Enter)', () => step(1)],
-      ['close', '\u00D7', 'Close (Escape)', () => close()],
+      ['close', '\u00D7', 'Close (Esc)', () => close()],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `terminal-search-${name}`;
       button.textContent = sign;
       button.title = title;
+      button.setAttribute('aria-label', title.split(' ')[0]);    // the text is only a sign
       button.addEventListener('click', run);
       bar.appendChild(button);
     }
@@ -181,6 +182,14 @@ const historyFind = (() => {
       while (end < index.nodes.length && !index.nodes[end].isConnected) end++;
       historyReplaceNodes(index, old, end - old, [...e.target.children].map((span) => span.firstChild).filter(Boolean));
       if (matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView());
+    });
+    // A name that became a link split its text (text-refs.js).
+    jsonlViewerBody.addEventListener('text-linked', (e) => {
+      const at = index ? index.nodes.indexOf(e.detail.node) : -1;
+      if (at < 0) return;
+      historyReplaceNodes(index, at, 1, e.detail.nodes);
+      clearTimeout(linked);
+      linked = setTimeout(() => { if (isOpen() && matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView()); });
     });
     jsonlViewerBody.addEventListener('scroll', () => {
       if (!isOpen() || scrolling || !matches.starts.length) return;
@@ -270,6 +279,13 @@ const historyFind = (() => {
     // The page shows a message without its Markdown signs, so what was found may not stand there in one
     // piece. The message is what was asked for: it is shown in any case.
     if (span && !(now >= 0 && matches.starts[now] >= span.from && matches.starts[now] < span.to)) historyGoTo({ entry: asked, from: 48 });
+  }
+
+  /** Something was put above all that was there: the search goes on over that too. */
+  function again() {
+    if (!isOpen()) return;
+    forget();
+    search();
   }
 
   function step(by) {
@@ -365,10 +381,9 @@ const historyFind = (() => {
   }
   document.addEventListener('keydown', onKey);
   const button = document.getElementById('history-find-btn');
-  if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
-  return { open, openAt, close, reset, needs };
+  return { open, openAt, close, reset, needs, again };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -120,7 +120,7 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     assert.deepEqual({ ...options.env }, { ...s.cleanPtyEnv, FORCE_COLOR: '0' });
     assert.equal(s.registered.length, 1);
     assert.equal(s.registered[0].cmdlineNeedle, 'claude');
-    assert.ok(s.log.lines.includes('info [schedule] Running: ' + CLAUDE_EXE + ' -p two words'), s.log.lines.join('\n'));
+    assert.ok(s.log.lines.includes('info [schedule] Running: ' + CLAUDE_EXE + ' with 2 arguments'), s.log.lines.join('\n'));
     assert.ok(s.log.lines.some((line) => line.startsWith('info [launch] kind=schedule name=nightly how=direct file=' + CLAUDE_EXE)), s.log.lines.join('\n'));
     assert.equal(s.done(), 0, 'the run is still going');
   });

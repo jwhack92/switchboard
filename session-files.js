@@ -99,7 +99,7 @@ function createSessionFiles({
       if (worker !== mine) return;
       failures++;
       log.error('[session-files] the reading thread ended', err);
-      stop('Reading the transcripts failed.');
+      stop('The files could not be read.');
     };
     mine.on('message', (msg) => { if (worker === mine) onMessage(msg); });
     mine.on('error', gone);
@@ -126,6 +126,8 @@ function createSessionFiles({
     quiet = longest = null;
     const transcripts = [...pending.values()];
     pending.clear();
+    const ids = new Set(transcripts.map((one) => one.id));
+    for (const [windowId, view] of views) if (view.visible && ids.has(view.sessionId)) registry.sendTo(windowId, 'session-work-touched', view.sessionId);
     update(); // a new session's folder is known with its first line
     if (worker && transcripts.length) worker.postMessage({ type: 'changed', transcripts });
   }
@@ -159,7 +161,7 @@ function createSessionFiles({
   function list(sessionId) {
     const folder = folderOf(sessionId) || runningSessions().find((session) => session.id === sessionId)?.folder;
     if (!folder) return Promise.resolve({ files: [] });
-    if (!start()) return Promise.resolve({ error: 'Reading the transcripts failed. Restart Switchboard to try again.' });
+    if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
     update();
     // Its panel was closed in the meantime.
     if (!worker) return Promise.resolve({ files: [] });
@@ -171,7 +173,7 @@ function createSessionFiles({
 
   /** One question to the thread, which runs for it if nothing else needs it. */
   function ask(question) {
-    if (!start()) return Promise.resolve({ error: 'Reading the transcripts failed. Restart Switchboard to try again.' });
+    if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
     return new Promise((resolve) => {
       asked.set(++asks, resolve);
       worker.postMessage({ ...question, ask: asks });
@@ -193,6 +195,36 @@ function createSessionFiles({
   function away(sessionId, since) {
     const dir = dirOf(sessionId);
     return dir ? ask({ type: 'away', id: sessionId, dir, since }) : Promise.resolve(null);
+  }
+
+  /** How the transcript of a session ends, as to the limits of the plan: { limit, atMs } of session-limit.js, or null. */
+  function limit(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'limit', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** What a session said last and how long it worked: { text, workedMs } of session-attempt-read.js, or null. */
+  function attempt(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'attempt', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** What a session was at when a limit stopped it, as plain text: '' or null when that is not known. */
+  function lastDone(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'last-done', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** Whether a session pushed since then (session-pushed-read.js). */
+  function pushed(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'pushed', id: sessionId, dir, since }) : Promise.resolve(false);
+  }
+
+  /** How full the context of a session was at its end, in tokens, or null (session-context-end.js). */
+  function contextEnd(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'context-end', id: sessionId, dir }) : Promise.resolve(null);
   }
 
   /**
@@ -228,10 +260,11 @@ function createSessionFiles({
     ipcMain.handle('session-files-list', (_event, sessionId) => (typeof sessionId === 'string' ? list(sessionId) : { files: [] }));
     ipcMain.handle('session-files-watch', (event, sessionId, visible) => watch(event, sessionId, visible));
     ipcMain.handle('session-files-overlaps', () => overlaps);
+    ipcMain.handle('session-context-end', (_event, sessionId) => (typeof sessionId === 'string' ? contextEnd(sessionId) : null));
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, attempt, lastDone, pushed, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

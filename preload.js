@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
+  // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
@@ -42,6 +43,13 @@ contextBridge.exposeInMainWorld('api', {
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
+  // part: 'hints', 'top' or 'choices' (question-screen.js)
+  reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
+  onSessionModelChanged: (callback) => { ipcRenderer.on('session-model-changed', (_event, id) => callback(id)); },
+  sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
+  sessionModelChoose: (choice, ids) => ipcRenderer.invoke('session-model-choose', choice, ids),
   // Remote Control of a session (remote-link.js). remote: { address, cols } or null
   reportRemoteLink: (id, remote) => ipcRenderer.invoke('report-remote-link', id, remote),
   openRemoteLink: (id) => ipcRenderer.invoke('open-remote-link', id),
@@ -52,18 +60,78 @@ contextBridge.exposeInMainWorld('api', {
   onSessionReturned: (callback) => {
     ipcRenderer.on('session-returned', (_event, id) => callback(id));
   },
+  // Next messages for one session (next-messages.js). Answers { error } when it says no.
+  nextMessages: (action, ...args) => ipcRenderer.invoke('next-messages', action, ...args),
+  nextMessageDone: (no, result) => ipcRenderer.send('next-message-done', no, result),
+  nextMessageLook: (id) => ipcRenderer.send('next-message-look', id),
+  onNextMessagesChanged: (callback) => {
+    ipcRenderer.on('next-messages-changed', (_event, change) => callback(change));
+  },
+  onNextMessageSend: (callback) => {
+    ipcRenderer.on('next-message-send', (_event, job) => callback(job));
+  },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
+  // "Message all sessions": message-all.js decides and types; the window that shows a session reads its screen.
+  messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
+  messageAllCancel: (messageId, copyId) => ipcRenderer.invoke('message-all-cancel', messageId, copyId),
+  messageAllList: () => ipcRenderer.invoke('message-all-list'),
+  // mark: the last piece of output on the screen that was read (terminal-data)
+  messageAllOffer: (sessionId, screen, mark) => ipcRenderer.invoke('message-all-offer', sessionId, screen, mark),
+  messageAllEnter: (copyId, mark) => ipcRenderer.invoke('message-all-enter', copyId, mark),
+  messageAllDone: (copyId, outcome, said) => ipcRenderer.invoke('message-all-done', copyId, outcome, said),
+  messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
+  // look: read the sessions of this window now
+  onMessageAllChanged: (callback) => {
+    ipcRenderer.on('message-all-changed', (_event, list, look) => callback(list, look));
+  },
+  getBookmarks: () => ipcRenderer.invoke('get-bookmarks'),
+  putBookmark: (mark) => ipcRenderer.invoke('put-bookmark', mark),
+  deleteBookmark: (messageId) => ipcRenderer.invoke('delete-bookmark', messageId),
+  onBookmarksChanged: (cb) => ipcRenderer.on('bookmarks-changed', () => cb()),
+  sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
+  sessionKeepOverview: () => ipcRenderer.invoke('session-keep-overview'),
+  setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
+  putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
+  deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
+  setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
+  setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
-  archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
+  archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
+  setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
+  sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
+  // What was chosen for a session when it was started, over the settings (start-options.js).
+  keepStartOptions: (id, chosen) => ipcRenderer.invoke('keep-start-options', id, chosen),
+  getStartOptions: (id) => ipcRenderer.invoke('get-start-options', id),
+  // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
+  lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
+  deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
+  // Cloud sessions of Claude Code (cloud-sessions.js)
+  cloudSessions: () => ipcRenderer.invoke('cloud-sessions'),
+  addCloudSession: (link, name, folder) => ipcRenderer.invoke('cloud-session-add', link, name, folder),
+  removeCloudSession: (id) => ipcRenderer.invoke('cloud-session-remove', id),
+  putBackCloudSession: (id) => ipcRenderer.invoke('cloud-session-put-back', id),
+  openCloudSession: (id) => ipcRenderer.invoke('cloud-session-open', id),
+  onCloudSessionsChanged: (callback) => ipcRenderer.on('cloud-sessions-changed', () => callback()),
+  // "Tidy up sessions" (tidy-sessions.js), while its page is open.
+  openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
+  measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
+  goneFolders: (folders) => ipcRenderer.invoke('tidy-sessions-folders', folders),
+  sessionsNow: (ids) => ipcRenderer.invoke('tidy-sessions-now', ids),
+  archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
+  closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
-  search: (type, query, titleOnly) => ipcRenderer.invoke('search', type, query, titleOnly),
+  // only: the ids of the sessions that may be found, or null for all. page: 'switcher', or nothing for the search box.
+  // A newer search of the same box, or of the same project, ends the older one: its answer is empty.
+  search: (type, query, titleOnly, only, page) => ipcRenderer.invoke('search', type, query, titleOnly, only, page),
   // Project-scoped search: which of THESE session ids match. Returns an
   // array of ids (empty on a malformed request), never an { error } object.
-  searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
+  searchSessionIds: (query, sessionIds, projectId) => ipcRenderer.invoke('search-session-ids', query, sessionIds, projectId),
+  // Nobody waits any more for the search of the box, of the switcher ('switcher') or of that project's page.
+  leaveSearch: (page) => ipcRenderer.send('search-leave', page),
   // { ready, behind, failed, done, files }: how far the conversations are read for the search.
   onSearchState: (cb) => ipcRenderer.on('search-state', (_e, state) => cb(state)),
   // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
@@ -81,6 +149,20 @@ contextBridge.exposeInMainWorld('api', {
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
+  setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
+  setFolderColor: (folder, color) => ipcRenderer.invoke('set-folder-color', folder, color),
+  onFolderColors: (callback) => {
+    ipcRenderer.on('folder-colors', (_event, folders) => callback(folders));
+  },
+  onProjectStars: (callback) => {
+    ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
+  },
+  // Groups of folders (folder-groups.js, which lists the actions). A change answers { groups, order }.
+  getFolderGroups: () => ipcRenderer.invoke('get-folder-groups'),
+  changeFolderGroups: (action) => ipcRenderer.invoke('change-folder-groups', action),
+  onFolderGroups: (callback) => { ipcRenderer.on('folder-groups', (_event, groups) => callback(groups)); },
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
   // { ok: true, path } or { ok: false, error }
   ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
@@ -95,7 +177,18 @@ contextBridge.exposeInMainWorld('api', {
   pasteHere: () => ipcRenderer.send('paste-here'),
   // The computer is kept awake because a session works (keep-awake.js).
   getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
+  // The key that works everywhere: { key, held }, and whether one is free (from-anywhere.js).
+  everywhereKey: () => ipcRenderer.invoke('everywhere-key'),
+  everywhereKeyFree: (key) => ipcRenderer.invoke('everywhere-key-free', key),
+  // That key or the icon in the notification area brought this window to the front: what to do now.
+  onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
+  // The keys the user changed (app-keys.js). key: '' for none, null for the default
+  toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
+  onWindowPart: (cb) => ipcRenderer.on('window-part', (_e, step) => cb(step)), // F6 in a preview (frame-keys.js)
+  getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
+  setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
+  onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
@@ -111,12 +204,23 @@ contextBridge.exposeInMainWorld('api', {
   // Outside the app: a session needs an answer or has finished (session-outside.js)
   sessionAlert: (alert) => ipcRenderer.send('session-alert', alert),
   sessionAlertSeen: (sessionId) => ipcRenderer.send('session-alert-seen', sessionId),
+  // How the pull requests of the sessions stand (pull-checks.js): which sessions this window shows, one that was
+  // opened from here, whether gh is there; onPullChecksNews: checks failed, or it was merged.
+  pullChecks: () => ipcRenderer.invoke('pull-checks'),
+  pullChecksGh: () => ipcRenderer.invoke('pull-checks-gh'),
+  pullChecksWatch: (sessionIds) => ipcRenderer.send('pull-checks-watch', sessionIds),
+  pullChecksOpened: (url) => ipcRenderer.send('pull-checks-opened', url),
+  onPullChecks: (callback) => ipcRenderer.on('pull-checks', (_event, news) => callback(news)),
+  onPullChecksNews: (callback) => ipcRenderer.on('pull-checks-news', (_event, sessionId, kind, text) => callback(sessionId, kind, text)),
   onUnshownSessionAsks: (callback) => {
     ipcRenderer.on('unshown-session-asks', (_event, sessionId, text) => callback(sessionId, text));
   },
   notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
   notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
+  // A folder that was moved: folder-moved.js. The first only counts what there is to move.
+  countFolderMoved: (from, to) => ipcRenderer.invoke('count-folder-moved', from, to),
+  folderMoved: (from, to) => ipcRenderer.invoke('folder-moved', from, to),
   folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   createScheduleSession: (projectPath) => ipcRenderer.invoke('create-schedule-session', projectPath),
@@ -126,6 +230,7 @@ contextBridge.exposeInMainWorld('api', {
   browseFolder: () => ipcRenderer.invoke('browse-folder'),
   addProject: (projectPath) => ipcRenderer.invoke('add-project', projectPath),
   removeProject: (projectPath) => ipcRenderer.invoke('remove-project', projectPath),
+  unhideProject: (projectPath) => ipcRenderer.invoke('unhide-project', projectPath),
 
   // ── Projects (a piece of work with a folder on disk; see projects.js) ─
   // Every one of these goes through main's `guarded` wrapper, so a failure
@@ -138,14 +243,24 @@ contextBridge.exposeInMainWorld('api', {
   setSessionAssignment: (sessionId, projectId, trackId) => ipcRenderer.invoke('set-session-assignment', sessionId, projectId, trackId),
   createTrack: (projectId, spec) => ipcRenderer.invoke('create-track', projectId, spec),
   updateTrack: (id, patch) => ipcRenderer.invoke('update-track', id, patch),
+  undoProjectRemoval: (undo) => ipcRenderer.invoke('undo-project-removal', undo),
   deleteTrack: (id, options) => ipcRenderer.invoke('delete-track', id, options),
   getProjectsRoot: () => ipcRenderer.invoke('get-projects-root'),
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
+  // { repositories: [{ path, base, branches: [{ name, hash, ms, subject, ahead }], more }] }, or { error }.
+  getProjectBranches: (id) => ipcRenderer.invoke('project-branches', id),
+  // Who made these commits [{ hash, ms }], where a transcript tells: { ok, by: [[hash, sessionId]] }.
+  getCommittedBy: (id, folderPath, commits) => ipcRenderer.invoke('committed-by', id, folderPath, commits),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
   getProjectGitPictures: (id, folderPath, filePath, oldPath) => ipcRenderer.invoke('get-project-git-pictures', id, folderPath, filePath, oldPath),
   setProjectGitReviewed: (id, folderPath, filePath, mark) => ipcRenderer.invoke('set-project-git-reviewed', id, folderPath, filePath, mark),
   projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
+  projectGitStage: (id, folderPath, files, on) => ipcRenderer.invoke('project-git-stage', id, folderPath, files, on),
+  projectGitCommit: (id, folderPath, request) => ipcRenderer.invoke('project-git-commit', id, folderPath, request),
+  projectGitCommitStop: (id, folderPath) => ipcRenderer.invoke('project-git-commit-stop', id, folderPath),
+  projectGitLastCommit: (id, folderPath) => ipcRenderer.invoke('project-git-last-commit', id, folderPath),
+  projectGitDiscard: (id, folderPath, files) => ipcRenderer.invoke('project-git-discard', id, folderPath, files),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
@@ -156,6 +271,13 @@ contextBridge.exposeInMainWorld('api', {
   gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
   gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
   onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
+  // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
+  sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
+  onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
+  // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
+  gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
+  // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
+  gitWorktrees: (action, projectId, folderPath, ...args) => ipcRenderer.invoke('git-worktrees', action, projectId, folderPath, ...args),
   // { ok, files, defaults } — the .env files a folder has, and the ones the
   // new-worktree dialog should tick by default.
   listEnvFiles: (folderPath) => ipcRenderer.invoke('list-env-files', folderPath),
@@ -174,8 +296,18 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-plan-changed', (_event, projectId) => callback(projectId));
   },
 
+  // Sets of sessions that start together (start-sets-run.js has the actions). Each resolves to its result or to { error }.
+  startSets: (action, ...args) => ipcRenderer.invoke('start-sets', action, ...args),
+  onStartSetsChanged: (cb) => ipcRenderer.on('start-sets-changed', () => cb()),
+  onStartSetProgress: (cb) => ipcRenderer.on('start-set-progress', (_event, state) => cb(state)),
+  onStartSetAsk: (cb) => ipcRenderer.on('start-set-ask', (_event, askId, what, data) => cb(askId, what, data)),
   // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
+  // Settings in a file for another computer (settings-carry.js). Each resolves to its result or to { error }.
+  settingsCarry: (action, ...args) => ipcRenderer.invoke('settings-carry', action, ...args),
+  // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
+  getSessionCommands: (sessionId) => ipcRenderer.invoke('session-commands', sessionId),
+  getFolderCommands: (folder) => ipcRenderer.invoke('folder-commands', folder),
   onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),
 
   // ── Scheduled tasks (DB-backed; see projects.js) ─────────────────────
@@ -209,6 +341,11 @@ contextBridge.exposeInMainWorld('api', {
   reportScheduleNotStarted: (name, error, runId, isTold) => ipcRenderer.send('schedule-not-started', name, error, runId, isTold),
   // https address of the folder's repository on GitHub, GitLab or Bitbucket, or null.
   getRepoWebUrl: (folder) => ipcRenderer.invoke('get-repo-web-url', folder),
+  // The log: { on, file, bytes, most }; more detail until the app closes (log-detail.js)
+  getLogState: () => ipcRenderer.invoke('log-state'),
+  setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
+  showLog: () => ipcRenderer.invoke('log-show'),
+  onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),
@@ -226,6 +363,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
+  // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
+  takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
+  giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
   resizeTerminal: (id, cols, rows) => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
@@ -243,7 +383,7 @@ contextBridge.exposeInMainWorld('api', {
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
   },
-  // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
+  // "Needs you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
   getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),
   answerQuestion: (answer) => ipcRenderer.invoke('answer-question', answer),
   onQuestionsChanged: (callback) => { ipcRenderer.on('questions-changed', () => callback()); },
@@ -261,12 +401,33 @@ contextBridge.exposeInMainWorld('api', {
   awayList: () => ipcRenderer.invoke('away-list'),
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
+  // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
+  // who used the tokens ('five' or 'week'); onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
+  planUse: () => ipcRenderer.invoke('plan-use'),
+  planUseSessions: (range) => ipcRenderer.invoke('plan-use-sessions', range),
+  planUseGoOn: (sessionId, on) => ipcRenderer.invoke('plan-use-go-on', sessionId, on),
+  planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
+  planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
+  planWentOn: (request, answer) => ipcRenderer.send('plan-went-on', request, answer),
+  onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
+  onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
+  onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
+  afterLimit: () => ipcRenderer.invoke('after-limit'),
+  afterLimitList: () => ipcRenderer.invoke('after-limit-list'),
+  afterLimitContinue: (ids) => ipcRenderer.invoke('after-limit-continue', ids),
+  afterLimitDismiss: () => ipcRenderer.invoke('after-limit-dismiss'),
+  onAfterLimit: (callback) => ipcRenderer.on('after-limit', (_event, notice) => callback(notice)),
+  onPlanUseNotSent: (callback) => ipcRenderer.on('plan-use-not-sent', (_event, title, why, more) => callback(title, why, more)),
   onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
   },
   onSessionSignals: (callback) => {
     ipcRenderer.on('session-signals', (_event, sessionId, entry) => callback(sessionId, entry));
+  },
+  onCtxChanged: (callback) => {
+    ipcRenderer.on('ctx-changed', (_event, change) => callback(change));
   },
   onSessionForked: (callback) => {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
@@ -291,18 +452,34 @@ contextBridge.exposeInMainWorld('api', {
   // The sessions another program runs: { id: { background } }, whenever that changes (session-elsewhere.js)
   getSessionsElsewhere: () => ipcRenderer.invoke('get-sessions-elsewhere'),
   onSessionsElsewhere: (callback) => ipcRenderer.on('sessions-elsewhere', (_event, list) => callback(list)),
+  // The Agents page (agents-page.js): { agents, runs, aliveSince } or { error }, and what is new of it until the
+  // page is 'hidden' or 'closed'. more: what was written to a conversation from a byte on.
+  agentsPageOpen: (sessionId) => ipcRenderer.invoke('agents-page-open', sessionId),
+  agentsPageLeave: (state) => ipcRenderer.invoke('agents-page-leave', state),
+  agentsPageFind: (text) => ipcRenderer.invoke('agents-page-find', text),
+  agentsPageTexts: (key) => ipcRenderer.invoke('agents-page-texts', key),
+  agentsPageMore: (key, from) => ipcRenderer.invoke('agents-page-more', key, from),
+  onAgentsPageNews: (callback) => ipcRenderer.on('agents-page-news', (_event, sessionId, news) => callback(sessionId, news)),
   // The files a session touched: { files } or { error }. watch: whose panel is open (null: none) and
   // whether it can be seen; touched says that its list has more, overlaps which files two sessions changed.
   sessionFilesList: (sessionId) => ipcRenderer.invoke('session-files-list', sessionId),
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // "Work of this session" (work-page.js): what is known without git, then each repository of that answer.
+  sessionWork: (sessionId) => ipcRenderer.invoke('session-work', sessionId),
+  sessionWorkRepository: (sessionId, root) => ipcRenderer.invoke('session-work-repository', sessionId, root),
+  onSessionWorkTouched: (callback) => ipcRenderer.on('session-work-touched', (_event, sessionId) => callback(sessionId)),
   // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
+  sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
+  sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
+  // Tokens, or null: for one that does not run.
+  sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
@@ -459,6 +636,9 @@ contextBridge.exposeInMainWorld('api', {
   canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
   openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
   showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
+  // The editors on this computer, and one of them with a file at a line (open-in-editor.js).
+  listEditors: () => ipcRenderer.invoke('list-editors'),
+  openInEditor: (wanted) => ipcRenderer.invoke('open-in-editor', wanted),
   onFileChanged: (callback) => {
     // change: { gone: true } when the file was deleted.
     ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));
@@ -480,12 +660,21 @@ contextBridge.exposeInMainWorld('api', {
   // Find in the files of a folder (find-in-files.js): { id, root, words, regex, fresh }.
   findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
   stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
+  // What fits what is typed after "@": { root, words, more } → { items: [{ path, folder, marks }], error }.
+  completePaths: (request) => ipcRenderer.invoke('complete-paths', request),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
-  // open-folder / reveal / rename / trash. public/file-actions.js gates its
-  // context-menu rows on this being present, so adding it here is what turns
-  // those rows back on.
-  manageProjectEntry: (projectPath, relativePath, action, newName) =>
-    ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, newName),
+  // Replace what was found there (replace-in-files.js), and take it back by the number in the answer.
+  replaceInFiles: (request) => ipcRenderer.invoke('replace-in-files', request),
+  undoReplaceInFiles: (undo) => ipcRenderer.invoke('replace-in-files-undo', undo),
+  stopReplaceInFiles: (id) => ipcRenderer.send('replace-in-files-stop', id),
+  onReplaceInEditors: (callback) => ipcRenderer.on('replace-in-editors', (_event, what, token, data) => callback(what, token, data)),
+  answerReplaceInEditors: (token, answer) => ipcRenderer.send('replace-in-editors-answer', token, answer),
+  // open-folder and reveal (file-management.js), and what file-by-hand.js does;
+  // `value` is what the action needs besides the path.
+  manageProjectEntry: (projectPath, relativePath, action, value) =>
+    ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
+  // Another window changed something in a folder: { path, wide } (folder-told.js).
+  onFolderChangedElsewhere: (callback) => ipcRenderer.on('folder-changed-elsewhere', (_event, place) => callback(place)),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 
@@ -518,3 +707,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-tasks-changed', (_event, projectPath) => callback(projectPath));
   },
 });
+
+// The page has its ground: main shows the window (app-look.js). The second frame,
+// because the first is asked for before it is drawn. Tests run this without a page.
+const nextFrame = globalThis.requestAnimationFrame;
+nextFrame?.(() => nextFrame(() => ipcRenderer.send('page-drawn')));

@@ -14,7 +14,7 @@ const NAV = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/]
 const KEYS = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled to the bottom');
 const DOCUMENT = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Ctrl+wheel over a terminal');
 
-function boot({ grid = false, mac = false, dialog = false } = {}) {
+function boot({ grid = false, mac = false, dialog = false, rows = ['s9', 's1', 's2'], filtered = false } = {}) {
   const log = [];
   let onKeydown = null;
   const context = load(NAV + KEYS + '{\n' + DOCUMENT, {
@@ -25,8 +25,9 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',
-      sidebarContent: { querySelectorAll: () => ['s9', 's1', 's2'].map(sessionId => ({ dataset: { sessionId } })) },
+      sidebarContent: { querySelectorAll: () => rows.map(sessionId => ({ dataset: { sessionId } })) },
       openSessions: new Map(['s1', 's2', 's9'].map(id => [id, { closed: false }])),
+      searchMatchIds: null, sidebarFiltered: () => filtered,
       showSession: id => log.push(`show ${id}`),
       focusGridCard: id => log.push(`card ${id}`),
       toggleGridView: () => log.push('grid'),
@@ -176,4 +177,14 @@ test('other chords are left alone: without Shift, with Alt, or another letter', 
   assert.equal(inTerminal(chord('N', { altKey: true })), true);
   assert.equal(inTerminal(chord('K')), true);
   assert.deepEqual(log, []);
+});
+
+test('a session whose row waits for the pointer to leave the list is reached all the same, but not one a filter leaves out', () => {
+  const next = (options) => {
+    const { log, elsewhere } = boot(options);
+    for (let i = 0; i < 2; i++) elsewhere(key('ArrowDown', { target: { tagName: 'BODY', classList: { contains: () => false } } }));
+    return log;
+  };
+  assert.deepEqual(next({ rows: ['s9', 's1'] }), ['show s2', 'show s2']);
+  assert.deepEqual(next({ rows: ['s9', 's1'], filtered: true }), ['show s9', 'show s9']);
 });

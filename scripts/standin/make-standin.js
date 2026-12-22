@@ -26,11 +26,10 @@ function nodeModuleRefs(html) {
 
 // The stub goes before the first app script, not only before app.js: some
 // scripts call window.api while they load.
-function rewriteIndex(html, { codemirror }) {
-  let page = codemirror ? html : html.replace(/[ \t]*<script src="codemirror-bundle\.js"><\/script>\r?\n/, '');
-  const first = page.match(/<script src="(?!\.\.\/)[^"]+"><\/script>/);
+function rewriteIndex(page) {
+  const first = page.match(/<script defer src="(?!\.\.\/)[^"]+"><\/script>/);
   if (!first) throw new Error('index.html has no app script tag');
-  const tags = HARNESS_FILES.map(f => `<script src="${f}"></script>`).join('\n  ');
+  const tags = HARNESS_FILES.map(f => `<script defer src="${f}"></script>`).join('\n  ');
   return page.slice(0, first.index) + tags + '\n  ' + page.slice(first.index);
 }
 
@@ -67,10 +66,20 @@ function makeStandin(src, out) {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(src, ref), to);
   }
-  const codemirror = fs.existsSync(path.join(publicOut, 'codemirror-bundle.js'));
-  fs.writeFileSync(indexPath, rewriteIndex(html, { codemirror }));
+  fs.writeFileSync(indexPath, rewriteIndex(html));
   for (const file of HARNESS_FILES) fs.copyFileSync(path.join(__dirname, file), path.join(publicOut, file));
+  if (fs.existsSync(path.join(src, 'folder-groups.js'))) fs.appendFileSync(path.join(publicOut, 'scenarios.js'), mainModules(src));
   return indexPath;
+}
+
+/** What main keeps of the order and the groups of the folders, as it is, for stub-api.js. */
+function mainModules(src) {
+  const module = (file, given) => `((require) => { const module = { exports: {} }; ${fs.readFileSync(path.join(src, file), 'utf8')}\nreturn module.exports; })(${given})`;
+  return `\nwindow.STANDIN_MAIN = () => {
+  const worktrees = ${module('public/worktree-groups.js', 'null')};
+  const parts = { crypto: { randomUUID: () => crypto.randomUUID() }, './public/worktree-groups': worktrees };
+  return { ...${module('project-order.js', 'null')}, ...${module('folder-groups.js', '(name) => parts[name]')} };
+};\n`;
 }
 
 function parseArgs(argv) {

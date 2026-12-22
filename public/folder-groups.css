@@ -1,0 +1,108 @@
+/* Groups of folders in the Sessions list and the Projects tab, and the box behind
+   "Group…" (folder-groups-view.js). Loaded after style.css and sidebar-marks.css. */
+
+.folder-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 25px;
+  padding: 0 8px;
+  color: var(--c-text-89c);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+#sidebar-content .folder-group-header { gap: 4px; border-top: 1px solid rgb(var(--c-veil) / 0.06); background: rgb(var(--c-accent-tint2) / 0.12); }
+.folder-group-header:hover,
+#sidebar-content .folder-group-header:hover { background: rgb(var(--c-accent-tint2) / 0.2); }
+.folder-group-header .arrow { display: inline-block; font-size: 9px; color: var(--c-accent-82); transition: transform 0.2s; }
+.folder-group-header.collapsed .arrow { transform: rotate(-90deg); }
+.folder-group-header.collapsed + .folder-group-folders { display: none; }
+.folder-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+
+/* What is in it is a step to the right, with a line down its side. */
+#sidebar-content .folder-group-folders { margin-left: 8px; border-left: 2px solid rgb(var(--c-accent-tint2) / 0.3); }
+
+/* ---- What runs or waits in it ---- */
+.folder-group-counts { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.folder-group-alarm { font-weight: 700; }
+.folder-group-alarm.error { color: var(--c-failed-73); }
+.folder-group-alarm.attention { color: var(--c-waiting-77); }
+.folder-group-runs { color: var(--c-quiet-72c); font-weight: 500; }
+
+.folder-group-header:is(:hover, .has-keyboard, :focus-within) .project-more-btn { display: flex; }
+
+/* ---- Where a dragged folder or group would go ---- */
+#sidebar-content .folder-group.dragging { opacity: 0.5; }
+#sidebar-content .folder-group:is(.drop-before, .drop-after) { position: relative; }
+.folder-group:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--c-accent-fill-82);
+  pointer-events: none;
+}
+.folder-group.drop-before::after { top: 0; }
+.folder-group.drop-after::after { bottom: 0; }
+#sidebar-content .drop-into > :first-child { outline: 2px solid var(--c-accent-fill-82); outline-offset: -2px; border-radius: 6px; }
+
+/* ---- The Projects tab ---- */
+#projects-content .folder-group { margin: 4px 0; }
+#projects-content .folder-group-header { height: 30px; margin: 0 8px; padding: 0 10px; border-radius: 8px; }
+#projects-content .folder-group-folders { margin-left: 14px; border-left: 2px solid rgb(var(--c-accent-tint2) / 0.3); }
+#projects-content .folder-group-folders .proj-row { margin: 0 8px 0 4px; }
+
+@container sidebar (max-width: 260px) {
+  .folder-group-word { display: none; }
+}
+/* At its narrowest the line alone says it: a step would come off the names. */
+@container sidebar (max-width: 200px) {
+  #sidebar-content .folder-group-folders { margin-left: 0; border-left-width: 1px; }
+}
+
+/* ---- The box behind "Group…" ---- */
+.folder-group-choices { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; margin: 0 -6px 14px; overflow-y: auto; }
+.folder-group-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--c-text-86b);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.folder-group-choice:hover { background: rgb(var(--c-veil) / 0.06); }
+.folder-group-choice[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.16); }
+.folder-group-choice:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.folder-group-size { flex-shrink: 0; color: var(--c-quiet-72c); font-size: 11.5px; }
+.folder-group-dialog .folder-input-row { margin-top: 6px; }
+.folder-group-dialog .folder-input-row input { min-width: 0; font-family: inherit; }
+.folder-group-add {
+  padding: 8px 14px;
+  border: 1px solid rgb(var(--c-accent-tint2) / 0.4);
+  border-radius: 6px;
+  background: rgb(var(--c-accent-tint2) / 0.2);
+  color: var(--c-text-89c);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.folder-group-add:disabled { opacity: 0.5; cursor: default; }
+.folder-group-dialog .folder-group-out { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (forced-colors: active) {
+  .folder-group-header, #sidebar-content .folder-group-header { border: 1px solid GrayText; }
+  .folder-group-choice[aria-pressed="true"] { outline: 1px solid Highlight; }
+}

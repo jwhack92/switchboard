@@ -124,21 +124,23 @@ test('main stall: sleep is not a stall, whether the worker, the resume or only t
 
 test('main stall: the work of the projects watcher has a name in the line', () => {
   const steps = [];
+  const noted = [];
   let watched;
   const ctx = load(cut('main.js', 'function startProjectsWatcher() {', '// --- IPC: app version ---'), {
     file: 'main.js',
     globals: {
       mainStall: { named: (name, fn) => (...args) => { steps.push(name); const answer = fn(...args); steps.push('/' + name); return answer; } },
       watchProjects: (options) => { watched = options; },
-      PROJECTS_DIR: '/p', projectsWatcher: null, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
-      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
-      detectSessionTransitions: (folder) => steps.push('detect ' + folder),
+      PROJECTS_DIR: '/p', projectsWatcher: null, workflowScanner: { noteChanged: (filename) => noted.push(filename) }, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
+      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
+      detectSessionTransitions: (folder) => steps.push('detect ' + folder), sessionLinks: { changed() {} }, getCachedSession() {},
       refreshFolder: () => 'refreshed', reconcileCacheFromFilesystem: () => 'reconciled',
     },
   });
   ctx.startProjectsWatcher();
   assert.equal(watched.refresh('app', null), 'refreshed');
   assert.equal(watched.recover(), 'reconciled');
+  assert.deepEqual(noted, [null], 'after missed changes the workflow counts look at every session');
   assert.deepEqual(steps, ['watcher flush', 'detect app', '/watcher flush', 'watcher recovery', '/watcher recovery']);
 });
 
@@ -148,7 +150,7 @@ test('main stall: what of a memory pass holds the thread has a name in the line'
   load(cut('main.js', 'const inMemoryIndex = ', '// --- IPC: read-memory ---'), {
     file: 'main.js',
     globals: {
-      mainStall: h.stall, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
+      mainStall: h.stall, folderAccess: {}, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
       CLAUDE_DIR: '/c', PROJECTS_DIR: '/p', getSetting: () => null, log: {}, ipcMain: { handle() {} }, dbModule: {}, upsertSearchEntries() {},
       getAllFolderMeta: () => { h.now += 300; return 'meta'; },
       deriveProjectPath: (dir) => { h.now += 200; return dir; },

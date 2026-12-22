@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { nestWorktrees, worktreeName, hiddenTest } = require('../public/worktree-groups');
+const { nestWorktrees, worktreeName, repositoryOf, hiddenTest } = require('../public/worktree-groups');
 const { projectsFolder } = require('../test-support/projects-folder');
 const { cut, load } = require('../test-support/source-cut');
 
@@ -38,12 +38,19 @@ test('worktreeName', () => {
   assert.equal(worktreeName('C:\\w\\shop'), 'shop');
 });
 
+test('repositoryOf: a worktree, one made in another, and any other folder', () => {
+  assert.equal(repositoryOf('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'C:\\w\\shop');
+  assert.equal(repositoryOf('/w/a/.claude/worktrees/x/.claude/worktrees/y'), '/w/a');
+  assert.equal(repositoryOf('/w/a/src'), '/w/a/src');
+});
+
 test('hiddenTest: a hidden project takes its worktrees with it', () => {
   const isHidden = hiddenTest(['C:\\w\\shop', '/w/a', '/w/b/.claude/worktrees/x']);
   for (const p of ['C:\\w\\shop', 'c:/w/Shop/.claude/worktrees/fix-1', '/w/a/.claude/worktrees/x',
     '/w/a/.claude/worktrees/x/.claude/worktrees/y', '/w/b/.claude/worktrees/x']) assert.equal(isHidden(p), true, p);
-  // A project is hidden by its exact path, as ever; a folder inside one is a project of its own.
-  for (const p of ['c:\\w\\shop', '/w/a/src', '/w/b', '/w/b/.claude/worktrees/z', '/w/A/.claude/worktrees/x']) assert.equal(isHidden(p), false, p);
+  // The same folder in another spelling is hidden too; a folder inside one is a project of its own.
+  for (const p of ['c:\\w\\Shop', 'C:/w/shop']) assert.equal(isHidden(p), true, p);
+  for (const p of ['/w/A', '/w/a/src', '/w/b', '/w/b/.claude/worktrees/z', '/w/A/.claude/worktrees/x']) assert.equal(isHidden(p), false, p);
   assert.equal(hiddenTest(undefined)('/w/a'), false);
 });
 
@@ -80,15 +87,18 @@ function render(projects, globals = {}) {
     file: 'public/sidebar.js',
     globals: {
       document: { createElement: () => new El(), activeElement: null },
-      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showArchived: false,
+      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
       buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, addHeaderButtons() {},
-      SidebarModel: require('../public/sidebar-model'), SidebarMotion: { isHeld: () => false }, SidebarDetails: { refresh() {} },
+      ProjectStars: { has: () => false, first: (list) => list },
+      SidebarModel: require('../public/sidebar-model'), SidebarMotion: { isHeld: () => false, drawn() {} }, window: {},
+      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold() {} }, SidebarDetails: { refresh() {} },
       SidebarKeys: { remember: () => () => false, dress() {}, sync() {} },
       morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {}, layoutSidebar() {},
+      FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat() {} },
       nestWorktrees, worktreeName, ...globals,
     },
   });
@@ -120,8 +130,53 @@ test('sidebar: a worktree whose project is not drawn is drawn by itself', () => 
     [{ path: SHOP, rows: ['s1'], worktrees: [] }]);
 });
 
+test('sidebar: a filter that is turned round leaves the others where they are, above the Older fold or in it', () => {
+  const now = new Date().toISOString();
+  const sessions = [{ sessionId: 'runs' }, { sessionId: 'planned', scheduleId: 'n' }, { sessionId: 'pin', starred: 1 }, { sessionId: 'old' }].map((s) => ({ modified: now, ...s }));
+  const left = (globals) => {
+    let older = [];
+    const [group] = render([{ projectPath: SHOP, sessions }], { activePtyIds: new Set(['runs']), isListedAbove: (s) => s.sessionId !== 'old',
+      buildOlderFold: (folders) => { older = folders.flatMap((folder) => folder.sessions.map((s) => s.sessionId)); return null; }, ...globals });
+    return JSON.parse(JSON.stringify([group?.rows ?? null, older]));
+  };
+  assert.deepEqual(left({ showRunningOnly: 'not' }), [['planned', 'pin'], ['old']]);
+  assert.deepEqual(left({ showScheduledOnly: 'not' }), [['runs', 'pin'], ['old']]);
+  assert.deepEqual(left({ showScheduledOnly: true }), [['planned'], []]);
+  assert.deepEqual(left({ showStarredOnly: true, showRunningOnly: 'not' }), [['pin'], []]);
+  assert.deepEqual(left({ showTodayOnly: 'not' }), [null, []]);
+});
+
+test('sidebar: with a filter on, also one that is turned round, a group of attempts it leaves nothing of is not shown', () => {
+  const asked = (globals) => {
+    const told = [];
+    render([project(SHOP, 's1')], { window: { Attempts: { holds: () => false, takeOut: (_drawn, { filtered }) => { told.push(filtered); return []; } } }, ...globals });
+    return told;
+  };
+  assert.deepEqual(asked({}), [false]);
+  assert.deepEqual(asked({ showStarredOnly: true }), [true]);
+  assert.deepEqual(asked({ showRunningOnly: 'not' }), [true]);
+});
+
 test('sidebar: a project with nothing open is a header alone, but not when something in a worktree inside it is', () => {
   const isListedAbove = (session) => session.sessionId === 's2';
   assert.deepEqual(render([project(SHOP, 's1')], { isListedAbove }), [{ path: SHOP, closed: true, rows: [], worktrees: [] }]);
   assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { isListedAbove }), [{ path: SHOP, rows: [], worktrees: [['fix-1', 's2']] }]);
+});
+
+test('sidebar: the times of 500 sessions are read once, however often the list is drawn', () => {
+  let reads = 0;
+  // Read as a time when it is asked for one, as a text is, and it says so.
+  const time = (ms) => ({ [Symbol.toPrimitive]() { reads += 1; return new Date(ms).toISOString(); } });
+  const sessions = Array.from({ length: 500 }, (_, i) => ({ sessionId: `s${i}`, modified: time((i * 7919 % 500) * 60000) }));
+  const draw = () => render([{ projectPath: '/w/a', sessions }]);
+  const drawn = draw();
+  assert.equal(reads, 500);
+  assert.deepEqual(draw(), drawn);
+  assert.equal(reads, 500, 'nothing is read again');
+  sessions[3].modified = time(9e8);
+  draw();
+  assert.equal(reads, 501, 'but a new time is');
+  const { olderFold } = require('../public/sidebar-model');
+  olderFold([{ sessions }], { visibleSessionCount: 5, sessionMaxAgeDays: 3, nowMs: 9e8 });
+  assert.equal(reads, 501, 'also for the Older fold');
 });

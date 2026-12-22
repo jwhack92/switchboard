@@ -2,6 +2,8 @@
 //
 // Texts used again and again. Cmd/Ctrl+Shift+E lists them over the page: Enter
 // puts one at the prompt of the session on screen, Ctrl+Enter sends it too.
+// Under them stand the commands, skills and agents of that session (command-list.js).
+// One of these is typed at an empty prompt only, and never sent.
 // The same list is offered for the first message of a new session and in the
 // dialog of a scheduled task. "Edit list" opens the place to keep them.
 //
@@ -13,7 +15,8 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js).
+// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
   'use strict';
@@ -31,16 +34,7 @@
     return reply;
   };
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children.filter((child) => child != null));
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
   const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
 
   let noteTimer = 0;
@@ -83,7 +77,7 @@
     };
   }
 
-  const isListKey = (e) => e.code === 'KeyE' && e.shiftKey && !e.altKey && (mac() ? e.metaKey : e.ctrlKey);
+  const isListKey = (e) => AppKeys.actionOf(e) === 'prompts';
 
   // --- Where a text is used ---
 
@@ -120,11 +114,14 @@
    * the user has closed the list.
    * check(): why it could not be used now, or ''. Asked when the list opens and
    * again before any question is asked.
+   * commands(): the commands, skills and agents to list too. useCommand(command, { wanted }): puts one of them.
    */
-  function openList({ title, place, hint, target = null, second = false, check = async () => '', use }) {
+  function openList({ title, place, hint, target = null, second = false, check = async () => '', use, commands = null, useCommand }) {
     if (shown) shown.close();
     let prompts = null;
-    let rows = [];
+    let known = [];   // the commands
+    let missing = ''; // why they are not there
+    let rows = [];    // prompts, then commands, which have a `text` but no `name`
     let selected = 0;
     let working = false;
     let open = true;
@@ -132,8 +129,8 @@
 
     const layer = openLayer({ className: 'sp-list', label: 'Saved prompts', onKey, onBackdrop: () => close() });
     const input = el('input', 'quick-switch-input', {
-      type: 'text', spellcheck: false, placeholder: 'Saved prompt: name or text',
-      role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'sp-rows', 'aria-label': 'Filter the saved prompts',
+      type: 'text', spellcheck: false, placeholder: commands ? 'Saved prompt, / command or skill, @ agent' : 'Saved prompt: name or text',
+      role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'sp-rows', 'aria-label': commands ? 'Filter the saved prompts, commands, skills and agents' : 'Filter the saved prompts',
     });
     const listEl = el('div', 'sp-rows', { id: 'sp-rows', role: 'listbox', 'aria-label': 'Saved prompts' });
     const preview = el('pre', 'sp-preview', { tabIndex: 0, role: 'region', 'aria-label': 'Text of the chosen prompt' });
@@ -152,14 +149,12 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.sp-row')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.sp-row'), index);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
-      preview.textContent = rows[index]?.text || '';
+      const row = rows[index];
+      preview.textContent = !row ? '' : !row.kind ? row.text : [`${row.text} ${row.takes}`.trim(), '', row.what || 'It has no description.', '', whoseCommand(row)].join('\n');
+      hintEl.textContent = row?.kind ? 'Enter puts it at the empty prompt, and does not send it · Esc closes' : hint;
       preview.scrollTop = 0;
     }
 
@@ -167,19 +162,25 @@
     function render(keep) {
       if (!prompts) return;
       const offered = T.promptsFor(prompts, place.folder);
-      const found = T.filterPrompts(offered, input.value);
+      const found = [
+        ...(commands && window.CommandList.asksFor(input.value) ? [] : T.filterPrompts(offered, input.value)),
+        ...(commands ? window.CommandList.inGroups(window.CommandList.findCommands(known, input.value)) : []),
+      ];
       rows = found.slice(0, MAX_ROWS);
-      listEl.replaceChildren(...rows.map((prompt, i) => {
-        const row = el('div', 'sp-row', { id: 'sp-row-' + i, role: 'option' },
-          el('div', 'sp-name', { textContent: prompt.name }),
-          el('div', 'sp-for', { textContent: prompt.projectPath ? 'This project' : 'All projects' }));
+      const headingOf = (one) => (one.kind ? window.CommandList.HEADINGS[one.kind] : 'Saved prompts');
+      listEl.replaceChildren(...rows.flatMap((prompt, i) => {
+        const row = el('div', prompt.kind ? 'sp-row is-command' : 'sp-row', { id: 'sp-row-' + i, role: 'option' },
+          el('div', 'sp-name', { textContent: prompt.kind ? prompt.text : prompt.name }),
+          el('div', 'sp-for', { textContent: prompt.kind ? prompt.what : prompt.projectPath ? 'This folder' : 'All folders' }));
         row.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the keyboard
         row.addEventListener('click', () => { if (i === selected) choose(false); else select(i); });
-        return row;
+        if (!commands || (i > 0 && headingOf(rows[i - 1]) === headingOf(prompt))) return [row];
+        return [el('div', 'sp-heading', { role: 'presentation', textContent: headingOf(prompt) }), row];
       }));
-      if (!found.length) listEl.append(el('div', 'sp-empty', { textContent: offered.length ? 'No prompt matches' : 'No saved prompts yet. Edit list… is where you add one.' }));
+      if (!found.length) listEl.append(el('div', 'sp-empty', { textContent: known.length ? 'Nothing matches' : offered.length ? 'No prompt matches' : 'No saved prompts yet. Edit list… is where you add one.' }));
+      if (missing) listEl.append(el('div', 'sp-empty', { textContent: missing }));
       if (found.length > rows.length) listEl.append(el('div', 'sp-empty', { textContent: `${found.length - rows.length} more: type to narrow the list` }));
-      select(Math.max(0, rows.findIndex((prompt) => prompt.id === keep)));
+      select(Math.max(0, rows.findIndex((prompt) => idOf(prompt) === keep)));
     }
 
     function onKey(e) {
@@ -240,35 +241,50 @@
       working = true;
       let after = null;
       try {
-        const { names, questions } = T.placeholdersIn(prompt.text);
-        // Not after the user has filled in three fields.
-        const problem = questions.length ? await check() : '';
-        if (!open) return;
-        if (problem) after = () => say(`Nothing was typed. ${problem}`);
-        else {
-          const answers = questions.length ? await askValues(prompt, questions, 'Use it') : new Map();
-          if (!open) return;
-          if (!answers) { input.focus(); return; }
-          const { text, left } = await fill(prompt, place, answers);
-          if (!open) return;
-          after = await use({ text, left, names, second: withSecond, wanted: () => open });
-        }
+        after = prompt.kind ? await useCommand(prompt, { wanted: () => open }) : await choosePrompt(prompt, withSecond);
       } catch (err) {
         after = () => say(`Nothing was done: ${err.message}`);
       } finally {
         working = false;
       }
       if (!open) return;
+      if (after === STAY) { input.focus(); return; }
       close();
       if (after) after();
     }
 
+    const STAY = {};
+    /** What to do once the list is closed, or null; STAY: the user went back to the list. */
+    async function choosePrompt(prompt, withSecond) {
+      const { names, questions } = T.placeholdersIn(prompt.text);
+      // Not after the user has filled in three fields.
+      const problem = questions.length ? await check() : '';
+      if (!open) return null;
+      if (problem) return () => say(`Nothing was typed. ${problem}`);
+      const answers = questions.length ? await askValues(prompt, questions, 'Use it') : new Map();
+      if (!open) return null;
+      if (!answers) return STAY;
+      const { text, left } = await fill(prompt, place, answers);
+      if (!open) return null;
+      return use({ text, left, names, second: withSecond, wanted: () => open });
+    }
+
+    /** They come a moment after the prompts, and move no chosen one. */
+    async function loadCommands() {
+      if (!commands) return;
+      const reply = await commands().catch((err) => ({ error: err.message }));
+      if (!open) return;
+      known = reply?.commands || [];
+      missing = reply?.error ? `The commands could not be read: ${reply.error}` : '';
+      if (!form) render(rows[selected] && idOf(rows[selected]));
+    }
+
     async function load() {
-      const chosen = () => rows[selected]?.id;
+      const chosen = () => rows[selected] && idOf(rows[selected]);
       try {
         prompts = await call('list');
       } catch (err) {
-        if (open) status.textContent = `The list could not be read: ${err.message}`;
+        if (open) tellIn(status, `The list could not be read. ${err.message}`);
         return;
       }
       if (!open || form) return;
@@ -282,8 +298,14 @@
     input.addEventListener('input', () => render());
     input.focus();
     load();
+    loadCommands();
     check().then((problem) => { if (open && problem) status.textContent = `Nothing can be typed now. ${problem}`; }, () => {});
   }
+
+  const idOf = (row) => row.id ?? row.text;
+  /** "Skill of this project" */
+  const whoseCommand = ({ kind, from }) => (from === 'You' ? `Your own ${kind}`
+    : `${kind[0].toUpperCase()}${kind.slice(1)} of ${from === 'Claude Code' ? from : `${from.startsWith('Plugin ') ? 'the ' : ''}${from[0].toLowerCase()}${from.slice(1)}`}`);
 
   // --- Into the session on screen ---
 
@@ -297,17 +319,23 @@
     const session = sessionMap.get(target.id) || target.entry.session;
     const title = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
     openList({
-      title: `Saved prompt for “${title}”`,
+      title: `For the prompt of “${title}”`,
       place: placeOf(session),
       target,
       hint: `Enter puts it at the prompt · ${mac() ? 'Cmd' : 'Ctrl'}+Enter sends it too · Esc closes`,
       second: true,
       check: () => typing.check(target),
+      commands: () => window.api.getSessionCommands(target.id),
+      async useCommand(command, { wanted }) {
+        const { typed, why } = await typing.typeSlashCommand(target, command.text, { wanted, onScreen: true });
+        return typed || !why ? null : () => say(`Nothing was typed. ${why}`);
+      },
       async use({ text, left, second, wanted }) {
-        const typed = await typing.typeText(target, text, { wanted });
+        const typed = await typing.typeText(target, text, { wanted, keep: second && !left.length });
         if (!typed.typed) return () => { if (typed.why) say(`Nothing was typed. ${typed.why}`); };
         if (left.length) return () => say(`${second ? 'Typed but not sent' : 'Typed'}: ${STAYS(left)}`);
         if (!second) return null;
+        if (!wanted()) { typed.turn.give(true); return null; } // the list was closed: nobody presses Enter
         return async () => {
           if (!await typing.send(target, text, typed)) {
             say('Typed but not sent: the input box does not show just this text. Look at it, then press Enter.');
@@ -336,6 +364,21 @@
     const problem = firstMessageProblem(message);
     if (!problem) options.initialPrompt = message;
     return problem;
+  }
+
+  /** Whether somebody has to look first: it asks for a value, or takes the clipboard, whatever is in it then. */
+  function needsUser(text) {
+    const { names, questions } = T.placeholdersIn(text);
+    return questions.length > 0 || names.includes('clipboard');
+  }
+
+  /** A saved prompt as the first message of a session that starts by itself (start-sets.js): { text }, or { why } it cannot be. */
+  async function firstMessageOf(id, project) {
+    const prompt = (await call('list')).find((one) => one.id === id);
+    if (!prompt) return { why: 'Its saved prompt was deleted.' };
+    if (needsUser(prompt.text)) return { why: `“${prompt.name}” has to be filled in by hand.` };
+    const { text, left } = await fill(prompt, { folder: project.projectPath, name: placeOf(project).name });
+    return left.length ? { why: `${left.join(', ')} in “${prompt.name}” has no value here.` } : { text };
   }
 
   /** From the menus of the + buttons. project: what launchNewSession takes. */
@@ -389,6 +432,12 @@
     field.after(el('div', 'sp-field-row', {}, open, note));
   }
 
+  /** @files, /commands, and files that are dropped or pasted, in a field whose text goes to Claude. */
+  function takesPaths(field, folder, { why, problem } = {}) {
+    window.CompletePaths.attach(field, { folder, why });
+    return window.FieldFiles.attach(field, { folder, problem });
+  }
+
   /**
    * The field "First message" of the New Session dialog. addTo(options) puts
    * it into them, and answers what is wrong with it, or ''.
@@ -402,14 +451,15 @@
         el('div', 'settings-description', { textContent: 'Sent when the session starts. Leave it empty to start at the prompt.' })),
       el('div', 'settings-field-control', {}, field)));
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
+    const files = takesPaths(field, () => project.projectPath);
     return {
-      addTo: (options) => putFirstMessage(options, field.value),
+      addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
 
   // --- The list to edit ---
 
-  const forLabel = (projectPath) => (projectPath ? shortProjectPath(projectPath) : 'All projects');
+  const forLabel = (projectPath) => (projectPath ? shortProjectPath(projectPath) : 'All folders');
 
   /** The project folders a prompt can be for, each once. */
   function projectFolders(prompts, place) {
@@ -552,13 +602,17 @@
       notice.replaceChildren();
       const name = el('input', 'settings-input', { type: 'text', value: prompt?.name || '', maxLength: T.LIMITS.name });
       const own = prompt?.projectPath || '';
-      const scope = el('select', 'settings-select', {}, el('option', '', { value: '', textContent: 'All projects' }),
+      const scope = el('select', 'settings-select', {}, el('option', '', { value: '', textContent: 'All folders' }),
         ...projectFolders(prompts, place).map((folder) => el('option', '', {
           value: folder, textContent: forLabel(folder), title: folder, selected: !!own && T.promptProjectKey(folder) === T.promptProjectKey(own),
         })));
       const text = el('textarea', 'settings-input sp-text', { rows: 10, value: prompt?.text || '' });
+      const files = takesPaths(text, () => scope.value, {
+        why: () => 'Choose a folder under “For” to have its files listed.', problem: (words) => { problem.textContent = words; },
+      });
       const start = [name.value, scope.value, text.value];
       const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
+      KeyTitles.put(saveBtn, 'Save the prompt', 'dialog-save');
       let saving = false;
 
       const back = (id) => {
@@ -579,6 +633,7 @@
           saving = true;
           problem.textContent = '';
           try {
+            if (files.isBusy() && !await files.done()) return;
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
             prompts = await call('list');
             if (open) back(id);
@@ -605,7 +660,8 @@
   }
 
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
-  document.getElementById('saved-prompts-btn')?.addEventListener('click', openForSession);
+  const openButton = document.getElementById('saved-prompts-btn');
+  openButton?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, insertIntoField };
+  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

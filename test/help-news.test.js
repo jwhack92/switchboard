@@ -7,11 +7,12 @@ const fs = require('fs');
 const path = require('path');
 
 const { HELP_NEWS, HELP_NEWS_GROUPS } = require('../public/help-news');
+const { HELP_MORE } = require('../public/help-more');
 const { KEY_GROUPS } = require('../public/keyboard-keys');
-const { helpHasNews, helpMatches, helpKey, helpNewsIds } = require('../public/help-view');
+const { helpHasNews, helpMatches, helpEntryText, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
-const entries = HELP_NEWS.flatMap((batch) => batch.entries);
+const entries = [...HELP_NEWS.flatMap((batch) => batch.entries), ...HELP_MORE];
 
 test('an entry is one plain sentence with a place', () => {
   const groups = new Set(HELP_NEWS_GROUPS.map((group) => group.id));
@@ -23,7 +24,11 @@ test('an entry is one plain sentence with a place', () => {
     assert.ok(where && !where.endsWith('.'), id);
   }
   assert.equal(new Set(entries.map((entry) => entry.id)).size, entries.length, 'an id is used twice');
-  for (const batch of HELP_NEWS) assert.ok(batch.title && batch.entries.length <= 35 && batch.entries.length, batch.title);
+  // Help shows a batch in its groups: a group is what one reads at once.
+  for (const batch of HELP_NEWS) {
+    assert.ok(batch.title && batch.entries.length, batch.title);
+    for (const id of groups) assert.ok(batch.entries.filter((entry) => entry.group === id).length <= 20, `${batch.title}: too much in ${id}`);
+  }
 });
 
 test('the newest batch is on top', () => {
@@ -37,6 +42,7 @@ test('the key and the place of an entry are there', () => {
   const actions = [...read('switcher-actions.js').matchAll(/\badd\([^\n]*?'([\w-]+)', /g)].map((m) => m[1]);
   const settings = [...read('settings-panel.js').matchAll(/id="(sv-[\w-]+)"/g)].map((m) => m[1]);
   settings.push(...[...read('notify-settings.js').matchAll(/key: '(\w+)'/g)].map((m) => `sv-${m[1]}`));
+  settings.push(...[...read('from-anywhere.js').matchAll(/id="(sv-\w+)"/g)].map((m) => m[1]));
   for (const { id, key, show } of entries) {
     if (key) assert.ok(keys.has(key), `${id}: no key ${key}`);
     if (!show) continue;
@@ -63,7 +69,54 @@ test('the search wants every word, in any order', () => {
   assert.equal(helpMatches('anything', '  '), true);
 });
 
-test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', () => {
+test('a typed word is looked for at the start of words, not in the middle', () => {
+  assert.equal(helpMatches('Everywhere, but not over a dialog', 'log'), false);
+  assert.equal(helpMatches('Beside the list', 'ide'), false);
+  assert.equal(helpMatches('The log of the app', 'log'), true);
+  assert.equal(helpMatches('Under CLAUDE.md', 'claude.md'), true);
+  assert.equal(helpMatches('Prompts', 'prom'), true, 'while one types');
+  assert.equal(helpMatches('A message to all, with @', '@'), true);
+  assert.equal(helpMatches('Ctrl+/', 'ctrl+/'), true);
+  assert.equal(helpMatches('Set `+` and more', '+'), true);
+  assert.equal(helpMatches('Several attempts…', 'attempts…'), true);
+  assert.equal(helpMatches('Übersicht', 'über'), true);
+});
+
+// What somebody types who does not know the name the app has for it.
+test('every feature is found by a word the user would type', () => {
+  const words = {
+    'dark mode': 'light', theme: 'terminal-look', font: 'terminal-look', zoom: 'reading-size', snooze: 'aside', later: 'aside', mute: 'mute', voice: 'voice', speech: 'voice', sound: 'sound',
+    notifications: 'notify', hotkey: 'own-keys', shortcuts: 'all-keys', tray: 'everywhere', fork: 'fork', duplicate: 'fork', resume: 'restore', startup: 'restore', rename: 'name', tag: 'name',
+    label: 'name', star: 'name', favorite: 'name', archive: 'archive', delete: 'tidy', cleanup: 'keep-copy', backup: 'carry', sort: 'list-views', hide: 'filter-turn', shell: 'shell', bash: 'plain-terminal',
+    worktree: 'worktrees', branch: 'merge-into', commit: 'commit-staged', push: 'session-work', merge: 'merge-into', diff: 'changes', discard: 'commit-staged', revert: 'edit-change', blame: 'changed-by',
+    'pull request': 'pull-checks', pr: 'pull-checks', ci: 'pull-checks', github: 'repository', grep: 'search-all', replace: 'replace-files', screenshot: 'paste-picture', image: 'paste-picture', clipboard: 'terminal-menu',
+    queue: 'next-messages', broadcast: 'message-all', schedule: 'scheduled', cron: 'scheduled', todo: 'tasks', 'tasks.json': 'tasks-json', template: 'prompts', snippet: 'prompts', slash: 'prompts', skill: 'prompts',
+    autocomplete: 'complete-paths', '@': 'complete-paths', subagent: 'agents', model: 'model', opus: 'model', effort: 'model', cost: 'stats', tokens: 'stats', statistics: 'stats', quota: 'plan-use', usage: 'plan-use',
+    ram: 'processes', cpu: 'processes', kill: 'processes', monitor: 'windows', detach: 'windows', split: 'windows', tile: 'grid', transcript: 'messages', export: 'messages', bookmark: 'bookmarks',
+    import: 'carry', sync: 'carry', settings: 'settings', preferences: 'settings', update: 'updates', version: 'updates', log: 'log', debug: 'log', ide: 'ide', vscode: 'ide', accept: 'ide',
+    permission: 'answers', approve: 'answers', 'plan mode': 'options', dangerously: 'options', chrome: 'options', 'claude.md': 'plans', memory: 'plans', plans: 'plans', phone: 'remote', remote: 'remote', cloud: 'cloud',
+    fullscreen: 'full-screen', 'full screen': 'full-screen', handoff: 'handoff', context: 'handoff', compact: 'handoff', sleep: 'awake', exit: 'quit', 'session id': 'search-id', mermaid: 'diagrams', outline: 'symbols',
+    group: 'folder-groups', color: 'pin-colors', project: 'projects', track: 'projects', scratch: 'plain-terminal', explorer: 'folder', 'recent files': 'recent', 'start set': 'restore', attempts: 'attempts',
+  };
+  const text = (entry) => helpEntryText(entry, HELP_NEWS_GROUPS.find((group) => group.id === entry.group).title);
+  const missed = Object.entries(words).filter(([word, id]) => !helpMatches(text(entries.find((entry) => entry.id === id)), word));
+  assert.deepEqual(missed, []);
+  const named = new Set(Object.values(words));
+  assert.deepEqual(HELP_MORE.map((entry) => entry.id).filter((id) => !named.has(id)), [], 'and each of what is not new has a word here');
+});
+
+test('no two entries say the same, and "also" says nothing that is there already', () => {
+  assert.equal(new Set(entries.map((entry) => entry.text)).size, entries.length);
+  for (const { id, text, where, also } of entries) {
+    assert.ok(also, `${id}: no words to find it by`);
+    const said = also.split(' ').filter((word) => new RegExp(`(^|[^a-z])${word.replace(/[^a-z0-9]/g, '\\$&')}($|[^a-z])`).test(`${text} ${where}`.toLowerCase()));
+    assert.deepEqual(said, [], id);
+  }
+});
+
+test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', (t) => {
+  t.after(() => { delete global.AppKeys; });
+  const helpKey = (e, mac) => { global.AppKeys = require('../public/app-keys').createAppKeys({ mac }); return keyOfHelp(e); };
   const at = (...classes) => ({ classList: { contains: (name) => classes.includes(name) } });
   const terminal = at('xterm-helper-textarea');
   assert.equal(helpKey({ key: 'F1', target: at() }, false), 'news');

@@ -89,10 +89,7 @@ const TEXT = 'one\ntwo\nthree\nfour\nfive\nsix\n';
 /** A repository whose one commit is an hour old. */
 function makeRepo(root, name, files) {
   fs.mkdirSync(path.join(root, name));
-  const repo = repoWith(files, path.join(root, name));
-  const then = iso(NOW - 60 * MIN);
-  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--amend', '-q', '--no-edit', `--date=${then}`], { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: then } });
-  return repo;
+  return repoWith(files, path.join(root, name), { date: iso(NOW - 60 * MIN) });
 }
 
 test('changed, renamed, deleted and new files name their sessions, the last one first; a file outside is left out', needsGit, async (t) => {
@@ -362,6 +359,6 @@ test('names of sessions and files are written as text only, and the files are lo
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   for (const file of ['public/changed-by.js', 'public/turn-files.js']) assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
   const html = read('public/index.html');
-  const order = ['project-git-view.js', 'changed-by.js', 'git-changes-view.js', 'git-graph-panel.js', 'session-files.js', 'turn-files.js', 'app.js'].map((name) => html.indexOf(`<script src="${name}">`));
+  const order = ['project-git-view.js', 'changed-by.js', 'git-changes-view.js', 'git-graph-panel.js', 'session-files.js', 'turn-files.js', 'app.js'].map((name) => html.indexOf(`<script defer src="${name}">`));
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
 });

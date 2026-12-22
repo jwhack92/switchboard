@@ -19,10 +19,10 @@
 // Harness-neutral: nothing here reads a session, a harness id or a project
 // root — `resolveFileReferences` takes strings and folders and returns targets.
 
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const folderAccess = require('./folder-access');
 
 const EDITOR_SCHEMES = new Set(['vscode:', 'vscode-insiders:', 'cursor:', 'windsurf:']);
 const MAX_REFERENCES = 32;
@@ -89,6 +89,8 @@ function parseTerminalFileReference(reference, { platform = process.platform, ho
   }
   if (/[\x00-\x1f\x7f]/.test(value) || /^[/\\]{2}/.test(value)) return [];
   if (value.startsWith('~/') || (platform === 'win32' && value.startsWith('~\\'))) value = paths.join(home, value.slice(2));
+  // Git Bash writes C:\work as /c/work (file-identity.js too).
+  if (platform === 'win32') value = value.replace(/^\/([a-z])(?=\/)/i, '$1:');
   const location = splitFileLocation(value);
   // Prefer an existing literal filename, e.g. "notes#L10", over interpreting
   // its suffix as a location. The second candidate handles actual citations.
@@ -139,6 +141,9 @@ function parseRelativeReference(reference, { platform = process.platform } = {})
   for (const stripped of [unmentioned, undiffed]) {
     if (isRelativeName(stripped, windows)) add(stripped, location);
   }
+  // Written on Windows and read elsewhere, and an accent as two characters.
+  if (!windows && undiffed.includes('\\')) add(undiffed.replace(/\\/g, '/'), location);
+  if (undiffed.normalize('NFC') !== undiffed) add(undiffed.normalize('NFC'), location);
   return forms;
 }
 
@@ -179,8 +184,9 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
         if (found === TIMED_OUT) return TIMED_OUT;
         // A socket or a device is nothing to open.
         return found.isFile() ? 'file' : found.isDirectory?.() ? 'folder' : null;
-      } catch {
-        return null;
+      } catch (err) {
+        // Its drive does not answer: that is not "no such file".
+        return err.code === 'NOT_REACHABLE' ? TIMED_OUT : null;
       } finally {
         const next = waiting.shift();
         if (next) next(); else active--;
@@ -202,7 +208,7 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
  *   null                                       nothing found
  *   { filePath, line?, column?, endLine? }     the one file meant
  *   { filePath, directory: true }              a folder; a file of the name wins
- *   { choices: [{ filePath, label, ... }], more?, partial?, guessed?, worktrees? }
+ *   { choices: [{ filePath, label, ... }], more?, partial?, guessed?, worktrees?, beside? }
  * A search that stopped early and found nothing answers `choices: []` with
  * `partial`: null is only for a name that is not there.
  *
@@ -211,12 +217,13 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
  * file", and a leading `/` means the repository root. `names` looks a file name
  * up under `indexRoots` (file-name-index.js). `worktrees` are the other worktrees
  * of the session's repository, the last used first: what only they have is asked
- * about (`worktrees: true`), as it is another version of the project. `incomplete`: a folder could not be
+ * about (`worktrees: true`), as it is another version of the project, and so is
+ * a file of the folder beside the project (`beside: true`). `incomplete`: a folder could not be
  * looked up in time, so what the others hold may not be all there is.
  */
 async function resolveFileReferences(references, {
   bases, guesses, fromDir, rootDir, mode, names, indexRoots, worktrees, incomplete = false, platform = process.platform, home = os.homedir(),
-  deadlineMs = 1500, stat = fs.promises.stat, realpath = fs.promises.realpath,
+  deadlineMs = 1500, stat = folderAccess.fsp.stat, realpath = folderAccess.fsp.realpath,
 } = {}) {
   if (!Array.isArray(references) || references.length > MAX_REFERENCES) return [];
   const paths = platform === 'win32' ? path.win32 : path.posix;
@@ -280,7 +287,7 @@ async function resolveFileReferences(references, {
       }));
       return { found: found.filter(Boolean), unseen: result.total - result.matches.length };
     };
-    const answer = async (found, guessed = false, unseen = 0, worktrees = false) => {
+    const answer = async (found, guessed = false, unseen = 0, worktrees = false, beside = false) => {
       let unique = found;
       if (found.length > 1) {
         const real = await Promise.all(found.map(async target => {
@@ -290,7 +297,7 @@ async function resolveFileReferences(references, {
         unique = found.filter((_target, index) => real.indexOf(real[index]) === index);
       }
       if (!unique.length) return partial ? { choices: [], partial: true } : null;
-      if (unique.length === 1 && !partial && !guessed && !unseen && !worktrees) {
+      if (unique.length === 1 && !partial && !guessed && !unseen && !worktrees && !beside) {
         const { label: _label, ...target } = unique[0];
         return target;
       }
@@ -298,7 +305,7 @@ async function resolveFileReferences(references, {
       return { choices: unique.slice(0, MAX_CHOICES),
         ...(more ? { more } : {}),
         ...(partial ? { partial: true } : {}), ...(guessed ? { guessed: true } : {}),
-        ...(worktrees ? { worktrees: true } : {}) };
+        ...(worktrees ? { worktrees: true } : {}), ...(beside ? { beside: true } : {}) };
     };
 
     // A name that ends in a file's way. All worktrees are asked for the place it
@@ -346,6 +353,20 @@ async function resolveFileReferences(references, {
       if (parts.some(part => part === '.' || part === '..') || !FILE_NAME.test(parts.at(-1))) continue;
       const below = await inIndex(form, parts.at(-1), parts.join('/'));
       if (below.found.length) return answer(below.found, false, below.unseen);
+    }
+    // `harbor/src/x.js`, said of the folder harbor itself or of one that lies beside it.
+    const above = [];
+    for (const { path: folder } of baseFolders) {
+      const parent = paths.dirname(folder);
+      if (paths.dirname(parent) !== parent && !above.some(item => item.path === parent)) above.push({ path: parent, label: 'Beside this project' });
+    }
+    const named = await firstForm(forms.filter(form => form.kind === 'path' && FILE_NAME.test(form.relative.split(separator).at(-1))), above);
+    if (named.length) {
+      const inProject = named.filter(target => baseFolders.some(({ path: folder }) => {
+        const relative = paths.relative(folder, target.filePath);
+        return !relative.startsWith('..') && !paths.isAbsolute(relative);
+      }));
+      return answer(inProject.length ? inProject : named, false, 0, false, !inProject.length);
     }
     const elsewhere = await inWorktrees(forms);
     if (elsewhere.found.length) return answer(elsewhere.found, false, elsewhere.unseen, true);

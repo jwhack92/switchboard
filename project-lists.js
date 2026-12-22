@@ -11,21 +11,32 @@
 const CHECK_EVERY_MS = 30000;
 // The trees also hold what is on disk in a project folder, which no stamp covers.
 const SHARE_MS = 2000;
+// A disk that does not answer must not keep the list empty: the index holds what was there last.
+const CHECK_WAIT_MS = 10000;
 
 const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
 
 /**
  * indexed()       whether there is anything to list yet; populate() fills it and tells the windows
- * reconcile()     checks every folder of the projects folder against the index
+ * reconcile()     checks every folder of the projects folder against the index. A promise; who asks meanwhile shares it
+ * checkedAt()     when that was done last, by whom ever
  * recheck()       the same in the background; tells the windows itself when it finds something
  * watching()      whether the watcher runs. If not, every read checks, at most once in SHARE_MS
  * stamp()         moves with everything the lists are built from
  * buildLists()    { projects, allProjects }: without and with the archived sessions
  * buildTrees(l)   one project tree for each list in l
  */
-function createProjectLists({ indexed, populate, reconcile, recheck, watching, stamp, buildLists, buildTrees, log, now = () => performance.now() }) {
-  let checkedAt = -Infinity;
+function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, log, now = () => performance.now(), waitMs = CHECK_WAIT_MS }) {
   let last = null; // { at, stamp, answer }
+  let late = false; // a check took longer than anybody waits
+
+  /** Waits for the check. One that takes too long goes on, and tells the windows what it finds. */
+  async function checkFirst() {
+    let timer;
+    const tooLong = new Promise((resolve) => { timer = setTimeout(resolve, waitMs, true); });
+    try { late = (await Promise.race([reconcile().then(() => false), tooLong])); } finally { clearTimeout(timer); }
+    if (late) recheck();
+  }
 
   function trees(lists) {
     try { return buildTrees(lists); } catch (err) {
@@ -34,19 +45,18 @@ function createProjectLists({ indexed, populate, reconcile, recheck, watching, s
     }
   }
 
-  /** Never throws: a read that fails answers what the last one did. A window changes only its own copy of the answer: every reply is a copy. */
-  function read() {
+  /** Never rejects: a read that fails answers what the last one did. A window changes only its own copy of the answer: every reply is a copy. */
+  async function read() {
     try {
       if (!indexed()) {
         populate();
         return empty();
       }
       const isWatched = watching();
-      if (now() - checkedAt >= (isWatched ? CHECK_EVERY_MS : SHARE_MS)) {
+      if (now() - checkedAt() >= (isWatched ? CHECK_EVERY_MS : SHARE_MS)) {
         // The first answer has to be right. Later the check is a safety net, and nobody waits for it.
-        if (isWatched && checkedAt > -Infinity) recheck();
-        else reconcile();
-        checkedAt = now();
+        if (late || (isWatched && checkedAt() > -Infinity)) recheck();
+        else await checkFirst();
       }
       if (last && last.stamp === stamp() && now() - last.at < SHARE_MS) return last.answer;
       const { projects, allProjects } = buildLists();

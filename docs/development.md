@@ -12,12 +12,20 @@ npm run smoke      # starts the real app and checks the main things
 ```
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
-- `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute and a half, checks what must not get lost, and says how long each click took. Not part of CI.
 - `npm run smoke -- --keep` closes and kills the app under sessions that go on, and looks whether the next start has all of it again. Part of `--all`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
-- `npm run random-user -- --seed 1 --steps 300` clicks and types at random in the real app and checks after each step what must always hold: the keyboard, the session on screen, the windows. The same seed does the same again. `--shortest` looks for the shortest list of steps that still fails. `--all` of the smoke check has 150 steps of it, on Linux.
+- `npm run smoke -- --only screen-reader` opens every view, menu and dialog and reads what a screen reader is told of it: a control without a name, a place the keyboard cannot reach, a view that leaves it nowhere, or text under 4.5 to 1 (3 to 1 for large text) in either look fails, with the click that showed it. About a minute, and part of `--all`. `SMOKE_TREES=<dir>` also writes each tree as text.
+- `npm run smoke -- --page-speed` measures the page with 1,100 sessions in 54 projects, also slowed four times. `--parts start,fast,slow,older,memory` picks some of it. Compare two runs of one computer. Not part of CI.
+- `npm run random-user -- --seed 1 --steps 300` clicks and types at random in the real app and checks after each step what must always hold: the keyboard, the session on screen, the windows, that both say the same, that no file or session is lost, that no program runs unseen, and that the page answers within a second. It makes groups, files, worktrees, labels and prompts, tidies up, sends messages and changes keys and colors. The same seed does the same again. `--shortest` looks for the shortest list of steps that still fails. `--all` of the smoke check has 150 steps of it, on Linux and without `--program`. It works on Windows and Linux.
+- `npm run kill-at-any-moment -- --seed 1 --rounds 24` renames, archives, edits, commits, merges and more in the real app, kills everything at a random moment of it, starts the app again and checks: what was said to be done is there, nothing is half, no copy, lock or program is left, no message goes twice. `--only discard` repeats one deed, `--tell` prints each kill. About a minute. `--disk` does the same on a full disk and in a read-only folder (root on Linux). Not part of CI.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
-- `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`.
+- `npm run try` starts this version beside the one you use, on a copy of its data. [More about it](upgrade.md#a-look-at-it-first)
+- `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`. `node scripts/bench/start.js --app <dir> --app <dir>` compares how two checkouts start.
+- `node scripts/bench/features.js --against <folder>` runs this version and an earlier one, a checkout in that folder with its own `npm ci` and `npm run bundle:codemirror`, with the same 3,000 sessions, 12 of them running in 3 windows. It says what is worse by more than a tenth: start, memory, processor time at rest and at work, keys, and every view after 200 openings. About 20 minutes; `--only rest` or another part takes about two for each version. A new view needs a line in `scripts/bench/features-views.js`.
+- A script of the page gets its tag in `public/index.html`, with `defer` as all of them have. The editor (`codemirror-bundle.js`) has no tag: a page script that opens a file or a diff asks for it with `needEditor()` or `readWithEditor()` (`public/editor-load.js`).
+- `node scripts/upgrade/run.js <folder of an older version>` goes from that version to this one and back on an invented data folder, and says what is lost or different. Not part of CI. How to make the folder stands at its top. `real.js` beside it does that with the data of a user of months, `due.js` with scheduled tasks.
+- `node scripts/bench/clicks.js --against <folder>` times what the hands do all day in both versions: a key while 12 sessions print, another session, the quick switcher, the menu of a row, a folder with 300 sessions, the search, the grid with 24 cards, the first start. `--only grid` or another part takes about a minute for each version, `--profile <dir>` writes processor profiles.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
@@ -31,7 +39,7 @@ preload.js         Context bridge (IPC bindings)
 db.js              SQLite session cache & metadata
 *.js               Other main process modules: sessions, windows, Git, schedules, tasks, tokens
 harnesses/         What is specific to the Claude CLI: launch flags, transcripts, notifications
-workers/           Worker threads that read transcripts and count tokens
+workers/           Worker threads: transcripts, tokens, search, files, git, terminals
 public/            Renderer (HTML/CSS/JS)
 scripts/           Build & postinstall scripts, smoke check, development tools
 test/              Unit tests

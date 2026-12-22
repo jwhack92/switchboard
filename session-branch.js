@@ -4,6 +4,7 @@
 // answer, and none for a folder on a network share that only a transcript names.
 
 const path = require('path');
+const { withoutFolders } = require('./log-detail');
 
 const isShare = (folder) => /^[\\/]{2}/.test(folder);
 
@@ -28,7 +29,7 @@ function createSessionBranch({ branchOf, cachedFolder, liveFolder, log }) {
     if (!folder) return Promise.resolve(null);
     if (!asked.has(folder)) {
       asked.set(folder, Promise.resolve(branchOf(folder)).catch((err) => {
-        log.info(`[session-branch] ${err.message}`); // the folder is gone, or there is no git
+        log.info(`[session-branch] ${withoutFolders(err.message)}`); // the folder is gone, or there is no git
         return null;
       }).finally(() => asked.delete(folder)));
     }

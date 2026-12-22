@@ -7,6 +7,9 @@
 // is in use is therefore looked up once in the process list. When the lock
 // really is another Switchboard's, it is asked for again every minute, so the
 // schedules go on here after that one has closed.
+//
+// One that has no schedule turned on does not ask for the lock: a copy that was
+// started for a look would hold it, and the schedules of the everyday app would rest.
 
 const RETRY_MS = 60 * 1000;
 /** A left lock whose file is held for a moment is tried again this soon, this often, before anybody is told. */
@@ -30,13 +33,15 @@ function couldHoldLock(lock, sample) {
  * onLocked()          once, when the lock is ours
  * onRefused(lock)     once, when another Switchboard has it
  * createSampler()     process-sampler.js createProcessSampler
- * Returns { stop }.
+ * wanted()            whether there is a schedule to start
+ * Returns { stop, look }. look(): a schedule was made or changed, so wanted() is asked now.
  */
-function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefused, log, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function waitForDriverLock({ wanted = () => true, store, isPidAlive, createSampler, onLocked, onRefused, log, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let timer = null;
   let stopped = false;
   let refused = false;
   let staleTries = 0;
+  let resting = false; // nothing is wanted of it
   let checked = null; // the pid that was looked up and is a Switchboard
 
   async function isStale(lock) {
@@ -54,6 +59,8 @@ function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefus
 
   async function attempt() {
     timer = null;
+    resting = !wanted();
+    if (resting) { timer = setTimer(attempt, RETRY_MS); return; }
     let lock = store.acquireLock(isPidAlive);
     if (!lock.ok && await isStale(lock)) {
       if (stopped) return;
@@ -69,7 +76,14 @@ function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefus
   }
 
   attempt();
-  return { stop() { stopped = true; clearTimer(timer); } };
+  return {
+    stop() { stopped = true; clearTimer(timer); },
+    look() {
+      if (stopped || !resting || !wanted()) return;
+      clearTimer(timer);
+      attempt();
+    },
+  };
 }
 
 module.exports = { waitForDriverLock, RETRY_MS };

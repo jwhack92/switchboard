@@ -58,6 +58,8 @@ function setActiveSession(id) {
   activeSessionId = id;
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  window.ListViews?.screenChanged();
+  window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
@@ -87,6 +89,11 @@ function setActiveSession(id) {
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(id);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
+  if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
+  if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
+  window.HeaderMore?.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -95,15 +102,17 @@ function getExpandedSlugs() {
   try { return new Set(JSON.parse(sessionStorage.getItem('expandedSlugs') || '[]')); } catch { return new Set(); }
 }
 function saveExpandedSlugs() {
-  const expanded = [];
-  document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
-  sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
+  // One behind "show all" of its folder can have no element now, and keeps its state.
+  const expanded = getExpandedSlugs();
+  document.querySelectorAll('.slug-group').forEach(g => { if (g.classList.contains('collapsed')) expanded.delete(g.id); else if (g.id) expanded.add(g.id); });
+  sessionStorage.setItem('expandedSlugs', JSON.stringify([...expanded]));
 }
 // What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
-let showTodayOnly = false;
+let showTodayOnly = false;    // these are true, false, or 'not': turned round (view-menu.js)
+let showScheduledOnly = false;
 let cachedProjects = [];
 let cachedAllProjects = [];
 // Projects tab (projects-view.js): project → tracks → sessions, from
@@ -158,6 +167,7 @@ window._applyTerminalTheme = (themeName) => {
 
 /** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
 function useSettings(settings) {
+  window.SidebarStrip?.use(settings);
   const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
   if (count >= 1) visibleSessionCount = Number(count);
   if (days >= 1) sessionMaxAgeDays = Number(days);
@@ -209,18 +219,26 @@ function isUserLookingAt(sessionId) {
 // itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
 // is held back that long and dropped when it was not true.
 const FINISHED_HOLD_MS = 7000;
-const finishedAlerts = new Map(); // sessionId → { timer, aloud }
+// Its agents can go on after the turn. It has finished when they have: they are
+// asked about when the time is over, and at each change after that.
+const finishedAlerts = new Map(); // sessionId → { timer, aloud, waits }
+const agentsGoOn = (sessionId) => stateForId(sessionId).agents > 0;
 
 /** aloud: false when the voice reads the reply itself, and only the notification is wanted. */
 function announceFinishedSoon(sessionId, aloud = true) {
   dropFinishedAlert(sessionId);
   const timer = setTimeout(() => {
+    if (agentsGoOn(sessionId)) { finishedAlerts.get(sessionId).waits = true; return; }
     finishedAlerts.delete(sessionId);
     if (aloud && window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
     window.sessionAlerts?.finished(sessionId);
   }, FINISHED_HOLD_MS);
-  finishedAlerts.set(sessionId, { timer, aloud });
+  finishedAlerts.set(sessionId, { timer, aloud, waits: false });
 }
+window.api.onSessionSignals((sessionId) => {
+  const held = finishedAlerts.get(sessionId);
+  if (held?.waits && !agentsGoOn(sessionId)) announceFinishedSoon(sessionId, held.aloud);
+});
 
 /** Returns what was held back, if anything. */
 function dropFinishedAlert(sessionId) {
@@ -438,6 +456,7 @@ window.api.onTerminalData((sessionId, data, mark) => {
     buf.chunks.push(data);
     buf.size += data.length;
     recordRaw(sessionId, data);
+    noteOutputForCheck(sessionId);
 
     // Track sync start/end nesting — see applySyncMarkers in terminal-manager.js
     // for why this is not an `includes` check.
@@ -520,7 +539,16 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
     if (typeof clearName !== 'string' || !clearName.trim()) clearName = null;
   }
 
-  entry.session.sessionId = newId;
+  // /resume in the terminal: another conversation, with a row, a name and files of its own.
+  // The one that was left keeps its row as it is.
+  const isOther = reason === 'resume';
+  if (isOther) {
+    if (openSessions.has(newId)) releaseSessionView(newId); // a start of it that failed: main runs no terminal for it
+    entry.session = sessionMap.get(newId) || { sessionId: newId, projectPath: entry.session.projectPath, name: null };
+  } else {
+    entry.session.sessionId = newId;
+    entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
+  }
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
@@ -528,16 +556,18 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   rekeySessionMaps(oldId, newId);
 
   // Re-key file panel state for the new session ID
-  if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
+  if (isOther) {
+    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive);
+  } else if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
 
   // Re-key pending session to newId so sidebar item persists until DB has real data
   const pendingEntry = pendingSessions.get(oldId);
   pendingSessions.delete(oldId);
-  if (pendingEntry) {
+  if (pendingEntry && !isOther) {
     pendingEntry.sessionId = newId;
     pendingSessions.set(newId, pendingEntry);
   }
-  sessionMap.delete(oldId);
+  if (!isOther) sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
   // The header shows the active session's id.
@@ -556,12 +586,13 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   // A /clear starts a new conversation in the same terminal: it gets the name
   // Continue would give (handoffContinueName: the title the session was showing
   // and the next number), asked above under the OLD id, before anything moved.
-  // The cleared conversation keeps its name. Main has to know the name before
+  // The cleared conversation keeps its name. A /resume goes to a conversation
+  // that has its own. Main has to know the name before
   // the reload below, or the row comes back unnamed. Nothing here may stop the
   // re-key. The header title is not written here: syncTerminalHeaderName, at
   // the end of loadProjects, is its only writer.
   if (reason === 'clear') entry.session.name = clearName;
-  const carriedName = entry.session.name;
+  const carriedName = isOther ? null : entry.session.name;
   if (typeof carriedName === 'string' && carriedName.trim()) {
     const notSaved = (err) => console.warn('[fork] the session name was not carried to the new id', err);
     try { Promise.resolve(window.api.renameSession(newId, carriedName)).catch(notSaved); } catch (err) { notSaved(err); }
@@ -608,7 +639,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // closed entry when the user re-clicks the session. The sidebar row stays
   // put too, so there's somewhere to relaunch from.
   // A plain terminal does so only when something of Switchboard's took it down.
-  if ((session?.type !== 'terminal' || endReason) && !intentional) {
+  // So does the terminal of a cloud session, whatever its end: it says why it could not attach, or where the new session is.
+  if (((session?.type !== 'terminal' || endReason) && !intentional) || (session?.cloud && entry && !userStopped)) {
     if (entry) {
       try {
         // The last output waits for the next frame, and what the banner is there
@@ -617,9 +649,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
-        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
-        if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
+        if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
         if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
@@ -676,7 +708,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
 // ── Session tear-off (see session-drag.js for the gesture) ──────────────
 
 /** The banner an adopt shows when the session it was carrying is already gone. */
-const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited during move ──\x1b[0m\r\n';
+const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── the session ended while it moved ──\x1b[0m\r\n';
 
 /**
  * Mount a session that died while it was being dragged between windows.
@@ -805,7 +837,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         });
         return;
       }
-      try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
+      try { entry.terminal.write(`\r\nThis session could not be shown here: ${result && result.error}. Click it in the list to try again.\r\n`); } catch {}
       // Do NOT mark the entry closed when the session is alive and we simply
       // ran out of retries: `closed` is what makes a later click take the
       // destroy-then-reopen path, which for an id main no longer holds is a
@@ -831,6 +863,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     pollActiveSessions();
   } catch (e) {
     console.error('[tearoff] adopt failed', e);
+    globalThis.sayFailure?.('A session came to this window, but cannot be shown', e, 'It may still run. Click it in the list to open it.');
   }
 }
 window.api.onAdoptSession(adoptSession);
@@ -873,11 +906,13 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
     ownersDrawTimer = setTimeout(() => { if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); }, 50);
   }
   updateRunningIndicators();
+  checkSessionsSoon();
   sessionRestore.check();
 });
 
 window.api.onWindowsChanged((windows) => {
   knownWindows = Array.isArray(windows) ? windows : [];
+  window.ListViews?.windowsChanged(knownWindows);
   sessionRestore.check();
 });
 
@@ -901,7 +936,7 @@ const SPOKEN_NAME_MAX = 48;
 /** The whole name, or ''. */
 function sessionNameOf(sessionId) {
   const session = sessionMap.get(sessionId);
-  return String((session && (cleanDisplayName(session.name || session.aiTitle || session.summary) || session.slug)) || '').trim();
+  return String((session && (cleanDisplayName(SessionChains.titleOf(session)) || session.slug)) || '').trim();
 }
 function speechNameFor(sessionId) {
   const name = sessionNameOf(sessionId);
@@ -972,10 +1007,9 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
       // Its own reply says it better than an alert.
-      if (window.speech && !window.speech.isReadingReply(sessionId)) {
-        window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
-      }
-      window.sessionAlerts?.question(sessionId, notice.text);
+      const byVoice = !!window.speech && (window.speech.isReadingReply(sessionId)
+        || window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text));
+      window.sessionAlerts?.question(sessionId, notice.text, { byVoice });
     }
   } else if (notice?.kind === 'idle') {
     // The delayed reminder of a finished turn. Normally the idle title has ended
@@ -1022,11 +1056,16 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
-  if (searchMatchIds !== null) {
+  // One row for work that went on in a new session. What is found in an earlier part is found in that row.
+  const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
+  projects = folded.projects;
+
+  if (searchMatchIds === null) window.SearchOrder?.set(null);
+  else {
     // A filter button narrows the list further on, so it must get every hit.
-    const { ids, shown, newestOnly } = pickSearchHits(projects, searchMatchIds,
-      { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
-    if (searchShown) Object.assign(searchShown, { shown, newestOnly });
+    window.SearchOrder?.set([...searchMatchIds], folded.rowOf);
+    const { ids, shown } = pickSearchHits(projects, folded.hits, { limit: sidebarFiltered() ? Infinity : searchLimit });
+    if (searchShown) Object.assign(searchShown, { shown, found: folded.hits.size });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -1046,7 +1085,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 
 // --- The filters this window had before a reload (list-place.js) ---
 if (typeof ListPlace !== 'undefined') {
-  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showArchived = false } = ListPlace.filters());
+  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showScheduledOnly = false, showArchived = false } = ListPlace.filters());
 }
 
 // --- Runs of claude -p are listed only on request (View menu) ---
@@ -1078,12 +1117,14 @@ let searchTitlesOnly = false;
   if (saved) {
     searchTitlesOnly = true;
     searchTitlesToggle.classList.add('active');
+    searchTitlesToggle.ariaPressed = 'true';
   }
 })();
 
 searchTitlesToggle.addEventListener('click', async () => {
   searchTitlesOnly = !searchTitlesOnly;
   searchTitlesToggle.classList.toggle('active', searchTitlesOnly);
+  searchTitlesToggle.ariaPressed = String(searchTitlesOnly);
   await window.api.setSetting('searchTitlesOnly', searchTitlesOnly);
   if (searchInput.value.trim()) runSearch();
 });
@@ -1094,7 +1135,7 @@ function showSearchStatus(text) {
 }
 
 function sidebarFiltered() {
-  return showStarredOnly || showRunningOnly || showTodayOnly;
+  return showStarredOnly || showRunningOnly || showTodayOnly || showScheduledOnly;
 }
 
 let filterLine = ''; // what the line says because the filter buttons left nothing
@@ -1107,17 +1148,23 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
-  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');
+  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly, scheduled: showScheduledOnly }) : '';
   showSearchStatus(filterLine);
+}
+
+/** The answer of a search that is on its way is not wanted any more. */
+function leaveSearch() {
+  searchVersion++;
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = null;
+  window.api.leaveSearch();
 }
 
 /** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
 function forgetSearch() {
+  leaveSearch();
   filterLine = '';
-  searchVersion++;
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = null;
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
@@ -1147,6 +1194,7 @@ searchInput.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing) return;
   e.preventDefault();
   if (searchInput.value) { clearSearch(); return; }
+  if (activeTab === 'sessions' && window.SearchIn?.clear()) return;
   const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
   if (!entry) return;
   ignoreHeldKey();
@@ -1156,9 +1204,9 @@ searchInput.addEventListener('keydown', (e) => {
 searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
-  searchVersion++;
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(runSearch, 200);
+  leaveSearch();
+  // Long enough that quick typing asks once. An answer that the next key overtakes is not drawn.
+  searchDebounceTimer = setTimeout(runSearch, 100);
 });
 
 const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
@@ -1176,7 +1224,7 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly);
+    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1187,29 +1235,29 @@ async function runSearch() {
     clearTimeout(slow);
   }
   if (mine !== searchVersion) return;
-  showSearchAnswer(tab, answer);
+  showSearchAnswer(tab, answer, query);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files, instead, some, lines }, query) {
   if (tab === 'plans') {
     const found = new Set(ids);
-    renderPlans(cachedPlans.filter(p => found.has(p.filename)));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan' }));
+    renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
     return;
   }
   if (tab === 'memory') {
-    renderMemories(new Set(ids));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file' }));
+    renderMemories(new Set(ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file', instead }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
-  if (tab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchBegins();
+  const isOther = tab === 'sessions' && typeof ListPlace !== 'undefined' && ListPlace.searchBegins(query);
   searchMatchIds = new Set(ids);
   searchLimit = shown;
   searchReading = coverage === 'reading';
   // When title-only, also match project names
   searchMatchProjectPaths = null;
-  if (searchTitlesOnly && words.length) {
+  if (searchTitlesOnly && words.length && !window.SearchIn?.sessionIds()) {
     const named = cachedAllProjects.filter(p => {
       const name = shortProjectPath(p.projectPath).toLowerCase();
       return words.every(w => name.includes(w));
@@ -1217,18 +1265,21 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
   }
   searchShown = tab === 'projects' ? null : {
-    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files,
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files, instead, some,
   };
-  if (!searchShown) showSearchStatus('');
+  if (!searchShown) showSearchStatus(looseText({ instead, some }));
   setSearchPassages(tab === 'sessions' ? passages : {}, words);
   refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
+  if (isOther) sidebarContent.scrollTop = 0; // the browser held on to a row of the list before
 }
 
 // While the conversations are read for the first time: count on, and search again when all are there.
 window.api.onSearchState(({ ready, failed, done, files }) => {
   if (!searchReading) return;
-  if (ready || failed) runSearch();
-  else if (searchShown) {
+  if (ready || failed) {
+    searchReading = false;   // once: more states come while that search runs
+    runSearch();
+  } else if (searchShown) {
     Object.assign(searchShown, { done, files });
     showSessionsFound();
   }
@@ -1349,7 +1400,12 @@ function stopQuestionName(session, sessionId) {
 async function stopSessionPlain(sessionId) {
   const ask = async (id) => {
     if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
-    try { return await window.api.stopSession(id, { wait: true }); } catch { return null; }
+    // What main could not end it tells itself (main-fault-notice.js).
+    try { return await window.api.stopSession(id, { wait: true }); } catch (err) {
+      globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, stop its program under Processes in the status bar.');
+      return null;
+    }
+    finally { if (typeof checkSessionsSoon === 'function') checkSessionsSoon(); }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
   const stopped = (answer) => !!answer && ((answer.ok === true && answer.ended !== false) || (answer.error === 'not running' && !movedTo(answer)));
@@ -1375,25 +1431,37 @@ terminalStopBtn.addEventListener('click', () => {
 
 
 // --- Poll for active PTY sessions ---
-// Adaptive cadence: poll fast (3s) only while PTYs are running; when idle, back
-// off to 30s. Every renderer path that starts a session (launchNewSession,
-// openSession, launchTerminalSession, onSessionForked) calls
-// pollActiveSessions() explicitly, which re-arms the fast cadence immediately.
-// The 30s idle floor still catches sessions started outside the renderer
-// (scheduler-spawned PTYs, other windows) within at most 30s.
+// A check follows within 3 s when something it could find has changed: a
+// signal, an owner, output (session-check.js). With nothing changed it runs
+// every 30 s while the window can be seen, and not at all while it cannot.
+// Every renderer path that starts a session (launchNewSession, openSession,
+// launchTerminalSession, onSessionForked) calls pollActiveSessions()
+// itself.
 const POLL_FAST_MS = 3000;
 const POLL_IDLE_MS = 30000;
 let pollTimer = null;
+const sessionCheck = SessionCheck.create({ fastMs: POLL_FAST_MS, idleMs: POLL_IDLE_MS, isHidden: () => document.hidden });
 // True once loadProjects has filled the lists. Before that the status bar would read "0 sessions" from empty lists.
 let projectsLoadedOnce = false;
 
 function scheduleActiveSessionsPoll() {
   if (pollTimer) clearTimeout(pollTimer);
-  const delay = activePtyIds.size > 0 ? POLL_FAST_MS : POLL_IDLE_MS;
-  pollTimer = setTimeout(pollActiveSessions, delay);
+  const delay = sessionCheck.delay(activePtyIds.size);
+  pollTimer = delay === null ? null : setTimeout(pollActiveSessions, delay, true);
 }
 
-async function pollActiveSessions() {
+function checkSessionsSoon() {
+  if (sessionCheck.changed()) scheduleActiveSessionsPoll();
+}
+
+/** Output can bring a question on the screen, or take it off. While a session works, nothing of that is read. */
+function noteOutputForCheck(sessionId) {
+  const signals = sessionSignals.get(sessionId);
+  if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
+}
+
+async function pollActiveSessions(byTimer = false) {
+  sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
@@ -1424,6 +1492,7 @@ function updateGridCardDots() {
       dot.classList.toggle('busy', st === 'running' || st === 'long');
       dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
     }
+    if (typeof TaskList !== 'undefined') TaskList.showOnCard(card, sid);
   }
 }
 
@@ -1458,24 +1527,32 @@ function updateRunningIndicators() {
   for (const [sid, card] of gridCards) {
     const running = activePtyIds.has(sid);
     const footer = card.querySelector('.grid-card-footer');
-    if (footer) footer.children[0].textContent = running ? 'Running' : 'Stopped';
+    const text = running ? 'Running' : 'Stopped';
+    if (footer && footer.children[0].textContent !== text) footer.children[0].textContent = text;
     const stopBtn = card.querySelector('.grid-card-stop-btn');
     if (stopBtn) stopBtn.style.display = running ? '' : 'none';
   }
 }
 
+/** Asked after every change, in every window. A text that is written again is drawn again, so only another one is written. */
 function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
   const stopping = running && typeof isStopping === 'function' && isStopping(activeSessionId);
-  terminalHeaderStatus.className = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  terminalHeaderStatus.textContent = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  const look = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  if (terminalHeaderStatus.className !== look) terminalHeaderStatus.className = look;
+  const status = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  if (terminalHeaderStatus.textContent !== status) terminalHeaderStatus.textContent = status;
   terminalStopBtn.style.display = running && !stopping ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(activeSessionId);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
+  if (typeof TaskList !== 'undefined') TaskList.showInHeader(activeSessionId);
+  if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1484,21 +1561,25 @@ function updatePtyTitle() {
   if (!activeSessionId || !terminalHeaderPtyTitle) return;
   const entry = openSessions.get(activeSessionId);
   const title = entry?.ptyTitle || '';
-  terminalHeaderPtyTitle.textContent = title;
+  if (terminalHeaderPtyTitle.textContent !== title) terminalHeaderPtyTitle.textContent = title;
   terminalHeaderPtyTitle.style.display = title ? '' : 'none';
 }
 
 scheduleActiveSessionsPoll();
+window.api.onSessionSignals?.(() => checkSessionsSoon());
+window.api.onMainFault?.(() => checkSessionsSoon());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollActiveSessions(); });
 
 // Refresh sidebar timeago labels every 30s so "now" ticks forward
-setInterval(() => {
+whileVisible(() => {
   for (const [sessionId, session] of sessionMap) {
     if (!session.modified) continue;
     const item = document.getElementById('si-' + sessionId);
     if (!item) continue;
     const timeEl = item.querySelector('.session-time');
     if (!timeEl) continue;
-    timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+    const text = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+    if (timeEl.textContent !== text) timeEl.textContent = text;
   }
 }, 30000);
 
@@ -1543,6 +1624,7 @@ const projectReload = ProjectReload.create({
   load: loadProjectsNow,
   // Nothing is redrawn that nobody sees: the change waits for the tab or the window.
   onScreen: () => !document.hidden && (activeTab === 'sessions' || activeTab === 'projects'),
+  isEmpty: () => cachedAllProjects.length === 0,
 });
 function loadProjects(options) {
   return projectReload.load(options);
@@ -1555,14 +1637,16 @@ async function loadProjectsNow({ resort, reason }) {
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [{ projects: defaultProjects, allProjects, tree, treeAll }] = await Promise.all([
+  const [answer] = await Promise.all([
     window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
     typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
   ]);
+  const { projects: defaultProjects, allProjects, tree, treeAll, oneRow } = typeof answer === 'string' ? JSON.parse(answer) : answer;
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
+  SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
   loadingStatus.style.display = 'none';
@@ -1581,16 +1665,14 @@ async function loadProjectsNow({ resort, reason }) {
   scriptedRuns.leaveOut([cachedProjects, cachedAllProjects], [cachedProjectTree, cachedProjectTreeAll]);
 
   // Reconcile pending sessions: remove ones that now have real data
-  let hasReinjected = false;
   for (const [sid, pending] of [...pendingSessions]) {
     const realExists = allProjects.some(p => p.sessions.some(s => s.sessionId === sid));
     if (realExists) {
       pendingSessions.delete(sid);
     } else {
-      hasReinjected = true;
       // Still pending — re-inject into cached data
       for (const projList of [cachedProjects, cachedAllProjects]) {
-        let proj = projList.find(p => p.projectPath === pending.projectPath);
+        let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(pending.projectPath));
         if (!proj) {
           // Project not in list (no other sessions) — create a synthetic entry
           proj = { folder: pending.folder, projectPath: pending.projectPath, sessions: [] };
@@ -1631,8 +1713,8 @@ async function loadProjectsNow({ resort, reason }) {
     }
   } catch {}
 
-  await pollActiveSessions();
-  forgetGoneSessions();
+  // None of these three needs another one's answer.
+  const polled = pollActiveSessions().then(forgetGoneSessions);
   // task-runner.js builds each project's task button out of project.tasks /
   // .taskError / .hasTaskFile, and only hydrateProjectTasks ever sets them. It
   // has to run BEFORE the render, not after: renderProjects reads those fields
@@ -1646,13 +1728,16 @@ async function loadProjectsNow({ resort, reason }) {
   // The second argument adds every project root and attached folder, so a
   // project's task menu is complete even for a folder with no sessions of its
   // own — those folders are in the tree and in no `projects` list at all.
-  if (typeof hydrateProjectTasks === 'function') {
-    const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
-    await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
-  }
-  if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
+  const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
+  await Promise.all([
+    polled,
+    typeof hydrateProjectTasks === 'function' ? hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths) : null,
+    typeof syncProjects === 'function' ? syncProjects(cachedAllProjects) : null,
+  ]);
   refreshSidebar({ resort, reason });
+  window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
+  if (!projectsLoadedOnce && typeof listReleasedSessions === 'function') listReleasedSessions();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
   renderDefaultStatus();
@@ -1711,6 +1796,12 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.projectId = project.projectId;
     session.trackId = project.trackId || null;
   }
+  // It goes on from another session, whose pin and labels it takes over (main does the same).
+  if (options.goesOnFrom) {
+    session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
+    const { starred = 0, color = null, labels = [] } = sessionMap.get(options.goesOnFrom) || {};
+    Object.assign(session, { starred, color, labels });
+  }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.
   if (options.scheduleId) {
@@ -1722,11 +1813,12 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   const folder = encodeProjectPath(projectPath);
   const launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   pendingSessions.set(sessionId, { session, projectPath, folder, launch });
+  StartOptions.keep(sessionId, options, launch.settings);
 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);
@@ -1764,13 +1856,14 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // A scheduled launch runs in the background: it shows up in the lists like
   // any session, but does not take over whatever the user is looking at.
   // Shown at the click, and not again: the user may be somewhere else by now.
-  if (focus) placeOpened(entry, false);
+  // The grid shows every open session, so there it gets its card.
+  if (focus || gridViewActive) placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }
 
 async function showTerminalHeader(session) {
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const displayName = cleanDisplayName(SessionChains.titleOf(session));
   terminalHeaderName.textContent = displayName;
   terminalHeaderId.textContent = session.sessionId;
   terminalHeader.style.display = '';
@@ -1800,17 +1893,18 @@ async function showTerminalHeader(session) {
 // The only writer of the header title after the first draw. The first draw is
 // showTerminalHeader; the task log writes its own label (public/task-runner.js
 // showTaskLog). Called at the end of loadProjects and by the sidebar's rename.
-// Does nothing in grid view and while a task log has the pane, where the
+// In grid view the cards get their names. Does nothing while a task log has the pane, where the
 // header belongs to something else.
 function syncTerminalHeaderName() {
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  if (gridViewActive) { if (typeof nameGridCards === 'function') nameGridCards(); return; }
   if (!activeSessionId) return;
-  if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one
   // It names other sessions, which may be the renamed ones.
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
-  const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
+  const title = cleanDisplayName(SessionChains.titleOf(s));
   if (!title || title === terminalHeaderName.textContent) return;
   terminalHeaderName.textContent = title;
 }
@@ -1841,7 +1935,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'renderProjectList', 'showProjectHome', 'refreshProjectViews', 'leaveProjectViews',
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
-    'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
+    'selectedProject', 'enterWorking', 'onSessionShown',
     'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',
@@ -1918,11 +2012,15 @@ function dropUnopened(sessionId) {
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null, size = null } = {}) {
   const { sessionId } = session;
   if (focus) takeViewTurn();
+  // Claude Code has deleted it: there is nothing to start, but its copy can be read (session-keep.js).
+  if (focus && session.onlyCopy && !openSessions.has(sessionId)) return showJsonlViewer(session);
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
     if (entry.openFailure) return focus ? showOpenFailure(entry, customOptions) : retryOpen(entry, customOptions);
+    // To be read. Started again, it could make a second cloud session: that is done on the page of them.
+    if (entry.closed && session.cloud) { if (focus) showSession(sessionId); return; }
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {
@@ -2007,14 +2105,15 @@ async function openRestoredSession({ sessionId, projectPath, type, running, cols
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
-  const options = running ? { adopt: true }
-    : { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+  const isTerminal = type === 'terminal' && !running;
+  const options = running ? { adopt: true } : isTerminal ? { type }
+    : { ...(await resolveDefaultSessionOptions({ projectPath }, sessionId)), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: isTerminal ? 'Terminal' : running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
@@ -2022,10 +2121,12 @@ async function openRestoredSession({ sessionId, projectPath, type, running, cols
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true }, size: cols ? { cols, rows } : null });
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true }, size: cols ? { cols, rows } : null });
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
+  // It is in no list on disk: main lists it, with its name, from now on.
+  if (isTerminal) loadProjects();
 }
 
 /** After a crash of this window's page, or at a start: attaches to the sessions it showed, which kept running. */
@@ -2097,7 +2198,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
     const leftTab = activeTab;
     activeTab = tabName;
-    document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+    document.querySelectorAll('.sidebar-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.tab === tabName);
+      t.ariaCurrent = t.dataset.tab === tabName ? 'page' : null;
+    });
 
     // The search belongs to its tab, and is back with it.
     if (searchMatchIds !== null) listWasSearched = true;
@@ -2116,7 +2220,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions...';
+      searchInput.placeholder = 'Search sessions…';
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2135,6 +2239,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
+      SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
       else if (listWasSearched) refreshSidebar({ resort: true });
       else showSessionsFound(); // leaving the tab emptied the line
@@ -2143,7 +2248,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search projects...';
+      searchInput.placeholder = 'Search projects…';
       if (projectsContent) projectsContent.style.display = '';
       if (projectReload.pending()) {
         loadProjects().then(() => { if (typeof showProjectHome === 'function') showProjectHome(); });
@@ -2153,7 +2258,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       }
     } else if (tabName === 'plans') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans...';
+      searchInput.placeholder = 'Search plans…';
       plansContent.style.display = '';
       loadPlans();
     } else if (tabName === 'stats') {
@@ -2166,10 +2271,11 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files...';
+      searchInput.placeholder = 'Search agent files…';
       memoryContent.style.display = '';
       loadMemories();
     }
+    window.SearchIn?.paint();
     if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
@@ -2179,6 +2285,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       runSearch();
     }
     window.FirstStart?.show();
+    // Not opened with its button, which would have the keyboard, but from the quick switcher.
+    if (tabName !== 'sessions') window.keyboardSomewhere?.();
   });
 });
 
@@ -2257,19 +2365,17 @@ startViewHistory();
   // e._handled to prevent the document listener from double-firing the same action.
   document.addEventListener('keydown', (e) => {
     if (e._handled) return;
-    // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
+    // Which keys these are: app-keys.js. The quick switcher and the next session that needs you.
     if (handleQuickSwitchKey(e)) return;
     // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
     if (typeof historyPanel !== 'undefined' && historyPanel) return;
-    // Cmd/Ctrl+Shift+T (view-menu.js)
+    // New Scratch session (view-menu.js)
     if (window.ViewMenu?.handleScratchKey(e)) return;
-    // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
+    // Grid, new window and others (WINDOW_SHORTCUTS in grid-view.js)
     if (handleWindowShortcut(e)) return;
-    // Alt+Left and Alt+Right (view-history.js)
+    // Back and Forward (view-history.js)
     if (handleViewHistoryKey(e)) return;
-    // In a field the arrows move the text cursor, and in the editor the brackets fold code.
-    if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
+    // Session navigation
     handleSessionNavKey(e);
   });
 }
@@ -2284,6 +2390,7 @@ window.api.onSettingsChanged?.(patch => {
   if (window.speech) window.speech.settingsChanged();
   refreshSidebar();
 });
+AppKeys.onChange(() => refreshSidebar()); // its tooltips name keys
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast
@@ -2323,6 +2430,7 @@ const windowIdentityReady = (async () => {
     const info = await window.api.getWindowInfo();
     myWindowId = info && info.windowId != null ? info.windowId : null;
     knownWindows = (info && info.windows) || [];
+    if (myWindowId != null) window.ListViews?.knowWindow(myWindowId, knownWindows);
     const owners = await window.api.getSessionOwners();
     for (const [sid, wid] of Object.entries(owners || {})) sessionOwners.set(sid, wid);
   } catch (e) {
@@ -2395,7 +2503,8 @@ function renderDefaultStatus() {
   parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
-  statusBarInfo.textContent = parts.join(' \u00b7 ');
+  const text = parts.join(' \u00b7 ');
+  if (statusBarInfo.textContent !== text) statusBarInfo.textContent = text; // drawn again even when it is the same
 }
 
 window.api.onStatusUpdate((text, type) => {
@@ -2441,7 +2550,7 @@ const updaterHandler = (type, data) => {
       const toast = document.getElementById('update-toast');
       const msg = document.getElementById('update-toast-msg');
       const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
-      msg.innerHTML = `New Version Ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
+      msg.innerHTML = `A new version is ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
       toast.classList.remove('hidden');
       logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
@@ -2452,7 +2561,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Update check failed', 5000);
+      setUpdaterStatus('Update failed. Try again in Settings', 10000);
       break;
   }
 };
@@ -2472,7 +2581,7 @@ const quotaGaugeEl = document.getElementById('status-bar-quota');
 function shortQuotaLabel(row) {
   if (row.kind === 'session') return '5h';
   if (row.kind === 'weekly_all') return 'Week';
-  return row.model || 'Week';
+  return row.model || row.label;
 }
 
 function buildQuotaBar(row) {
@@ -2518,7 +2627,7 @@ function billingChips(usage) {
 
   if (usage && usage._verdict === 'unknown') {
     chips.push(buildStateChip({
-      text: usage._reason === 'http_429' ? 'usage: asked too often' : 'usage: not known',
+      text: usage._reason === 'http_429' ? 'Usage: asked too often' : 'Usage: not known',
       title: 'Your usage could not be read. That does not mean that nothing was used.',
       tone: 'warn',
     }));
@@ -2539,6 +2648,9 @@ function billingChips(usage) {
     }));
   }
 
+  // Only a reading with numbers says what comes next.
+  if (usage && usage.ahead && window.PlanUse) chips.unshift(buildStateChip({ ...window.PlanUse.aheadChip(usage.ahead, Date.now()), tone: usage.ahead.kind === 'reached' ? 'bad' : 'warn' }));
+
   if (usage && usage.tokenExpiresAtMs) {
     const leftMs = usage.tokenExpiresAtMs - Date.now();
     if (leftMs < 45 * 60 * 1000) {
@@ -2554,7 +2666,7 @@ function billingChips(usage) {
 
   if (usage && usage.schemaChanged) {
     chips.push(buildStateChip({
-      text: 'usage may be wrong',
+      text: 'Usage may be wrong',
       title: 'Anthropic changed how it reports usage. The percentages may belong to other limits than before.',
       tone: 'warn',
     }));
@@ -2568,6 +2680,12 @@ function billingChips(usage) {
 const USAGE_SIGN_IN_RECHECK_MS = 45 * 1000;
 let usageRecheckTimer = null;
 
+/** In a window that cannot be seen it waits until the window comes back. */
+function recheckUsage() {
+  if (document.hidden) document.addEventListener('visibilitychange', recheckUsage, { once: true });
+  else refreshQuotaGauge();
+}
+
 const isUsageSignInReason = (reason) => reason === 'http_401' || reason === 'no_token';
 
 async function refreshQuotaGauge() {
@@ -2575,12 +2693,12 @@ async function refreshQuotaGauge() {
   try {
     const usage = await window.api.getUsage();
     clearTimeout(usageRecheckTimer);
-    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(refreshQuotaGauge, USAGE_SIGN_IN_RECHECK_MS);
+    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(recheckUsage, USAGE_SIGN_IN_RECHECK_MS);
     // Prefer the API's self-describing rows; fall back to the flat 5-hour keys.
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
       : (usage?.session !== undefined
-        ? [{ kind: 'session', label: 'Current session', percent: usage.session, reset: usage.sessionReset }]
+        ? [{ kind: 'session', label: 'Five hours', percent: usage.session, reset: usage.sessionReset }]
         : []);
     const chips = billingChips(usage);
 
@@ -2606,11 +2724,11 @@ async function refreshQuotaGauge() {
 // Why the numbers are missing, in the few words a status bar has room for.
 function quotaUnavailableText(usage) {
   switch (usage && usage._reason) {
-    case 'http_429': return 'usage: asked too often';
-    case 'http_401': return 'usage: sign-in expired';
-    case 'no_token': return 'usage: not signed in';
-    case 'network':  return 'usage: offline';
-    default:         return 'usage: not known';
+    case 'http_429': return 'Usage: asked too often';
+    case 'http_401': return 'Usage: sign-in expired';
+    case 'no_token': return 'Usage: not signed in';
+    case 'network':  return 'Usage: offline';
+    default:         return 'Usage: not known';
   }
 }
 
@@ -2634,7 +2752,12 @@ function showQuotaUnavailable(usage) {
   quotaGaugeEl.style.display = '';
 }
 refreshQuotaGauge();
-setInterval(refreshQuotaGauge, 5 * 60 * 1000);
+// "Plan usage" lives on these readings (plan-use.js): its early warning, and when a session that
+// stopped at a limit goes on. So they go on in a window nobody sees while something uses the plan or waits for it.
+const wakeUsage = whileVisible(refreshQuotaGauge, 5 * 60 * 1000, {
+  keepsOn: () => [...sessionSignals.values()].some((s) => s.busy || s.work?.agents > 0 || s.limit),
+});
+window.api.onSessionSignals?.(() => wakeUsage());
 
 // --- Global stop control -------------------------------------------------
 //
@@ -2658,6 +2781,15 @@ function setStopOutcome(text, tone) {
   stopOutcomeTimer = setTimeout(() => { stopOutcome = null; renderStopControl(); }, 7000);
 }
 
+/** Known, and not only guessed: there is no scheduled task, and none is running. The quick switcher has the stop also then. */
+const nothingToStop = () => typeof schedulesRead !== 'undefined' && schedulesRead && !cachedSchedules.length && !stopState.children?.length;
+
+/** The list of scheduled tasks was read (schedules.js). The button is made anew only when it comes or goes: it may have the keyboard. */
+function schedulesToStopChanged() {
+  const halted = !!stopState.halted?.halted;
+  if (!halted && !!document.getElementById('stop-tasks-btn') === nothingToStop()) renderStopControl();
+}
+
 function renderStopControl() {
   if (!stopEl) return;
   const halted = !!(stopState.halted && stopState.halted.halted);
@@ -2667,12 +2799,16 @@ function renderStopControl() {
   const outcome = (stopOutcome && stopOutcome.untilMs > Date.now()) ? stopOutcome : null;
 
   if (!halted) {
-    // Deliberately quiet. It is always available, but it is not the thing you
-    // should be looking at when nothing is wrong.
+    if (nothingToStop()) {
+      if (outcome) stopEl.appendChild(buildStopOutcome(outcome));
+      return;
+    }
+    // Deliberately quiet: it is not the thing you should be looking at when
+    // nothing is wrong.
     const btn = document.createElement('button');
     btn.id = 'stop-tasks-btn';
     btn.className = 'stop-btn';
-    btn.textContent = 'Stop tasks';
+    btn.textContent = 'Stop scheduled tasks';
     btn.title = 'Stop every scheduled task, also the ones that run now.\n'
       + 'They stay stopped, after a restart too, until you press Resume.';
     btn.addEventListener('click', engageStop);
@@ -2746,8 +2882,8 @@ async function engageStop() {
     }
   } catch (err) {
     console.error('[stop] halt failed:', err);
-    setStopOutcome('the tasks could not be stopped', 'bad');
-    if (btn) { btn.disabled = false; btn.textContent = 'Stop tasks'; }
+    setStopOutcome('the scheduled tasks could not be stopped: try again', 'bad');
+    if (btn) { btn.disabled = false; btn.textContent = 'Stop scheduled tasks'; }
     renderStopControl();
     return;
   }
@@ -2782,12 +2918,14 @@ async function clearStop() {
     setStopOutcome('scheduled tasks may run again', 'ok');
   } catch (err) {
     console.error('[stop] clear failed:', err);
-    setStopOutcome('the tasks could not be resumed', 'bad');
+    setStopOutcome('the scheduled tasks could not be resumed: try again', 'bad');
   }
   await refreshStopState();
 }
 
-async function refreshStopState() {
+async function refreshStopState({ onlyChanges = false } = {}) {
+  const shown = () => JSON.stringify([stopState.halted, stopState.degraded, stopState.survivors]);
+  const before = shown();
   try {
     const s = await window.api.getDriverStatus();
     stopState = {
@@ -2801,6 +2939,7 @@ async function refreshStopState() {
   } catch {
     // Leave the last known state rather than implying "not stopped".
   }
+  if (onlyChanges && shown() === before) return;
   renderStopControl();
 }
 
@@ -2825,12 +2964,10 @@ if (typeof window.api.onDriverHalted === 'function') {
 renderStopControl();
 refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
-// broadcast on purpose — this is a fallback, not the primary path.
-setInterval(refreshStopState, 60 * 1000);
-pressable(quotaGaugeEl);
-quotaGaugeEl.addEventListener('click', () => {
-  document.querySelector('.sidebar-tab[data-tab="stats"]')?.click();
-});
+// broadcast on purpose — this is a fallback, not the primary path. A window
+// that comes back asks at once: nobody may think that tasks run when they do not.
+whileVisible(() => refreshStopState({ onlyChanges: true }), 60 * 1000, { always: true });
+// A click on it opens Plan usage (plan-use.js).
 
 // --- Initialize file panel (MCP bridge UI) ---
 if (typeof initFilePanel === 'function') initFilePanel();

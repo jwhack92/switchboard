@@ -9,12 +9,13 @@ const path = require('path');
 const vm = require('vm');
 
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { foldersByLastStart } = require('../public/start-box');
 const { filterQuickSwitchItems } = require('../public/quick-switcher');
 const { WORKTREE_PATH } = require('../public/worktree-groups');
 const PromptText = require('../public/prompt-text');
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '../public/start-box.js'), 'utf8');
+const SOURCE = ['field-files.js', 'start-box.js'].map((name) => fs.readFileSync(path.join(__dirname, '../public', name), 'utf8')).join('\n');
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}T10:00:00Z`;
 const entry = (projectPath, created, more = {}) => ({
   key: 'folder:' + projectPath, name: projectPath.split('/').pop(), target: { projectPath }, runtime: null,
@@ -46,7 +47,7 @@ test('a start in a worktree counts for its project: the next one is not started 
 const settle = async () => { for (let i = 0; i < 20; i++) await null; };
 
 /** The field over a page with a terminal. exists: whether the folder is there. started: what launchNewSession answers. */
-function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))], exists = async () => true, started = 'new-id', putProblem = '' } = {}) {
+function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))], exists = async () => true, started = 'new-id', putProblem = '', ready = { typed: true, why: '' } } = {}) {
   const page = keyPage();
   const { document, window } = page;
   const proto = Object.getPrototypeOf(page.make('div', { parent: null }));
@@ -60,7 +61,9 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   Object.assign(window, {
     PromptText,
     api: { folderExists: (folder) => { calls.push(['exists', folder]); return exists(); } },
+    CompletePaths: { attach: (field, { folder }) => { page.completes = folder; } },
     SessionPaste: { readClipboard: () => page.clipboard },
+    PromptTyping: { typeWhenReady: async (target, text) => { calls.push(['at prompt', target.id, target.entry === openSessions.get('new-id'), text]); return ready; } },
     SavedPrompts: {
       addButton: (field) => { const row = page.make('div', { parent: null }); const all = field.parentElement.children; row.parentElement = field.parentElement; all.splice(all.indexOf(field) + 1, 0, row); },
       putFirstMessage: (options, text) => { if (!putProblem) options.initialPrompt = text; return putProblem; },
@@ -71,7 +74,8 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   terminal.focus();
   const storage = new Map();
   const ctx = vm.createContext({
-    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
+    ...require('../public/plain-words'),
+    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, AppKeys: require('../public/app-keys').createAppKeys(), isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
     localStorage: storage, readPicks: () => new Map(storage), rememberPick: (_s, key, at) => storage.set(key, at),
     ResizeObserver: class { observe() {} },
     switcherProjects: () => entries, filterQuickSwitchItems, ignoreHeldKey() {},
@@ -81,7 +85,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
     launchInView: async (launch) => { calls.push(['in view']); await launch(); },
     launchNewSession: async (target, options, how) => { calls.push(['launch', target.projectPath, options, how]); return started; },
   });
-  vm.runInContext(SOURCE, ctx);
+  vm.runInContext(ELEMENTS + SOURCE, ctx);
   const find = (selector) => document.querySelector(selector);
   const type = (text, el = find('.start-box-text')) => { el.focus(); el.value = text; page.dispatch(el, { type: 'input' }); };
   return {
@@ -119,6 +123,16 @@ test('Ctrl+Enter starts it and stays: no view changes, and the keyboard goes bac
   assert.equal(at.note(), 'Started in harbor. It is in the list.');
 });
 
+test('the row of one that starts behind the screen does not wait for the pointer to leave the list', async () => {
+  const at = boot();
+  at.window.SidebarMotion = { letGo: () => at.calls.push(['let go']) };
+  at.box.open();
+  at.type('sweep');
+  at.press('Enter', { ctrlKey: true });
+  await settle();
+  assert.deepEqual(at.calls.map(([what]) => what).filter((what) => what !== 'exists'), ['let go', 'launch']);
+});
+
 test('Shift+Enter, a held Enter and the Enter of an input method start nothing', async () => {
   const at = boot();
   at.box.open();
@@ -136,7 +150,7 @@ test('a folder that does not exist is named, nothing is started, and the text st
   at.type('sweep');
   at.press('Enter');
   await settle();
-  assert.equal(at.problem(), 'Not started: the folder /w/harbor does not exist any more.');
+  assert.equal(at.problem(), 'Not started. Your text is still here. The folder /w/harbor does not exist any more.');
   assert.deepEqual(at.launches(), []);
   assert.equal(at.text(), 'sweep');
   assert.deepEqual([...at.storage], [], 'it is not the last one used');
@@ -154,7 +168,7 @@ test('no text, a text that is too long: it says so and starts nothing', async ()
   long.type('x');
   long.press('Enter');
   await settle();
-  assert.equal(long.problem(), 'Not started: too long');
+  assert.equal(long.problem(), 'Not started. Your text is still here. too long');
   assert.deepEqual([...empty.launches(), ...long.launches()], []);
 });
 
@@ -306,4 +320,91 @@ test('a pasted picture is a path in the text, and Enter waits for it', async () 
   await settle();
   assert.equal(at.launches()[0][2].initialPrompt.trim().endsWith("'/p.png'"), true);
   assert.deepEqual(at.calls[0], ['picture', '/w/harbor']);
+});
+
+test('Alt+Enter starts it without the text, which goes to its prompt by the way of a saved prompt', async () => {
+  const at = boot();
+  at.box.open();
+  at.type('fix the gate');
+  at.press('Enter', { altKey: true });
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(at.launches()[0][2])), { permissionMode: 'plan', of: '/w/harbor' }, 'no first message');
+  assert.deepEqual(at.calls.at(-1), ['at prompt', 'new-id', true, 'fix the gate']);
+  at.box.open();
+  assert.equal(at.text(), '');
+});
+
+test('a text that could not be put at the prompt is in the field again, below what was typed since', async () => {
+  const no = { typed: false, why: 'The session has ended.' };
+  const at = boot({ ready: no });
+  at.box.open();
+  at.type('fix the gate');
+  at.press('Enter', { altKey: true });
+  await settle();
+  assert.match(at.note(), /was not put at the prompt of the session in harbor\. The session has ended\. It is in the field for a new session again\./);
+  at.box.open();
+  assert.equal(at.text(), 'fix the gate');
+
+  let answer;
+  const later = boot({ ready: new Promise((resolve) => { answer = resolve; }) });
+  later.box.open();
+  later.type('one');
+  later.press('Enter', { altKey: true });
+  await settle();
+  later.box.open();
+  later.type('two');
+  answer(no);
+  await settle();
+  assert.equal(later.text(), 'two\n\none');
+});
+
+test('a text that comes back while the next one is about to start is not lost with it', async () => {
+  let failed;
+  let there;
+  const at = boot({ ready: new Promise((resolve) => { failed = resolve; }), exists: () => new Promise((resolve) => { there = resolve; }) });
+  at.box.open();
+  at.type('mend the net');
+  at.press('Enter', { altKey: true });
+  await settle();
+  there(true);
+  await settle();
+  at.box.open();
+  at.type('paint the boat');
+  at.press('Enter');
+  await settle();
+  failed({ typed: false, why: 'The session has ended.' }); // the look at the folder of the second is not over
+  await settle();
+  there(true);
+  await settle();
+  assert.equal(at.launches().at(-1)[2].initialPrompt, 'paint the boat');
+  at.box.open();
+  assert.equal(at.text(), 'mend the net');
+});
+
+test('a text whose file could not be put in is not sent without it, and the next Enter is', async () => {
+  const at = boot();
+  let answer;
+  at.window.api.sessionPastePaths = () => new Promise((resolve) => { answer = resolve; });
+  at.box.open();
+  at.type('look at');
+  at.page.clipboard = { kind: 'files', paths: ['/a\nb'] };
+  at.dispatch(at.find('.start-box-text'), { type: 'paste' });
+  at.press('Enter');
+  await settle();
+  answer({ error: 'Not pasted: no.' });
+  await settle();
+  assert.deepEqual([at.launches().length, at.problem(), at.text()], [0, 'Not pasted: no.', 'look at']);
+  at.press('Enter');
+  await settle();
+  assert.equal(at.launches().length, 1);
+});
+
+test('files are offered from the folder that is chosen now', () => {
+  const at = boot();
+  at.box.open();
+  assert.equal(at.page.completes(), '/w/harbor');
+  const folder = at.find('.start-box-folder-name');
+  at.type('pier', folder);
+  at.press('Enter');
+  assert.equal(at.page.completes(), '/w/pier');
 });

@@ -4,6 +4,7 @@
 //
 //   const keys = holdMenuKeys(menu, { items, close, menus });
 //   keys.release();          when the menu is off the page
+//   keys.enter(item);        opens its submenu, with the keyboard in it
 //
 //   items  selector of what can be chosen
 //   close  closes the menu, all of it; it calls release()
@@ -30,14 +31,15 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     one.setAttribute('role', 'menu');
     for (const el of one.querySelectorAll(items)) {
       el.tabIndex = -1;
-      el.setAttribute('role', 'menuitem');
+      if (!el.getAttribute('role')) el.setAttribute('role', 'menuitem'); // one with a tick or a dot has its own
     }
   }
 
-  function choose(el) {
+  function choose(el, shift) {
     // The next menu, or a question, may open with its focus on an answer.
     ignoreHeldKey();
     if (el._openSub) enter(el);
+    else if (shift && el._press) el._press(true);
     else el.click();
   }
 
@@ -73,7 +75,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else if (e.key === 'ArrowRight') { if (i >= 0 && at._openSub) enter(at); }
     else if (e.key === 'ArrowLeft') leave();
     // The Enter that opened the menu may still be down.
-    else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at); }
+    else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at, e.shiftKey); }
     else if (e.key === 'Escape') { if (!leave()) close(); }
     else if (e.key === 'Tab') close();
     else return;
@@ -112,7 +114,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else restoreFocusAfterAppDialog(previous);
   }
 
-  return { release };
+  return { release, enter };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys };

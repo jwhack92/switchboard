@@ -1,6 +1,6 @@
 /* The properties at the head of a Markdown file (front-matter.js). Quieter than a table of the text. */
 .markdown-preview .front-matter {
-  width: auto;
+  width: fit-content;
   max-width: 100%;
   margin: 0 0 20px;
   font-size: 12px;

@@ -10,19 +10,34 @@
 //   stay    the end of its terminal no longer ends it
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   permit  asks for a permission in a box as Claude Code draws it; "permit twice" asks
-//           a second thing after it, "permit long" shows more than a list has room for.
+//           a second thing after it, "permit long" shows more than a list has room for,
+//           "permit many" has seven short choices.
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
 //   leave   ends by itself, with code 4, once the file "leave" is there
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
+//   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
+//           status file. The new conversation begins with the command itself, as by Claude Code 2.1.355
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
+//           "permit" does too and says in the status file that it waits, "plain" ends the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
-//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
+//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
+//           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
+//           the transcript; "busy" and "idle" say so in the status file.
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
+//           that is over in an hour; the next line after it is a turn that works.
+//           After "turns" each message is a turn: it works for a moment and writes it down;
+//           one with "limit" in it ends at a usage limit. "plain" ends the box and says again that it is ready
+// Started with --cloud and a text it prints the address of a cloud session, as the
+// documentation has it, and ends. With the ID of one it stays attached to it, but to one
+// with "Refused" in it not. With --teleport it is a session under an id of its own.
+// While there is a file "hold" beside its run folder, one started with --teleport does not say its id
+// yet, and one with -p goes on.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -30,6 +45,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 /** An answer as Claude Code draws it: inline code in a color and without its backticks, lines broken by itself. */
@@ -61,13 +77,29 @@ if (args[0] === 'agents') {
   process.exit(0);
 }
 const isStats = args.includes('/stats');
-const sessionId = after('--resume') || after('--session-id') || after('attach');
+// A fork has both, and is the second one.
+const startId = after('--session-id') || after('--resume') || after('attach') || (args[0] === '--teleport' ? randomUUID() : null);
+let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
+if (args[0] === '--cloud') {
+  const id = /^session_\w+$/.test(args[1]) ? args[1] : null;
+  if (!id) {
+    const made = `session_smoke${process.pid}`;
+    console.log(`Created cloud session: ${args[1].split('\n')[0]}\nView: https://claude.ai/code/${made}?from=cli&m=0\nResume with: claude --teleport ${made}`);
+    process.exit(0);
+  }
+  if (id.includes('Refused')) { console.log('Error: Attaching to an existing cloud session is not enabled for your account.'); process.exit(1); }
+  process.stdout.write('attached to the cloud session\r\n');
+}
+
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+let told = null;  // the id its status file named last
+let since = null; // when it went on to that one
 let note = () => {};
 if (process.env.SMOKE_HEARD && sessionId) {
   note = (data, more) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data, ...more }) + '\n');
@@ -78,6 +110,13 @@ process.stdin.resume(); // stays until it is stopped, or until the run has clean
 setInterval(() => {
   try { fs.utimesSync(record, new Date(), new Date()); } catch { if (!fs.existsSync(record)) process.exit(0); }
 }, 500).unref();
+
+/** Calls go once the run has taken its file "hold" away: at once when there is none. */
+function whenLetGo(go) {
+  if (!fs.existsSync(path.join(runDir, '..', 'hold')) || !fs.existsSync(record)) { go(); return; }
+  setTimeout(whenLetGo, 200, go);
+}
+if (args.includes('-p')) whenLetGo(() => {});
 
 if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.
@@ -92,6 +131,7 @@ if (isStats) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
+  if (args[0] === '--teleport') whenLetGo(() => { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); });
   // A prompt it was started with is a turn, and the transcript begins with it.
   const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
   if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }
@@ -100,14 +140,17 @@ if (isStats) {
   let running = null;
   let lines = 0;
   let box = null;
-  process.stdin.on('data', (chunk) => {
-    if (box) { box(String(chunk)); return; }
-    for (const ch of String(chunk)) {
+  const take = (text) => {
+    if (box) { box(text); return; }
+    let read = 0;
+    for (const ch of text) {
+      read += ch.length;
       // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
+      if (typed === '/clear' || typed === '/resume') { goOn(typed === '/resume' && startId); typed = ''; continue; }
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
-      remember(typed);
+      if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
@@ -119,13 +162,31 @@ if (isStats) {
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
-      if (typed === 'box') box = drawBox();
-      if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
+      if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
+      if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
+      if (box) { if (read < text.length) box(text.slice(read)); return; } // what came with the Enter is for the box
     }
-  });
+  };
+  process.stdin.on('data', (chunk) => take(String(chunk)));
+}
+
+/** On to another conversation. Without an id it is a new one. */
+function goOn(id) {
+  tellStatus('idle'); // the app knows it by the session it is on
+  const from = sessionId;
+  sessionId = id || randomUUID();
+  setTimeout(() => {
+    tellStatus('idle');
+    if (!id) {
+      transcribe(sessionId, JSON.stringify({ type: 'derived-from', v: 1, sessionId, sessions: ['clear', 'compact'].map((via) => ({ type: 'claude_code_session', id: from, via })) }) + '\n'
+        + lineOf(sessionId, 'user', '<local-command-caveat>The command below was run directly.</local-command-caveat>')
+        + lineOf(sessionId, 'user', '<command-name>/clear</command-name>'));
+    }
+    process.stdout.write(`\r\nnow on ${sessionId}\r\n> `);
+  }, 300);
 }
 
 /** For what is to happen while no app is there to type it. */
@@ -148,6 +209,10 @@ function askPermission(kind, done) {
     [' \u2610 Color', '', 'Which color does the gate get?', '', '\u276f 1. Red', '     Like the old one', '  2. Blue', '     Like the sea',
       '  3. Type something.', null, '  4. Chat about this', '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'],
   ].slice(0, kind === 'twice' ? 2 : 1);
+  if (kind === 'many') {
+    questions[0] = [' \u2610 Harbor', '', 'Which harbor is next?', '',
+      ...['Hamburg', 'Rotterdam', 'Antwerp', 'Lisbon', 'Genoa', 'Piraeus', 'Valencia'].map((name, i) => `${i ? ' ' : '\u276f'} ${i + 1}. ${name}`), '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'];
+  }
   const keys = [];
   // The program breaks its lines itself, and keeps the indent (for a choice: that of its text).
   const wrapped = (row) => {
@@ -161,6 +226,7 @@ function askPermission(kind, done) {
   };
   const draw = () => {
     const edge = '\u2500'.repeat(process.stdout.columns);
+    if (keys.length) process.stdout.write('\x1b[H\x1b[2J'); // the box that has its answer is gone
     process.stdout.write(`\r\n\u25cf I need the tide table.\r\n\r\n${[null, ...questions[keys.length]].flatMap((row) => (row === null ? edge : wrapped(row))).join('\r\n')}`);
     tellStatus('waiting', keys.length ? 'input needed' : 'permission prompt');
   };
@@ -184,39 +250,77 @@ function remoteSign(how) {
   return `  \x1b]8;id=rc;https://claude.ai/code/session_smoke${process.pid}?m=0\x07\x1b[2m/rc active\x1b[22m\x1b]8;;\x07`;
 }
 
-/** The screen of the program with its input box. Returns what takes its input. */
-function drawBox() {
+/**
+ * The console of Windows 10 takes the link off the sign. There the stand-in says
+ * it as a newer Claude Code does, in its status file, until it is off again.
+ */
+function tellRemote(sign) {
+  if (process.platform !== 'win32' || Number(os.release().split('.')[2]) >= 22000) return;
+  fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true });
+  tellStatus(sign ? 'idle' : null, undefined, sessionId, { bridgeSessionId: sign.includes('active') ? `session_smoke${process.pid}` : null });
+}
+
+/** The screen of the program with its input box. Returns what takes its input. ended: called when the box has. */
+function drawBox(ended) {
   const rule = '\u2500'.repeat(40);
   const heard = [];
   let draft = '';
   let menu = false;
+  let waits = false;
   let shell = false;
   let answer = [];
   let remote = '';
+  let turns = false;
+  let stopped = false; // at a limit
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
-    const rows = draft.split(/[\r\n]/);
+    // A key that types nothing, an arrow or Backspace, is not drawn as it came: no program does that.
+    // eslint-disable-next-line no-control-regex
+    const rows = draft.replace(/\x1b(?:\[[\d;?]*[ -~]|O.|[^[O])?|[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/g, '').split(/[\r\n]/);
     // The cursor stands behind the draft, however many rows the terminal makes of it.
     process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, `  status${remote}`].join('\r\n')}\x1b8`);
   };
+  // Like the real one: the console of Windows 10 puts the cursor elsewhere when its size changes.
+  process.stdout.on('resize', draw);
+  const done = (rest) => { process.stdout.off('resize', draw); ended(rest); };
   process.stdout.write('\x1b[?2004h');
   draw();
   return (input) => {
-    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return; }
+    if (menu) {
+      menu = false;
+      if (waits) tellStatus('idle');
+      waits = false;
+      heard.push(`menu got ${input}`);
+      draw();
+      return;
+    }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
-    for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
+    const parts = input.split(/(\x1b\[200~[^]*?\x1b\[201~)/);
+    for (const [at, part] of parts.entries()) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
+      let read = 0;
+      const rest = () => part.slice(read) + parts.slice(at + 1).join(''); // what came with the Enter is for the prompt
       for (const ch of part) {
+        read += ch.length;
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'menu') menu = true;
-        else if (draft === 'suggest') answer = suggestion();
-        else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
+        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
+        if (draft === 'menu' || draft === 'permit') {
+          menu = true;
+          waits = draft === 'permit';
+          if (waits) tellStatus('waiting', 'permission prompt');
+        } else if (draft === 'suggest') answer = suggestion();
+        else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
+        else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
+        else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
+        if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }
+        if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
       }
@@ -225,24 +329,64 @@ function drawBox() {
   };
 }
 
-/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
-function remember(text, id = sessionId) {
+const TURN_MS = 1500;
+function takeTurn(text) {
+  tellStatus('busy');
+  setTimeout(() => { remember(text, sessionId, text.includes('limit')); tellStatus('idle'); }, TURN_MS);
+}
+
+function transcribe(id, text) {
   const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()));
   fs.mkdirSync(dir, { recursive: true });
-  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
-  const line = (type, content, more) => JSON.stringify({
-    type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
+  fs.appendFileSync(path.join(dir, `${id}.jsonl`), text);
+}
+
+function lineOf(id, type, content, more, about) {
+  return JSON.stringify({
+    type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more }, ...about,
   }) + '\n';
-  fs.appendFileSync(path.join(dir, `${id}.jsonl`),
-    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+}
+
+/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
+function remember(text, id = sessionId, atLimit = false) {
+  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
+  transcribe(id, lineOf(id, 'user', text)
+    + lineOf(id, 'assistant', [{ type: 'text', text: atLimit ? "You've hit your limit \u00b7 resets 3pm" : `heard: ${text}` }],
+      { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }, atLimit && { isApiErrorMessage: true, error: 'rate_limit' }));
+}
+
+/** What Claude Code says to /model and /effort. /effort reports a progress and has no turn: the app once took that for work without an end. */
+function changeModel(line) {
+  const [command, name] = line.split(' ');
+  const said = command === '/effort' ? `Set effort level to ${name} (saved as your default for new sessions)`
+    : name === 'nowhere-1' ? `Model '${name}' not found` : `Set model to ${name[0].toUpperCase()}${name.slice(1)} 5.5 and saved as your default for new sessions`;
+  if (command === '/effort') process.stdout.write('\x1b]9;4;3;\x07\x1b]9;4;0;\x07');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  const entry = (content) => JSON.stringify({ type: 'user', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
+  if (fs.existsSync(file)) fs.appendFileSync(file, entry(`<command-name>${command}</command-name>`) + entry(`<local-command-stdout>${said}</local-command-stdout>`));
+  return said;
+}
+
+/** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
+function meetLimit(inSeconds) {
+  tellStatus('busy');
+  remember('limit');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  fs.appendFileSync(file, JSON.stringify({
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) + inSeconds}` }] },
+  }) + '\n');
+  setTimeout(() => tellStatus('idle'), 300);
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */
-function tellStatus(status, waitingFor, id = sessionId) {
+function tellStatus(status, waitingFor, id = sessionId, more = {}) {
   const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
   if (!status) { fs.rmSync(file, { force: true }); return; }
+  if (told && told !== id) since = Date.now();
+  told = id;
   fs.writeFileSync(file, JSON.stringify({
-    pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
-    status, statusUpdatedAt: Date.now(), waitingFor,
+    pid: process.pid, sessionId: id, cwd: process.cwd(), kind: 'interactive', startedAt,
+    status, statusUpdatedAt: Date.now(), waitingFor, ...(since && { sessionSince: since }), ...more,
   }));
 }

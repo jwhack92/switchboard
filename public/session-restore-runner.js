@@ -17,15 +17,20 @@
    *                    it goes on to onNotStarted
    *   showActive(id)
    *   wait(ms)
+   *   stopped()        true: no further one is opened
+   * openOne can answer false: nothing was launched, so there is no pause after it.
    * error: the first failure's message, or null.
    */
-  async function runRestore({ sessions, activeSessionId }, { openOne, showActive, wait, gapMs = RESTORE_GAP_MS, onNotStarted = () => {} }) {
+  async function runRestore({ sessions, activeSessionId }, { openOne, showActive, wait, gapMs = RESTORE_GAP_MS, onNotStarted = () => {}, stopped = () => false }) {
     const opened = new Set();
     let error = null;
-    for (const [i, entry] of sessions.entries()) {
-      if (i) await wait(gapMs);
+    let launched = false;
+    for (const entry of sessions) {
+      if (launched && !stopped()) await wait(gapMs);
+      if (stopped()) break;
+      launched = true;
       try {
-        await openOne(entry, onNotStarted);
+        launched = await openOne(entry, onNotStarted) !== false;
         opened.add(entry.sessionId);
       } catch (err) {
         console.warn('[restore] a session did not reopen', entry.sessionId, err);
@@ -150,8 +155,9 @@
     }
 
     orWarn(check());
-    orWarn(reopen());
-    return { check: () => orWarn(check()) };
+    // settled: this window has opened what it had to open without a question.
+    const settled = orWarn(reopen());
+    return { check: () => orWarn(check()), settled };
   }
 
   const exported = { runRestore, renderRestoreBar, startSessionRestore };

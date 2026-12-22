@@ -1,4 +1,4 @@
-// --- "Waiting for you" -----------------------------------------------------------
+// --- "Needs you" -----------------------------------------------------------
 //
 // The sessions that wait for an answer, of all windows, the one that waits
 // longest first: what each asks as it stands on its screen, and its choices as
@@ -19,7 +19,9 @@
 // Nothing runs while the list is closed or its window hidden: main says once that
 // the list is old, and is asked again only by an open list that can be seen.
 //
-// This file is also what reads the screen of a session of this window for main.
+// This file is also what reads the screen of a session of this window for main,
+// and its choices and the way of an answer are those of a card in the grid too
+// (grid-answers.js).
 //
 // Reads when called: openSessions, sessionMap, isMac (app.js), quickSwitchItems,
 // goToSession, ignoreHeldKey (quick-switcher.js), myWindowId, handoffScreenRead
@@ -53,24 +55,60 @@
     const count = (ids || []).length;
     countButton.hidden = !count;
     countButton.textContent = SessionState.alarmText('attention', count); // the words of the line above the list
-    countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'} (${isMac ? 'Cmd' : 'Ctrl'}+Shift+A)`;
+    countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'}${AppKeys.inBrackets('answers')}`;
   }
   countButton.addEventListener('click', () => open());
+  AppKeys.onChange(() => showCount(idsNeedingYou()));
   showCount(idsNeedingYou()); // signals-client.js, which tells of every change from here on
-  const waitingChanged = (ids) => { showCount(ids); refresh(); };
+  const waitingChanged = (ids) => { showCount(ids); refresh(); window.GridAnswers?.refresh(); };
+
+  // --- One question, in the list and in a card of the grid ---
+
+  /** Its choices as buttons. */
+  function choicesOf(row, press) {
+    const choices = make('div', 'ao-choices');
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', 'Choices');
+    for (const choice of row.choices) {
+      const button = make('button', 'ao-btn ao-choice', choices);
+      button.dataset.n = choice.n;
+      make('span', 'ao-number', button, `${choice.n}.`);
+      make('span', 'ao-label', button, choice.label);
+      button.addEventListener('click', () => press(choice));
+    }
+    return choices;
+  }
+
+  /**
+   * Sends a choice. card: { el, busy, sentAt, movedAt }, kept by whoever
+   * shows it. → { ok: true, what } or { ok: false, why }, or null when the card has
+   * had its answer or is at it.
+   */
+  async function sendChoice(card, row, choice) {
+    if (!card || card.busy || card.sentAt) return null;
+    if (Date.now() - card.movedAt < SETTLE_MS) return { ok: false, why: 'It has just changed: look, and press again.', early: true };
+    card.busy = true;
+    card.el.setAttribute('aria-busy', 'true');
+    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n, asked: row.asked })
+      .catch(() => ({ ok: false, why: 'Whether it was sent is not known. Open the session.' }));
+    card.busy = false;
+    card.el.removeAttribute('aria-busy');
+    if (!ok) return { ok, why };
+    card.sentAt = Date.now();
+    return { ok, what: `Sent: ${choice.n}. ${choice.label.split('\n')[0]}` };
+  }
+
+  /** So long "Sent" still has to stand. */
+  const sentLeft = (card) => (card.sentAt ? Math.max(0, card.sentAt + SENT_MS - Date.now()) : 0);
+
+  /** Whether the card stays as it is for this row. looks: what it would show. "Sent" stays while main says that the session has not gone on: after that the same box is a new question. */
+  const isCurrent = (card, row, looks) => card.busy || (card.sentAt ? row.answered || sentLeft(card) > 0 : card.looks === looks);
 
   // --- The list ---
 
   let list = null; // while it is on screen
 
-  function make(tag, className, parent, text) {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (tag === 'button') el.type = 'button';
-    if (text !== undefined) el.textContent = text;
-    if (parent) parent.append(el);
-    return el;
-  }
+  const make = (...args) => makeIn(...args); // utils.js
 
   function open() {
     if (list) return;
@@ -80,7 +118,7 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     const head = make('div', 'ao-head', box);
-    make('h3', 'ao-title', head, 'Waiting for you');
+    make('h3', 'ao-title', head, 'Needs you');
     const closeButton = make('button', 'ao-btn', head, 'Close');
     const cardsEl = make('div', 'ao-list', box);
     cardsEl.setAttribute('role', 'list');
@@ -107,7 +145,7 @@
     overlay.addEventListener('keydown', (e) => {
       // Nothing pressed here is a shortcut of the page: the key that closes the list would open it again.
       e.stopPropagation();
-      const isKey = e.code === 'KeyA' && e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey);
+      const isKey = AppKeys.actionOf(e) === 'answers';
       if (e.key === 'Escape' || isKey) {
         e.preventDefault();
         if (!e.repeat) close();
@@ -170,7 +208,7 @@
     const place = item ? [item.project, item.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
     const at = row.since ? `Since ${ScheduleRunText.clockTime(new Date(row.since))}` : '';
     const elsewhere = row.windowId != null && row.windowId !== myWindowId ? 'Other window' : '';
-    return { name: item?.name || 'New session', where: [...place, at, elsewhere].filter(Boolean).join(' \u00b7 ') };
+    return { name: item?.name || 'New session', where: [...place, at, elsewhere].filter(Boolean).join(' \u00b7 '), tasks: window.TaskList?.lineOf(row.sessionId) || '' };
   }
 
   function draw(shown, rows) {
@@ -189,15 +227,14 @@
       shown.cards.delete(id);
     }
     for (const row of rows) {
-      const { name, where } = describe(row, items);
-      const looks = JSON.stringify([row, name, where]);
+      const { name, where, tasks } = describe(row, items);
+      const looks = JSON.stringify([row, name, where, tasks]);
       const card = shown.cards.get(row.sessionId);
-      // The session has not drawn anything since the answer: "Sent" stays.
-      if (card && (card.looks === looks || card.busy || (card.sentAt && (row.answered || card.sentKey === row.key || isJustSent(shown, card))))) continue;
-      const el = buildCard(shown, row, name, where);
+      if (card && isCurrent(card, row, looks)) { isJustSent(shown, card); continue; }
+      const el = buildCard(shown, row, name, where, tasks);
       if (card) card.el.replaceWith(el);
       else shown.cardsEl.append(el);
-      shown.cards.set(row.sessionId, { el, looks, sentAt: 0, sentKey: null, busy: false, movedAt: 0 });
+      shown.cards.set(row.sessionId, { el, looks, sentAt: 0, busy: false, movedAt: 0 });
     }
     for (const card of shown.cards.values()) if (before.get(card) !== at(card)) card.movedAt = Date.now();
     shown.empty.hidden = shown.cards.size > 0;
@@ -215,23 +252,24 @@
 
   /** "Sent" can hardly have been read yet: the card stays, and is looked at again later. */
   function isJustSent(shown, card) {
-    const left = card.sentAt ? card.sentAt + SENT_MS - Date.now() : 0;
-    if (left <= 0) return false;
+    const left = sentLeft(card);
+    if (!left) return false;
     clearTimeout(shown.timer);
     shown.timer = setTimeout(refresh, left);
     return true;
   }
 
-  function buildCard(shown, row, name, where) {
+  function buildCard(shown, row, name, where, tasks) {
     const el = make('div', 'ao-card');
     el.tabIndex = -1;
     el.setAttribute('role', 'listitem');
     // Read out when it gets the keyboard.
-    el.setAttribute('aria-label', [name, where, row.text].filter(Boolean).join('. '));
+    el.setAttribute('aria-label', [name, where, tasks, row.text].filter(Boolean).join('. '));
     const top = make('div', 'ao-top', el);
     const names = make('div', 'ao-names', top);
     make('div', 'ao-name', names, name);
     make('div', 'ao-where', names, where);
+    if (tasks) make('div', 'ao-where', names, tasks);
     const openButton = make('button', 'ao-btn ao-open', top, 'Open');
     openButton.setAttribute('aria-label', `Open ${name}`);
     openButton.addEventListener('click', () => {
@@ -247,16 +285,7 @@
     const status = make('div', 'ao-hint ao-status');
     if (row.answered) status.textContent = 'Answered from this list. The session has not gone on yet.';
     else if (row.choices) {
-      const choices = make('div', 'ao-choices', el);
-      choices.setAttribute('role', 'group');
-      choices.setAttribute('aria-label', 'Choices');
-      for (const choice of row.choices) {
-        const button = make('button', 'ao-btn ao-choice', choices);
-        button.dataset.n = choice.n;
-        make('span', 'ao-number', button, `${choice.n}.`);
-        make('span', 'ao-label', button, choice.label);
-        button.addEventListener('click', () => send(shown, row, choice, name));
-      }
+      el.append(choicesOf(row, (choice) => send(shown, row, choice, name)));
       status.textContent = row.rest ? 'Another answer has to be typed: open the session.' : '';
     } else {
       status.textContent = row.text ? 'It cannot be answered here for certain: open the session.'
@@ -269,29 +298,18 @@
 
   async function send(shown, row, choice, name) {
     const card = shown.cards.get(row.sessionId);
-    if (!card || card.busy || card.sentAt) return;
-    if (Date.now() - card.movedAt < SETTLE_MS) {
-      say(shown, 'Nothing was sent. The list has just changed: look, and press again.');
-      return;
-    }
-    card.busy = true;
-    card.el.setAttribute('aria-busy', 'true');
     say(shown, '');
-    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n })
-      .catch(() => ({ ok: false, why: 'Whether it was sent is not known. Open the session.' }));
-    card.busy = false;
-    card.el.removeAttribute('aria-busy');
-    if (list !== shown) return;
-    if (!ok) {
-      say(shown, `${name}: nothing was sent. ${why}`);
+    const answer = await sendChoice(card, row, choice);
+    if (!answer || list !== shown) return;
+    if (answer.early) { say(shown, 'Nothing was sent. The list has just changed: look, and press again.'); return; }
+    if (!answer.ok) {
+      say(shown, `${name}: nothing was sent. ${answer.why}`);
       card.looks = ''; // it is drawn anew
       refresh();
       return;
     }
-    const what = `Sent: ${choice.n}. ${choice.label.split('\n')[0]}`;
+    const { what } = answer;
     const hadKeyboard = card.el.contains(document.activeElement);
-    card.sentAt = Date.now();
-    card.sentKey = row.key;
     card.el.classList.add('ao-sent');
     card.el.querySelector('.ao-choices').remove();
     card.el.querySelector('.ao-status').textContent = what;
@@ -308,5 +326,5 @@
 
   function say(shown, text) { shown.note.textContent = text || KEYS; }
 
-  window.AnswerOutside = { open, waitingChanged, close: (options) => list?.close(options) };
+  window.AnswerOutside = { open, waitingChanged, choicesOf, sendChoice, sentLeft, isCurrent, close: (options) => list?.close(options) };
 })();

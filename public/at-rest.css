@@ -1,0 +1,18 @@
+/* A window that nobody works in (at-rest.js): what turns or pulses without an end stands
+   still. An animation that ends by itself is left alone: a message that slides in
+   would stay out of the page. test/at-rest.test.js finds one that is missing here. */
+.at-rest #loading-status.active,
+.at-rest .stats-spinner-icon,
+.at-rest .usage-refresh-spinning,
+.at-rest .schedule-play-btn.running svg,
+.at-rest .git-loading-dot { animation-play-state: paused; }
+
+/* The ring beside a working session is an animated picture. Here it is drawn, as for reduced motion (style.css). */
+.at-rest .pane-session.cli-busy:not(.needs-attention) .pane-dot::after,
+.at-rest .grid-card-dot.busy::after,
+.at-rest .proj-dot.running::after {
+  background: none;
+  border: 1.5px solid var(--c-busy-77);
+  border-top-color: transparent;
+  border-radius: 50%;
+}

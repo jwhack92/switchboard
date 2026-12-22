@@ -339,5 +339,17 @@ test('a schedule whose folder is gone is refused with its name', () => {
 test('a minute that does not exist is refused in words of the dialog', () => {
   withRows([mkRow({})]);
   const { error } = projects.updateSchedule('sched', { every: 'hour', atMinute: 75 });
-  assert.equal(error, 'The minute must be between 0 and 59');
+  assert.equal(error, 'The minute must be a whole number from 0 to 59.');
+});
+
+test('a schedule that is turned on is not started for a time that passed before that, however long ago the last tick was', () => {
+  const at = (h, m, s = 0) => new Date(2026, 5, 10, h, m, s);
+  const row = mkRow({ every: 'day', atHour: 9, atMinute: 0, armedAt: at(8, 0).toISOString() });
+  withRows([row]);
+  assert.deepEqual(projects.dueSchedules(at(8, 58)), []);
+  row.armedAt = at(9, 4, 30).toISOString(); // off until now, and no tick meanwhile
+  assert.deepEqual(projects.dueSchedules(at(9, 5)), []);
+  row.atMinute = 6;
+  row.armedAt = at(9, 6, 0).toISOString();
+  assert.deepEqual(projects.dueSchedules(at(9, 6, 1)), ['sched'], 'its own minute counts');
 });

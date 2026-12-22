@@ -30,7 +30,7 @@ function folderDisplayName(projectPath) {
 async function openScratchFolder() {
   const made = await window.api.ensureScratchFolder();
   if (!made || !made.ok) {
-    await alertDialog('The Scratch folder could not be created.\n\n' + ((made && made.error) || ''), { title: SCRATCH_LABEL });
+    await alertDialog('No session was started, because the Scratch folder could not be made. ' + ((made && made.error) || 'Try it again.'), { title: SCRATCH_LABEL });
     return null;
   }
   return { projectPath: made.path };

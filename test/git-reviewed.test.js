@@ -53,10 +53,10 @@ test('a stamp is another one after a write; a folder has none, a missing file sa
 });
 
 test('main.js and preload.js offer the call, and index.html loads the files after what they use', () => {
-  assert.match(read('main.js'), /ipcMain\.handle\('set-project-git-reviewed', guarded\(/);
+  assert.match(read('main.js'), /ipcMain\.handle\('set-project-git-reviewed', folderTold\.after\(guarded\(/);
   assert.match(read('preload.js'), /setProjectGitReviewed: \(id, folderPath, filePath, mark\) => ipcRenderer\.invoke\('set-project-git-reviewed', id, folderPath, filePath, mark\)/);
   const html = read('public/index.html');
-  const order = ['codemirror-bundle.js', 'viewer-panel.js', 'project-git-view.js', 'git-diff-model.js', 'git-changes-view.js', 'git-file-viewer.js', 'app.js'].map(name => html.indexOf(`<script src="${name}">`));
+  const order = ['editor-load.js', 'viewer-panel.js', 'project-git-view.js', 'git-diff-model.js', 'git-changes-view.js', 'git-file-viewer.js', 'app.js'].map(name => html.indexOf(`<script defer src="${name}">`));
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
 });
 

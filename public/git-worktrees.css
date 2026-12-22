@@ -1,0 +1,69 @@
+/* The Worktrees view of the Git tab (git-worktrees-view.js) and its dialogs
+   (git-worktrees-dialogs.js). After style.css and git-graph.css. */
+
+.wt-section { overflow: visible; }
+.wt-section .git-section-heading { flex-wrap: wrap; gap: 6px 12px; padding: 7px 14px; }
+.wt-tools, .wt-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 6px;
+  padding: 4px 9px;
+  background: rgb(var(--c-veil) / 0.035);
+  color: var(--c-text-82b);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wt-btn:hover { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-91); }
+.wt-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+.wt-btn[aria-disabled="true"] { color: var(--c-quiet-64); background: transparent; }
+.wt-remove { margin-left: auto; }
+
+.wt-list { margin: 0; padding: 0; list-style: none; }
+.wt-row { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+.wt-row + .wt-row { border-top: 1px solid rgb(var(--c-veil) / 0.055); }
+.wt-top { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; min-width: 0; }
+.wt-name { max-width: 100%; overflow-wrap: anywhere; color: var(--c-text-91); font-size: 13px; font-weight: 650; }
+.wt-branch { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--c-running-78b); font-size: 11px; unicode-bidi: isolate; }
+.wt-branch svg { flex: none; }
+.wt-mark { border-radius: 4px; padding: 1px 6px; background: rgb(var(--c-veil) / 0.07); color: var(--c-quiet-76); font-size: 10px; font-weight: 600; }
+.wt-path { overflow-wrap: anywhere; color: var(--c-quiet-66); font-size: 10.5px; line-height: 1.4; }
+.wt-commit { display: flex; gap: 8px; min-width: 0; color: var(--c-text-82b); font-size: 11.5px; }
+.wt-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-commit .wt-quiet { flex: none; }
+.wt-quiet { color: var(--c-quiet-66); }
+.wt-facts { display: flex; flex-wrap: wrap; gap: 2px 0; color: var(--c-quiet-69b); font-size: 11px; }
+.wt-fact:not(:last-child)::after { content: '·'; margin: 0 7px; color: var(--c-quiet-59); }
+.wt-fact.running { color: var(--c-running-78); }
+.wt-fact.waiting { color: var(--c-waiting-78b); }
+.wt-actions { margin-top: 6px; }
+.wt-stays { color: var(--c-quiet-69b); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.wt-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wt-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 14px; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); color: var(--c-waiting-78b); font-size: 11.5px; }
+
+/* ---- The dialogs ---- */
+.wt-dialog { width: 520px; }
+.wt-dialog .ws-select { flex: 1; min-width: 0; }
+.wt-dialog .folder-input-row input { min-width: 0; }
+.wt-dialog button:disabled { opacity: 0.45; cursor: default; }
+.wt-problem { min-height: 17px; margin-top: 10px; color: var(--c-failed-84); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+.wt-start { display: flex; align-items: center; gap: 7px; margin-top: 8px; color: var(--c-text-82b); font-size: 12.5px; }
+.wt-clean-list { max-height: 50vh; overflow-y: auto; }
+.wt-clean-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; align-items: start; padding: 8px 2px; border-top: 1px solid rgb(var(--c-veil) / 0.055); }
+.wt-clean-row input { margin: 2px 0 0; }
+.wt-clean-row label { display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: baseline; min-width: 0; color: var(--c-text-88b); font-size: 12.5px; overflow-wrap: anywhere; }
+.wt-clean-row .wt-quiet { font-size: 11px; }
+.wt-clean-note { grid-column: 2; color: var(--c-quiet-69b); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
+.wt-clean-row.done .wt-clean-note { color: var(--c-running-78); }
+.wt-clean-row.failed .wt-clean-note { color: var(--c-failed-84); }
+.wt-clean-head { margin-top: 12px; padding: 8px 2px 4px; color: var(--c-quiet-67); font-size: 11px; font-weight: 600; }
+.wt-clean-stay { display: flex; flex-wrap: wrap; gap: 2px 9px; padding: 4px 2px; color: var(--c-quiet-69b); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.wt-clean-stay b { color: var(--c-text-82b); }

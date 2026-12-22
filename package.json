@@ -10,8 +10,10 @@
     "test": "node --test",
     "smoke": "npm run bundle:codemirror && node scripts/smoke/run.js",
     "random-user": "npm run bundle:codemirror && node scripts/random-user.js",
+    "kill-at-any-moment": "npm run bundle:codemirror && node scripts/kill-at-any-moment.js",
     "bench": "npm run bundle:codemirror && node scripts/bench/run.js",
     "electron": "npm run bundle:codemirror && electron .",
+    "try": "npm run bundle:codemirror && node scripts/try-beside.js",
     "electron-dev": "npm run bundle:codemirror && SWITCHBOARD_DATA_DIR=\"$HOME/.switchboard-dev\" electron .",
     "bundle:codemirror": "esbuild public/codemirror-setup.js --bundle --outfile=public/codemirror-bundle.js --format=iife --platform=browser --minify",
     "postbundle:codemirror": "npm run bundle:diagrams",
@@ -82,7 +84,8 @@
       "!node_modules/{better-sqlite3,node-pty}/build/deps/**",
       "!node_modules/{better-sqlite3,node-pty}/build/Release/{.deps,obj,obj.target}/**",
       "!node_modules/{better-sqlite3,node-pty}/build/Release/*.{exp,iobj,ipdb,lib}",
-      "!node_modules/{marked,node-addon-api}/**"
+      "!node_modules/marked/{bin,man}/**",
+      "!node_modules/node-addon-api/**"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**",

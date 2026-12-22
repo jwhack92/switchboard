@@ -94,6 +94,7 @@ function boot({ focusWatch = 'shipped', diagCapture, confirm, alert, session = f
     console: { warn: (...a) => app.warns.push(a.join(' ')), log() {}, error() {} },
     setTimeout: (fn, ms) => { const id = ++seq; timers.push({ id, ms: ms || 0, fn }); return id; },
     clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    AppKeys: require('../public/app-keys').createAppKeys(),
     performance: { now: () => 0 },
     window: win,
     document: {
@@ -173,8 +174,8 @@ function keydown(over = {}) {
 
 test('index.html loads focus-watch.js before terminal-diagnostics.js', () => {
   const html = fs.readFileSync(INDEX_HTML, 'utf8');
-  const watch = html.indexOf('<script src="focus-watch.js"></script>');
-  const diag = html.indexOf('<script src="terminal-diagnostics.js"></script>');
+  const watch = html.indexOf('<script defer src="focus-watch.js"></script>');
+  const diag = html.indexOf('<script defer src="terminal-diagnostics.js"></script>');
   assert.notEqual(watch, -1, 'index.html does not load focus-watch.js');
   assert.notEqual(diag, -1);
   assert.ok(watch < diag, 'terminal-diagnostics.js wires window.FocusWatch when it starts, so it must load second');
@@ -630,7 +631,7 @@ test('without focus-watch.js the page loads, dialogs are untouched, and the hotk
   assert.equal(report.focusWatch, null);
   assert.equal(report.keys.filter((k) => k.type === 'keypress').length, 1);
   assert.deepEqual(report.events.map((n) => n.kind), ['started', 'window-focus', 'window-blur']);
-  assert.equal(app.toast().title, 'Captured');
+  assert.equal(app.toast().title, 'Report saved');
 });
 
 test('a focus watch that throws from every method cannot break the key listener or the dialogs', async () => {
@@ -649,7 +650,7 @@ test('a focus watch that throws from every method cannot break the key listener 
   assert.equal(e.prevented, 1);
   assert.equal(app.captureCalls, 1);
   assert.equal(app.reports[0].focusWatch, null, 'a throwing snapshot reads as null');
-  assert.equal(app.toast().title, 'Captured');
+  assert.equal(app.toast().title, 'Report saved');
 
   const throwsAtCreate = boot({ focusWatch: 'window.FocusWatch = { createFocusWatch: () => { throw new Error("no"); } };' });
   assert.equal(throwsAtCreate.win.confirm, throwsAtCreate.original.confirm);
@@ -667,7 +668,7 @@ test('Ctrl+Shift+D with no session still writes a capture and names the file', a
   assert.equal(app.reports[0].reason, 'user');
   assert.equal(app.reports[0].session.id, null, 'main names such a file "nosession"');
   assert.deepEqual(app.toast(), {
-    title: 'Captured',
+    title: 'Report saved',
     body: 'No session is open in this window, so nothing was repainted. Saved to C:/diag/capture-1.json',
     buttons: ['Open folder', 'Dismiss'],
   });
@@ -683,7 +684,7 @@ test('the capture toast replaces the stuck-keyboard notice, so it repeats the cu
       app.runTimers(150);
       assert.equal(app.toast().title, 'Keyboard input is stuck in this window');
       await app.hotkey();
-      assert.match(app.toast().title, /^Capture/);
+      assert.match(app.toast().title, /^(Report saved|The report was not saved)/);
       assert.ok(app.toast().body.endsWith('.' + CURE), app.toast().body);
 
       // Once the window has focus again the toast is the ordinary one.
@@ -700,13 +701,13 @@ test('Ctrl+Shift+D with a session reports as before when the capture was written
   await app.hotkey();
   assert.equal(app.reports[0].session.id, 'sess-1234-abcd');
   assert.deepEqual(app.toast(), {
-    title: 'Captured',
-    body: 'Saved to C:/diag/capture-1.json. If it still looks wrong, Force full redraw makes the CLI repaint everything.',
-    buttons: ['Force full redraw', 'Open folder', 'Dismiss'],
+    title: 'Report saved',
+    body: 'Saved to C:/diag/capture-1.json. If it still looks wrong, “Redraw everything” makes the program in it draw all of it again.',
+    buttons: ['Redraw everything', 'Open folder', 'Dismiss'],
   });
 });
 
-test('a capture that was not written is never called "Captured"', async () => {
+test('a capture that was not written is never called "saved"', async () => {
   const failures = {
     'null reply': () => Promise.resolve(null),
     'undefined reply': () => Promise.resolve(undefined),
@@ -719,15 +720,15 @@ test('a capture that was not written is never called "Captured"', async () => {
       const app = boot({ diagCapture, session });
       await app.hotkey();
       const toast = app.toast();
-      assert.equal(toast.title, 'Capture failed', `${name}, session=${session}`);
-      assert.match(toast.body, /^Nothing was saved/, name);
-      assert.equal(/Captured|Saved to/.test(toast.title + toast.body), false, name);
-      assert.deepEqual(toast.buttons, session ? ['Force full redraw', 'Open folder', 'Dismiss'] : ['Open folder', 'Dismiss']);
+      assert.equal(toast.title, 'The report was not saved', `${name}, session=${session}`);
+      assert.match(toast.body, /^Try once more/, name);
+      assert.equal(/^Report saved|Saved to/.test(toast.title + toast.body), false, name);
+      assert.deepEqual(toast.buttons, session ? ['Redraw everything', 'Open folder', 'Dismiss'] : ['Open folder', 'Dismiss']);
     }
   }
   const denied = boot({ diagCapture: failures['ok:false'] });
   await denied.hotkey();
-  assert.equal(denied.toast().body, 'Nothing was saved (EACCES: permission denied).');
+  assert.equal(denied.toast().body, 'Try once more (EACCES: permission denied).');
 });
 
 test('a capture reply that never comes frees the next capture after 8 s', async () => {
@@ -740,8 +741,8 @@ test('a capture reply that never comes frees the next capture after 8 s', async 
   await app.hotkey();
   assert.equal(app.captureCalls, 1);
   assert.deepEqual(app.toast(), {
-    title: 'Capture failed',
-    body: 'Nothing was saved (the previous capture has not finished).',
+    title: 'The report was not saved',
+    body: 'Try once more (the one before is still being written).',
     buttons: ['Open folder', 'Dismiss'],
   });
 
@@ -752,8 +753,8 @@ test('a capture reply that never comes frees the next capture after 8 s', async 
 
   app.runTimers(8000);
   await app.settle();
-  assert.equal(app.toast().title, 'Capture failed');
-  assert.equal(app.toast().body, 'Nothing was saved (no reply after 8 s).');
+  assert.equal(app.toast().title, 'The report was not saved');
+  assert.equal(app.toast().body, 'Try once more (no reply after 8 s).');
   await app.hotkey();
   assert.equal(app.captureCalls, 2, 'the hotkey works again');
 });

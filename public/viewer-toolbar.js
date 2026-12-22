@@ -25,6 +25,14 @@
  * For icon buttons: flashes green. For text buttons: replaces text temporarily.
  */
 function flashButtonText(btn, text, duration = 1200) {
+  // A screen reader says the new name of the button that has the keyboard. "✓" and a color it does not.
+  const before = btn._flashedFrom ??= { name: btn.ariaLabel ?? null };
+  clearTimeout(before.timer);
+  btn.ariaLabel = text === '✓' ? 'Copied' : text;
+  before.timer = setTimeout(() => {
+    delete btn._flashedFrom;
+    btn.ariaLabel = before.name;
+  }, duration);
   if (btn.classList.contains('fp-icon-btn')) {
     // Icon button — flash color instead of replacing content
     btn.style.color = 'var(--c-running-75b)';
@@ -56,10 +64,12 @@ const fenceLanguage = code => /(?:^|\s)language-([\w#+.-]+)/.exec(code.className
 
 /** Color one `pre > code` of rendered Markdown. False when it stays plain. */
 async function colorCodeBlock(code) {
+  const language = fenceLanguage(code);
+  if (!language || code.dataset.colored) return false;
+  await needEditor();
   // Missing with an old bundle.
   const highlight = window.highlightCodeBlock;
-  const language = fenceLanguage(code);
-  if (!highlight || !language || code.dataset.colored) return false;
+  if (!highlight) return false;
   const text = code.textContent;
   let pieces;
   try { pieces = await highlight(text, language); } catch { return false; }
@@ -179,7 +189,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     previewEl.style.display = 'none';
     editorEl.style.display = '';
     toggleBtn.classList.remove('active');
-    toggleBtn.title = 'Toggle markdown preview';
+    toggleBtn.title = 'Preview';
     if (storageKey) localStorage.setItem(storageKey, 'false');
     return false;
   }
@@ -192,6 +202,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.copyPath     - Show copy-path button
  * @param {boolean} opts.copyContent  - Show copy-content button
  * @param {boolean} opts.preview      - Show preview toggle
+ * @param {boolean} opts.outline      - Make a button for the headings of a Markdown file
  * @param {boolean} opts.wrap         - Show wrap toggle
  * @param {boolean} opts.save         - Show save button
  * @param {boolean} opts.close        - Show close button
@@ -200,7 +211,9 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.forward      - Make a forward button, hidden until wanted
  * @param {boolean} opts.folder       - Make a button for the file's folder
  * @param {boolean} opts.find         - Show a find button
+ * @param {boolean} opts.symbols      - Show a button for "go to symbol"
  * @param {boolean} opts.refresh      - Show a refresh button
+ * @param {boolean} opts.open         - Show "Open…", the ways out of the app
  * @param {boolean} opts.more         - Show a "..." button for a menu
  *
  * @returns {Object} toolbar API:
@@ -208,6 +221,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .titleEl      - Title span
  *   .pathEl       - Path span
  *   .previewBtn   - Preview button (or null)
+ *   .outlineBtn   - Headings button (or null)
  *   .wrapBtn      - Wrap button (or null)
  *   .saveBtn      - Save button (or null)
  *   .closeBtn     - Close button (or null)
@@ -218,12 +232,13 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .forwardBtn   - Forward button (or null)
  *   .folderBtn    - Folder button (or null)
  *   .findBtn      - Find button (or null)
+ *   .symbolBtn    - Go to symbol button (or null)
  *   .refreshBtn   - Refresh button (or null)
+ *   .openBtn      - "Open…" button (or null)
  *   .moreBtn      - Menu button (or null)
  *   .setNav({ back, forward, folder })
  *   .setTitle(text)
  *   .setPath(text)
- *   .setPreviewMode(active)
  *   .setWrapMode(active)
  *   .flashSave()
  *   .on(event, handler)  - Attach event handlers
@@ -244,18 +259,19 @@ function createViewerToolbar(opts = {}) {
   };
   const historyEl = opts.back || opts.forward || opts.folder ? group(infoEl, 'viewer-toolbar-history') : null;
 
-  const navButton = (wanted, className, title, icon) => {
+  const navButton = (wanted, className, title, icon, key = null, n = 0) => {
     if (!wanted) return null;
     const button = document.createElement('button');
     button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
-    button.title = title;
+    if (key) KeyTitles.put(button, title, key, n);
+    else button.title = title;
     button.innerHTML = icon(14);
     button.style.display = 'none';
     historyEl.appendChild(button);
     return button;
   };
-  const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back);
-  const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward);
+  const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back, 'back');
+  const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward, 'back', 1);
   const folderBtn = navButton(opts.folder, 'viewer-folder-btn', 'Open this folder', window.ICONS.folder);
 
   const titleEl = document.createElement('span');
@@ -295,7 +311,7 @@ function createViewerToolbar(opts = {}) {
     previewBtn = document.createElement('button');
     previewBtn.className = 'fp-toolbar-btn fp-icon-btn';
     previewBtn.innerHTML = window.ICONS.preview(14);
-    previewBtn.title = 'Toggle markdown preview';
+    previewBtn.title = 'Preview';
     viewEl.appendChild(previewBtn);
   }
 
@@ -304,21 +320,25 @@ function createViewerToolbar(opts = {}) {
     copyContentBtn = document.createElement('button');
     copyContentBtn.className = 'fp-toolbar-btn fp-icon-btn';
     copyContentBtn.innerHTML = window.ICONS.copy(14);
-    copyContentBtn.title = 'Copy raw content';
+    copyContentBtn.title = 'Copy the text';
     viewEl.appendChild(copyContentBtn);
   }
 
-  const iconButton = (wanted, className, title, icon) => {
+  const iconButton = (wanted, className, title, icon, key = null) => {
     if (!wanted) return null;
     const button = document.createElement('button');
     button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
-    button.title = title;
+    if (key) KeyTitles.put(button, title, key);
+    else button.title = title;
     button.innerHTML = icon(14);
     viewEl.appendChild(button);
     return button;
   };
-  const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find (Ctrl+F)', window.ICONS.find);
-  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh (F5)', window.ICONS.refresh);
+  const outlineBtn = iconButton(opts.outline, 'viewer-outline-btn', 'Headings', window.ICONS.outline);
+  outlineBtn?.setAttribute('aria-haspopup', 'menu');
+  const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find', window.ICONS.find, 'find');
+  const symbolBtn = iconButton(opts.symbols, 'viewer-symbol-btn', 'Go to symbol', window.ICONS.symbol, 'go-to-symbol');
+  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh', window.ICONS.refresh, 'file-refresh');
 
   let wrapBtn = null;
   if (opts.wrap) {
@@ -333,7 +353,7 @@ function createViewerToolbar(opts = {}) {
   if (opts.gotoLine) {
     gotoLineBtn = document.createElement('button');
     gotoLineBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-goto-btn';
-    gotoLineBtn.title = `Go to line (${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+G)`;
+    KeyTitles.put(gotoLineBtn, 'Go to line', 'go-to-line');
     gotoLineBtn.innerHTML = window.ICONS.gotoLine(14);
     viewEl.appendChild(gotoLineBtn);
   }
@@ -342,9 +362,19 @@ function createViewerToolbar(opts = {}) {
   if (opts.save) {
     saveBtn = document.createElement('button');
     saveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-    saveBtn.title = 'Save changes';
+    KeyTitles.put(saveBtn, 'Save changes', 'save');
     saveBtn.innerHTML = window.ICONS.save(14);
     endEl.appendChild(saveBtn);
+  }
+
+  let openBtn = null;
+  if (opts.open) {
+    openBtn = document.createElement('button');
+    openBtn.className = 'fp-toolbar-btn viewer-open-btn';
+    openBtn.title = 'Open the file outside Switchboard';
+    openBtn.setAttribute('aria-haspopup', 'menu');
+    openBtn.textContent = 'Open\u2026';
+    endEl.appendChild(openBtn);
   }
 
   let moreBtn = null;
@@ -374,6 +404,7 @@ function createViewerToolbar(opts = {}) {
     titleEl,
     pathEl,
     previewBtn,
+    outlineBtn,
     wrapBtn,
     saveBtn,
     closeBtn,
@@ -385,7 +416,9 @@ function createViewerToolbar(opts = {}) {
     forwardBtn,
     folderBtn,
     findBtn,
+    symbolBtn,
     refreshBtn,
+    openBtn,
     moreBtn,
 
     /** For an owner with a history: what can be done now. */
@@ -406,20 +439,15 @@ function createViewerToolbar(opts = {}) {
       el.classList.remove('has-crumbs');
     },
 
-    setPreviewMode(active) {
-      if (!previewBtn) return;
-      previewBtn.classList.toggle('active', active);
-      previewBtn.title = active ? 'Back to editor' : 'Toggle markdown preview';
-    },
-
     setWrapMode(active) {
       if (!wrapBtn) return;
       wrapBtn.classList.toggle('active', active);
+      wrapBtn.ariaPressed = String(!!active);
     },
 
     flashSave() {
       if (!saveBtn) return;
-      flashButtonText(saveBtn, 'Saved!');
+      flashButtonText(saveBtn, 'Saved');
     },
 
     flashCopyPath() {
@@ -429,7 +457,7 @@ function createViewerToolbar(opts = {}) {
 
     flashCopyContent() {
       if (!copyContentBtn) return;
-      flashButtonText(copyContentBtn, 'Copied!');
+      flashButtonText(copyContentBtn, 'Copied');
     },
   };
 

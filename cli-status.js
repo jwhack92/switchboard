@@ -12,7 +12,8 @@
 // Files stay behind when a process is killed, and the same session can run
 // outside the app. So a file belongs to a terminal only if its process was
 // started after the terminal was. Once it does, it is followed by its process
-// id: /clear and a fork change the session id in it.
+// id: /clear and a fork change the session id in it. That change is told as well
+// (onMoved), for the app has to follow it: session-transitions.js.
 //
 // One watcher for the folder, no timer per session, and nothing here blocks.
 
@@ -25,6 +26,8 @@ const KNOWN = new Map([['busy', 'busy'], ['waiting', 'waiting'], ['idle', 'idle'
 const OWN_MENU = 'dialog open';
 const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
+const TREE_TRIES = 3; // the list of processes cannot be read on some computers, and the question costs
+const TREE_AGAIN_MS = 1000;
 const LOCKED_TRIES = 10; // a virus scanner lets go of a file within some hundred ms
 
 /** Busy, waiting, idle, or null when the file does not say so in a word this app knows. */
@@ -38,14 +41,19 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  *            cliPid: the process an earlier run of the app knew it by (kept-return.js)
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
+ * onMoved(record, id, sinceMs)   the program in this terminal went on to another session. sinceMs: when, or undefined
+ * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
+ * onId(id, record, sessionId)   the session id its program says it has
+ * pidsInTerminal(pid)   a promise of the Set of processes in the terminal that began with this one. Only takenOver() asks.
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
   const reading = new Map(); // pid -> whether to read once more after this
   let firstRead = Promise.resolve(); // the files that were there when the watch began
+  const asked = new Map();   // pid -> { startedAt, tries, done } of a process takenOver() looks for
   const wereOurs = new Map(); // pid -> startedAt of a process that had a terminal here. Its file can outlive it.
 
   const isLive = (record) => !!record && !record.exited && !record.isPlainTerminal;
@@ -89,7 +97,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
       reading.set(pid, false);
       let text = null;
       try { text = await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8'); } catch (err) {
-        if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); release(pid); onOutsiders(); }
+        if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); asked.delete(pid); release(pid); onOutsiders(); }
         // Another program holds it. The write is over, so no event says that it is free.
         else if (!reading.get(pid) && locked < LOCKED_TRIES) later(() => read(pid, { isRetry, locked: locked + 1 }), HALF_WRITTEN_MS);
       }
@@ -119,21 +127,77 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     // The status of one in a terminal changes all the time, and says nothing about where it runs. One in the background shows it in its row.
     if (before?.sessionId !== data.sessionId || before.startedAt !== data.startedAt
       || (inBackground(data) && statusOf(before) !== statusOf(data))) onOutsiders();
+    // A second program on the session of a terminal. If neither is the one the terminal started
+    // itself, but a child of its shell, nobody can say which of the two is in it.
+    const other = sessions.get(data.sessionId);
+    if (other?._cli && other._cli.pid !== pid && !owners.has(pid) && !inBackground(data) && data.startedAt >= other._openedAt - START_SLACK_MS) other._cli.shared = true;
     const record = owners.get(pid);
     if (record && !isLive(record)) release(pid);
     if (!owners.has(pid)) {
       const mine = recordOf(pid, data);
-      if (!mine) return;
-      owners.set(pid, mine);
-      wereOurs.set(pid, data.startedAt);
-      onOutsiders();
-      mine._cli = { pid, status: null, at: null };
+      if (!mine) { takenOver(pid, data); return; }
+      own(pid, mine, data);
     }
+    follow(pid, data);
+  }
+
+  function own(pid, record, data) {
+    owners.set(pid, record);
+    wereOurs.set(pid, data.startedAt);
+    onOutsiders();
+    record._cli = { pid, status: null, at: null, on: record.cliPid === pid ? record.cliOn ?? null : null, shared: false };
+  }
+
+  function follow(pid, data) {
+    tellId(owners.get(pid), data.sessionId);
+    noteSession(owners.get(pid), data);
+    tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
 
+  const canBeIn = (record, { startedAt }) => isLive(record) && !record._cli && startedAt >= record._openedAt - START_SLACK_MS;
+
+  /**
+   * A session taken over from the cloud gets an id nobody here knows, and with a shell
+   * between the terminal and claude (claude.cmd in Git Bash) the process is another one
+   * too. Then only the processes in the terminal say whose file this is.
+   */
+  async function takenOver(pid, data) {
+    const last = asked.get(pid)?.startedAt === data.startedAt ? asked.get(pid) : null;
+    if (!pidsInTerminal || inBackground(data) || last?.done) return;
+    const waiting = [...sessions.values()].filter((record) => record.takesOver && record.pty?.pid && canBeIn(record, data));
+    if (!waiting.length) return;
+    const look = { startedAt: data.startedAt, tries: (last?.tries || 0) + 1, done: true };
+    asked.set(pid, look);
+    let unread = false;
+    for (const record of waiting) {
+      let inside;
+      try { inside = await pidsInTerminal(record.pty.pid); } catch (err) {
+        log.warn(`[cli-status] pid=${pid} the processes of a terminal could not be read: ${err.message}`);
+        unread = true;
+        continue;
+      }
+      if (files.get(pid)?.startedAt !== data.startedAt || owners.has(pid)) return; // it ended meanwhile, or was found
+      if (!inside.has(pid)) continue;
+      // Claude can start another one in its terminal: the first of them is the one that was taken over.
+      const [first] = [...files].filter(([one, file]) => inside.has(one) && !owners.has(one) && !inBackground(file) && canBeIn(record, file))
+        .sort((a, b) => a[1].startedAt - b[1].startedAt);
+      if (!first) continue;
+      own(first[0], record, first[1]);
+      follow(...first);
+      return;
+    }
+    if (!unread || look.tries >= TREE_TRIES) return;
+    later(() => {
+      if (asked.get(pid) !== look) return;
+      look.done = false;
+      const now = files.get(pid);
+      if (now && !owners.has(pid)) takenOver(pid, now);
+    }, TREE_AGAIN_MS);
+  }
+
   function recordOf(pid, { sessionId, startedAt }) {
-    const fits = (record) => isLive(record) && !record._cli && startedAt >= record._openedAt - START_SLACK_MS;
+    const fits = (record) => canBeIn(record, { startedAt });
     if (fits(sessions.get(sessionId))) return sessions.get(sessionId);
     // A terminal that has moved to a new id is listed under it. One that is
     // waiting for its fork is not: only the process says whose file this is.
@@ -141,6 +205,43 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
       if ((record.realSessionId === sessionId || record.pty?.pid === pid || record.cliPid === pid) && fits(record)) return record;
     }
     return null;
+  }
+
+  /**
+   * Which session the program is on. It counts from the moment the file has named
+   * the terminal's own: while a session is resumed the file may name another one.
+   */
+  function noteSession(record, data) {
+    const cli = record._cli;
+    if (typeof data.sessionId !== 'string' || data.sessionId === cli.on) return;
+    if (inBackground(data) || record.attachedTo || wereOurs.get(cli.pid) !== data.startedAt) return; // not the program that was started here
+    if (cli.on === null) {
+      if (data.sessionId === idOf(record)) cli.on = data.sessionId;
+      return;
+    }
+    cli.on = data.sessionId;
+    if (cli.shared && record.pty?.pid !== cli.pid) {
+      log.info(`[cli-status] session=${idOf(record)} not followed to ${data.sessionId}: two programs were on it`);
+      return;
+    }
+    try { onMoved(record, data.sessionId, data.sessionSince); } catch (err) { log.error('[cli-status]', err); }
+  }
+
+  function tellId(record, sessionId) {
+    const id = idOf(record);
+    if (!id) return;
+    try { onId(id, record, sessionId); } catch (err) { log.error('[cli-status]', err); }
+  }
+
+  /** An older Claude Code does not say it: then the screen does (public/remote-link.js). */
+  function tellRemote(record, bridge) {
+    const remote = typeof bridge === 'string' && bridge ? bridge : null;
+    const before = record._cli.remote;
+    if (before === remote || (before === undefined && bridge === undefined)) return;
+    const id = idOf(record);
+    if (!id) return;
+    record._cli.remote = remote;
+    try { onRemote(id, record, remote); } catch (err) { log.error('[cli-status]', err); }
   }
 
   function tell(record, data) {
@@ -164,6 +265,15 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     watch, stop, knows,
     /** Watches, and resolves when every file that is there has been read. */
     whenRead() { watch(); return firstRead; },
+    /** The session id its program says it has now, or null. A /clear is seen here first. */
+    idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
+    /** Whether the file says if this terminal is connected to Remote Control. */
+    knowsRemote: (record) => record._cli?.remote !== undefined,
+    /** The version of Claude Code in this terminal, as its file says, or null. */
+    versionOf(record) {
+      const version = files.get(record._cli?.pid)?.version;
+      return typeof version === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,30}$/.test(version) ? version : null;
+    },
     /** Whether this process had a terminal here. */
     wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
     /**

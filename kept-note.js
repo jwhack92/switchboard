@@ -15,9 +15,9 @@ const VERSION = 1;
 /** Taken over as they are. */
 const PLAIN = [
   'realSessionId', 'priorIds', 'isPlainTerminal', 'projectPath', 'projectFolder', 'sessionSlug', 'worktreeLaunch',
-  'terminalKind', 'attachedTo', 'projectId', 'trackId', 'formerTrackName', 'stopRequested',
+  'terminalKind', 'attachedTo', 'cloud', 'takesOver', 'startedWith', 'projectId', 'trackId', 'formerTrackName', 'stopRequested',
   '_openedAt', '_cliBusy', '_busySince', '_oscIdle', '_idleSince', '_titleText', '_titleBusy', '_titleNow',
-  'altScreen', 'inputModes', 'away',
+  'altScreen', 'inputModes', 'away', 'leftIds', 'leftByResume', 'rekeyedAtMs', 'movedTo',
 ];
 const SIGNALS = ['busy', 'busySinceMs', 'needsYou', 'needsYouSinceMs', 'movedOn'];
 const RUN = ['id', 'scheduleId', 'state', 'seen', 'isNew'];
@@ -35,6 +35,7 @@ function noteOf(id, session, { at = 0, now = Date.now() } = {}) {
     ...(session._scheduleRun && { run: pick(session._scheduleRun, RUN) }),
     secret: { ...pick(session, ['hostToken']), ...(session.mcpServer && { mcp: pick(session.mcpServer, ['port', 'authToken']) }) },
     ...((session._cli?.pid || session.cliPid) && { cliPid: session._cli?.pid || session.cliPid }),
+    ...(session._cli?.on && { cliOn: session._cli.on }), // it may be on another session by the next start
     ...(session.knownJsonlFiles && { known: session.knownJsonlFiles.size }),
   };
 }
@@ -49,7 +50,7 @@ function recordOf(note) {
   if (!note || note.v !== VERSION || !isText(note.id) || !isText(note.projectPath)) return null;
   const { sig, asked, away, priorIds } = note;
   return {
-    ...pick(note, [...PLAIN, 'cliPid']),
+    ...pick(note, [...PLAIN, 'cliPid', 'cliOn']),
     ...pick(note.secret || {}, ['hostToken']),
     isPlainTerminal: !!note.isPlainTerminal,
     priorIds: Array.isArray(priorIds) ? priorIds.filter(isText) : undefined,

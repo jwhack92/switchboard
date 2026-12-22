@@ -317,7 +317,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         document: { createElement: panelElement, activeElement: { matches: (selector) => selector.split(', ').includes(focus) } },
         isOwnedElsewhere: (id) => ownedElsewhere.includes(id),
         resolveDefaultSessionOptions: async ({ projectPath }) => ({ from: projectPath }),
-        RelaunchOptions: require('../public/relaunch-options'),
+        StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
         createTerminalEntry: (session) => {
           const made = { session, closed: false, element: panelElement(), terminal: { cols: 100, rows: 40, write: (text) => calls.push('write ' + text.trim()) } };
           openSessions.set(session.sessionId, made);
@@ -351,6 +351,17 @@ test('openRestoredSession resumes from the recorded directory, and shows and foc
   await h.ctx.openRestoredSession(entry('a'));
   assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true, unlessOpenElsewhere: true }], 'fit unseen a', 'poll']);
   assert.equal(h.openSessions.get('a').session, known, "the row's own session, not a copy: a re-key changes it in place");
+});
+
+test('openRestoredSession starts a new shell for a terminal, under the id its name is kept by', async () => {
+  const h = bootOpen();
+  let read = 0;
+  h.ctx.loadProjects = () => { read += 1; };
+  await h.ctx.openRestoredSession({ ...entry('t'), projectFolder: null, type: 'terminal' });
+  assert.deepEqual(h.calls[0], ['open', 't', '/work/t', false, { type: 'terminal' }]);
+  const { type, summary } = h.sessionMap.get('t');
+  assert.deepEqual([type, summary], ['terminal', 'Terminal']);
+  assert.equal(read, 1, 'or it would run without a row');
 });
 
 test('openRestoredSession opens a session the lists do not have', async () => {
@@ -486,7 +497,7 @@ test('app.js reports the session it shows, and asks again when the windows or th
   const page = load(cut('public/app.js', 'window.api.onSessionOwnerChanged(', '// Highlight this window as a drop target'), {
     file: 'public/app.js',
     globals: {
-      knownWindows: [], sessionOwners: new Map(), isOwnedElsewhere: () => false, updateRunningIndicators() {},
+      knownWindows: [], sessionOwners: new Map(), isOwnedElsewhere: () => false, updateRunningIndicators() {}, checkSessionsSoon() {},
       sessionRestore: { check: () => { checks++; } },
       window: { api: { onSessionOwnerChanged: (fn) => { listeners.owner = fn; }, onWindowsChanged: (fn) => { listeners.windows = fn; } } },
     },
@@ -499,9 +510,9 @@ test('app.js reports the session it shows, and asks again when the windows or th
 
 test('index.html loads the runner once, before app.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  const tag = '<script src="session-restore-runner.js"></script>';
+  const tag = '<script defer src="session-restore-runner.js"></script>';
   assert.equal(html.split(tag).length - 1, 1);
-  assert.ok(html.indexOf(tag) < html.indexOf('<script src="app.js"></script>'));
+  assert.ok(html.indexOf(tag) < html.indexOf('<script defer src="app.js"></script>'));
 });
 
 // --- The setting ---

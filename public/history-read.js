@@ -16,9 +16,9 @@ let historyNoteTimer = 0;
 /** A short word at the lower edge, which screen readers say too. */
 function historySay(text) {
   const note = document.getElementById('history-note');
-  note.textContent = text;
+  note.textContent = globalThis.plainWords?.(text).text ?? text;
   clearTimeout(historyNoteTimer);
-  historyNoteTimer = setTimeout(() => { note.textContent = ''; }, 4000);
+  historyNoteTimer = setTimeout(() => { note.textContent = ''; }, globalThis.noteTime?.(note.textContent) ?? 4000);
 }
 
 function historyCopyButton(name) {
@@ -79,6 +79,11 @@ function createHistoryReader() {
     historyFacts.set(el, facts);
     if (facts.typed) { el.className += ' jsonl-mine'; el.tabIndex = -1; }
     if (role) facts.markdown = historyMarkdownOf(entry);
+    if (role || facts.typed) {
+      // The page says it with the side and the ground. A user entry nobody typed is a hook, a skill, or the task of an agent.
+      el.role = 'article';
+      el.ariaLabel = facts.typed && !entry.isSidechain ? 'You' : role === 'assistant' || el.className.includes('jsonl-assistant') ? 'Claude' : 'To Claude';
+    }
     if (role === 'assistant') {
       if (entry.message?.usage && (!reply || reply !== entry.message.id)) { reply = entry.message.id; usage = entry.message.usage; }
       facts.usage = entry.message?.usage && usage;

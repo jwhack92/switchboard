@@ -141,7 +141,7 @@ function statsTooLongNote(stats) {
   note.setAttribute('role', 'status');
   const text = document.createElement('span');
   text.textContent = `${stats ? `These numbers go up to ${stats.lastComputedDate || 'the last update'}` : 'There are no numbers yet'}, and a minute was not enough to update them. `
-    + 'Claude Code reads every transcript on this computer for that. With a long history it can take an hour or more and slow other work down. ';
+    + 'Claude Code reads every conversation on this computer for that. With a long history it can take an hour or more and slow other work down. ';
   const button = document.createElement('button');
   button.className = 'stats-long-update';
   button.textContent = 'Update anyway';
@@ -235,7 +235,10 @@ function usageProblem(usage) {
   switch (usage._reason) {
     case 'no_token': return 'The limits belong to a Claude subscription, and nobody is signed in to one here. Type /login in a session to sign in.';
     case 'http_401': return 'The sign-in to Claude has expired. The next session you use renews it.';
-    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection and try again.';
+    case 'http_429': return 'The limits were asked for too often, so the service answers later.';
+    case 'no_five_hour': case 'no_reset_instant': case 'bad_json':
+      return 'The answer about your limits has a form that this version of Switchboard cannot read.';
+    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection.';
     default: return 'The limits could not be read. Try again later.';
   }
 }
@@ -249,7 +252,7 @@ function usageItems(usage) {
   const items = Array.isArray(usage.limits) && usage.limits.length
     ? usage.limits.map(l => ({ label: l.label, pct: l.percent, reset: l.reset }))
     : [
-      { key: 'session', label: 'Current session', resetKey: 'sessionReset' },
+      { key: 'session', label: 'Five hours', resetKey: 'sessionReset' },
       { key: 'weekAll', label: 'Week (all models)', resetKey: 'weekAllReset' },
       { key: 'weekSonnet', label: 'Week (Sonnet)', resetKey: 'weekSonnetReset' },
       { key: 'weekOpus', label: 'Week (Opus)', resetKey: 'weekOpusReset' },
@@ -278,8 +281,8 @@ function buildUsageSection(usage) {
   // The page can stay open for hours, and nothing reads the limits again by itself.
   const readAt = new Date(usage._readAt ?? usageReadNow(usage)._readAt);
   title.textContent = items.length
-    ? `Usage Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
-    : 'Usage Limits';
+    ? `Usage limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
+    : 'Usage limits';
   titleRow.appendChild(title);
 
   const refreshBtn = document.createElement('button');
@@ -631,10 +634,10 @@ function buildStatsSummary(stats, dailyMap) {
   const models = stats.modelUsage || {};
 
   const cards = [
-    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString('en-US'), label: 'Total Sessions' },
-    { value: totalMessages.toLocaleString('en-US'), label: 'Total Messages' },
-    { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current Streak' },
-    { value: longestStreak + 'd', label: 'Longest Streak' },
+    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString('en-US'), label: 'All sessions' },
+    { value: totalMessages.toLocaleString('en-US'), label: 'All messages' },
+    { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current streak' },
+    { value: longestStreak + 'd', label: 'Longest streak' },
   ];
 
   // The cache lists a model under its alias and under its dated name: one card, with both.

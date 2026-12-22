@@ -81,7 +81,7 @@ test('db-backup: the seven newest are kept, and the last one of three earlier mo
   assert.deepEqual(B.backupsToKeep([]), []);
 });
 
-test('db-backup: one backup a day with the eight tables only, old ones pruned, other files left alone', () => withDir(async (dir) => {
+test('db-backup: one backup a day with its tables only, old ones pruned, other files left alone', () => withDir(async (dir) => {
   const folder = path.join(dir, 'backups');
   fs.mkdirSync(folder);
   for (let day = 1; day <= 9; day++) fs.writeFileSync(path.join(folder, `switchboard-2020-01-0${day}-120000-daily.json`), '{}');
@@ -96,6 +96,25 @@ test('db-backup: one backup a day with the eight tables only, old ones pruned, o
   const data = JSON.parse(fs.readFileSync(first, 'utf8'));
   assert.deepEqual(known(Object.keys(data.tables)), known(B.TABLES));
   assert.equal(data.tables.session_meta.find((r) => r.sessionId === 's1').name, 'Fix the login');
+}));
+
+test('db-backup: every table of the database is backed up, or can be made again', () => withDir(async (dir) => {
+  const again = {
+    session_cache: 'read out of the transcripts', cache_meta: 'the same', search_map: 'the same', search_fts: 'the same',
+    schedule_runs: 'what happened; nothing depends on it (schedule-runs-db.js)', schedule_watch: 'the same',
+  };
+  const tables = await withDb(dir, `const raw = new Database(FILE, { readonly: true });
+    out(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all()); raw.close(); db.closeDb();`);
+  const forgotten = tables.filter((name) => !B.TABLES.includes(name) && !/^sqlite_|^search_fts_/.test(name) && !again[name]);
+  assert.deepEqual(forgotten, [], 'a new table goes into TABLES of db-backup.js, or into the list here with the reason');
+}));
+
+test('db-backup: which session goes on from which outlives a damaged database', () => withDir(async (dir) => {
+  await withDb(dir, `${FILL} db.putSessionLink('s2', 's1', 'plan'); db.backupIfDue(); db.closeDb();`);
+  fs.writeFileSync(dbFile(dir), crypto.randomBytes(20000));
+  const got = await withDb(dir, `out({ links: db.listSessionLinks(), recovery: db.recovery }); db.closeDb();`);
+  assert.deepEqual(got.links, [{ sessionId: 's2', continues: 's1', kind: 'plan' }]);
+  assert.ok(got.recovery.fromBackup.includes('session_links'));
 }));
 
 test('db-backup: one made while the clock was a year ahead does not pass for the newest', () => withDir((dir) => {
@@ -320,3 +339,14 @@ test('db-backup: in the app a recovery is reported at the start, a failing backu
   damaged(new Error('bad'));
   assert.equal(reports[2][0], 'db-damaged');
 });
+
+test('db-backup: a scanner that holds the new file for a moment does not cost the backup', async (t) => withDir(async (dir) => {
+  const { renameSync } = fs;
+  let refused = 2;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (refused-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return renameSync(from, to);
+  });
+  const file = B.backupIfDue({ pragma: () => 'ok', prepare: () => ({ all: () => [{ name: 'settings', key: 'global' }] }) }, dir);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(file)]);
+}));

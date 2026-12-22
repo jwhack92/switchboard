@@ -385,8 +385,8 @@ test('index.html loads continue-name.js before ctx-handoff.js', () => {
   // window.ContinueName up on each click, so the order is not strictly needed;
   // it is kept so the file is there by the time anything could ask.
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const names = html.indexOf('<script src="continue-name.js"></script>');
-  const handoff = html.indexOf('<script src="ctx-handoff.js"></script>');
+  const names = html.indexOf('<script defer src="continue-name.js"></script>');
+  const handoff = html.indexOf('<script defer src="ctx-handoff.js"></script>');
   assert.ok(names > 0, 'continue-name.js has a script tag');
   assert.ok(handoff > names, 'and it comes before ctx-handoff.js');
 });
@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], letGo: 0, letGoAtRefresh: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], letGo: 0, letGoAtRefresh: [], placed: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     resizeTerminal() {},
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
@@ -413,8 +413,9 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     crypto: { randomUUID: () => 'new-session-' + (++n) },
     console: { warn: (...a) => calls.warns.push(a), error() {}, log() {} },
     encodeProjectPath: (p) => 'enc:' + p,
+    samePathKey: require('../public/worktree-groups').samePathKey,
     pendingSessions: new Map(),
-    RelaunchOptions: require('../public/relaunch-options'),
+    StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
     sessionMap: new Map(),
     cachedProjects: [],
     cachedAllProjects: [],
@@ -423,7 +424,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     createTerminalEntry: (session) => ({ session, terminal: { write() {} }, closed: false }),
     activeSessionId: null,
     showSession: (id) => { calls.shown.push(id); ctx.activeSessionId = id; },
-    placeOpened() {}, takeViewTurn: () => () => true,
+    placeOpened: (entry, show) => { calls.placed.push(show); }, takeViewTurn: () => () => true, gridViewActive: false,
     pollActiveSessions() {},
     askForTerminal: (...args) => api.openTerminal(...args),
     sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
@@ -478,6 +479,15 @@ test('a session the user starts is in the list at once, though the pointer is on
   assert.equal(app.calls.letGo, 1);
   const dialogs = fs.readFileSync(path.join(path.dirname(APP), 'dialogs.js'), 'utf8');
   assert.equal(dialogs.match(/letGo\(\);\s+refreshSidebar\(\);/g).length, 2, 'the schedule creator and a plain terminal too');
+});
+
+test('a session that starts behind what is on screen gets its card in the grid', async () => {
+  const app = bootLaunch();
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.deepEqual(app.calls.placed, []);
+  app.ctx.gridViewActive = true;
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.deepEqual(app.calls.placed, [false], 'and does not come to the front');
 });
 
 test('launchNewSession: the name is trimmed, and a scheduled launch can carry one without taking the view', async () => {
@@ -572,7 +582,7 @@ function bootForked({ session = {}, rename = async () => ({}), names } = {}) {
   if (names !== undefined) ctx.handoffNameStore = () => names;
   vm.createContext(ctx);
   vm.runInContext(FORKED, ctx, { filename: APP });
-  return { ctx, calls, row, fork: (oldId, newId) => forked(oldId, newId) };
+  return { ctx, calls, row, fork: (oldId, newId) => forked(oldId, newId), resume: (oldId, newId) => forked(oldId, newId, 'resume') };
 }
 
 test('session id change: the name is saved under the new id before the lists are read again', async () => {
@@ -621,6 +631,37 @@ test('session id change: a session with no name saves nothing', async () => {
   other.fork('someone-elses', 'new-id');
   await settle();
   assert.deepEqual(other.calls.order, []);
+});
+
+test('session id change: /resume of another conversation leaves both rows, names and files as they are', async () => {
+  const app = bootForked({ session: { name: 'Harbor' }, names: createStore(fakeStorage()) });
+  const other = { sessionId: 'new-id', name: 'Lighthouse' };
+  app.ctx.sessionMap.set('new-id', other);
+  app.ctx.filePanelState = new Map([['old-id', { mcpActive: true }]]);
+  const panel = [];
+  app.ctx.setSessionMcpActive = (...args) => panel.push(args);
+  app.ctx.rekeyFilePanelState = () => panel.push('moved');
+  app.resume('old-id', 'new-id');
+  await settle();
+  assert.equal(app.ctx.openSessions.get('new-id').session, other, 'the terminal is that of the other conversation');
+  assert.equal(app.ctx.openSessions.has('old-id'), false);
+  assert.equal(app.ctx.sessionMap.get('new-id'), other);
+  assert.equal(app.ctx.sessionMap.get('old-id'), app.row);
+  assert.deepEqual([app.row.sessionId, app.row.name, other.name], ['old-id', 'Harbor', 'Lighthouse']);
+  assert.deepEqual(app.calls.renames, []);
+  assert.deepEqual(panel, [['new-id', true]]);
+  assert.equal(app.ctx.activeSessionId, 'new-id');
+  assert.equal(app.ctx.terminalHeaderId.textContent, 'new-id');
+  assert.deepEqual(app.calls.order, ['load']);
+
+  // One this window has no row of, from a session that had nothing written: that one has no row to keep.
+  const fresh = bootForked({ session: { projectPath: 'C:/work/harbor' } });
+  fresh.ctx.pendingSessions.set('old-id', { session: fresh.row, sessionId: 'old-id' });
+  fresh.resume('old-id', 'new-id');
+  await settle();
+  const { sessionId, projectPath } = fresh.ctx.openSessions.get('new-id').session;
+  assert.deepEqual([sessionId, projectPath], ['new-id', 'C:/work/harbor']);
+  assert.equal(fresh.ctx.pendingSessions.size, 0);
 });
 
 test('session id change: nothing in carrying the name can stop the re-key', async () => {
@@ -857,7 +898,7 @@ function bootRename(session) {
   const ctx = {
     document: { createElement: (tag) => fakeEl(tag, null) },
     window: { api: { renameSession: async (id, name) => { calls.renames.push([id, name]); return { name }; } } },
-    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
+    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {}, SessionChains: require('../test-support/no-session-chains'),
   };
   vm.createContext(ctx);
   vm.runInContext(RENAME, ctx, { filename: SIDEBAR });
@@ -877,6 +918,7 @@ test('rename box: it opens on the name, or on the automatic title when there is 
   const empty = bootRename({ sessionId: 's1', name: null });
   assert.equal(empty.input.value, '', 'not the word "undefined"');
   assert.equal(empty.input.focused && empty.input.selected, true);
+  assert.equal(empty.input.ariaLabel, 'Name of the session', 'nothing beside it says what it is');
 });
 
 test('rename box: a click inside it does not reach the session row', async () => {

@@ -12,39 +12,45 @@
 //          'same'  the same key
 //          '–'     the app has no such key there
 //   from   'file: key key', the file without public/ and .js
-//   global it works everywhere in the window: the test presses it
+//   acts   the actions of app-keys.js in the order of the keys. The user can change
+//          these keys; `key` is what they are until then
+//   own    where it works, or what it does, once the user has changed a key of it
 (function () {
   const NOT_OVER_A_DIALOG = 'Everywhere, but not over a dialog';
   const NOT_IN_TEXT = 'Everywhere except text fields and editors';
 
   const KEY_GROUPS = [
     { place: 'Sessions and windows', keys: [
-      { id: 'switcher', key: '`Ctrl+Shift+P`', mac: '', what: 'Open or close the quick switcher', where: NOT_OVER_A_DIALOG, global: true, from: ['quick-switcher: KeyP'] },
-      { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: 'Go to the next session that needs you', where: NOT_OVER_A_DIALOG, global: true, from: ['quick-switcher: KeyJ'] },
-      { id: 'answers', key: '`Ctrl+Shift+A`', mac: '', what: 'Open or close **Waiting for you**: answer the open questions of all sessions', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyA', 'answer-outside: KeyA'] },
-      { id: 'away', key: '`Ctrl+Shift+S`', mac: '', what: 'Open or close **Since you were away**: what each session did since you last looked at it', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyS', 'while-away: KeyS'] },
-      { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts; close them again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyE', 'saved-prompts: KeyE'] },
-      { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyB', 'start-box: KeyB'] },
-      { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },
-      { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyL', 'recent-files: KeyL'] },
-      { id: 'new-session', key: '`Ctrl+Shift+M`', mac: '', what: 'New session in the project or folder of the current one, with the usual settings', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyM'] },
-      { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyN'] },
-      { id: 'scratch', key: '`Ctrl+Shift+T`', mac: '', what: 'New Scratch session, one that belongs to no project', where: NOT_OVER_A_DIALOG, global: true, from: ['view-menu: KeyT'] },
-      { id: 'tear-off', key: '`Ctrl+Shift+O`', mac: '', what: 'Move the current session to a new window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyO'] },
-      { id: 'next-session', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '', what: 'Previous, next open session', where: 'Everywhere except the editors, where they fold', global: true, from: ['grid-view: BracketLeft BracketRight'] },
-      { id: 'up-down', key: '`Ctrl+Up`, `Ctrl+Down`', mac: '', what: 'Previous, next open session. In the grid: the card above, below', where: NOT_IN_TEXT, global: true, from: ['grid-view: ArrowUp ArrowDown'] },
-      { id: 'left-right', key: '`Ctrl+Left`, `Ctrl+Right`', mac: '', what: 'In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side', where: NOT_IN_TEXT, global: true, from: ['grid-view: ArrowLeft ArrowRight'] },
-      { id: 'back', key: '`Alt+Left`, `Alt+Right`, side buttons of the mouse', mac: '`Option+Left`, `Option+Right`', what: 'Back, forward through the sessions and pages of this window. In the file panel: through its files', where: 'Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog', global: true, from: ['view-history: ArrowLeft ArrowRight', 'file-panel: ArrowLeft ArrowRight'] },
+      { id: 'switcher', key: '`Ctrl+Shift+P`', mac: '', what: 'Open or close the quick switcher', where: NOT_OVER_A_DIALOG, acts: ['switcher'], from: ['quick-switcher: switcher'] },
+      { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: '**Up next**: go to the session that has waited longest for you; when none needs you, to the one of this window that finished first and is not read', where: NOT_OVER_A_DIALOG, acts: ['next-waiting'], from: ['quick-switcher: next-waiting'] },
+      { id: 'answers', key: '`Ctrl+Shift+A`', mac: '', what: 'Open or close **Needs you**: answer the open questions of all sessions', where: NOT_OVER_A_DIALOG, acts: ['answers'], from: ['grid-view: answers', 'answer-outside: answers'] },
+      { id: 'away', key: '`Ctrl+Shift+S`', mac: '', what: 'Open or close **Since you were away**: what each session did since you last looked at it', where: NOT_OVER_A_DIALOG, acts: ['away'], from: ['grid-view: away', 'while-away: away'] },
+      { id: 'message-all', key: '`Ctrl+Shift+Y`', mac: '', what: 'Open or close **Message all sessions**', where: NOT_OVER_A_DIALOG, acts: ['message-all'], from: ['grid-view: message-all', 'message-all-view: message-all'] },
+      { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts, commands, skills and agents of the session; close them again', where: NOT_OVER_A_DIALOG, acts: ['prompts'], from: ['grid-view: prompts', 'saved-prompts: prompts'] },
+      { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, acts: ['start'], from: ['grid-view: start', 'start-box: start'] },
+      { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the session grid', where: NOT_OVER_A_DIALOG, acts: ['grid'], from: ['grid-view: grid'] },
+      { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, acts: ['recent-files'], from: ['grid-view: recent-files', 'recent-files: recent-files'] },
+      { id: 'new-session', key: '`Ctrl+Shift+M`', mac: '', what: 'New session in the project or folder of the current one, with the usual settings', where: NOT_OVER_A_DIALOG, acts: ['new-session'], from: ['grid-view: new-session'] },
+      { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, acts: ['new-window'], from: ['grid-view: new-window'] },
+      { id: 'scratch', key: '`Ctrl+Shift+T`', mac: '', what: 'New Scratch session, one that belongs to no project', where: NOT_OVER_A_DIALOG, acts: ['scratch'], from: ['view-menu: scratch'] },
+      { id: 'tear-off', key: '`Ctrl+Shift+O`', mac: '', what: 'Move the current session to a new window', where: NOT_OVER_A_DIALOG, acts: ['tear-off'], from: ['grid-view: tear-off'] },
+      { id: 'next-session', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '', what: 'Previous, next open session', where: 'Everywhere except the editors, where they fold', acts: ['session-prev', 'session-next'], from: ['grid-view: session-prev session-next'] },
+      { id: 'up-down', key: '`Ctrl+Up`, `Ctrl+Down`', mac: '', what: 'Previous, next open session. In the grid: the card above, below', where: NOT_IN_TEXT, acts: ['nav-up', 'nav-down'], from: ['grid-view: nav-up nav-down'] },
+      { id: 'left-right', key: '`Ctrl+Left`, `Ctrl+Right`', mac: '', what: 'In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side', where: NOT_IN_TEXT, own: { what: 'Previous, next open session. In the grid: the card on that side' }, acts: ['nav-left', 'nav-right'], from: ['grid-view: nav-left nav-right'] },
+      { id: 'parts', key: '`F6`, `Shift+F6`', mac: 'same', what: 'From the terminal to the list of sessions and back. With the file panel open: to the next, previous of the three', where: NOT_OVER_A_DIALOG, acts: ['next-part', 'part-before'], from: ['grid-view: next-part part-before'] },
+      { id: 'back', key: '`Alt+Left`, `Alt+Right`, side buttons of the mouse', mac: '`Option+Left`, `Option+Right`', what: 'Back, forward through the sessions and pages of this window. In the file panel: through its files', where: 'Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog', own: { where: NOT_OVER_A_DIALOG }, acts: ['back', 'forward'], from: ['view-history: back forward', 'file-panel: back forward'] },
+      { id: 'agents', key: '`Ctrl+Shift+X`', mac: '', what: 'Open or close **Agents**: what the agents of the current session do', where: NOT_OVER_A_DIALOG, acts: ['agents'], from: ['grid-view: agents'] },
     ] },
     { place: 'The app', keys: [
-      { id: 'help', key: '`F1`', mac: 'same', what: 'Open or close Help', where: 'Everywhere, but not over a dialog. In a terminal the key goes to the program', global: true, from: ['help-view: F1'] },
-      { id: 'help-keys', key: '`Ctrl+Shift+H`', mac: '', what: 'Open Help at the keys; close it again', where: NOT_OVER_A_DIALOG, global: true, from: ['help-view: KeyH'] },
-      { id: 'zoom', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`', mac: '', what: 'Zoom in, zoom out, normal size', where: 'Everywhere', from: ['main: zoomIn zoomOut resetZoom'] },
-      { id: 'full-screen', key: '`F11`', mac: '`Ctrl+Cmd+F`', what: 'Full screen', where: 'Outside a terminal; Mac: everywhere', from: ['main: togglefullscreen'] },
+      { id: 'help', key: '`F1`', mac: 'same', what: 'Open or close Help', where: 'Everywhere, but not over a dialog. In a terminal the key goes to the program', own: { where: NOT_OVER_A_DIALOG }, acts: ['help'], from: ['help-view: help'] },
+      { id: 'help-keys', key: '`Ctrl+Shift+H`', mac: '', what: 'Open Help at the keys; close it again', where: NOT_OVER_A_DIALOG, acts: ['help-keys'], from: ['help-view: help-keys'] },
+      { id: 'zoom', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`', mac: '', what: 'Zoom in, zoom out, normal size', where: 'Everywhere else', from: ['main: zoomIn zoomOut resetZoom'] },
+      { id: 'reading-size', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel`', mac: '`Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel`', what: 'Text size of files, previews and the message history', where: 'While the keyboard or the pointer is there', from: ['reading-size: + = - 0'] },
+      { id: 'full-screen', key: '`F11`', mac: '`Ctrl+Cmd+F`', what: 'Full screen', where: 'Everywhere', acts: ['full-screen'], from: ['full-screen-key: full-screen'] },
       { id: 'reload', key: '`Ctrl+R`', mac: '–', what: 'Reload the window. Sessions keep running', where: 'Outside a terminal', from: ['main: reload'] },
       { id: 'quit', key: '`Ctrl+Q` (Linux only)', mac: '`Cmd+Q`', what: 'Quit', where: 'Outside a terminal; Mac: everywhere', from: ['main: quit'] },
       { id: 'hide', key: '–', mac: '`Cmd+H`, `Option+Cmd+H`', what: 'Hide the app, hide the others', where: 'Everywhere', from: ['main: hide hideOthers'] },
-      { id: 'terminal-report', key: '`Ctrl+Shift+D`', mac: '', what: 'Save a report on the terminal display and repaint it', where: 'Everywhere', global: true, from: ['terminal-diagnostics: KeyD'] },
+      { id: 'terminal-report', key: '`Ctrl+Shift+D`', mac: '', what: 'Save a report on the terminal display and repaint it', where: 'Everywhere', acts: ['terminal-report'], from: ['terminal-diagnostics: terminal-report'] },
       { id: 'dev-tools', key: '`Ctrl+Shift+I`', mac: '`Option+Cmd+I`', what: 'Developer tools', where: 'Everywhere', from: ['main: toggleDevTools'] },
     ] },
     { place: 'Terminal', keys: [
@@ -64,7 +70,15 @@
     ] },
     { place: 'Message history', keys: [
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
+      { id: 'bookmark', key: '`B`', mac: 'same', what: 'Bookmark the message, or take the bookmark off', where: 'Message history', from: ['history-marks: b'] },
+      { id: 'next-bookmark', key: '`N`, `P`', mac: 'same', what: 'Next, previous bookmark', where: 'Message history', from: ['history-marks: n p'] },
       { id: 'select-messages', key: '`Ctrl+A`', mac: '', what: 'Select all loaded messages', where: 'Message history', from: ['history-jump: a'] },
+    ] },
+    { place: 'Agents', keys: [
+      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents. `Enter` shows the conversation of one', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
+      { id: 'tidy-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Go to a row. With `Shift`: choose up to there', where: 'Tidy up sessions', from: ['tidy-sessions: ArrowUp ArrowDown Home End PageUp PageDown'] },
+      { id: 'tidy-choose', key: '`Space`', mac: 'same', what: 'Choose the session, or not', where: 'Tidy up sessions', from: ['tidy-sessions: Space'] },
+      { id: 'tidy-all', key: '`Ctrl+A`', mac: '', what: 'Choose all sessions that are shown, but none with a mark', where: 'Tidy up sessions', from: ['tidy-sessions: a'] },
     ] },
     { place: 'Files', keys: [
       { id: 'file-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Choose a file or folder. Typed letters go to a name', where: 'The Files panel next to a terminal', from: ['file-browser: ArrowUp ArrowDown Home End PageUp PageDown'] },
@@ -75,55 +89,102 @@
       { id: 'found-row', key: '`Up`, `Down`, `PageUp`, `PageDown`', mac: 'same', what: 'Choose a file or line that was found', where: 'Find field of a list of files', from: ['find-in-files: ArrowUp ArrowDown PageUp PageDown'] },
       { id: 'found-open', key: '`Enter`', mac: 'same', what: 'Open it. The keyboard stays in the list', where: 'Find field of a list of files', from: ['find-in-files: Enter'] },
       { id: 'found-again', key: '`F5`', mac: 'same', what: 'Search again', where: 'Find field of a list of files', from: ['find-in-files: F5'] },
+      { id: 'replace-open', key: '`Ctrl+H`', mac: '`Option+Cmd+F`', what: 'Replace in the files of the folder', where: 'A list of files, and its find field', from: ['replace-in-files: h KeyF'] },
+      { id: 'replace-one', key: '`Enter`', mac: 'same', what: 'Replace the chosen match and go to the next. `Shift+Enter`: all in this file. `Ctrl+Enter`: all', where: 'Replace field of a list of files', from: ['replace-in-files: Enter'] },
       { id: 'file-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the file menu', where: 'Files tab of a project', from: ['file-actions: ContextMenu F10'] },
+      { id: 'file-rename', key: '`F2`', mac: 'same', what: 'Rename the file or folder', where: 'Files tab of a project', from: ['file-by-hand: F2'] },
+      { id: 'file-bin', key: '`Delete`', mac: '`Delete`, `Cmd+Backspace`', what: 'Move it to the recycle bin, after a question', where: 'Files tab of a project', from: ['file-by-hand: Delete Backspace'] },
+      { id: 'file-move', key: '`Ctrl+X`, then `Ctrl+V`', mac: '', what: 'Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside', where: 'Files tab of a project', from: ['file-by-hand: x v'] },
+      { id: 'file-undo', key: '`Ctrl+Z`', mac: '', what: 'Take back the last rename or move', where: 'Files tab of a project', from: ['file-by-hand: z'] },
     ] },
     { place: 'Sessions list', keys: [
-      { id: 'list-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through sessions and folders. `Tab` goes to the buttons of a session', where: 'Sessions list', from: ['sidebar-keys: ArrowUp ArrowDown Home End'] },
-      { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder', where: 'Sessions list', from: ['sidebar-keys: Enter Space'] },
+      { id: 'list-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through sessions and folders. `Tab` goes to the buttons of a session', where: 'Sessions list', from: ['sidebar-keys: ArrowUp ArrowDown Home End', 'sidebar-strip: ArrowUp ArrowDown Home End'] },
+      { id: 'list-move', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu)', where: 'Sessions list', from: ['list-hand: ArrowUp ArrowDown'] },
+      { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder', where: 'Sessions list', from: ['sidebar-keys: Enter Space', 'sidebar-strip: Enter'] },
       { id: 'list-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a session goes to its folder', where: 'Sessions list', from: ['sidebar-keys: ArrowRight ArrowLeft'] },
       { id: 'list-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the menu of the session or folder', where: 'Sessions list', from: ['sidebar-keys: ContextMenu F10'] },
-      { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape'] },
+      { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape', 'sidebar-strip: Escape'] },
     ] },
     { place: 'Editors and text fields', keys: [
-      { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not diffs', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },
+      { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not the diffs of a session', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },
       { id: 'go-to-line', key: '`Ctrl+G`', mac: '', what: 'Go to line', where: 'Editors, inline diff', from: ['codemirror-setup: g Mod-g'] },
-      { id: 'indent', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Indent more, less', where: 'Editors', from: ['codemirror-setup: indentWithTab'] },
-      { id: 'fold', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '`Option+Cmd+[`, `Option+Cmd+]`', what: 'Fold, unfold', where: 'Editors, diffs', from: ['codemirror-setup: foldKeymap'] },
-      { id: 'fold-all', key: '`Ctrl+Alt+[`, `Ctrl+Alt+]`', mac: '`Ctrl+Option+[`, `Ctrl+Option+]`', what: 'Fold all, unfold all', where: 'Editors, diffs', from: ['codemirror-setup: foldKeymap'] },
-      { id: 'undo', key: '`Ctrl+Z`, `Ctrl+Y`', mac: '`Cmd+Z`, `Cmd+Shift+Z`', what: 'Undo, redo', where: 'Editors, text fields', from: ['main: undo redo', 'codemirror-setup: historyKeymap'] },
-      { id: 'clipboard', key: '`Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A`', mac: '', what: 'Cut, copy, paste, select all', where: 'Editors, text fields', from: ['main: cut copy paste selectAll', 'codemirror-setup: defaultKeymap'] },
+      { id: 'indent', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Indent more, less', where: 'Editors', from: ['editor-keys-setup: Tab'] },
+      { id: 'tab-leaves', key: '`Ctrl+M`', mac: '`Shift+Option+M`', what: '`Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab`', where: 'Editors', from: ['editor-keys-setup: Ctrl-m'] },
+      { id: 'next-same', key: '`Ctrl+D`', mac: '', what: 'Select the word, then the next same one too', where: 'Editors', from: ['editor-keys-setup: Mod-d'] },
+      { id: 'more-cursors', key: '`Alt+click`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down`', mac: '`Option+click`, `Option+Cmd+Up`, `Option+Cmd+Down`', what: 'One more cursor: there, above, below. `Esc` leaves one', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
+      { id: 'column', key: '`Alt+drag`', mac: '`Option+drag`', what: 'Select a column', where: 'Editors', from: [] },
+      { id: 'comment', key: '`Ctrl+/`', mac: '', what: 'Turn the lines into a comment, or back', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
+      { id: 'move-line', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Move the lines up, down. With `Shift`: copy them', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
+      { id: 'delete-line', key: '`Ctrl+Shift+K`', mac: '', what: 'Delete the lines', where: 'Editors', from: ['editor-keys-setup: defaultKeymap'] },
+      { id: 'fold', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '`Option+Cmd+[`, `Option+Cmd+]`', what: 'Fold, unfold', where: 'Editors, diffs', from: ['codemirror-setup: foldKeymap', 'editor-keys-setup: foldKeymap'] },
+      { id: 'fold-all', key: '`Ctrl+Alt+[`, `Ctrl+Alt+]`', mac: '`Ctrl+Option+[`, `Ctrl+Option+]`', what: 'Fold all, unfold all', where: 'Editors, diffs', from: ['codemirror-setup: foldKeymap', 'editor-keys-setup: foldKeymap'] },
+      { id: 'undo', key: '`Ctrl+Z`, `Ctrl+Y`', mac: '`Cmd+Z`, `Cmd+Shift+Z`', what: 'Undo, redo', where: 'Editors, text fields', from: ['main: undo redo', 'editor-keys-setup: historyKeymap'] },
+      { id: 'clipboard', key: '`Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A`', mac: '', what: 'Cut, copy, paste, select all', where: 'Editors, text fields', from: ['main: cut copy paste selectAll', 'editor-keys-setup: defaultKeymap'] },
+      { id: 'open-named', key: '`Ctrl+click`, `F12`', mac: '`Cmd+click`, `F12`', what: 'Open the file that is named there, or at the cursor', where: 'Editors', from: ['editor-refs: F12'] },
+      { id: 'go-to-symbol', key: '`Ctrl+J`', mac: '', what: 'Go to symbol: a function, class or heading of the file. `Esc` goes back', where: 'Editors, previews', from: ['viewer-panel: j'] },
     ] },
     { place: 'Git', keys: [
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
+      { id: 'panel-change', key: '`F7`, `Shift+F7`', mac: 'same', what: 'Next, previous change', where: 'A diff that a session shows next to its terminal', from: ['file-panel: F7'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
+      { id: 'edit-change', key: '`E`', mac: 'same', what: 'Edit the file in its diff, at this line. `Esc` goes back', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: e'] },
+      { id: 'take-back', key: '`T`', mac: 'same', what: 'Take back this change: the file gets the lines from before', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: t'] },
       { id: 'reviewed', key: '`R`', mac: 'same', what: 'Mark the file as reviewed, or take the mark off', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: r'] },
+      { id: 'stage', key: '`S`', mac: 'same', what: 'Stage the file; take it out of the index again', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: s'] },
+      { id: 'commit-staged', key: '`Ctrl+Enter`', mac: '', what: 'Commit what is staged', where: 'Commit message in Changes', from: ['git-commit: Enter'] },
+      { id: 'pick-change', key: '`Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A`', mac: '`Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A`', what: 'Select up to a file, one more, all. `Escape` selects none', where: 'List of files in Changes', from: ['git-picked: ArrowUp ArrowDown Space a Escape'] },
+      { id: 'change-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the files and folders. `Enter` shows a file', where: 'List of files in Changes', from: ['git-file-tree: ArrowUp ArrowDown Home End'] },
+      { id: 'change-folder', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a file goes to its folder', where: 'List of files in Changes, by folder', from: ['git-file-tree: ArrowRight ArrowLeft'] },
       { id: 'commit', key: '`Up`, `Down`', mac: 'same', what: 'Choose a commit', where: 'Git history', from: ['git-graph-view: ArrowUp ArrowDown'] },
       { id: 'commit-ends', key: '`Home`, `End`', mac: 'same', what: 'First, last loaded commit', where: 'Git history', from: ['git-graph-view: Home End'] },
     ] },
     { place: 'Lists and dialogs', keys: [
-      { id: 'choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a row', where: 'Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Set aside', from: ['set-aside: ArrowUp ArrowDown', 'start-box: ArrowUp ArrowDown', 'quick-switcher: ArrowUp ArrowDown', 'saved-prompts: ArrowUp ArrowDown', 'menu-keys: ArrowUp ArrowDown', 'file-refs: ArrowUp ArrowDown', 'history-jump: ArrowUp ArrowDown', 'quit-question: ArrowUp ArrowDown', 'recent-files: ArrowUp ArrowDown'] },
-      { id: 'first-last', key: '`Home`, `End`', mac: 'same', what: 'First, last row', where: 'Menus, My messages', from: ['menu-keys: Home End', 'history-jump: Home End'] },
+      { id: 'choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a row', where: 'Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol', from: ['history-marks: ArrowUp ArrowDown', 'set-aside: ArrowUp ArrowDown', 'start-box: ArrowUp ArrowDown', 'quick-switcher: ArrowUp ArrowDown', 'saved-prompts: ArrowUp ArrowDown', 'menu-keys: ArrowUp ArrowDown', 'file-refs: ArrowUp ArrowDown', 'history-jump: ArrowUp ArrowDown', 'quit-question: ArrowUp ArrowDown', 'recent-files: ArrowUp ArrowDown', 'attempts-compare: ArrowUp ArrowDown', 'symbol-picker: ArrowUp ArrowDown PageUp PageDown'] },
+      { id: 'first-last', key: '`Home`, `End`', mac: 'same', what: 'First, last row', where: 'Menus, My messages, Bookmarks', from: ['history-marks: Home End', 'menu-keys: Home End', 'history-jump: Home End'] },
       { id: 'submenu', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a submenu', where: 'Menus', from: ['menu-keys: ArrowRight ArrowLeft'] },
-      { id: 'press', key: '`Enter`, `Space`', mac: 'same', what: 'Press what has the keyboard', where: 'Rows, tabs, buttons, menus', from: ['set-aside: Enter Space', 'answer-outside: Enter Space', 'press-keys: Enter Space', 'menu-keys: Enter Space', 'file-refs: Enter Space', 'file-panel: Enter Space', 'viewer-panel: Enter Space', 'dialogs: Enter Space', 'task-runner: Enter Space', 'quit-question: Enter Space'] },
-      { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; recent files; dialogs; name fields', from: ['set-aside: Enter', 'quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter', 'recent-files: Enter'] },
+      { id: 'filter-turn', key: '`Shift+Enter`', mac: 'same', what: 'Turn the filter round: all but those. With the mouse: `Shift`+click', where: 'Running, Pinned, Today and From a schedule in the View menu', from: ['menu-keys: Enter'] },
+      { id: 'press', key: '`Enter`, `Space`', mac: 'same', what: 'Press what has the keyboard', where: 'Rows, tabs, buttons, menus', from: ['message-all-view: Enter Space', 'set-aside: Enter Space', 'answer-outside: Enter Space', 'press-keys: Enter Space', 'menu-keys: Enter Space', 'file-refs: Enter Space', 'file-panel: Enter Space', 'viewer-panel: Enter Space', 'dialogs: Enter Space', 'task-runner: Enter Space', 'quit-question: Enter Space', 'session-labels: Enter Space', 'grid-answers: Enter Space', 'next-messages: Enter Space', 'after-limit: Space'] },
+      { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; recent files; Go to symbol; dialogs; name fields', from: ['set-aside: Enter', 'quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter', 'recent-files: Enter', 'history-marks: Enter', 'session-labels: Enter', 'git-worktrees-dialogs: Enter', 'file-by-hand: Enter', 'symbol-picker: Enter', 'after-limit: Enter'] },
+      { id: 'attempts-go', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Start the sessions', where: 'Several attempts…', from: ['attempts-start: Enter'] },
       { id: 'switcher-options', key: '`Ctrl+Enter`', mac: '', what: 'On **New session in …**: set the options first', where: 'Quick switcher', from: ['quick-switcher: Enter'] },
       { id: 'start-now', key: '`Enter`', mac: 'same', what: 'Start the session and go there. In the folder field: take the folder', where: 'New session field', from: ['start-box: Enter'] },
+      { id: 'start-unsent', key: '`Alt+Enter`', mac: '`Option+Enter`', what: 'Start the session with the text at its prompt, not sent', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'start-behind', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Start the session and stay here', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'start-line', key: '`Shift+Enter`', mac: 'same', what: 'New line', where: 'New session field', from: ['start-box: Enter'] },
+      { id: 'complete-choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a file, folder, command or skill', where: 'List of files or commands in a text for Claude', from: ['complete-paths: ArrowUp ArrowDown'] },
+      { id: 'complete-take', key: '`Enter`', mac: 'same', what: 'Take it. Nothing is sent while the list is open', where: 'List of files or commands in a text for Claude', from: ['complete-paths: Enter'] },
+      { id: 'complete-into', key: '`Tab`', mac: 'same', what: 'Take it; of a folder list what is in it', where: 'List of files or commands in a text for Claude', from: ['complete-paths: Tab'] },
       { id: 'prompt-put', key: '`Enter`', mac: 'same', what: 'Put the prompt at the prompt of the session, into the field, or start with it', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
-      { id: 'prompt-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send it too. In the New Session list: show the options first', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
-      { id: 'dialog-save', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Save', where: 'Scheduled task dialog, a saved prompt you edit', from: ['schedules: Enter', 'saved-prompts: Enter'] },
+      { id: 'set-name', key: '`Enter`', mac: 'same', what: 'Save the set, or its new name', where: 'Start sets', from: ['start-sets: Enter'] },
+      { id: 'prompt-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send it too. In the list for a new session: show the options first', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
+      { id: 'dialog-save', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Save', where: 'Scheduled task dialog, a saved prompt you edit, Next messages', from: ['schedules: Enter', 'saved-prompts: Enter', 'next-messages: Enter'] },
+      { id: 'cloud-start', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Start it. `Enter` makes a new line', where: 'New cloud session', from: ['cloud-sessions: Enter'] },
+      { id: 'message-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send the message to the ticked sessions', where: 'Message all sessions', from: ['message-all-view: Enter'] },
       { id: 'session-context', key: '`Enter`, `Space`', mac: 'same', what: 'Show the context of a session', where: 'Session table on the Tokens page', from: ['token-stats-view: Enter Space'] },
-      { id: 'answer-row', key: '`Up`, `Down`', mac: 'same', what: 'Previous, next session. `Tab` goes to its buttons', where: 'Waiting for you, Since you were away', from: ['answer-outside: ArrowUp ArrowDown', 'while-away: ArrowUp ArrowDown'] },
-      { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Waiting for you', from: ['answer-outside: 1 2 3 4 5 6 7 8 9'] },
-      { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
+      { id: 'answer-row', key: '`Up`, `Down`', mac: 'same', what: 'Previous, next session. `Tab` goes to its buttons', where: 'Needs you, Since you were away', from: ['answer-outside: ArrowUp ArrowDown', 'while-away: ArrowUp ArrowDown'] },
+      { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Needs you', from: ['answer-outside: 1 2 3 4 5 6 7 8 9'] },
+      { id: 'plan-line', key: '`Left`, `Right`, `Home`, `End`', mac: 'same', what: 'Previous, next, first, last value of the line', where: 'Plan usage', from: ['plan-use: ArrowLeft ArrowRight Home End'] },
+      { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['keys-settings: Tab', 'dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
       { id: 'clear-search', key: '`Esc`', mac: 'same', what: 'Clear the search. In the empty box: go to the terminal', where: 'Search box of the lists', from: ['app: Escape'] },
-      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'view-history: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'find-in-files: Escape', 'file-panel: Escape', 'answer-outside: Escape', 'settings-find: Escape', 'start-box: Escape', 'set-aside: Escape'] },
+      { id: 'search-in', key: '`Backspace`', mac: 'same', what: 'Search all sessions again, not one folder or project', where: 'The empty search box over the Sessions list', from: ['search-in: Backspace'] },
+      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'view-history: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'find-in-files: Escape', 'file-panel: Escape', 'answer-outside: Escape', 'settings-find: Escape', 'start-box: Escape', 'set-aside: Escape', 'message-all-view: Escape', 'history-marks: Escape', 'session-labels: Escape', 'keys-settings: Escape', 'git-worktrees-dialogs: Escape', 'task-list: Escape', 'agents-page: Escape', 'file-by-hand: Escape', 'folder-groups-view: Escape', 'next-messages: Escape', 'attempts-start: Escape', 'start-sets: Escape', 'complete-paths: Escape', 'settings-carry: Escape', 'replace-in-files: Escape', 'symbol-picker: Escape', 'after-limit: Escape', 'cloud-sessions: Escape'] },
     ] },
   ];
 
-  /** The groups as this computer has them: [{ place, keys: [{ id, key, what, where }] }]. platform: as Node names it. */
-  function keysFor(platform) {
+  /** A row as this computer has it, with the keys of its actions as the user has set them. */
+  function asSet(shown, { acts, own }, keys) {
+    if (!keys || !acts?.some((id) => keys.isChanged(id) || !keys.keyOf(id))) return shown;
+    const labels = acts.map((id) => keys.label(id));
+    let at = 0;
+    const text = shown.key.replace(/`[^`]*`/g, (one) => (at >= labels.length ? one : labels[at++] ? `\`${labels[at - 1]}\`` : 'no key'));
+    return { ...shown, ...own, key: /^no key(?:, no key)*$/.test(text) ? 'No key' : text };
+  }
+
+  /**
+   * The groups as this computer has them: [{ place, keys: [{ id, key, what, where }] }]. platform: as Node names it.
+   * keys: AppKeys (app-keys.js), for the keys as the user has set them.
+   */
+  function keysFor(platform, keys = null) {
     const mac = platform === 'darwin';
     const cmd = (key) => key.replace(/\bCtrl\b/g, 'Cmd');
     const here = ({ id, key, mac: onMac, what, where: place }) => {
@@ -136,7 +197,7 @@
       if (onMac === '–') return null;
       return { id, key: !onMac ? cmd(key) : onMac.startsWith('same') ? onMac.replace('same', key) : onMac, what, where };
     };
-    return KEY_GROUPS.map(({ place, keys }) => ({ place, keys: keys.map(here).filter(Boolean) }))
+    return KEY_GROUPS.map(({ place, keys: rows }) => ({ place, keys: rows.map((row) => { const shown = here(row); return shown && asSet(shown, row, keys); }).filter(Boolean) }))
       .filter((group) => group.keys.length);
   }
 

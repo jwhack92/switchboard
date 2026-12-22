@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { createWorkflowScanner, countLines, BACKSTOP_MS, SCAN_EVERY_MS } = require('../workflow-scanner');
+const { createWorkflowScanner, countLines, BACKSTOP_MS, SCAN_EVERY_MS, QUIET_SCAN_MS } = require('../workflow-scanner');
 
 const started = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ type: 'started', key: `v2:k${from + i}`, agentId: `a${from + i}` }));
 const result = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ type: 'result', key: `v2:k${from + i}`, agentId: `a${from + i}` }));
@@ -349,10 +349,84 @@ const callIn = (src, name) => {
   return src.slice(at, src.indexOf('});', at));
 };
 
-test('main.js: the scanner tick refreshes the turn markers and brings back what was set aside, then updates the taskbar', () => {
+test('main.js: the scanner tick reads the turn markers that are due, all of them while nothing is told, brings back what was set aside and updates the taskbar, and the watch on the hook\'s folder says which', () => {
   const src = mainSource();
-  assert.match(callIn(src, 'createWorkflowScanner'),
-    /onTick: \(\) => \{ sessionSignals\.refreshTurns\(\); if \(!keptReturn\?\.isBusy\(\)\) sessionAside\.look\(\); keptSessions\.touchAll\(\); taskbar\.update\(sessionSignals\.snapshot\(\)\); \}/);
+  assert.match(callIn(src, 'createWorkflowScanner'), /onTick: \(\) => \{\s+if \(ctxWatch\.blind\(\)\) sessionSignals\.refreshTurns\(\); else sessionSignals\.refreshDueTurns\(\);\s+if \(!keptReturn\?\.isBusy\(\)\) sessionAside\.look\(\);\s+keptSessions\.touchAll\(\);\s+taskbar\.update\(sessionSignals\.snapshot\(\)\);/);
+  assert.match(callIn(src, 'createCtxWatch'), /sessionSignals\.noteMarkers\(change\.all \? null : change\.states\)/);
+  assert.match(src, /ctxWatch\.start\(\);/);
+  assert.match(src, /ctxWatch\.close\(\);/);
+});
+
+test('main.js: the watch on the projects folder tells the scanner of every change, and of missed ones', () => {
+  const src = mainSource();
+  assert.match(callIn(src, 'createWorkflowScanner'), /changesKnown: \(\) => !!projectsWatcher && projectsWatcher\.running\(\)/);
+  const call = src.slice(src.indexOf('watchProjects({\n'));
+  assert.match(call, /noteTranscript: \(filename\) => \{\s+workflowScanner\.noteChanged\(filename\);/);
+  assert.match(call, /recover: .*\(\) => \{\s*workflowScanner\.noteChanged\(null\);/);
+});
+
+/** A scanner that is told of changes; `listed()` gives the folders read since the last call. */
+function toldRig(t) {
+  const h = rig(t);
+  const dirs = [];
+  h.known = true;
+  h.fs.readdirSync = (dir, ...args) => { dirs.push(path.relative(h.dir, dir).split(path.sep)[1]); return fs.readdirSync(dir, ...args); };
+  h.sc = h.scanner({ changesKnown: () => h.known });
+  h.listed = () => dirs.splice(0);
+  h.note = (id, wf) => h.sc.noteChanged(path.relative(h.dir, h.file(id, wf)));
+  return h;
+}
+
+test('a quiet session is listed once and then once a minute, while every change is told', (t) => {
+  const h = toldRig(t);
+  h.map.set('s2', record());
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), ['s1', 's2']);
+  for (let i = 0; i < 5; i++) { h.ahead += SCAN_EVERY_MS; h.sc.scanOnce(); }
+  assert.deepEqual(h.listed(), []);
+  assert.equal(h.ticks, 6, 'the turn markers still have their tick');
+  h.ahead += QUIET_SCAN_MS;
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), ['s1', 's2']);
+  h.known = false;
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), ['s1', 's2'], 'the watch has failed: every scan looks');
+});
+
+test('a new workflow is counted at the next scan, and its session is listed for as long as it runs', (t) => {
+  const h = toldRig(t);
+  h.sc.scanOnce();
+  h.listed();
+  h.write('s1', 'wf_a', started(2));
+  h.note('s1', 'wf_a');
+  h.sc.scanOnce();
+  assert.deepEqual([h.listed(), h.pill()], [['s1'], [0, 2]]);
+  // Written without a word: a running one is looked at anyway.
+  h.write('s1', 'wf_a', [...started(2), ...result(1)]);
+  h.sc.scanOnce();
+  assert.deepEqual(h.pill(), [1, 2]);
+  h.write('s1', 'wf_a', [...started(2), ...result(2)]);
+  h.sc.scanOnce();
+  assert.equal(h.pill(), null);
+  h.listed();
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), []);
+});
+
+test('a change of another letter case is the same folder, one elsewhere in the session is no reason, and missed changes are looked for', (t) => {
+  const h = toldRig(t);
+  h.sc.scanOnce();
+  h.listed();
+  h.sc.noteChanged(path.join('C--work-demo', 's1.jsonl'));
+  h.sc.noteChanged(path.join('C--work-demo', 's1', 'subagents', 'agent-1.jsonl'));
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), []);
+  h.sc.noteChanged(path.join('c--Work-Demo', 's1', 'subagents', 'workflows', 'wf_a', 'journal.jsonl'));
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), ['s1']);
+  h.sc.noteChanged(null);
+  h.sc.scanOnce();
+  assert.deepEqual(h.listed(), ['s1']);
 });
 
 test('main.js: the signals ask the scanner for counts, the scanner tells them of a change, and it is started', () => {

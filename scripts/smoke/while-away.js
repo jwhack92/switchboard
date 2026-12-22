@@ -54,7 +54,7 @@ async function checkWhileAway({ run, page, second, open, picture, here, done, as
   await page.waitFor('the line in the status bar', `(${note}) === '1 session finished, 1 waits'`);
   await comesBack(second);
   await sleep(400);
-  if (await second.eval(note)) throw new Error('the second window tells the same again');
+  if ((await second.eval(note)).includes('finished')) throw new Error('the second window tells the same again');
   if (await page.eval(`!!document.querySelector('.wa-view') || activeSessionId !== ${JSON.stringify(here.id)}`)) throw new Error('the view has jumped');
 
   await page.eval(`document.querySelector('#status-bar-note button').click()`);
@@ -63,7 +63,8 @@ async function checkWhileAway({ run, page, second, open, picture, here, done, as
   if (rest.length || first.name !== asks.title || next?.name !== done.title) throw new Error(`the blocks are ${JSON.stringify([first, next, ...rest])}`);
   if (!first.state.startsWith('Waits for your answer since') || !first.question.includes('curl --') || !first.where.includes('Other window')) throw new Error(`the question is ${JSON.stringify(first)}`);
   if (!next.state.startsWith('Done ') || next.text !== 'All gates are red <b>now</b>.' || !next.files.startsWith('1 file changed: ') || !/worked \d+ s/.test(next.where)) throw new Error(`the finished one is ${JSON.stringify(next)}`);
-  if (await page.eval(note)) throw new Error('the line stayed');
+  // Another one may stand there now, about something else.
+  if ((await page.eval(note)).includes('finished')) throw new Error('the line stayed');
   try {
     await size(800, 600, 2);
     const wide = await page.eval(`[...document.querySelectorAll('.wa-view *')].filter((el) => el.getBoundingClientRect().right > innerWidth).length`);

@@ -11,8 +11,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const net = require('net');
+const { once } = require('events');
 const { readTextFile } = require('./text-file');
+const folderAccess = require('./folder-access');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
 
@@ -26,18 +27,6 @@ const servers = new Map();
 
 function ensureIdeDir() {
   fs.mkdirSync(IDE_DIR, { recursive: true });
-}
-
-/** Get a random free port from the OS. */
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
 }
 
 /** Build the JSON-RPC 2.0 response envelope. */
@@ -200,8 +189,27 @@ function dropDiffsOf(entry, ws) {
   }
 }
 
+/** Whether the file may be read now. If its share does not answer, the CLI is told; it asks in the terminal too. */
+async function mayRead(entry, rpcId, filePath, log) {
+  const { ws } = entry;
+  const there = await folderAccess.answers(filePath);
+  if (entry.ws !== ws) return false;   // nobody is there to be answered
+  if (there) return true;
+  log.warn(`[mcp] session=${entry.sessionId} ${folderAccess.whyNot(filePath)}`);
+  sendError(entry, rpcId, -32000, folderAccess.whyNot(filePath));
+  return false;
+}
+
 async function handleOpenDiff(entry, rpcId, args, log) {
   const { old_file_path, new_file_contents, tab_name } = args;
+
+  // The question can be answered in the terminal while the share is asked.
+  const asked = { tabName: tab_name, closed: false };
+  entry.asked.add(asked);
+  const there = await mayRead(entry, rpcId, old_file_path, log);
+  entry.asked.delete(asked);
+  if (!there) return;
+  if (asked.closed) { sendResult(entry, rpcId, { content: [{ type: 'text', text: 'TAB_CLOSED' }] }); return; }
 
   // Read the current file from disk
   let oldContent = '';
@@ -252,6 +260,7 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 
 async function handleOpenFile(entry, rpcId, args, log) {
   const { filePath, preview, startText, endText } = args;
+  if (!await mayRead(entry, rpcId, filePath, log)) return;
 
   let text = { content: '' };
   try {
@@ -279,6 +288,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
   const { tab_name } = args;
   log.debug(`[mcp] session=${entry.sessionId} close_tab: ${tab_name}`);
 
+  for (const asked of entry.asked) if (asked.tabName === tab_name) asked.closed = true;
   // Find the pending diff by tab_name
   for (const [diffId, pending] of entry.pendingDiffs) {
     if (pending.tabName === tab_name) {
@@ -301,6 +311,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
 async function handleCloseAllDiffTabs(entry, rpcId, log) {
   log.debug(`[mcp] session=${entry.sessionId} closeAllDiffTabs`);
 
+  for (const asked of entry.asked) asked.closed = true;
   // Resolve all pending diffs as TAB_CLOSED
   for (const [diffId, pending] of entry.pendingDiffs) {
     pending.resolve({ action: 'accept' });
@@ -325,6 +336,26 @@ async function handleGetDiagnostics(entry, rpcId) {
 // ── Public API ───────────────────────────────────────────────────────
 
 /**
+ * For the start of the app: the lock files of runs that were killed, by which Claude Code
+ * would look for an editor that is not there. Only our own, and only of a process that is gone.
+ */
+async function removeDeadLocks() {
+  const names = await fs.promises.readdir(IDE_DIR).catch(() => []);
+  for (const name of names.filter((one) => one.endsWith('.lock'))) {
+    const file = path.join(IDE_DIR, name);
+    try {
+      const text = await fs.promises.readFile(file, 'utf8');
+      const { ideName, pid } = JSON.parse(text);
+      if (ideName !== 'Switchboard' || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      try { process.kill(pid, 0); } catch (err) {
+        // A session that went on without the app can have its server, and so this file, again by now.
+        if (err.code === 'ESRCH' && fs.readFileSync(file, 'utf8') === text) fs.unlinkSync(file);
+      }
+    } catch {} // it is being written, or gone
+  }
+}
+
+/**
  * Start an MCP WebSocket server for a session.
  * known: { port, authToken } its program already has; rejects when that port is taken.
  * @returns {{ port: number, authToken: string }}
@@ -332,11 +363,11 @@ async function handleGetDiagnostics(entry, rpcId) {
 async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, known = null) {
   ensureIdeDir();
 
-  const port = known ? known.port : await findFreePort();
   const authToken = known ? known.authToken : crypto.randomUUID();
 
   const wss = new WebSocketServer({
-    port,
+    // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
+    port: known ? known.port : 0,
     host: '127.0.0.1',
     handleProtocols: (protocols) => {
       if (protocols.has('mcp')) return 'mcp';
@@ -344,8 +375,10 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, know
     },
   });
 
-  // Before the lock file: that of a port somebody else has is not ours to write.
-  if (known) await new Promise((resolve, reject) => { wss.once('listening', resolve); wss.once('error', reject); });
+  // Only a port that is ours has a file of ours: another Switchboard writes into the same folder.
+  // Rejects for a known one that somebody else has by now.
+  await once(wss, 'listening');
+  const { port } = wss.address();
 
   const lockFilePath = path.join(IDE_DIR, `${port}.lock`);
   const lockData = JSON.stringify({
@@ -376,6 +409,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, know
     mainWindow,
     ws: null,
     pendingDiffs: new Map(),
+    asked: new Set(),   // diffs whose share is being asked: { tabName, closed }
   };
 
   wss.on('connection', (ws, req) => {
@@ -576,6 +610,7 @@ function setMcpWindow(sessionId, win) {
 }
 
 module.exports = {
+  removeDeadLocks,
   startMcpServer,
   takeBackMcpServer,
   shutdownMcpServer,

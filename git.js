@@ -84,7 +84,7 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded, read, currentBranch and addToGitignore are this fork's own.
+// runBounded, read, currentBranch, changedFiles and addToGitignore are this fork's own.
 // Nothing else is changed: same signatures, same return shapes.
 
 const fs = require('fs');
@@ -93,10 +93,13 @@ const path = require('path');
 const { isUtf8 } = require('buffer');
 const { findGit } = require('./git-program');
 const { runGit } = require('./git-off-main');
-const { readFilters, planFilters, filtersOf } = require('./git-filters');
+const { filtersNow, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
-const { stampChanges } = require('./git-stamps');
+const { stampChanges, stampOf } = require('./git-stamps');
+const { asOlder, branchOf } = require('./git-status');
 const { picturesOf } = require('./git-pictures');
+const { isOnlineOnly } = require('./cloud-file');
+const places = require('./git-place');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 1024 * 1024;
@@ -112,30 +115,37 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The options every git child shares. */
-function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding } = {}) {
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding, hooks } = {}) {
   return {
     cwd,
     encoding,
     maxBuffer,
     timeout,
     input,
+    hooks,
     // Beside the environment of the app. Never hang on a credential prompt; a worktree add has no reason to ask.
     vars: { GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
   };
 }
 
+// Without it git for Windows fails on a file or an object past 260 characters,
+// also below a folder that is much shorter. Not for "worktree": it would make a
+// checkout that the user's own git cannot read.
+const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 // Looked for once (git-program.js says where), and again after a failed start:
 // git may have moved.
 let program = null;
 
-/** Starts git, off the main thread. done(err, stdout, stderr), as git-child.js says. */
+/** Starts git, off the main thread. done(err, stdout, stderr), as git-child.js says. Answers what ends it early. */
 function spawnGit(args, cwd, timeout, done, options) {
   program ||= findGit();
   if (!program) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
-    return;
+    return () => {};
   }
-  runGit(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  const argv = verbOf(args) === 'worktree' ? args : [...LONG_PATHS, ...args];
+  return runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
@@ -181,11 +191,12 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
 /**
  * Run git and keep at most maxBytes of its output: { stdout, truncated }. Where
  * run() treats too much output as a failure, this stops git there and hands
- * over what came so far. For git-graph-service.js and read().
+ * over what came so far. For git-graph-service.js and read(). hooks: as in
+ * git-child.js. onStart(stop) gets what ends it before its time.
  */
-function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, allowExitCodes = [] } = {}) {
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, hooks, onStart, allowExitCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
-    spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
+    const stop = spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
       // A killed child is never an allowed exit code: its output is a fragment.
       const allowed = !!err && !err.killed && err.signal == null && allowExitCodes.includes(err.code);
@@ -194,7 +205,8 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
         return;
       }
       resolve({ stdout: String(stdout), truncated });
-    }, { maxBuffer: maxBytes, env, input, encoding });
+    }, { maxBuffer: maxBytes, env, input, encoding, hooks });
+    onStart?.(stop);
   });
 }
 
@@ -216,10 +228,8 @@ async function version() {
   try { return await ask(['--version']); } catch { return null; }
 }
 
-const insideWorkTree = async (dir) => (await ask(['rev-parse', '--is-inside-work-tree'], dir)) === 'true';
-
 async function isGitRepo(dir) {
-  try { return await insideWorkTree(dir); } catch { return false; }
+  try { return (await placeOf(dir)).inside; } catch { return false; }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
@@ -238,13 +248,17 @@ async function branchExists(repo, name) {
 
 /**
  * Check the branch out at targetPath, creating the branch from HEAD if needed.
+ * from: a full ref to begin a new branch at. It is then an error when the branch exists.
  * The user's own order, and so is worktreeRemove: hooks and filters run, and a
  * partial clone fetches the files it needs.
  */
-async function worktreeAdd(repo, targetPath, branch) {
+async function worktreeAdd(repo, targetPath, branch, { from } = {}) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
   const slow = { timeout: WORKTREE_TIMEOUT_MS };
-  if (await branchExists(repo, branch)) {
+  if (from) {
+    // Not tracked: a push would otherwise go to the branch it begins at.
+    await run(['worktree', 'add', '--no-track', '-b', branch, targetPath, from], repo, slow);
+  } else if (await branchExists(repo, branch)) {
     await run(['worktree', 'add', targetPath, branch], repo, slow);
   } else {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
@@ -273,8 +287,7 @@ function isDirtyWorktreeError(err) {
 
 /** The repository's shared .git directory, absolute, from any of its worktrees. */
 async function gitCommonDir(dir) {
-  const out = await ask(['rev-parse', '--git-common-dir'], dir);
-  return path.resolve(dir, out);
+  return (await placeOf(dir)).commonDir;
 }
 
 /** The branch, 'HEAD' when detached. Reads neither the index nor the files. */
@@ -297,18 +310,12 @@ async function folderBranch(dir) {
   return { branch: head === 'HEAD' ? '' : head, detached: head === 'HEAD', worktree };
 }
 
-/** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
+/** Branch ('HEAD' when detached), whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
-  const branch = await currentBranch(dir);
-  const porcelain = whole('status', await readStatus(dir, (await openCheckout(dir)).checkout, '--porcelain'));
-  let ahead = null;
-  let behind = null;
-  try {
-    const counts = await ask(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir);
-    const [b, a] = counts.split(/\s+/).map(Number);
-    if (Number.isFinite(a) && Number.isFinite(b)) { ahead = a; behind = b; }
-  } catch {}
-  return { branch, dirty: porcelain.trim().length > 0, ahead, behind };
+  const porcelain = whole('status', await readStatus(dir, (await openCheckout(dir)).checkout, '--porcelain=v2', '--branch', '-z'));
+  const { oid, branch, detached, ahead, behind } = branchOf(porcelain);
+  if (!oid) throw new Error('This repository has no commit yet');
+  return { branch: detached ? 'HEAD' : branch, dirty: porcelain.split('\0').some(record => record && !record.startsWith('# ')), ahead, behind };
 }
 
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
@@ -374,7 +381,7 @@ async function countUntrackedInsertions(dir, changes) {
     if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
     try {
       const stat = await fsp.stat(absolute);
-      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES) continue;
+      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES || isOnlineOnly(stat)) continue;
       const content = await fsp.readFile(absolute);
       if (content.includes(0)) continue;
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);
@@ -409,55 +416,55 @@ function gitOperation(gitDir) {
  * A repository git refuses to open (a damaged config, another owner) is not
  * that: it rejects with git's reason.
  */
-async function snapshot(dir, { commitLimit = 20 } = {}) {
-  const inside = await insideWorkTree(dir).catch((err) => {
-    // Of a program that is not there, and also of a folder that is gone.
-    if (err.code === 'ENOENT') return fs.existsSync(dir) ? 'no-git' : 'no-folder';
-    if (/not a git repository/i.test(err.message)) return false;
-    throw err;
-  });
-  if (typeof inside === 'string') return { git: false, missing: inside };
-  if (!inside) return { git: false };
+async function snapshot(dir, options) {
+  try { return await snapshotNow(dir, options); } catch (err) {
+    // What is kept of the folder said that there is one, and git finds none now.
+    if (!NO_REPOSITORY.test(err.message) || !places.forget(dir)) throw err;
+    return snapshotNow(dir, options);
+  }
+}
+const NO_REPOSITORY = /not a git repository/i;
 
-  const { root, checkout } = await openCheckout(dir);
-  const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
-    readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
-    readOr(['rev-parse', '--short', 'HEAD'], dir),
-    readStatus(dir, checkout, '--porcelain=v1', '-z', '--untracked-files=all').then(answer => whole('status', answer)),
-    readOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
+async function snapshotNow(dir, { commitLimit = 20 } = {}) {
+  let place;
+  try { place = await placeOf(dir); } catch (err) {
+    // Of a program that is not there, and also of a folder that is gone.
+    if (err.code === 'ENOENT') return { git: false, missing: fs.existsSync(dir) ? 'no-git' : 'no-folder' };
+    if (NO_REPOSITORY.test(err.message)) return { git: false };
+    throw err;
+  }
+  if (!place.inside) return { git: false };
+
+  const { root, place: own, checkout } = await openCheckout(dir, place);
+  const [listed, logOutput, statOutput] = await Promise.all([
+    look(dir, own, checkout),
     readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
     readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
-    readOr(['rev-parse', '--git-dir'], dir, ''),
   ]);
 
-  const changes = parsePorcelain(porcelain);
-  const [behindRaw, aheadRaw] = counts.trim().split(/\s+/);
-  const ahead = counts ? Number(aheadRaw) : null;
-  const behind = counts ? Number(behindRaw) : null;
+  const { changes, head: { oid, branch, detached, ahead, behind } } = listed;
+  const commits = parseCommits(logOutput);
   const stats = parseShortStat(statOutput);
   // Without a commit there is no HEAD to compare with, and that is no failure.
-  if (statOutput === null && head) stats.uncounted = true;
+  if (statOutput === null && oid) stats.uncounted = true;
   stats.insertions += await countUntrackedInsertions(dir, changes);
   // Without an answer nothing is said: the list itself is there.
   const off = await filtersOff(root, checkout, changes).catch(() => []);
-  await stampChanges(root, changes);
-  const gitDir = gitDirOutput ? path.resolve(dir, gitDirOutput.trim()) : null;
-  const detached = branchName.trim() === 'HEAD';
 
   return {
     git: true,
     root,
-    branch: detached ? '' : branchName.trim(),
+    branch: oid && !detached ? branch : '',
     detached,
-    head: head.trim(),
+    head: commits.find(commit => commit.hash === oid)?.shortHash || oid.slice(0, 7),
     dirty: changes.length > 0,
-    ahead: Number.isFinite(ahead) ? ahead : null,
-    behind: Number.isFinite(behind) ? behind : null,
-    operation: gitDir ? gitOperation(gitDir) : null,
+    ahead,
+    behind,
+    operation: gitOperation(place.gitDir),
     changes,
     filtersOff: off,
     stats,
-    commits: parseCommits(logOutput),
+    commits,
   };
 }
 
@@ -495,12 +502,30 @@ function safeRelative(root, filePath) {
   return relative.split(path.sep).join('/');
 }
 
+const placeOf = (dir) => places.placeOf(read, dir);
+
+// The index alone says what the submodules are, and in a large repository it takes a while to list.
+const linksIn = new Map(); // top folder → { stamp, links }
+const REPOSITORIES_KEPT = 200;
+const LOOKS_KEPT = 20; // a list can be long
+function keep(map, key, value, most = REPOSITORIES_KEPT) {
+  map.delete(key);
+  if (map.size >= most) map.delete(map.keys().next().value);
+  map.set(key, value);
+}
+
 /** The folders of the submodules that are checked out. */
-async function submodulesOf(root) {
-  const { stdout, truncated } = await read(['ls-files', '--stage', '-z'], root, { maxBytes: MAX_INDEX_BYTES });
-  if (truncated) throw new Error('Too many files to look for submodules');
-  const links = stdout.split('\0').filter(entry => entry.startsWith('160000 '))
-    .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1)));
+async function submodulesOf(root, place) {
+  const stamp = await places.indexStamp(place); // before git reads it
+  let known = linksIn.get(root);
+  if (!stamp || known?.stamp !== stamp) {
+    const { stdout, truncated } = await read(['ls-files', '--stage', '-z'], root, { maxBytes: MAX_INDEX_BYTES });
+    if (truncated) throw new Error('Too many files to look for submodules');
+    known = { stamp, links: stdout.split('\0').filter(entry => entry.startsWith('160000 '))
+      .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1))) };
+    keep(linksIn, root, known);
+  }
+  const { links } = known;
   // Bytes that are not UTF-8 have become U+FFFD: the folder is there under another name.
   if (links.some(folder => path.relative(root, folder).includes('\ufffd'))) throw new Error('The name of a submodule cannot be read');
   const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
@@ -514,14 +539,14 @@ async function submodulesOf(root) {
  * told, git does not look for open changes in submodules. `leftOff` has the
  * repositories with a filter that does not run, and the names.
  */
-async function checkoutArgs(root) {
-  const own = readFilters(read, root);
+async function checkoutArgs(root, place, options) {
+  const own = filtersNow(read, root, place, options);
   own.catch(() => {}); // it is awaited below
   const found = [];
   let submodules = [];
   try {
     const seen = new Set();
-    let folders = await submodulesOf(root);
+    let folders = await submodulesOf(root, place);
     while (folders.length) {
       const next = [];
       for (let i = 0; i < folders.length; i += SUBMODULES_AT_ONCE) {
@@ -530,8 +555,10 @@ async function checkoutArgs(root) {
           const real = await fsp.realpath(folder);
           if (seen.has(real)) return;
           seen.add(real);
-          const [filters, below, elsewhere] = await Promise.all([readFilters(read, folder), submodulesOf(folder), ask(['rev-parse', '--show-cdup'], folder)]);
-          if (elsewhere) throw new Error('The files of this submodule are not in its folder'); // `below` is not all of them then
+          const inside = await placeOf(folder);
+          const isTop = [folder, real].some(name => !path.relative(inside.root, name));
+          const [filters, below, elsewhere] = await Promise.all([filtersNow(read, folder, inside, options), submodulesOf(folder, inside), isTop ? '' : ask(['rev-parse', '--show-cdup'], folder)]);
+          if (elsewhere) throw new Error('The files of a submodule are not on this computer. “git submodule update --init” in a terminal gets them.'); // `below` is not all of them then
           planFilters([filters]); // throws when one cannot be switched off
           found.push({ folder, filters });
           next.push(...below);
@@ -542,10 +569,11 @@ async function checkoutArgs(root) {
   } catch {
     submodules = ['--ignore-submodules=dirty'];
   }
-  found.push({ folder: root, filters: await own });
+  const filters = await own;
+  found.push({ folder: root, filters });
   const { args, off } = planFilters(found.map(repo => repo.filters));
   const leftOff = found.map(({ folder, filters }) => ({ folder, names: [...filters.keys()].filter(name => off.has(name)) }));
-  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length) };
+  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length), filters, steady: filters.steady && found.length === 1 && !submodules.length };
 }
 
 /**
@@ -576,8 +604,9 @@ function read(args, root, options) {
  * `git status`. To see a rename it compares texts, and in a partial clone some
  * of them are missing: then once more without renames.
  */
-async function readStatus(dir, { off, submodules }, ...options) {
-  const status = (...more) => read([...off, 'status', ...more, ...submodules, ...options], dir);
+async function readStatus(dir, { off, submodules, maxBytes }, ...options) {
+  // As a config and not as an option, which git before 2.17 does not know: with --branch the commits are counted.
+  const status = (...more) => read(['-c', 'status.aheadBehind=true', ...off, 'status', ...more, ...submodules, ...options], dir, { maxBytes });
   try {
     return await status();
   } catch (err) {
@@ -586,46 +615,124 @@ async function readStatus(dir, { off, submodules }, ...options) {
   }
 }
 
+/** The list of changes as text, with what the index has of each file (git-status.js). The limit is that of the text alone. */
+async function readList(dir, checkout, ...names) {
+  const answer = await readStatus(dir, { ...checkout, maxBytes: 4 * MAX_BUFFER }, '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--', ...names);
+  const { text, inIndex } = asOlder(answer.stdout);
+  return { stdout: text, inIndex, head: branchOf(answer.stdout), truncated: answer.truncated || text.length > MAX_BUFFER };
+}
+
+/** `inIndex` of a change is another text once something else is staged of it. */
+const changesOf = ({ stdout, inIndex }) => parsePorcelain(stdout)
+  .map(change => ({ ...change, inIndex: change.status === 'untracked' ? '' : inIndex.get(change.path) || '' }));
+
 /** What git lists as changed, or only the entries under one path. */
 async function listChanges(root, checkout, ...names) {
-  const { stdout, truncated } = await readStatus(root, checkout, '--porcelain=v1', '-z', '--untracked-files=all', '--', ...names);
+  const answer = await readList(root, checkout, ...names);
   // The last name can be cut short, and would then be another file's.
-  if (truncated) throw new Error('Git lists too many changed files');
-  return parsePorcelain(stdout);
+  if (answer.truncated) throw new Error('Too many files are changed to list them here. “git status” in a terminal lists them.');
+  return changesOf(answer);
+}
+
+/** All changes with their stamps, and { oid, branch, … } of HEAD (git-status.js), in one look. */
+async function look(dir, place, checkout) {
+  const at = performance.now(); // not the clock, which can be set back
+  const answer = await readList(dir, checkout);
+  const changes = changesOf({ ...answer, stdout: whole('status', answer) });
+  await stampChanges(place.root, changes);
+  if (checkout.steady) keep(looks, dir, { at, root: place.root, place, checkout, changes }, LOOKS_KEPT); else looks.delete(dir);
+  return { changes, head: answer.head };
+}
+
+/**
+ * For git-stage.js, git-commit.js and git-discard.js: { root, place, head, changes, off, leftOff, named, ownFilters, mustNameNoOther }. changes: the list as snapshot() has it, with its
+ * stamps. head: of the last commit, with oid '' before the first. named: every filter this repository's config names. off: what goes before a command that must not start a filter only this repository names.
+ * leftOff: the names of all filters that do not run then, also those of submodules.
+ * ownFilters(files): the names of those filters that these files need.
+ * mustNameNoOther(): rejects when the config names other filters by now. For just before a command that would start one: `off` does not have it.
+ * all: only for the page, after a change: { changes, state }, as stateAfter() has them.
+ */
+async function changedFiles(dir, { all = false } = {}) {
+  if (all) {
+    const state = await stateAfter(dir);
+    return { changes: state.changes, state };
+  }
+  const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
+  const { changes, head } = await look(root, place, checkout);
+  const { filters } = checkout;
+  const mustNameNoOther = async () => {
+    if (filters.steady && await places.configStamp(place) === checkout.config) return;
+    const now = await filtersNow(read, root, place, { fresh: true });
+    const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
+    if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
+  };
+  const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
+  return { root, place, head, changes, mustNameNoOther, named: filters.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+}
+
+/**
+ * How it is after a change of our own, in one look that the page needs no second one after: snapshot().
+ * For the same modules.
+ */
+async function stateAfter(dir) {
+  const state = await snapshot(dir);
+  if (!state.git) throw new Error('There is no repository in this folder any more');
+  return state;
 }
 
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
-async function topOf(dir) {
-  const { stdout } = await read(['rev-parse', '--show-toplevel'], dir);
-  return path.resolve(stdout.replace(/\r?\n$/, ''));
+const topOf = async (dir) => topIn(await placeOf(dir));
+function topIn({ inside, root }) {
+  if (!inside) throw new Error('This folder holds no files of a Git repository');
+  return root;
 }
 
-const gitDirOf = async (dir) => fsp.realpath(await ask(['rev-parse', '--absolute-git-dir'], dir));
-
 /**
- * topOf, and checkoutArgs for it. Both at once: a folder is mostly the top
- * itself, and only then is what was read for the folder the answer.
+ * Where the files of a folder's repository are, and checkoutArgs for it. own: what placeOf(dir) said, if somebody has it.
  *
  * A folder can also be a git folder itself, and name the folder above it as its
  * files. A command run there has another config than one run at the top, so what
  * is read for the top does not hold for it: such a folder is not looked at.
  */
-async function openCheckout(dir) {
-  const early = checkoutArgs(dir);
-  early.catch(() => {}); // it is awaited below, or not needed
-  const root = await topOf(dir);
-  if (!path.relative(root, dir)) return { root, checkout: await early };
-  const [checkout, own, top] = await Promise.all([checkoutArgs(root), gitDirOf(dir), gitDirOf(root).catch(() => null)]);
-  if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
-  return { root, checkout };
+async function openCheckout(dir, own = null, options) {
+  const here = own || await placeOf(dir);
+  const root = topIn(here);
+  let place = here;
+  if (path.relative(root, dir)) {
+    place = await placeOf(root);
+    const [own, top] = await Promise.all([here, place].map(({ gitDir }) => fsp.realpath(gitDir)));
+    if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
+  }
+  const [state, config] = await Promise.all([places.stateStamp(place), places.configStamp(place)]); // before anything is read
+  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state, config } };
+}
+
+// Which files are changed is not asked again a moment later, for the diff of one of them.
+// Only while the files it came from are as they were then, and not for long: the config of
+// the system, and rules for files to ignore, are not among those. The same goes for the
+// filters that are off (git-filters.js). Whoever writes something asks anew (changedFiles).
+const SEEN_KEPT_MS = 10_000;
+const looks = new Map(); // folder → { at, root, place, checkout, changes }
+
+/** { root, checkout, change } from the last list of this folder, or null when it may not be so any more. */
+async function seenBefore(dir, filePath) {
+  const seen = looks.get(dir);
+  if (!seen || performance.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
+  const { root, place, checkout, changes } = seen;
+  const relative = safeRelative(root, filePath);
+  const change = changes.find(item => item.path === relative);
+  if (!change?.stamp) return null; // a folder, or one of too many
+  const [state, stamp] = await Promise.all([places.stateStamp(place), stampOf(path.join(root, relative))]);
+  return state === checkout.state && stamp === change.stamp ? { root, checkout, change } : null;
 }
 
 /** Return a read-only unified diff for one currently changed file. */
 async function fileDiff(dir, filePath) {
-  const { root, checkout } = await openCheckout(dir);
+  const seen = await seenBefore(dir, filePath);
+  const { root, checkout } = seen || await openCheckout(dir);
   const relative = safeRelative(root, filePath);
-  const change = (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
-  if (!change) throw new Error('File is not currently changed');
+  const change = seen?.change || (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
+  if (!change) throw new Error('This file has no changes any more. Read the changes again.');
 
   const bounded = { maxBytes: 1024 * 1024 };
   // A submodule with changes inside is in the list, so its diff says so.
@@ -773,6 +880,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
-  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };

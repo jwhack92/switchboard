@@ -18,7 +18,7 @@
 // Booleans are not integers (Number.isInteger(true) is false); 500000.0 and 5e5
 // parse to the integer 500000, as the hook takes them.
 //
-// Main is the only writer (the Project Settings panel through
+// Main is the only writer (the Folder settings panel through
 // 'write-ctx-limits'): one project's entry is changed, every other key in the
 // file -- other projects, unknown keys, unknown keys inside an entry -- is
 // written back as it was, and the write is a temp file in the same folder
@@ -156,29 +156,29 @@ function readProjectLimits(ctxDir, slug, fsMod = fs) {
 // must be a valid integer. → an error message, or '' when it is acceptable.
 function validationError(limit, rearm) {
   if (limit != null && !validLimit(limit)) return 'The limit must be a whole number of tokens from 100K to 950K.';
-  if (rearm != null && !validRearm(rearm)) return '“Ask Again After” must be a whole number of tokens from 25K to 500K.';
+  if (rearm != null && !validRearm(rearm)) return '“Ask again after” must be a whole number of tokens from 25K to 500K.';
   return '';
 }
 
 // Sets (or clears) one project's limit and re-arm step. → { ok: true, ... } or
 // { ok: false, error }. Nothing is written unless ok.
 function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
-  if (typeof slug !== 'string' || !SLUG_RE.test(slug)) return { ok: false, error: 'Not a project folder name.' };
+  if (typeof slug !== 'string' || !SLUG_RE.test(slug)) return { ok: false, error: 'This folder cannot have limits of its own.' };
   const bad = validationError(limit, rearm);
   if (bad) return { ok: false, error: bad };
   const read = readLimitsDoc(ctxDir, fsMod);
   if (read.code === 'EVERSION') {
-    return { ok: false, error: 'limits.json is not version 1, so the hook does not use it; it was left as it is.' };
+    return { ok: false, error: 'Not saved. The file limits.json is from another version of the handoff hook, so nothing was changed in it.' };
   }
   if (read.code === 'ESIZE') {
-    return { ok: false, error: 'limits.json is over 64 KB, so the hook does not use it; it was left as it is.' };
+    return { ok: false, error: 'Not saved. The file limits.json is larger than 64 KB, and the handoff hook does not read such a file. Nothing was changed in it.' };
   }
   if (read.code && read.code !== 'ENOENT') {
-    return { ok: false, error: 'limits.json could not be read (' + read.code + '); it was left as it is.' };
+    return { ok: false, error: 'Not saved. The file limits.json could not be read (' + read.code + '), so nothing was changed in it. It may be damaged, or open in another program.' };
   }
   const doc = read.doc || { version: LIMITS_VERSION };
   if ('projects' in doc && !isPlainObject(doc.projects)) {
-    return { ok: false, error: 'limits.json has a "projects" that is not an object; it was left as it is.' };
+    return { ok: false, error: 'Not saved. The part “projects” of the file limits.json is damaged, so nothing was changed in it. Correct it by hand, or delete the file.' };
   }
   const projects = isPlainObject(doc.projects) ? doc.projects : {};
   // A key that differs only in case is the hook's for this project: it is
@@ -192,7 +192,7 @@ function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
 
   const out = JSON.stringify(doc, null, 2) + '\n';
   if (Buffer.byteLength(out, 'utf8') > LIMITS_MAX_BYTES) {
-    return { ok: false, error: 'limits.json would be over 64 KB, which the hook ignores; nothing was written.' };
+    return { ok: false, error: 'Not saved. With this the file limits.json would be larger than 64 KB, and the handoff hook does not read such a file.' };
   }
 
   const target = limitsPath(ctxDir);
@@ -200,7 +200,7 @@ function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
     fsMod.mkdirSync(ctxDir, { recursive: true });
     writeWhole(target, out, fsMod);
   } catch (err) {
-    return { ok: false, error: 'limits.json could not be written (' + (err.code || 'EWRITE') + ').' };
+    return { ok: false, error: 'Not saved. The file limits.json could not be written (' + (err.code || 'EWRITE') + '). It may be read-only, or open in another program.' };
   }
   return { ok: true, ...readProjectLimits(ctxDir, slug, fsMod) };
 }

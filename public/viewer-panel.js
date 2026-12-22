@@ -6,8 +6,10 @@
  * Watches files for external changes and reloads automatically.
  *
  * Toolbar buttons are shown/hidden automatically based on file type:
- *   - Find: shown for text
- *   - Preview: shown for markdown files
+ *   - Find, Go to symbol: shown for text
+ *   - Preview: shown for markdown files; it opens where the editor was, and the
+ *     editor where the preview was (preview-place.js)
+ *   - Headings: shown for markdown files
  *   - Wrap: always shown (defaults on for markdown, off for others)
  *   - Save: shown if onSave is provided
  *   - Close: shown if onClose is provided
@@ -25,8 +27,9 @@
  * takes all of it along (relocate). If a deleted file had its new name, that one's
  * unsaved text waits in `_aside`.
  *
- * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js,
- * codemirror-bundle.js, markdown-sanitize.js, file-refs.js for the links of a
+ * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js, preview-place.js,
+ * codemirror-bundle.js, which the caller of open() has asked for (editor-load.js),
+ * markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
  * preview.
  */
@@ -117,14 +120,17 @@ class ViewerPanel {
       copyPath: !!opts.copyPath,
       copyContent: !!opts.copyContent,
       preview: true,
+      outline: true,
       wrap: true,
       gotoLine: true,
       find: true,
+      symbols: true,
       save: !!opts.onSave,
       close: !!opts.onClose,
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
+      open: !!window.FileMenu,
       more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
@@ -152,8 +158,16 @@ class ViewerPanel {
     this.previewEl.style.display = 'none';
     // A click in it takes the keyboard, so that Ctrl+F reaches the viewer.
     this.previewEl.tabIndex = -1;
+    this.previewEl.setAttribute('role', 'region');
+    this.previewEl.setAttribute('aria-label', 'Preview');
     // A code block that was colored has new text nodes for the find bar.
     this.previewEl.addEventListener('code-colored', () => this._findBar?.refresh());
+    // So has a text with a name that became a link; many come at once.
+    this.previewEl.addEventListener('text-linked', () => {
+      if (!this._findBar) return;
+      clearTimeout(this._linkedTimer);
+      this._linkedTimer = setTimeout(() => this._findBar?.refresh());
+    });
     container.appendChild(this.previewEl);
 
     // Anything that is not text at all: an image, a PDF, a sandboxed HTML
@@ -174,10 +188,12 @@ class ViewerPanel {
     // big tree is not undone by a save.
     this._jsonState = null;
 
+    const openTarget = target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target));
+    this.editorRefs = window.EditorRefs?.attach(this, { open: openTarget, openFolder: opts.openFolder, context: () => this._linkContext() });
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),
       openFolder: opts.openFolder,
-      open: target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target)),
+      open: openTarget,
       notice: message => this.notice.say(message),
     });
 
@@ -190,14 +206,17 @@ class ViewerPanel {
     // The editor binds Ctrl+F itself; this is for everywhere else in the viewer.
     container.addEventListener('keydown', (e) => {
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-      if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f' || this._mediaMode) return;
+      if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || this._mediaMode) return;
+      if (e.key?.toLowerCase() === 'f') this.find();
+      else if (e.key?.toLowerCase() === 'j') this.goToSymbol();
+      else return;
       e.preventDefault();
-      this.find();
     });
 
     // Listen for file changes from main process
     this._onFileChanged = (changedPath, change) => {
-      if (changedPath !== this._watchedPath) return;
+      // Main says it in the system's spelling, the CLI may have written C:/work.
+      if (!this._watchedPath || samePathKey(changedPath) !== samePathKey(this._watchedPath)) return;
       if (change?.gone) this._fileGone();
       // Nobody sees it: once, when the window is looked at again.
       else if (document.hidden) this._stale = true;
@@ -242,6 +261,11 @@ class ViewerPanel {
     toolbar.forwardBtn?.addEventListener('click', () => opts.history.forward());
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
+    toolbar.outlineBtn?.addEventListener('click', () => this._openOutline(toolbar.outlineBtn));
+    toolbar.openBtn?.addEventListener('click', () => window.FileMenu.showOpenMenu(this.filePath, toolbar.openBtn, this.lineInView()));
+    toolbar.symbolBtn?.addEventListener('click', () => this.goToSymbol());
+    // The field of the open list keeps the keyboard, so that the click can close it.
+    toolbar.symbolBtn?.addEventListener('mousedown', (e) => e.preventDefault());
     toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
@@ -259,6 +283,11 @@ class ViewerPanel {
         if (await copyText(this.getContent())) toolbar.flashCopyContent();
       });
     }
+  }
+
+  /** For an editor outside: the line the user looks at, or null in a preview. The end of a long file does not know its lines. */
+  lineInView() {
+    return this._options.tail || this.editorEl.style.display === 'none' ? null : window.FileMenu.lineInView(this.editorView);
   }
 
   /**
@@ -281,6 +310,8 @@ class ViewerPanel {
    * @param {boolean} [options.readOnly]   the same, for a file that is only looked at
    * @param {boolean} [options.asText]     it was read as its source; so is each later read
    * @param {boolean} [options.preview]    overrides the stored preview preference
+   * @param {Object} [options.against]     { text, split, wrap }: the editor shows what differs from
+   *                                       that text, side by side or in one column
    */
   open(title, filePath, content, options = {}) {
     const again = filePath === this.filePath;
@@ -341,6 +372,8 @@ class ViewerPanel {
     const draft = snapshot || this._readOnly ? null : this._takeDraft(filePath, again);
     const text = window.TextBase.plainText(content);
     this._createEditor(draft ? draft.text : text, filePath);
+    // Side by side both texts have a name of their own (createDiffEditor).
+    if (this.editorView.contentDOM && !options.against?.split) this.editorView.contentDOM.ariaLabel = `Text of ${title}`;
     this._doc = snapshot?.doc || draft?.doc || { base: text, failed: '' };
     if (draft) {
       this._diskHolds(content);
@@ -354,7 +387,7 @@ class ViewerPanel {
     if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
 
     // Set wrap default based on file type
-    this.wrapMode = isMd;
+    this.wrapMode = isMd || !!options.against?.wrap;
     this.toolbar.setWrapMode(this.wrapMode);
     if (this.editorView && this.editorView._wrapCompartment) {
       this.editorView.dispatch({
@@ -401,13 +434,23 @@ class ViewerPanel {
     }
   }
 
+  /** The list of functions, headings and so on over the text (symbol-picker.js); a second time closes it. */
+  goToSymbol() {
+    if (this._mediaMode || !this.filePath || !this.editorView) return;
+    if (this._symbols?.isOpen) { this._symbols.close(); return; }
+    this._symbols = window.SymbolPicker?.open(this);
+  }
+
   /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
   viewItems() {
     if (this._mediaMode || !this.editorView) return [];
     const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
     return [
       { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
+      ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
+      { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
+        ...(this.editorRefs ? [{ label: 'Open the file named here', icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
         ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
         { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
@@ -416,6 +459,7 @@ class ViewerPanel {
   }
 
   _closeFind() {
+    this._symbols?.leave();
     this._findBar?.close({ focus: false });
     this.editorEl._cmSearchBar?.close({ focus: false });
   }
@@ -478,6 +522,13 @@ class ViewerPanel {
   }
 
   _createEditor(content, filePath) {
+    const { against } = this._options;
+    if (against) {
+      this.editorView = window.createDiffEditor(
+        this.editorEl, against.text, content, filePath, { split: against.split, wrap: this.wrapMode, readOnly: this._readOnly },
+      );
+      return;
+    }
     // A file a link led to can be of any kind.
     if (this.opts.language === 'auto' || this._options.readOnly) {
       this.editorView = window.createEditableViewer(
@@ -496,6 +547,7 @@ class ViewerPanel {
       this.previewMode = this._toggleJsonReader();
       return;
     }
+    const arrive = window.PreviewPlace?.follow(this._sides());
     this.previewMode = toggleMarkdownPreview({
       editorEl: this.editorEl,
       previewEl: this.previewEl,
@@ -505,6 +557,16 @@ class ViewerPanel {
       storageKey: this.opts.storageKey,
     });
     if (this.previewMode) this._afterMarkdown();
+    arrive?.();
+  }
+
+  /** What preview-place.js asks for. */
+  _sides() {
+    return { view: this.editorView, previewEl: this.previewEl, text: this.getContent(), inPreview: this.previewMode };
+  }
+
+  _openOutline(anchor) {
+    window.PreviewPlace?.openOutline({ ...this._sides(), goTo: (line) => this.goTo(line) }, anchor);
   }
 
   /** Both places that set the preview's HTML end here. */
@@ -526,7 +588,7 @@ class ViewerPanel {
       this.previewEl.style.display = 'none';
       this.editorEl.style.display = '';
       toolbar.previewBtn.classList.remove('active');
-      toolbar.previewBtn.title = 'Toggle JSON reader';
+      toolbar.previewBtn.title = 'Show as a tree';
       return false;
     }
 
@@ -612,11 +674,11 @@ class ViewerPanel {
     const shown = this._shown;
     const request = ++this._linkRequest;
     let result;
-    try { result = await window.api.readFileForPanel(target.filePath, { view: true }); }
+    try { result = await readWithEditor(window.api.readFileForPanel(target.filePath, { view: true }), this.editorEl); }
     catch (err) { result = { ok: false, error: err.message }; }
     if (shown !== this._shown || request !== this._linkRequest) return;
     if (!result.ok && result.code !== 'PREVIEW_UNAVAILABLE') {
-      this.notice.say(`Could not open ${target.filePath}: ${result.error}`);
+      this.notice.say(`${target.filePath} was not opened. ${result.error}`);
       return;
     }
     const previous = this.snapshot();
@@ -682,8 +744,13 @@ class ViewerPanel {
       this.reveal(target);
       return snapshot.options.unavailable ? Promise.resolve() : this._reloadFromDisk();
     }
-    this.editorView.setState(snapshot.state);
-    this.editorView._wrapCompartment = snapshot.wrapCompartment;
+    if (snapshot.options.against) {
+      // That state belongs to two editors that are gone. The text is what counts.
+      this.editorView.dispatch({ changes: { from: 0, to: this.editorView.state.doc.length, insert: snapshot.state.doc } });
+    } else {
+      this.editorView.setState(snapshot.state);
+      this.editorView._wrapCompartment = snapshot.wrapCompartment;
+    }
     this.wrapMode = snapshot.wrapMode;
     this.toolbar.setWrapMode(this.wrapMode);
     this._jsonState = snapshot.jsonState;
@@ -848,7 +915,7 @@ class ViewerPanel {
     this._mediaMode = true;
 
     // None of the text controls mean anything here.
-    for (const btn of [toolbar.previewBtn, toolbar.findBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
+    for (const btn of [toolbar.previewBtn, toolbar.outlineBtn, toolbar.findBtn, toolbar.symbolBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
       if (btn) btn.style.display = 'none';
     }
 
@@ -955,9 +1022,11 @@ class ViewerPanel {
     // for its type: rendered markdown, or the JSON reader tree.
     if (toolbar.previewBtn) {
       toolbar.previewBtn.style.display = (isJson || this._isMarkdown(this.filePath)) ? '' : 'none';
-      toolbar.previewBtn.title = isJson ? 'Toggle JSON reader' : 'Toggle markdown preview';
+      toolbar.previewBtn.title = isJson ? 'Show as a tree' : 'Preview';
     }
+    if (toolbar.outlineBtn) toolbar.outlineBtn.style.display = this._isMarkdown(this.filePath) ? '' : 'none';
     if (toolbar.findBtn) toolbar.findBtn.style.display = '';
+    if (toolbar.symbolBtn) toolbar.symbolBtn.style.display = '';
     if (toolbar.wrapBtn) toolbar.wrapBtn.style.display = '';
     if (toolbar.gotoLineBtn) toolbar.gotoLineBtn.style.display = '';
     if (toolbar.saveBtn) toolbar.saveBtn.style.display = opts.onSave && !this._readOnly ? '' : 'none';
@@ -1022,7 +1091,7 @@ class ViewerPanel {
       result = { ok: false, error: err.message };
     }
     const saved = !!result && result.ok !== false;
-    const error = result?.error || 'the file could not be written.';
+    const error = result?.error || 'The file could not be written.';
     if (saved) Object.assign(doc, { base: content, failed: '' });
     // Another file is open by now, or was in between. A newer file on disk is
     // noticed on the way back.
@@ -1131,7 +1200,7 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`Could not read this file again: ${result.error}`);
+      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`This file could not be read again. What you see is what it held before. ${result.error}`);
       return;
     }
     if (this.notice.kind === 'gone') this._standingNotice();

@@ -1,0 +1,24 @@
+/* The card "Not merged yet" of a project (project-branches.js). */
+.pb-card[hidden] { display: none; }
+.pb-row { padding: 5px 14px; min-width: 0; }
+.pb-row + .pb-row { border-top: 1px solid rgb(var(--c-veil) / 0.05); }
+.pb-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pb-line .ws-card-meta { flex-shrink: 0; margin-left: auto; }
+.pb-name,
+button.pb-session {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.pb-name { font: 600 11.5px 'SF Mono', 'Fira Code', Menlo, Consolas, monospace; color: var(--c-text-87); }
+.pb-name:hover, button.pb-session:hover { text-decoration: underline; }
+.pb-last { display: flex; min-width: 0; margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--c-quiet-67); }
+.pb-session { flex: 0 1 auto; max-width: 60%; font: inherit; color: var(--c-accent-82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-subject { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.pb-more { align-self: flex-start; margin: 4px 10px 0; }

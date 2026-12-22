@@ -10,7 +10,7 @@
 // Node (bash):
 //   D=<a fresh folder under the temp dir>
 //   ELECTRON_RUN_AS_NODE=1 SWITCHBOARD_DATA_DIR="$D" \
-//     "C:/Users/jhack/Bitbucket/switchboard/node_modules/electron/dist/electron.exe" \
+//     "C:/Users/alice/Bitbucket/switchboard/node_modules/electron/dist/electron.exe" \
 //     scripts/token-rehearsal.js --data-dir "$D"
 //
 // Options:

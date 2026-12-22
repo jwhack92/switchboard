@@ -17,6 +17,7 @@
 // says so once. Nothing restarts by itself.
 
 const fsp = require('fs').promises;
+const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
 
@@ -24,6 +25,11 @@ const COPIES_KEY = 'programCopies';
 const LOOK_EVERY_MS = 60 * 1000;
 const SETTLED_MS = 10 * 1000; // a file that changed later than this may still be being written
 const RESTART_WITHIN_MS = 2 * 60 * 1000;
+
+/** A copy with a data folder of its own runs beside the usual one (SWITCHBOARD_DATA_DIR, main.js). */
+const isSecondCopy = (env = process.env, home = os.homedir()) =>
+  !!env.SWITCHBOARD_DATA_DIR && path.resolve(env.SWITCHBOARD_DATA_DIR) !== path.join(home, '.switchboard');
+const nameOf = (isSecond) => (isSecond ? 'Switchboard (2)' : 'Switchboard');
 
 /** The commit a source folder is on, seven letters, or ''. Read from its files: git is not started for this. */
 async function readCommit(root, fs = fsp) {
@@ -57,11 +63,12 @@ function installedProgram({ exe, env }) {
  *   updater  electron-updater's, or null
  *   loaded   () => the files the main process has loaded, for a copy that runs from source
  *   running  () => how many sessions a restart would end
+ *   env, home  where SWITCHBOARD_DATA_DIR and the usual data folder are read from
  *   windowOf (id) => a window of the app that is still open, or null
  */
 function createAppBuild({
   app, log, root, getSetting, setSetting, updater = null, loaded, running, windowOf,
-  env = process.env, args = process.argv, now = Date.now, platform = process.platform,
+  env = process.env, args = process.argv, now = Date.now, platform = process.platform, home = os.homedir(),
   fs = fsp, statProgram = require('original-fs').promises.stat, // fs shows app.asar as a folder
 }) {
   const fromSource = !app.isPackaged;
@@ -74,14 +81,18 @@ function createAppBuild({
 
   // ---- which one ----
 
+  const isSecond = isSecondCopy(env, home);
+  const name = nameOf(isSecond);
+
   function title() {
-    if (fromSource) return `Switchboard \u2013 source in ${path.basename(root)}${commit && `, ${commit}`}`;
-    return others ? `Switchboard \u2013 ${version} in ${place}` : 'Switchboard';
+    if (fromSource) return `${name} \u2013 source in ${path.basename(root)}${commit && `, ${commit}`}`;
+    return others ? `${name} \u2013 ${version} in ${place}` : name;
   }
 
   /** One line for About and Settings. */
   const where = () => (fromSource ? `Runs from source in ${root}${commit && `, commit ${commit}`}` : `Installed in ${place}`)
-    + `.${others ? ` ${others === 1 ? 'Another copy is' : `${others} other copies are`} on this computer.` : ''}`;
+    + `.${others ? ` ${others === 1 ? 'Another copy is' : `${others} other copies are`} on this computer.` : ''}`
+    + (isSecond ? ' It has data of its own. While both run, only one of them starts scheduled tasks and has the key that works everywhere; the stop for scheduled tasks is for both.' : '');
 
   const windows = new Map(); // window -> what stands before the name: its session (window-title.js)
   const nameWindow = (win) => { if (!win.isDestroyed()) win.setTitle(windows.get(win) + title()); };
@@ -214,4 +225,4 @@ function createAppBuild({
   };
 }
 
-module.exports = { createAppBuild, readCommit, installedProgram };
+module.exports = { isSecondCopy, nameOf, createAppBuild, readCommit, installedProgram };

@@ -32,18 +32,24 @@
   }
 
   function tell(sessionId, kind, text) {
-    if (staysQuiet(sessionId) || isSeen(sessionId)) return;
+    if (staysQuiet(sessionId) || isSeen(sessionId)) return false;
     const session = sessionMap.get(sessionId);
     const project = session && (projectForSession(session)?.project.name || pathBasename(session.projectPath));
     told.add(sessionId);
     window.api.sessionAlert({ sessionId, kind, text, name: sessionNameOf(sessionId), project: project || '' });
+    return true;
   }
 
   window.sessionAlerts = {
     staysQuiet,
     isSeen,
-    question: (sessionId, text) => tell(sessionId, 'question', text || 'Claude has a question for you'),
+    /** byVoice: the voice says it too, or reads the reply it is in. */
+    question(sessionId, text, { byVoice = false } = {}) {
+      if (tell(sessionId, 'question', text || 'Claude has a question for you')) window.questionSound?.ask(sessionId, { byVoice });
+    },
     finished: (sessionId) => tell(sessionId, 'finished', 'Finished its turn'),
+    /** Of a pull request of it (pull-checks.js). kind: 'checks' or 'merged' */
+    pull: (sessionId, kind, text) => tell(sessionId, kind, text),
     /** The user has it on screen now. */
     seen(sessionId) {
       if (told.delete(sessionId)) window.api.sessionAlertSeen(sessionId);
@@ -53,5 +59,5 @@
     },
   };
 
-  window.api.onUnshownSessionAsks(window.sessionAlerts.question);
+  window.api.onUnshownSessionAsks((sessionId, text) => window.sessionAlerts.question(sessionId, text));
 })();

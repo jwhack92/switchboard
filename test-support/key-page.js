@@ -74,6 +74,7 @@ function keyPage() {
       };
     }
     get isConnected() { return document.body.contains(this); }
+    get childNodes() { return [...this.children]; }
     get firstElementChild() { return this.children[0] || null; }
     get textContent() { return this.text + this.children.map((c) => c.textContent).join(''); }
     set textContent(text) { this.children = []; this.text = String(text); }
@@ -89,6 +90,8 @@ function keyPage() {
     querySelector(list) { return this.querySelectorAll(list)[0] || null; }
     appendChild(child) { child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1); child.parentElement = this; this.children.push(child); return child; }
     append(...all) { for (const child of all) this.appendChild(child); }
+    prepend(child) { this.appendChild(child); this.children.unshift(this.children.pop()); }
+    after(...all) { const list = this.parentElement.children; for (const child of all) this.parentElement.appendChild(child); list.splice(list.length - all.length, all.length); list.splice(list.indexOf(this) + 1, 0, ...all); }
     replaceChildren(...all) { for (const child of [...this.children]) child.remove(); this.append(...all); }
     remove() {
       if (!this.parentElement) return;
@@ -101,8 +104,9 @@ function keyPage() {
     scrollIntoView() {}
     focus() {
       if (this.disabled || (this.tabIndex < 0 && this.attrs.tabindex === undefined) || !this.isConnected || document.activeElement === this) return;
+      const relatedTarget = document.activeElement === document.body ? null : document.activeElement;
       document.activeElement = this;
-      dispatch(this, { type: 'focusin' });
+      dispatch(this, { type: 'focusin', relatedTarget });
     }
     click() { if (!this.disabled) dispatch(this, { type: 'click' }); }
   }

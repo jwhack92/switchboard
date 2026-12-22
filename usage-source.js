@@ -61,6 +61,7 @@ let _now = () => Date.now();
 let _getCredentials = null; // set by init(); defaults to claude-auth's reader
 let _log = console;
 let _ttlMs = DEFAULT_TTL_MS;
+let _shared = null;         // { load, save } of the wait that every Switchboard on the computer keeps
 
 /**
  * @param {object} [ctx]
@@ -69,6 +70,7 @@ let _ttlMs = DEFAULT_TTL_MS;
  * @param {Function} [ctx.getCredentials] () => { accessToken, expiresAt, ... } | null
  * @param {object}   [ctx.log]
  * @param {number}   [ctx.ttlMs]
+ * @param {object}   [ctx.shared]         { load(), save(wait) }: a second Switchboard does not ask while the first was told to wait
  */
 function init(ctx = {}) {
   if (ctx.fetchImpl) _fetch = ctx.fetchImpl;
@@ -76,6 +78,7 @@ function init(ctx = {}) {
   if (ctx.getCredentials) _getCredentials = ctx.getCredentials;
   if (ctx.log) _log = ctx.log;
   if (typeof ctx.ttlMs === 'number') _ttlMs = ctx.ttlMs;
+  _shared = ctx.shared || null;
   reset();
 }
 
@@ -102,6 +105,29 @@ function credentials() {
   if (_getCredentials) return _getCredentials();
   // Lazy require so tests can init() without claude-auth touching the disk.
   return require('./claude-auth').getOAuthToken();
+}
+
+/** Which login a wait is for: another one has limits of its own. Not the token itself, it goes into a file. */
+const loginOf = (creds) => crypto.createHash('sha256').update(creds.accessToken).digest('hex').slice(0, 16);
+
+function shareWait(creds) {
+  try { _shared?.save({ login: loginOf(creds), untilMs: _blockedUntilMs, forMs: _blockedForMs }); } catch (err) {
+    _log?.warn?.(`[usage] the wait could not be written down for a second Switchboard: ${err.message}`);
+  }
+}
+
+/** Takes over the wait of another Switchboard, when it is for the same login and not over. */
+function adoptWait() {
+  if (!_shared) return;
+  try {
+    const wait = _shared.load();
+    const left = wait?.untilMs - _now();
+    if (!(left > 0 && left <= wait.forMs) || wait.untilMs <= _blockedUntilMs) return;
+    const creds = credentials();
+    if (!creds?.accessToken || loginOf(creds) !== wait.login) return;
+    _blockedUntilMs = wait.untilMs;
+    _blockedForMs = wait.forMs;
+  } catch { /* then this one asks for itself */ }
 }
 
 // ---------------------------------------------------------------- verdicts
@@ -212,8 +238,17 @@ function buildVerdict(body, fetchedAtMs, requestId) {
 
   // five_hour is the window everything is timed against. Without a parseable
   // reset instant there is no window key, so there is no honest verdict.
-  if (!fiveHour) return unknown('no_five_hour', { fetchedAtMs });
-  if (fiveHour.resetsAtMs === null) return unknown('no_reset_instant', { fetchedAtMs });
+  // An account can have no 5-hour window for a time: the service then says so
+  // with a null, and the fullest of its other windows is what counts. A response
+  // that does not have the key at all is one we cannot read.
+  // One of 0 percent without an end has not begun: the next message begins it.
+  const rests = !!fiveHour && fiveHour.percent === 0 && !fiveHour.resetsAt;
+  const noFiveHour = rests || (!fiveHour && body?.five_hour === null);
+  const window = noFiveHour
+    ? buckets.filter(b => b.resetsAtMs !== null).sort((a, b) => b.percent - a.percent)[0] || fiveHour
+    : fiveHour;
+  if (!window) return unknown('no_five_hour', { fetchedAtMs });
+  if (window.resetsAtMs === null) return unknown('no_reset_instant', { fetchedAtMs });
 
   const billing = readBilling(body);
 
@@ -239,8 +274,8 @@ function buildVerdict(body, fetchedAtMs, requestId) {
     // from this via claude-auth.transformUsageResponse, so adding the driver's
     // richer verdict costs no extra HTTP request.
     raw: body,
-    fiveHourPercent: Math.floor(fiveHour.percent),
-    resetsAtMs: fiveHour.resetsAtMs,
+    fiveHourPercent: !fiveHour ? null : Math.floor(fiveHour.percent),
+    resetsAtMs: window.resetsAtMs,
     billing,
     schemaChanged,
     schemaFingerprint: fp,
@@ -299,6 +334,7 @@ async function fetchOnce() {
     const waitMs = Math.max(Number.isFinite(retryAfterS) ? retryAfterS * 1000 : 0, ladder);
     _blockedUntilMs = _now() + waitMs;
     _blockedForMs = waitMs;
+    shareWait(creds);
     // The only record that this happened. Without it a rate limit presents as
     // an empty quota bar and the only way to learn why is to call the API by
     // hand — which spends another request against the limit you are already
@@ -372,6 +408,8 @@ async function read(opts = {}) {
   if (!opts.force && cacheUsable) {
     return { ..._cache.verdict, ageMs: cachedAge, fromCache: true };
   }
+
+  adoptWait();
 
   // Rate limited: do NOT fall through to the cached value. A refusal to refresh
   // must not silently become permission to act on an old number.

@@ -1,7 +1,7 @@
 'use strict';
 // When a question is over. Main has one word for it, needsYou of
 // session-signals.js: here with what feeds it (cli-status.js, a key, an answer
-// from "Waiting for you", the screen) and what reads it. Once with a Claude Code
+// from "Needs you", the screen) and what reads it. Once with a Claude Code
 // that writes a status file, once with one that does not.
 
 const test = require('node:test');
@@ -68,7 +68,7 @@ test('/clear or a fork: the question is under the new id, and gone from the old 
   Object.assign(h.a, { realSessionId: 'b', priorIds: ['a'] });
   const init = {};
   load(`init = {\n${cut('main.js', '  waitingRekeyed: (session) => {', '  readClearOrigin:')}\n};`, {
-    file: 'main.js', globals: { init, sessionRestore: { noteRekeyed() {} }, sessionSignals: h.signals, keptSessions: { saveNote() {} } },
+    file: 'main.js', globals: { init, sessionRestore: { noteRekeyed() {} }, nextMessages: { rekey() {} }, sessionSignals: h.signals, keptSessions: { saveNote() {} } },
   }).init.waitingRekeyed(h.a);
   assert.deepEqual(h.told, [['a', false], ['b', true]]);
   assert.deepEqual(h.signals.waitingIds(), ['b']);

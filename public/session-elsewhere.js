@@ -77,7 +77,8 @@ function showElsewhereNote(sessionId) {
     text = sessionsElsewhere[sessionId].background ? 'In the background' : activePtyIds.has(sessionId) ? 'Also runs elsewhere' : 'Runs elsewhere';
   }
   if (elsewhereNote.textContent !== text) elsewhereNote.textContent = text;
-  elsewhereNote.title = sessionId ? elsewhereTitle(sessionId) : '';
+  const title = sessionId ? elsewhereTitle(sessionId) : '';
+  if (elsewhereNote.title !== title) elsewhereNote.title = title;
 }
 
 function applySessionsElsewhere(list) {
@@ -110,21 +111,21 @@ const ELSEWHERE_KEPT = {
  */
 async function askAboutElsewhere(name, { background, canAttach, kept }) {
   if (kept) {
-    const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_KEPT[kept] || ELSEWHERE_KEPT.other}\n\n${ELSEWHERE_TWICE.replace(' Close it there first.', '')}`,
-      { title: 'This session may still run', confirm: 'View messages', other: 'Open here anyway' });
+    const text = `${name}\n\n${ELSEWHERE_KEPT[kept] || ELSEWHERE_KEPT.other}\n\n${ELSEWHERE_TWICE.replace(' Close it there first.', '')}`;
+    const answer = await confirmDialog(text, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });
     return answer === 'other' ? 'open' : answer ? 'messages' : null;
   }
   const title = background ? 'This session runs in the background' : 'This session runs in another program';
   if (canAttach) {
-    const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_ATTACH}`, { title, confirm: 'Attach', other: 'View messages' });
+    const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_ATTACH}`, { title, confirm: 'Attach', other: 'Message history' });
     return answer === 'other' ? 'messages' : answer ? 'attach' : null;
   }
   if (background) {
-    if (!await confirmDialog(`${name}\n\n${ELSEWHERE_LOST}`, { title, confirm: 'View messages' })) return null;
+    if (!await confirmDialog(`${name}\n\n${ELSEWHERE_LOST}`, { title, confirm: 'Message history' })) return null;
     return 'messages';
   }
   // Enter gives the harmless one: opening it is what can do damage.
-  const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_TWICE}`, { title, confirm: 'View messages', other: 'Open here anyway' });
+  const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_TWICE}`, { title, confirm: 'Message history', other: 'Open here anyway' });
   return answer === 'other' ? 'open' : answer ? 'messages' : null;
 }
 

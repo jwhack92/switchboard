@@ -11,13 +11,7 @@
 
   let open = null; // { token, dialog, first, finish, openedAt } while it is on screen
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (tag === 'button') node.type = 'button';
-    if (text) node.textContent = text; // names come from transcripts and files: text, never markup
-    return node;
-  }
+  const el = (...args) => makeEl(...args); // utils.js
 
   const fileName = (filePath) => String(filePath).split(/[\\/]/).pop();
 
@@ -26,15 +20,12 @@
     const names = [];
     // One part of the page that fails must not hide the others.
     const add = (read) => { try { names.push(...read()); } catch (err) { console.error('[quit] unsaved text:', err); } };
-    if (typeof ViewerPanel !== 'undefined') {
-      for (const panel of ViewerPanel.all) {
-        add(() => [...panel._drafts.keys(), ...panel._aside.keys(), ...(panel.isDirty() ? [panel.filePath] : [])].map(fileName));
-      }
-    }
+    // Every file with text that is not saved, one in a tab behind too (unsaved-reload.js).
+    add(() => (window.unsavedTexts?.() ?? []).map((one) => fileName(one.filePath)));
     if (typeof filePanelState !== 'undefined') {
-      add(() => [...filePanelState.values()].map((state) => state.currentTab)
+      add(() => [...filePanelState.values()].flatMap((state) => state.tabs.tabs)
         .filter((tab) => {
-          if (!tab || tab.type !== 'diff' || tab.resolved) return false;
+          if (tab.type !== 'diff' || tab.resolved) return false;
           tab.lookForDraft?.(); // the last keys may not have been looked at yet
           return typeof tab.draft === 'string' && tab.draft !== tab.savedContent;
         })

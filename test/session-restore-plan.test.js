@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { buildSnapshot, planRestore } = require('../session-restore-plan');
+const { buildSnapshot, planRestore, isKeptTerminal } = require('../session-restore-plan');
 
 const NOW = '2026-01-02T03:04:05.000Z';
 const BOUNDS = { x: 10, y: 20, width: 1000, height: 700 };
@@ -39,6 +39,18 @@ test('buildSnapshot skips plain terminals, exited and user-stopped sessions', ()
     windows: [{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a')] }],
     unowned: [],
   });
+});
+
+test('a plain terminal with a name, a pin or a color is in the record, and comes back without a transcript', () => {
+  const plain = { isPlainTerminal: true };
+  assert.deepEqual([{ name: 'Logs' }, { starred: 1 }, { color: 'blue' }, {}, null].map((meta) => isKeptTerminal(plain, meta)), [true, true, true, false, false]);
+  assert.equal(isKeptTerminal({}, { name: 'a Claude session' }), false);
+  assert.equal(isKeptTerminal({ ...plain, cloud: {} }, { name: 'attached to the cloud' }), false, 'it would start another one');
+  const kept = { ...plain, keptTerminal: true, projectFolder: null };
+  const snapshot = build({ windows: [win(1, { activeSessionId: 'logs' })], sessions: [live('a', 1), live('logs', 1, kept), live('left', 1, { ...kept, exited: true }), live('stopped', 1, { ...kept, stopRequested: true })] });
+  assert.deepEqual(snapshot.windows[0].sessions, [entry('a'), { sessionId: 'logs', projectPath: '/work/logs', projectFolder: null, type: 'terminal' }]);
+  const { windows, total } = planRestore(JSON.parse(JSON.stringify(snapshot)), { transcriptExists: () => false });
+  assert.deepEqual([total, windows[0].sessions, windows[0].activeSessionId], [1, [{ sessionId: 'logs', projectPath: '/work/logs', projectFolder: null, type: 'terminal' }], 'logs']);
 });
 
 test('buildSnapshot groups sessions by owner window in window order and lists ownerless ones in unowned', () => {

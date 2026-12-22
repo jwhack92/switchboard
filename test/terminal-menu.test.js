@@ -59,9 +59,9 @@ const lines = (...rows) => rows.join('\r\n');
 
 test('only what makes sense now is offered', async () => {
   const page = await setup('hello');
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find']);
+  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
   page.select('hello');
-  assert.deepEqual(page.labels(), ['Copy', 'Paste', 'Select all', '-', 'Find', 'Search the selection in all sessions']);
+  assert.deepEqual(page.labels(), ['Copy', 'Paste', 'Select all', '-', 'Find', 'Search the selection in all sessions', '-', 'Repaint and save a report']);
   page.select(' \n ');
   assert.ok(!page.labels().includes('Search the selection in all sessions'), 'blanks are no words');
   page.select('long '.repeat(80));
@@ -74,12 +74,12 @@ test('to the end, and clear the scrollback: the screen and the size of the scrol
   const page = await setup(Array.from({ length: 30 }, (_, i) => `row ${i}`).join('\r\n'));
   assert.deepEqual(page.labels().slice(-1), ['Clear the scrollback']);
   page.terminal.scrollLines(-5);
-  assert.deepEqual(page.labels().slice(-2), ['Scroll to the end', 'Clear the scrollback']);
+  assert.deepEqual(page.labels().slice(-3), ['Scroll to the end', 'Repaint and save a report', 'Clear the scrollback']);
   page.press('Clear the scrollback');
   const { active } = page.terminal.buffer;
   assert.deepEqual([active.baseY, active.length, active.getLine(0).translateToString(true), active.getLine(9).translateToString(true)], [0, 10, 'row 20', 'row 29']);
   assert.equal(page.terminal.options.scrollback, 100);
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find']);
+  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
 });
 
 test('a copy takes the selection away as Ctrl+C does, except on a Mac; a paste goes the way of Ctrl+V', async () => {
@@ -182,10 +182,10 @@ test('the link under the pointer is opened, also while something is selected', a
   const [link] = await new Promise((done) => provider.provideLinks(1, done));
   link.activate({});
   assert.deepEqual(opened, [], 'a click at the end of a selection');
-  assert.equal(page.labels({ link, event: {} })[0], 'Open the file');
-  page.press('Open the file', { link, event: { clientX: 1, clientY: 1 } });
+  assert.equal(page.labels({ link, event: {} })[0], 'Open file');
+  page.press('Open file', { link, event: { clientX: 1, clientY: 1 } });
   assert.deepEqual(opened, [['here', '/w/notes.md']]);
-  assert.equal(page.labels({ link: { text: 'https://x.example', activate() {} }, event: {} })[0], 'Open the link');
+  assert.equal(page.labels({ link: { text: 'https://x.example', activate() {} }, event: {} })[0], 'Open link');
 });
 
 test('the Menu key and Shift+F10 open it once, and the program gets neither', () => {
@@ -193,7 +193,7 @@ test('the Menu key and Shift+F10 open it once, and the program gets neither', ()
   let onKey;
   const ctx = load(cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled'), {
     file: 'public/terminal-manager.js',
-    globals: { isMac: false, window: {}, handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, gridViewActive: false },
+    globals: { isMac: false, window: {}, handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, gridViewActive: false },
   });
   ctx.setupTerminalKeyBindings({ attachCustomKeyEventHandler: (fn) => { onKey = fn; } }, { querySelector: () => null }, { onMenu: () => opened.push(1) });
   const press = (key, more) => onKey({ type: 'keydown', key, code: key, preventDefault() {}, ...more });

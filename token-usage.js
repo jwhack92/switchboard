@@ -35,7 +35,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { isGone } = require('./token-usage-gone');
+const { renameHeld } = require('./write-whole');
 const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
+const { two, errorText: errMsg } = require('./values');
 
 const SCHEMA_VERSION = 1;
 
@@ -194,10 +196,8 @@ function createIndexes(db) { db.exec(INDEXES_SQL); }
 
 // ------------------------------------------------------------- day helpers ----
 
-function pad2(n) { return n < 10 ? '0' + n : String(n); }
-
 function fmtDay(d) {
-  return String(d.getFullYear()).padStart(4, '0') + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  return String(d.getFullYear()).padStart(4, '0') + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
 }
 
 // LOCAL getters on purpose (design 1.6, decisions.md:52): the day is this
@@ -311,11 +311,6 @@ let movedTimer = null;        // the chain that joins renamed files to their his
 let lastBroadcastMs = -Infinity;
 
 // ------------------------------------------------------- guards and logging ----
-
-function errMsg(err) {
-  if (err && typeof err.message === 'string' && err.message) return err.message;
-  try { return String(err); } catch { return 'unknown error'; }
-}
 
 function logAt(level, msg) {
   try {
@@ -538,7 +533,7 @@ function quarantine() {
   closeQueryWorker();       // its open handle would make every rename fail on Windows
   const stamp = Date.now();
   for (const sfx of ['', '-wal', '-shm']) {
-    try { fs.renameSync(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* each one on its own */ }
+    try { renameHeld(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* each one on its own */ }
   }
 }
 
@@ -562,7 +557,7 @@ function keepOldStore(complete) {
   }
   if (complete) {
     try {
-      fs.renameSync(dbPath, path.join(dataDir, name));
+      renameHeld(dbPath, path.join(dataDir, name)); // right after a large write, when a scanner looks at it
       kept = true;
     } catch (err) {
       why = errMsg(err);
@@ -1309,7 +1304,7 @@ function spawnWorker() {
       w = ctx.createWorker(ctx.workerPath, data);
     } else {
       const { Worker } = require('worker_threads');
-      w = new Worker(ctx.workerPath, { workerData: data });
+      w = new Worker(ctx.workerPath, { workerData: data, ...require('./reading-thread').READING_THREAD });
     }
     if (!w || typeof w.on !== 'function' || typeof w.postMessage !== 'function') throw new Error('no worker was created');
     worker = w;
@@ -2210,6 +2205,8 @@ module.exports = {
   daily: guardQuery('daily', (q) => runQuery('daily', q)),
   sessions: guardQuery('sessions', (q) => runQuery('sessions', q)),
   context: guardQuery('context', (q) => runQuery('context', q)),
+  recent: guardQuery('recent', (q) => runQuery('recent', q)),
+  ofSessions: guardQuery('ofSessions', (q) => runQuery('ofSessions', q)),
   // For tests and for the queries module's tests.
   createSchema: plain((handle) => { createSchema(handle); return { ok: true }; }),
   createIndexes: plain((handle) => { createIndexes(handle); return { ok: true }; }),

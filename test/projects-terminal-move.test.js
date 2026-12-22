@@ -17,7 +17,7 @@ function boot(block, more = {}) {
     globals: {
       window: { api: {
         setSessionAssignment: async (...args) => note('assign', { ok: true })(...args),
-        archiveSession: async (...args) => note('archive')(...args),
+        archiveSession: async (id, value) => note('archive')(id, value),
       } },
       loadProjects: note('loadProjects'),
       ...more,
@@ -29,9 +29,11 @@ function boot(block, more = {}) {
 test('projects: moving a raw terminal session to a track files it there and refreshes the list', async () => {
   const session = { sessionId: 't1', type: 'terminal', projectId: 'p1', trackId: null };
   const project = { id: 'p1', name: 'App', tracks: [{ id: 'tr1', name: 'Build', status: 'active' }] };
-  const { context, calls } = boot(cut(FILE, 'function sessionMoveItems(session) {', 'function sessionMenuItems(session) {'), {
+  const { context, calls } = boot(cut(FILE, 'function sessionMoveItems(session) {', 'function sessionMenuItems(session, position) {'), {
     projectForSession: () => ({ project }), cachedProjectTreeAll: { projects: [project] }, PICONS: { x: () => '' }, sessionTitle: () => 'Terminal',
   });
+  // A hint beside it took the room of the name.
+  assert.equal(context.sessionMoveItems(session).find((item) => item.label === 'Remove from App…').hint, undefined);
   await context.sessionMoveItems(session).find((item) => item.label === 'Build').onClick();
   assert.deepEqual(calls, [['assign', 't1', 'p1', 'tr1'], ['loadProjects']]);
   assert.equal(session.trackId, 'tr1');

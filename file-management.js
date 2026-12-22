@@ -25,46 +25,20 @@ function isOtherSpelling(filePath, newFilePath) {
     && !fs.readdirSync(path.dirname(filePath)).includes(path.basename(newFilePath));
 }
 
-// withoutWatches(filePath, act) runs act() while nothing at or below filePath
-// is watched (file-watch.js `without`): Windows refuses it otherwise.
-async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, platform, confirmTrash, withoutWatches = (_filePath, act) => act() }) {
+// Show it in the file manager. What changes files is in file-by-hand.js.
+async function manageProjectEntry(projectPath, relativePath, action, { shell, platform }) {
   const { filePath, stat } = resolveManagedEntry(projectPath, relativePath);
   const result = { action, projectPath, relativePath, filePath };
   if (action === 'reveal') {
     shell.showItemInFolder(filePath);
   } else if (action === 'open-folder') {
-    if (!stat.isDirectory()) throw new Error('Not a folder');
+    if (!stat.isDirectory()) throw new Error('This is not a folder');
     const error = await openFolder(filePath, { shell, platform });
     if (error) throw new Error(error);
-  } else if (action === 'rename') {
-    if (typeof newName !== 'string' || !newName.trim() || newName === '.' || newName === '..' || /[/\\\0]/.test(newName)) {
-      throw new Error('Enter a file or folder name without path separators');
-    }
-    const newFilePath = path.join(path.dirname(filePath), newName);
-    if (newFilePath === filePath) return { ...result, cancelled: true };
-    // lstat also catches dangling symlinks, which existsSync would miss.
-    try {
-      fs.lstatSync(newFilePath);
-      if (!isOtherSpelling(filePath, newFilePath)) throw new Error('A file or folder with that name already exists');
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err;
-    }
-    await withoutWatches(filePath, () => fs.renameSync(filePath, newFilePath));
-    result.newFilePath = newFilePath;
-    result.newRelativePath = path.join(path.dirname(relativePath), newName);
-  } else if (action === 'trash') {
-    if (!await confirmTrash(filePath, stat.isDirectory())) return { ...result, cancelled: true };
-    // A native confirmation is asynchronous. Recheck before acting in case
-    // the item or one of its parents was replaced while the dialog was open.
-    const current = resolveManagedEntry(projectPath, relativePath);
-    if (current.filePath !== filePath || current.stat.ino !== stat.ino || current.stat.dev !== stat.dev) {
-      throw new Error('The item changed while confirming. Refresh the files and try again.');
-    }
-    await withoutWatches(filePath, () => shell.trashItem(filePath));
   } else {
     throw new Error('Unknown file action');
   }
   return result;
 }
 
-module.exports = { manageProjectEntry, resolveManagedEntry };
+module.exports = { manageProjectEntry, resolveManagedEntry, isOtherSpelling };

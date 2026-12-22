@@ -1,7 +1,8 @@
 'use strict';
 // What main knows about each session that every window has to show: needs you,
 // busy and busy-since, the kept exit, stop state, fault link, spawn time,
-// workflow counts, agents and shells (session-work.js), the hook's turn marker
+// workflow counts, agents and shells (session-work.js), its list of tasks
+// (session-tasks.js), the hook's turn marker
 // and the link to Remote Control.
 //
 // A live session's signals sit on its record (session.sig), so a re-key, which
@@ -35,6 +36,8 @@ const ENTER_READ_MS = 1500;
  */
 const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
 const DISMISS_KEY = /^[\x1b\x03]$/;
+/** A marker nobody has said a word about is read again after this long all the same. */
+const MARKER_RECHECK_MS = 60000;
 
 /** Same rule as wasIntentionalExit in public/terminal-manager.js. */
 function isIntentionalExit({ exitCode, signal, stopRequested }) {
@@ -71,7 +74,10 @@ function turnLagMs() {
 
 function sigOf(session) {
   if (!session.sig) {
-    session.sig = { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, enterTimer: null };
+    session.sig = {
+      busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, readId: null,
+      markerChanged: true, enterTimer: null,
+    };
   }
   return session.sig;
 }
@@ -81,16 +87,20 @@ const currentId = (session, key) => session.realSessionId || key;
 
 /**
  * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
- * aside: session-aside.js. of(id), ids(), and news(id, kind), true when that brings the session back.
+ * nameOf(id)   the name of a session, or ''. Asked only for one that calls the user: a session
+ *   without a conversation is in no list of the other windows (sidebar-layout.js).
+ * aside: session-aside.js. of(id), ids(), began(id), and news(id, kind), true when that brings the session back.
  */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
   workOf = () => null,
+  tasksOf = () => null,
+  nameOf = () => '',
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
-  aside = { of: () => null, ids: () => [], news: () => false },
+  aside = { of: () => null, ids: () => [], news: () => false, began() {} },
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -116,6 +126,13 @@ function createSessionSignals({
     return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
+  /** At a quit the last sessions end after the database was closed: then without a name. */
+  function titleOf(id, projectPath) {
+    let name = '';
+    try { name = nameOf(id); } catch {}
+    return { name, projectPath: projectPath ?? null };
+  }
+
   function entryFrom(key, list) {
     if (typeof key !== 'string' || !key) return null;
     const session = activeSessions.get(key);
@@ -128,7 +145,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list),
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: titleOf(key, kept.projectPath),
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -137,6 +154,7 @@ function createSessionSignals({
     }
     const sig = session.sig || {};
     const stop = stopStateOf(session);
+    const tasks = readable(session) ? tasksOf(key, session) : null;
     const turn = sig.turn && sig.turn.id === currentId(session, key) ? sig.turn : null;
     return {
       ...resting,
@@ -152,7 +170,10 @@ function createSessionSignals({
       workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
+      ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
+      ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
+      ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath), needsYouSinceMs: sig.needsYouSinceMs }),
     };
   }
 
@@ -190,6 +211,8 @@ function createSessionSignals({
     try { read = readTurnMarker(id); } catch { read = { ok: false }; }
     const at = now();
     sig.lastReadAtMs = at;
+    sig.readId = id;
+    sig.markerChanged = !read.ok;
     if (!read.ok) return false;                    // keep the last good marker
     const before = sig.turn;
     const marker = read.marker;
@@ -211,6 +234,30 @@ function createSessionSignals({
     }
   }
 
+  /** Whether a read could bring something new. */
+  function turnDue(key, session) {
+    const sig = sigOf(session);
+    if (sig.markerChanged || sig.lastReadAtMs === null || sig.readId !== currentId(session, key)) return true;
+    // A busy title newer than the marker is settled by the first read after the lag.
+    if (sig.busy && sig.lastReadAtMs < sig.busySinceMs + turnLagMs()) return true;
+    const since = now() - sig.lastReadAtMs;
+    return since < 0 || since >= MARKER_RECHECK_MS;
+  }
+
+  function refreshDueTurns() {
+    for (const [key, session] of activeSessions) {
+      if (readable(session) && turnDue(key, session) && refreshTurn(key, session)) changed(key);
+    }
+  }
+
+  /** The hook has written the state files of these ids; null: of any. */
+  function noteMarkers(ids) {
+    for (const [key, session] of activeSessions) {
+      if (readable(session) && (!ids || ids.includes(currentId(session, key)))) sigOf(session).markerChanged = true;
+    }
+    refreshDueTurns();
+  }
+
   function keyOfRecord(session) {
     for (const [key, held] of activeSessions) if (held === session) return key;
     return null;
@@ -218,6 +265,7 @@ function createSessionSignals({
 
   function noteSpawn(sessionId) {
     const dropped = dropExit(sessionId);
+    aside.began(sessionId);
     changed(sessionId);
     for (const id of dropped) if (id !== sessionId) changed(id);
   }
@@ -257,10 +305,26 @@ function createSessionSignals({
     sig.busySinceMs = sig.busy ? now() : null;
     if (sig.busy) {
       session._asked = null;
+      sig.limit = null; // it goes on
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
-    if (!sig.busy) aside.news(sessionId, 'finished');
+    sig.ended = !sig.busy;
+    tellFinished(session, sessionId);
+    changed(sessionId);
+  }
+
+  /** Its turn has ended, and nothing it started goes on: only then has it finished. */
+  function tellFinished(session, sessionId) {
+    if (!session.sig?.ended || workOf(sessionId, session)?.agents > 0) return;
+    session.sig.ended = false;
+    aside.news(sessionId, 'finished');
+  }
+
+  /** Its agents or shells are others now (session-work.js). */
+  function noteWork(sessionId) {
+    const session = activeSessions.get(sessionId);
+    if (session) tellFinished(session, sessionId);
     changed(sessionId);
   }
 
@@ -307,12 +371,19 @@ function createSessionSignals({
     if (needsYou ? asks(session, sessionId, sig.movedOn) : setNeedsYou(session, false)) changed(sessionId);
   }
 
-  /** remote: { address, cols } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
+  /** remote: { address, cols, fromFile } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
   function noteRemote(session, sessionId, remote) {
     if (!readable(session)) return;
     const sig = sigOf(session);
-    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address) return;
+    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address && sig.remote?.fromFile === remote?.fromFile) return;
     sig.remote = remote;
+    changed(sessionId);
+  }
+
+  /** It stopped at a limit of the plan (plan-use.js). limit: { which, atMs, textMs, untilMs, goOn }. Ends when it works again. */
+  function noteLimit(session, sessionId, limit) {
+    if (!readable(session)) return;
+    sigOf(session).limit = limit;
     changed(sessionId);
   }
 
@@ -325,6 +396,9 @@ function createSessionSignals({
   function noteInput(session, sessionId, data) {
     if (session.exited || typeof data !== 'string') return;
     if (ANSWER_KEY.test(data)) {
+      // For session-answer.js: what is asked after it can have the same words.
+      const sig = sigOf(session);
+      sig.answers = { count: (sig.answers?.count || 0) + 1, atMs: now(), mark: session.outputMark };
       if (!statusFile.knows(session)) {
         if (DISMISS_KEY.test(data)) session._asked = null;
         if (answered(session)) changed(sessionId);
@@ -351,6 +425,7 @@ function createSessionSignals({
       exit: { code: exitCode ?? null, signal: signal ?? null, atMs: now() },
       priorIds: [...(session.priorIds || [])],
       spawnedAtMs: session._openedAt ?? null,
+      projectPath: session.projectPath ?? null,
     };
     const touched = new Set(ids);
     for (const id of ids) for (const dropped of dropExit(id)) touched.add(dropped);
@@ -365,8 +440,8 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteInput, noteExit, dismissExit, waitingIds,
-    refreshTurns, changed, entry, snapshot,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteInput, noteExit, dismissExit, waitingIds,
+    refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
   };
 }
 

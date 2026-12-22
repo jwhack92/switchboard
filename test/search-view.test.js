@@ -15,7 +15,7 @@ test('searchStatusText: how many were found, and what is not shown', () => {
   assert.equal(line(0), 'No session matches.');
   assert.equal(line(1), '1 session found.');
   assert.equal(line(12), '12 sessions found.');
-  assert.equal(line(829, { shown: 200 }), '829 sessions found, the 200 newest are shown.');
+  assert.equal(line(829, { shown: 200 }), '829 sessions found, the 200 best are shown.');
   assert.equal(line(1829, { shown: 200, filtered: true }), '1,829 sessions found. Only those that fit the filter are shown.');
   assert.equal(line(3, { folders: 1 }), '3 sessions found. 1 folder matches by name.');
   assert.equal(line(0, { folders: 2 }), 'No session matches. 2 folders match by name.');
@@ -37,12 +37,26 @@ test('searchMarks: the words, whatever the case, as plain text', () => {
   assert.deepEqual(pieces.filter((p) => p.hit).map((p) => p.text), ['Context', 'a+b']);
   assert.equal(pieces.length, 4);
   assert.deepEqual(searchMarks('x', []), [{ text: 'x', hit: false }]);
+  assert.deepEqual(searchMarks('Le Caf\u00e9 noir', ['cafe']).map((p) => p.text), ['Le ', 'Caf\u00e9', ' noir'], 'the accent of the text stays');
 });
+
+test('the line says what was searched for in the place of what was typed', () => {
+  const line = (more) => searchStatusText({ found: 2, noun: 'session', ...more });
+  assert.equal(line({ instead: ['timeout'] }), 'Nothing has the words as typed. Searched for \u201ctimeout\u201d. 2 sessions found.');
+  assert.equal(line({ some: true }), 'No session has all the words. These have the most of them. 2 sessions found.');
+  assert.equal(line({ found: 0, some: true }), 'No session matches.');
+});
+
+test('a session that its folder or its day answers says so, and there is no message to open', () => withDocument(() => {
+  setSearchPassages({ a: { note: 'In folder harbor' } }, ['harbor']);
+  const why = buildSearchPassage('a');
+  assert.deepEqual([why.tag, why.textContent, why.dataset.of], ['div', 'In folder harbor', 'a']);
+}));
 
 /** Runs fn with a document whose elements take text only. */
 function withDocument(fn) {
   globalThis.document = { createElement: (tag) => ({
-    tag, children: [], textContent: '', appendChild(el) { this.children.push(el); },
+    tag, children: [], dataset: {}, textContent: '', appendChild(el) { this.children.push(el); },
     set innerHTML(_) { throw new Error('markup'); },
   }) };
   try { return fn(); } finally { delete globalThis.document; setSearchPassages(); }
@@ -63,18 +77,18 @@ test('a click on it opens the history there and not the session', () => {
   setSearchPassages({ a: passage }, ['needle']);
   globalThis.showJsonlViewer = (...args) => calls.push(args);
   try {
-    const line = {};
-    bindSearchPassage({ querySelector: (s) => (s === '.session-passage' ? line : null) }, session);
+    const line = { dataset: { of: 'a' } };
+    bindSearchPassage({ querySelectorAll: (s) => (s === '.session-passage:not(.is-note)' ? [line] : []) }, session);
     let stopped = 0;
     line.onclick({ stopPropagation: () => stopped++ });
     assert.equal(stopped, 1);
     assert.deepEqual(calls, [[session, passage]]);
-    bindSearchPassage({ querySelector: () => null }, session);
+    bindSearchPassage({ querySelectorAll: () => [] }, session);
   } finally { delete globalThis.showJsonlViewer; setSearchPassages(); }
 });
 
 test('the sidebar uses both', () => {
-  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /buildSearchPassage\(session\.sessionId\)/);
+  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /SessionChains\.passages\(session\)/);
   assert.match(cut('public/sidebar.js', 'function rebindSidebarEvents('), /bindSearchPassage\(item, session\)/);
 });
 
@@ -100,14 +114,14 @@ function searchPage(globals = {}) {
       setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
       clearTimeout: (id) => timers.delete(id),
       window: { api: {
-        onSearchState: (fn) => { onState.fn = fn; },
+        onSearchState: (fn) => { onState.fn = fn; }, leaveSearch() {},
         getSetting: async () => false, setSetting: async () => {},
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
-      searchStatusText, setSearchPassages: (...args) => passages.push(args),
+      searchStatusText, looseText: view.looseText, bestFirst: view.bestFirst, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
-      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
+      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
       shortProjectPath: (p) => p,
       renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories: (ids) => { page.memories = ids; },
@@ -118,7 +132,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(100); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -130,7 +144,20 @@ test('a late answer is dropped', async () => {
   asked[0].resolve(['1']);
   await nextTurn();
   assert.deepEqual([...page.searchMatchIds], ['2']);
-  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false], ['session', 'ab', false]]);
+  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false, undefined], ['session', 'ab', false, undefined]]);
+});
+
+test('what another text found is shown from its top, and the same search again leaves the place', async () => {
+  const sidebarContent = { scrollTop: 700 };
+  let last = null;
+  const ListPlace = { searchBegins: (text) => { const isOther = text !== last; last = text; return isOther; } };
+  // The browser holds on to a row that both lists have.
+  const { search } = searchPage({ sidebarContent, ListPlace, refreshSidebar: () => { sidebarContent.scrollTop = 5377; } });
+  for (const [text, top] of [['pier', 0], ['pier', 5377], ['pier 2', 0]]) {
+    search(text).resolve(['1']);
+    await nextTurn();
+    assert.equal(sidebarContent.scrollTop, top, text);
+  }
 });
 
 test('an answer after clearing filters nothing', async () => {
@@ -182,6 +209,9 @@ test('a filter button that leaves nothing says so, and only its own line goes ag
   page.showTodayOnly = true;
   page.refreshSidebar();
   assert.equal(line(), 'No pinned sessions today.');
+  page.showTodayOnly = page.showStarredOnly = 'not'; page.showScheduledOnly = true;
+  page.refreshSidebar();
+  assert.equal(line(), 'No sessions from a schedule that are not pinned and not from today.');
   rows = 1;
   page.refreshSidebar();
   assert.equal(line(), null);
@@ -213,6 +243,9 @@ test('plans and agent files are found by their own type, and counted', async () 
   await nextTurn();
   assert.deepEqual([...plans.page.plans], ['p2']);
   assert.equal(plans.line(), '1 plan found.');
+  plans.search('ab').resolve(['p2', 'p1']);
+  await nextTurn();
+  assert.deepEqual([...plans.page.plans], ['p2', 'p1'], 'the best first');
   const files = searchPage({ activeTab: 'memory' });
   files.search('a').resolve(['x', 'y']);
   await nextTurn();
@@ -261,6 +294,20 @@ test('when all is read the search runs again', async () => {
   state({ ready: false, failed: false, done: 5, files: 10 });
   state({ ready: true, failed: false, done: 10, files: 10 });
   assert.deepEqual([asked.length, line()], [3, null]);
+});
+
+test('sessions that are written while it runs again do not begin it anew', async () => {
+  const { asked, search, state, line } = searchPage();
+  search('a').resolve(['1'], { coverage: 'reading', done: 9, files: 10 });
+  await nextTurn();
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  for (const done of [9, 8, 10]) state({ ready: true, failed: false, done, files: 10 });
+  assert.equal(asked.length, 2);
+  asked[1].resolve(['1'], { coverage: 'reading', done: 1, files: 10 });   // the index was damaged and is made anew
+  await nextTurn();
+  assert.equal(line(), '1 session found. Still reading: 1 of 10 conversations, more may be found.');
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.equal(asked.length, 3);
 });
 
 test('the Projects tab has no line, and is searched again too', async () => {

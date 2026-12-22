@@ -10,23 +10,39 @@
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
 // Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
-// focusSessionView (open-failure.js)
+// focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
-function wrapInGridCard(sessionId) {
+const gridCardName = (session) => cleanDisplayName(session.name || session.aiTitle || session.summary) || session.sessionId;
+
+/** The list was read again: a card says the name its session has by now. One that came back after a restart had none yet. */
+function nameGridCards() {
+  for (const [sessionId, card] of gridCards) {
+    const session = sessionMap.get(sessionId);
+    const name = card.querySelector('.grid-card-name');
+    if (!session || !name || name.textContent === gridCardName(session)) continue;
+    name.textContent = gridCardName(session);
+    card.querySelector('.grid-card-menu-btn')?.setAttribute('aria-label', `Menu of ${name.textContent}`);
+  }
+}
+
+/** together: one of all the cards of a grid that opens. What each would do for all of them, showGridView() does once. */
+function wrapInGridCard(sessionId, { together = false } = {}) {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId) || (entry && entry.session);
   if (!session || !entry) return;
 
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary) || sessionId;
+  const displayName = gridCardName(session);
   const shortProject = shortProjectPath(session.projectPath);
 
   // Create card wrapper
   const card = document.createElement('div');
   card.className = 'grid-card';
   card.dataset.sessionId = sessionId;
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-label', displayName);
   // The card outlives the id: a new one is written on it (app.js rekeySessionMaps).
   const currentId = () => card.dataset.sessionId;
 
@@ -54,7 +70,20 @@ function wrapInGridCard(sessionId) {
     e.stopPropagation();
     confirmAndStopSession(currentId());
   };
+  const menuBtn = document.createElement('button');
+  menuBtn.className = 'grid-card-menu-btn';
+  menuBtn.type = 'button';
+  menuBtn.title = 'Menu of this session';
+  menuBtn.setAttribute('aria-label', `Menu of ${displayName}`);
+  menuBtn.setAttribute('aria-haspopup', 'menu');
+  menuBtn.innerHTML = PICONS.dots(12);
+  const openMenu = (position) => openSessionMenu(sessionMap.get(currentId()) || entry.session, position); // sidebar.js
+  menuBtn.onclick = (e) => { e.stopPropagation(); openMenu({ anchor: menuBtn }); };
+  header.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); };
+  header.appendChild(menuBtn);
   header.appendChild(stopBtn);
+
+  window.PinColors?.dressCard(header, session);
 
   // Footer
   const footer = document.createElement('div');
@@ -150,11 +179,12 @@ function wrapInGridCard(sessionId) {
   }
 
   gridCards.set(sessionId, card);
+  if (!together) window.GridAnswers?.refresh();
   // On screen from here on, so what waited for the slow timer is written. Not
   // caught up at once: that would parse the output of every card in one go.
   if (typeof terminalWriteBuffers !== 'undefined' && !(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
   // Set initial status from the single source of truth
-  updateRunningIndicators();
+  if (!together) updateRunningIndicators();
 }
 
 function unwrapGridCards() {
@@ -197,7 +227,7 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);
@@ -206,9 +236,12 @@ function focusGridCard(sessionId, { focus = true } = {}) {
 /** Choosing a project lets go of the active session (selectProject). Back in the grid its card is the marked one again. */
 function markGridCardAgain() {
   if (!activeSessionId && gridCards.has(gridFocusedSessionId)) focusGridCard(gridFocusedSessionId, { focus: false });
+  // The page of a project took the mark off the row of the active one too.
+  else if (activeSessionId) document.querySelector(`.session-item[data-session-id="${activeSessionId}"]`)?.classList.add('active');
 }
 
 function showGridView() {
+  window.SidebarMotion?.catchUp();    // the cards go by the order of the rows
   gridViewActive = true;
   // sessionStorage, not localStorage: localStorage is shared by every window on
   // the same origin, so with more than one window they fought over a single
@@ -245,6 +278,8 @@ function showGridView() {
 
   // Hide all terminals first, then wrap cards in sidebar order (grouped by project)
   document.querySelectorAll('.terminal-container').forEach(el => el.classList.remove('visible'));
+  // Asked while nothing is in the grid: later it would lay out every terminal, in one column.
+  const width = gridWidth();
   const sessionIds = [];
   // Walk sidebar items to get sessions in display order, grouped by project
   const sidebarItems = sidebarContent.querySelectorAll('.session-item[data-session-id]');
@@ -264,37 +299,66 @@ function showGridView() {
       heading.textContent = shortProjectPath(projectPath);
       terminalsEl.appendChild(heading);
     }
-    wrapInGridCard(sid);
+    wrapInGridCard(sid, { together: true });
     sessionIds.push(sid);
   }
   // The list can leave some out: a search, a filter button, an archived one that
   // still runs. The session on screen could be among them.
   for (const sid of openSet) {
     if (gridCards.has(sid)) continue;
-    wrapInGridCard(sid);
+    wrapInGridCard(sid, { together: true });
     sessionIds.push(sid);
   }
+
+  window.GridAnswers?.refresh();
+  // Once: it goes through every row of the list.
+  updateRunningIndicators();
+  setGridColumns(width);
 
   // Show grid header bar with session count
   gridViewer.style.display = 'block';
   updateGridCount();
+
+  // At the card that gets the keyboard, before the terminals are fitted. Sliding
+  // there, as focusGridCard does, gave every card on the way a WebGL context for a
+  // moment and took it from another.
+  const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
+  gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
   for (const sid of sessionIds) {
     const entry = openSessions.get(sid);
     if (entry) fitAndScroll(entry);
   }
-  // Focus active or first (deferred so fitAndScroll's rAF runs first)
+  // Deferred so fitAndScroll's rAF runs first. The active session can be another one by then.
   requestAnimationFrame(() => {
-    const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
-    if (toFocus) focusGridCard(toFocus);
+    const now = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
+    if (now) focusGridCard(now);
   });
 }
 
+/** With other columns every card has another place. The one with the keyboard stays in view, if it was. */
 function updateGridColumns() {
-  if (!gridViewActive) return;
+  if (!gridViewActive || !terminalsEl.clientWidth) return; // behind another page it keeps what it has
+  const card = gridCards.get(gridFocusedSessionId || activeSessionId);
+  const wasSeen = !!card && isCardSeen(card);
+  const columns = terminalsEl.style.gridTemplateColumns;
+  setGridColumns(gridWidth());
+  if (wasSeen && terminalsEl.style.gridTemplateColumns !== columns) card.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+}
+
+function isCardSeen(card) {
+  const [box, view] = [card.getBoundingClientRect(), terminalsEl.getBoundingClientRect()];
+  return box.bottom > view.top && box.top < view.bottom;
+}
+
+/** The room for the cards beside each other. Lays out the page. */
+function gridWidth() {
   const { paddingLeft, paddingRight } = getComputedStyle(terminalsEl);
-  const width = terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  return terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+}
+
+function setGridColumns(width) {
   const minCardWidth = 480; // about 60 characters
   const gap = 14;
   const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
@@ -362,12 +426,17 @@ function toggleGridView() {
 
 // Returns ordered list of open (non-closed) session IDs matching sidebar order.
 function getOrderedOpenSessionIds() {
+  window.SidebarMotion?.catchUp();    // the row of one that just started may wait (sidebar-motion.js)
   const items = sidebarContent.querySelectorAll('.session-item[data-session-id]');
   const ids = [];
   for (const item of items) {
     const sid = item.dataset.sessionId;
     const entry = openSessions.get(sid);
     if (entry && !entry.closed) ids.push(sid);
+  }
+  // Under the pointer the row of one that was just opened waits. Last, as its card is in the grid.
+  if (searchMatchIds === null && !sidebarFiltered()) {
+    for (const [sid, entry] of openSessions) if (!entry.closed && !ids.includes(sid)) ids.push(sid);
   }
   return ids;
 }
@@ -444,95 +513,66 @@ function navigateGrid(direction) {
   }
 }
 
-// Ctrl+Left/Right moves the cursor by word in a terminal. (On the Mac the
-// session keys are Cmd+Arrow, and xterm has no use for those.)
-function isWordJumpKey(e) {
-  return !isMac && e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
-}
-
 function isTextEditingTarget(el) {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true);
 }
 
-// Whether what has the focus uses this arrow key itself, so that session
-// navigation leaves it alone. A terminal gives up the up and down arrows, and in
-// the grid the sideways ones too. (Session terminals decide this in their own
-// key handler; a task log gets here.)
-function arrowBelongsToTarget(e) {
-  if (e.shiftKey || !isSessionNavKey(e)) return false;
-  if (e.target?.classList?.contains('xterm-helper-textarea')) return isWordJumpKey(e) && !gridViewActive;
-  return isTextEditingTarget(e.target);
-}
-
-// --- Window shortcuts: Ctrl+Shift+A, B, E, G, L, M, N, O and S (Cmd on the Mac) ---
-// A new one belongs into keyboard-keys.js too.
-// By `code`, because with Shift held `key` is 'G' and not 'g'.
+// --- Window shortcuts ---
+// By the names of their actions (app-keys.js, where the keys are).
 const WINDOW_SHORTCUTS = {
-  KeyA: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
-  KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
-  KeyG: () => toggleGridView(),
-  KeyL: () => window.RecentFiles.toggle(),
-  KeyN: () => window.api.newWindow(),
+  answers: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
+  prompts: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
+  grid: () => toggleGridView(),
+  'recent-files': () => window.RecentFiles.toggle(),
+  'new-window': () => window.api.newWindow(),
+  'next-part': () => window.WindowParts.go(1),
+  'part-before': () => window.WindowParts.go(-1),
   // Tear the active session off into its own window.
-  KeyO: () => {
+  'tear-off': () => {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
     moveSessionTo(activeSessionId, null);
   },
-  KeyS: () => { ignoreHeldKey(); window.WhileAway.open(); },
-  KeyB: () => window.StartBox.open(),
-  KeyM: () => { ignoreHeldKey(); startSessionHere(); },
+  away: () => { ignoreHeldKey(); window.WhileAway.open(); },
+  start: () => window.StartBox.open(),
+  'new-session': () => { ignoreHeldKey(); startSessionHere(); },
+  'message-all': () => { ignoreHeldKey(); openMessageAll(); },
+  agents: () => { ignoreHeldKey(); window.AgentsPage.toggle(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
 function handleWindowShortcut(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || !e.shiftKey || e.altKey || !Object.hasOwn(WINDOW_SHORTCUTS, e.code)) return false;
+  const action = AppKeys.actionOf(e);
+  if (!action || !Object.hasOwn(WINDOW_SHORTCUTS, action)) return false;
   // An open dialog keeps the keyboard: grid view would hand it to a terminal.
   if (isDialogOpen()) return false;
   if (e.type === 'keydown') {
     e.preventDefault();
-    if (!e.repeat) { closeOpenMenus(); WINDOW_SHORTCUTS[e.code](); }
+    if (!e.repeat) { closeOpenMenus(); WINDOW_SHORTCUTS[action](); }
   }
   return true;
 }
 
 // Returns true if the key combo is a session nav shortcut (used by xterm to block without acting)
 function isSessionNavKey(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || e.altKey) return false;
-  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) return true;
-  if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return true;
-  return false;
+  return AppKeys.isNav(AppKeys.actionOf(e));
 }
 
+// The last four: from card to card in the grid, outside of it through the open sessions.
+const SESSION_NAV = {
+  'session-prev': () => navigateSession(-1),
+  'session-next': () => navigateSession(1),
+  'nav-up': () => (gridViewActive ? navigateGrid('up') : navigateSession(-1)),
+  'nav-down': () => (gridViewActive ? navigateGrid('down') : navigateSession(1)),
+  'nav-left': () => (gridViewActive ? navigateGrid('left') : navigateSession(-1)),
+  'nav-right': () => (gridViewActive ? navigateGrid('right') : navigateSession(1)),
+};
+
 function handleSessionNavKey(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || e.altKey) return false;
+  const action = AppKeys.actionOf(e);
+  if (!AppKeys.isNav(action)) return false;
   // An open dialog keeps the keyboard, as above.
   if (isDialogOpen()) return false;
-
-  // Cmd+Shift+[ or Cmd+Shift+] — prev/next session
-  // On macOS, Shift changes e.key to { / }, so check code for reliable matching
-  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
-    e.preventDefault();
-    if (e.type === 'keydown') navigateSession(e.code === 'BracketLeft' ? -1 : 1);
-    return true;
-  }
-
-  // Cmd+Arrow — in grid view: 2D grid navigation; in single view: left/right cycle sessions
-  if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-    e.preventDefault();
-    if (e.type === 'keydown') {
-      if (gridViewActive) {
-        const dirMap = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
-        navigateGrid(dirMap[e.key]);
-      } else {
-        const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-        navigateSession(dir);
-      }
-    }
-    return true;
-  }
-
-  return false;
+  e.preventDefault();
+  if (e.type === 'keydown') SESSION_NAV[action]();
+  return true;
 }

@@ -8,7 +8,7 @@ const { repoWebUrl, registerRepoWebUrl } = require('../repo-web-url');
 const { originUrl } = require('../git');
 const { initRepo, configure } = require('../test-support/git-repo');
 
-// "Open the repository in the browser": which address is made from a remote, and
+// "Open repository in the browser": which address is made from a remote, and
 // how the menu gets it.
 
 test('every way to write a remote on the three hosts gives the page', () => {
@@ -69,21 +69,21 @@ function page(answers) {
   const context = vm.createContext({
     window: { api: { getRepoWebUrl: (folder) => answers(folder), openExternal: (url) => opened.push(url), openPath() {} } },
     showContextMenu: (items, position) => menus.push({ labels: Array.from(items, (i) => (i.sep ? '-' : i.label + (i.hint ? ` (${i.hint})` : ''))), items, position }),
-    PICONS: { open: () => '', folder: () => '' }, pathBasename: (p) => p.split('/').pop(), copyText() {},
+    PICONS: { open: () => '', folder: () => '' }, pathBasename: (p) => p.split('/').pop(), copyText() {}, openWebPage: (url) => opened.push(url),
     setTimeout: (fn) => timers.push(fn),
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'repo-link.js'), 'utf8'), context);
   return { context, menus, opened, timers };
 }
 const settled = () => new Promise((resolve) => setImmediate(resolve));
-const ROW = 'Open the repository in the browser';
+const ROW = 'Open repository in the browser';
 
 test('the menu of a folder has the row, and it opens the page', async () => {
   const p = page(async () => 'https://github.com/owner/name');
-  const open = (position) => p.context.showFolderMenu('/work/name', [{ label: 'Tasks…' }], position);
+  const open = (position) => p.context.showFolderMenu('/work/name', { first: [{ label: 'Tasks…' }, { sep: true }], last: [{ label: 'Archive' }] }, position);
   open({ x: 3, y: 4 });
   await settled();
-  assert.deepEqual(p.menus[0].labels, ['Tasks…', '-', ROW, 'Open the folder', 'Copy the path']);
+  assert.deepEqual(p.menus[0].labels, ['Tasks…', '-', ROW, 'Open folder', 'Copy path', '-', 'Archive']);
   assert.deepEqual({ ...p.menus[0].position }, { x: 3, y: 4 });
   p.menus[0].items[2].onClick();
   assert.deepEqual(p.opened, ['https://github.com/owner/name']);
@@ -93,7 +93,7 @@ test('the menu of a folder has the row, and it opens the page', async () => {
   assert.equal(p.menus.length, 2, 'at once');
   await settled();
   open({ x: 0, y: 0 });
-  assert.deepEqual(p.menus[2].labels, ['Tasks…', '-', 'Open the folder', 'Copy the path']);
+  assert.deepEqual(p.menus[2].labels, ['Tasks…', '-', 'Open folder', 'Copy path', '-', 'Archive']);
 });
 
 test('a slow git does not hold the menu up; of two quick clicks one menu comes', async () => {

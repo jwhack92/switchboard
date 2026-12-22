@@ -90,7 +90,7 @@ function createProjectTaskButton(project, worktree = false) {
   // A project's button spans several folders; remember them so a change in any
   // one of them refreshes the badge (updateProjectTaskButtons).
   if (Array.isArray(project.projectPaths)) button.dataset.projectPaths = project.projectPaths.join('\n');
-  button.title = project.taskError ? 'Task file has an error' : 'Run project task';
+  button.title = project.taskError ? 'tasks.json has an error. Click to read it.' : 'Run a task';
   button.innerHTML = `
     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>
     <span class="project-task-count"></span>`;
@@ -113,7 +113,7 @@ function updateTaskButton(button, project) {
     : (count
       ? `${count} task${count === 1 ? '' : 's'} running`
       : failed ? `${failed} task${failed === 1 ? '' : 's'} failed`
-      : (project?.hasTaskFile ? 'Run project task' : 'Set up project tasks'));
+      : (project?.hasTaskFile ? 'Run a task' : 'Set up tasks'));
 }
 
 function updateProjectTaskButtons(projectPath) {
@@ -141,12 +141,14 @@ function closeTaskPopover() {
 /** Escape closes the menu, unless it was pressed in a terminal or a dialog. */
 function onTaskPopoverKey(event) {
   if (event.key !== 'Escape' || !openTaskPopover) return;
-  const { element, anchor } = openTaskPopover;
+  const { element, anchor, previous } = openTaskPopover;
   if (event.target !== document.body && !element.contains(event.target) && !anchor.contains(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
   closeTaskPopover();
-  anchor.focus();
+  // From the menu of a folder the anchor is only a place, with no button there (sidebar.js).
+  if (anchor.focus) anchor.focus();
+  else restoreFocusAfterAppDialog(previous);
 }
 
 function taskStateText(run) {
@@ -247,12 +249,12 @@ function confirmTaskRun(projectPath, confirmation) {
     overlay.appendChild(dialog);
 
     const heading = document.createElement('h3');
-    heading.textContent = 'Run this project task?';
+    heading.textContent = 'Run this task?';
     dialog.appendChild(heading);
 
     const hint = document.createElement('div');
     hint.className = 'task-confirm-hint';
-    hint.textContent = 'These commands come from this project’s .vscode/tasks.json, which is part of the repository. Review what will run before allowing it.';
+    hint.textContent = 'These commands come from .vscode/tasks.json in this folder, which others may have written. Read them before you run them.';
     dialog.appendChild(hint);
 
     const where = document.createElement('div');
@@ -302,7 +304,7 @@ function confirmTaskRun(projectPath, confirmation) {
 
     const remember = document.createElement('div');
     remember.className = 'task-confirm-remember';
-    remember.textContent = 'Allowing is remembered for this task until its command, working directory or environment changes.';
+    remember.textContent = 'This is asked again only when the command, its folder or its environment changes.';
     dialog.appendChild(remember);
 
     function close(result) {
@@ -341,7 +343,7 @@ function renderTaskPopover(project, popover) {
   const header = document.createElement('div');
   header.className = 'task-popover-header';
   const headerLabel = document.createElement('span');
-  headerLabel.textContent = project.taskError ? 'Task configuration error' : 'Project tasks';
+  headerLabel.textContent = project.taskError ? 'tasks.json has an error' : 'Tasks';
   header.appendChild(headerLabel);
   const runningCount = runningTaskCount(project);
   if (runningCount > 0) {
@@ -352,9 +354,10 @@ function renderTaskPopover(project, popover) {
     stopAllButton.addEventListener('click', async event => {
       event.stopPropagation();
       stopAllButton.disabled = true;
-      for (const p of project.projectPaths || [project.projectPath]) {
-        await window.api.stopAllTasks(p);
-      }
+      // When they stop the menu is drawn anew. One that goes on can be stopped again.
+      try {
+        for (const p of project.projectPaths || [project.projectPath]) await window.api.stopAllTasks(p);
+      } finally { stopAllButton.disabled = false; }
     });
     header.appendChild(stopAllButton);
   }
@@ -363,7 +366,7 @@ function renderTaskPopover(project, popover) {
   if (project.taskError) {
     const error = document.createElement('div');
     error.className = 'task-popover-error';
-    error.textContent = project.taskError;
+    tellIn(error, project.taskError);
     popover.appendChild(error);
     // What runs, and the tasks of the project's other folders, stay below it.
     if (!(project.tasks || []).length) return;
@@ -374,7 +377,7 @@ function renderTaskPopover(project, popover) {
     empty.className = 'task-popover-empty';
     empty.textContent = project.hasTaskFile
       ? 'No tasks are configured in .vscode/tasks.json.'
-      : 'Create a .vscode/tasks.json to get started.';
+      : 'There are no tasks in this folder. They come from a file .vscode/tasks.json.';
     popover.appendChild(empty);
     return;
   }
@@ -426,7 +429,7 @@ function renderTaskPopover(project, popover) {
     // task.detail is authored in the repo's tasks.json and is shown only as a
     // caption. The command line below it is the field that is load-bearing.
     detail.textContent = failed
-      ? (task.run.error || (task.run.exitCode != null ? `Task exited with code ${task.run.exitCode}.` : 'Task failed.'))
+      ? (task.run.error || (task.run.exitCode != null ? `It ended with code ${task.run.exitCode}, so it did not do all of its work. Its output says more.` : 'It did not end well. Its output says more.'))
       : (task.error || task.detail || (task.type === 'compound' ? 'Compound task' : task.type));
     copy.append(name, detail);
     // (a)/(b): the resolved command line, cwd and env file, on every row.
@@ -459,7 +462,7 @@ function renderTaskPopover(project, popover) {
     state.textContent = taskStateText(task.run);
     const action = document.createElement('button');
     action.className = `task-row-action${task.run?.running ? ' stop' : ''}`;
-    action.title = task.run?.running ? `Stop ${task.label}` : `${failed ? 'Retry' : 'Run'} ${task.label}`;
+    action.title = task.run?.running ? `Stop ${task.label}` : `${failed ? 'Run again' : 'Run'} ${task.label}`;
     action.innerHTML = task.run?.running
       ? '<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
       : '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>';
@@ -486,7 +489,8 @@ function renderTaskPopover(project, popover) {
       restart.addEventListener('click', async event => {
         event.stopPropagation();
         restart.disabled = true;
-        await restartProjectTask(taskPath, task.label, { showLog: false });
+        // Not confirmed, or refused: the row stays as it is, with this button.
+        try { await restartProjectTask(taskPath, task.label, { showLog: false }); } finally { restart.disabled = false; }
       });
       row.appendChild(restart);
     }
@@ -510,6 +514,7 @@ function renderTaskPopover(project, popover) {
 
 function showTaskPopover(project, anchor) {
   closeTaskPopover();
+  const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
   document.body.appendChild(popover);
@@ -526,7 +531,7 @@ function showTaskPopover(project, anchor) {
   popover.style.left = `${left}px`;
   popover.style.top = `${top}px`;
   openTaskPopover = {
-    projectPath: project.projectPath, element: popover, anchor,
+    projectPath: project.projectPath, element: popover, anchor, previous,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
   document.addEventListener('keydown', onTaskPopoverKey, true);
@@ -587,7 +592,7 @@ function createTaskLogView(projectPath, label) {
   });
   const fitAddon = new FitAddon.FitAddon();
   terminal.loadAddon(fitAddon);
-  terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) window.api.openExternal(url); }));
+  terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) openWebPage(url); }));
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
@@ -760,6 +765,7 @@ function leaveTaskLogView() {
 // restartProjectTask funnel here, so neither can start something unconfirmed.
 async function withTaskConfirmation(projectPath, label, invoke) {
   let run = await invoke({});
+  if (run?.refused) { await alertDialog(run.refused, { title: 'The task was not started' }); return null; }
   if (run?.needsConfirmation) {
     const confirmation = run.confirmation || { steps: [] };
     const allowed = await confirmTaskRun(projectPath, confirmation);
@@ -803,7 +809,7 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   if (!run || run.notRestarted) {
     // Not confirmed, or it could not start again: the old run goes on, and so does its log.
     if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
-    if (run?.notRestarted) await alertDialog(run.notRestarted);
+    if (run?.notRestarted) await alertDialog(run.notRestarted, { title: 'The task was not started again' });
     return;
   }
   applyTaskRun(run);

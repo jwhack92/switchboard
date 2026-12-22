@@ -195,7 +195,7 @@ function bootRow(states, counted = Object.values(states)) {
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
-      SidebarModel: M, SessionState: S, isMac: false,
+      SidebarModel: M, SessionState: S, isMac: false, window: {}, stampHtml: (el, html) => { el.innerHTML = html; },
       stateForId: (id) => states[id],
       countedStates: () => counted.map((st, i) => ({ id: String(i), st })),
       document: {
@@ -236,8 +236,8 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
     asks: ['attention', 'Needs you', 'session-pill attention', 'needs you'],
     died: ['error', 'Error: exited 1', 'session-pill error', 'exited 1'],
     long: ['long', 'Long turn', 'session-pill long', 'long turn 41m'],
-    wf: ['idle', 'Open', 'session-pill workflow', 'wf 3/8'],
-    idle: ['idle', 'Open', 'session-pill', null],
+    wf: ['idle', 'Idle', 'session-pill workflow', 'wf 3/8'],
+    idle: ['idle', 'Idle', 'session-pill', null],
     closed: ['', 'Not running', 'session-pill', null],
   });
 });
@@ -301,12 +301,13 @@ function bootAlarms({ signals, sessions = [] }) {
   const ctx = load(read('public/sidebar-layout.js'), {
     file: 'public/sidebar-layout.js',
     globals: {
-      SidebarModel: M, SessionState: S,
+      SidebarModel: M, SessionState: S, stampHtml: (el, html) => { el.innerHTML = html; },
       ...rowCtx,
       sessionSignals: new Map(Object.entries(signals)),
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       countedStates: () => Object.entries(states).map(([id, state]) => ({ id, st: state })),
       cleanDisplayName: (name) => name,
+      shortProjectPath: (folder) => folder.split('/').slice(-2).join('/'),
       window: { api: { dismissSessionExit: (id) => calls.push(['exit', id]), dismissMainFault: (id) => calls.push(['fault', id]) } },
       document: { createElement: fakeElement, getElementById: () => ({ addEventListener() {} }) },
       ResizeObserver: class { observe() {} },
@@ -341,6 +342,19 @@ test('an alarm with no row gets one under "Not listed here", with its name when 
   assert.deepEqual(calls, [['exit', '0a1b2c3d-dead'], ['fault', 'f1']]);
 });
 
+test('one without a conversation is called what main says: its name, or its folder', () => {
+  const signals = {
+    named: { needsYou: true, title: { name: 'Mend the pier', projectPath: '/work/harbor' } },
+    unnamed: { live: false, exit: { code: 1, signal: 0 }, title: { name: '', projectPath: '/work/harbor' } },
+    listed: { needsYou: true, title: { name: 'The old name', projectPath: '/work/harbor' } },
+  };
+  const { ctx } = bootAlarms({ signals, sessions: [{ sessionId: 'listed', name: 'The new name', projectPath: '/work/harbor' }] });
+  const names = ctx.buildRowlessGroup(new Set()).children.slice(1).map((item) => item.children[0].children[1]);
+  assert.deepEqual(names.map(({ textContent, title }) => [textContent, title]), [
+    ['Mend the pier', '/work/harbor'], ['New session in work/harbor', '/work/harbor'], ['The new name', '/work/harbor'],
+  ]);
+});
+
 test('app.js repaints the row wherever it changes whether a turn was read', () => {
   const app = read('public/app.js');
   for (const name of ['setActivity', 'markAttention', 'clearUnread', 'markUnread']) {
@@ -351,7 +365,7 @@ test('app.js repaints the row wherever it changes whether a turn was read', () =
 
 test('the row label ticker writes the short age', () => {
   const ticker = cut('public/app.js', '// Refresh sidebar timeago labels every 30s', '}, 30000);');
-  assert.match(ticker, /timeEl\.textContent = SidebarModel\.ageText\(/);
+  assert.match(ticker, /text = SidebarModel\.ageText\([\s\S]*timeEl\.textContent = text;/);
   assert.ok(!ticker.includes('messageCount'));
 });
 
@@ -365,7 +379,7 @@ test('nothing of a row is drawn from the classes that this window sets by itself
 test('index.html loads the model and the row code after the signals and before the lists that use them', () => {
   const html = read('public/index.html');
   const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar-motion.js', 'sidebar-layout.js', 'sidebar.js', 'app.js']
-    .map((name) => html.indexOf(`<script src="${name}">`));
+    .map((name) => html.indexOf(`<script defer src="${name}">`));
   assert.ok(at.every((n) => n > 0));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });

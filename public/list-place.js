@@ -3,19 +3,21 @@
 //
 //   follow(id)       the row of the session that came on screen is brought into
 //                    view. A click on a row moves nothing: it is in view
-//   searchBegins()   keeps the place. searchEnded() goes back to it, or to the
-//                    session that was opened meanwhile
+//   searchBegins(text)  keeps the place, and answers whether another text was
+//                    searched before: what is found then begins at its top.
+//                    searchEnded() goes back to the place, or to the session
+//                    that was opened meanwhile
 //   keepQuery(tab)   what was typed there, for when the tab is back: queryOf(tab)
 //   restore()        after a reload of the page (Ctrl+R, a crash is not one):
 //                    the filters, the folded folders and the place
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showArchived and their buttons (app.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived and their buttons (app.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
   const MARGIN = 8;
-  let before = null; // { top, activeId } while a search is on
+  let before = null; // { top, activeId, text } while a search is on
   let followed = null;
   const queries = new Map(); // tab -> text
 
@@ -33,15 +35,18 @@ const ListPlace = (() => {
     if (!row) return;
     // In a folder that is closed: its header is as near as it gets. The user closed it.
     const seen = row.getClientRects().length ? row
-      : [...sidebarContent.querySelectorAll('.project-header, .worktree-header')].findLast((h) => h.getClientRects().length && h.nextElementSibling?.contains(row));
+      : [...sidebarContent.querySelectorAll('.folder-group-header, .project-header, .worktree-header')].findLast((h) => h.getClientRects().length && h.nextElementSibling?.contains(row));
     if (!seen) return;
     const box = sidebarContent.getBoundingClientRect();
     const by = shift(seen.getBoundingClientRect(), { top: box.top, bottom: box.bottom - MARGIN });
     if (by) sidebarContent.scrollTop += by;
   }
 
-  function searchBegins() {
-    before ||= { top: sidebarContent.scrollTop, activeId: activeSessionId };
+  function searchBegins(text) {
+    before ||= { top: sidebarContent.scrollTop, activeId: activeSessionId, text: null };
+    const isOther = before.text !== text;
+    before.text = text;
+    return isOther;
   }
 
   function searchEnded() {
@@ -60,9 +65,9 @@ const ListPlace = (() => {
 
   function save() {
     // Empty until the first list was drawn: what was kept stays.
-    if (!headers().length) return;
+    if (!sidebarContent.firstElementChild) return;
     sessionStorage.setItem(KEY, JSON.stringify({
-      filters: { showStarredOnly, showRunningOnly, showTodayOnly, showArchived },
+      filters: { showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, showArchived },
       folded: headers().map((h) => [h.id, h.classList.contains('collapsed')]),
       top: before ? before.top : sidebarContent.scrollTop,
     }));

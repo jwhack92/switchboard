@@ -2,11 +2,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
+const recentPart = require('./token-usage-recent');
+const { two } = require('./values');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
  *
- *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q) }
+ *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q) }
  *
  * Every function is synchronous and returns the design section 4 shape WITHOUT
  * the `scan` field (token-usage.js adds it), or { error: 'bad request: ...' }.
@@ -92,7 +94,6 @@ const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const SAME_HANDOFF_MS = 5000;
 
 const COUNTER_KEYS = ['input', 'output', 'cache_write', 'cache_write_5m', 'cache_write_1h', 'cache_read'];
-const KINDS = ['main', 'subagent', 'workflow'];
 
 const SUMS = `
   COALESCE(SUM(input), 0)          AS input,
@@ -167,6 +168,12 @@ const SQL = {
     WHERE ts_ms >= ? AND ts_ms < ?`,
 
   // "Its own responses only": owner rows of kind main, nothing from sightings.
+  ofSession: `
+    SELECT model, ${SUMS}
+    FROM responses
+    WHERE session_id = ?
+    GROUP BY model`,
+
   contextPoints: `
     SELECT message_id, ts_ms, model, slug, input, cache_write, cache_read, output, finalized
     FROM responses
@@ -181,6 +188,8 @@ const SQL = {
     FROM compactions
     WHERE session_id = ?
     ORDER BY ts_ms, uuid`,
+
+  recent: recentPart.SQL,
 };
 
 // --- small pure helpers ---
@@ -201,12 +210,8 @@ function num(n) {
   return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
-function pad2(n) {
-  return n < 10 ? '0' + n : String(n);
-}
-
 function fmtDay(y, m, d) {
-  return String(y).padStart(4, '0') + '-' + pad2(m) + '-' + pad2(d);
+  return String(y).padStart(4, '0') + '-' + two(m) + '-' + two(d);
 }
 
 /**
@@ -487,7 +492,7 @@ function readHandoffs(sessionId, slug, ctxDir, handoffsDir) {
 // --- the two ends of the thread boundary ---
 
 // Every field a request may carry (design section 4).
-const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId'];
+const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds'];
 const WIRE_STRING_MAX = 4096;
 
 // A value no field accepts and postMessage can always clone. A function, a
@@ -574,8 +579,8 @@ function decorateResult(name, result, lookups) {
       for (const p of result.projects) {
         if (isPlainObject(p) && names.indexOf(p.label) !== names.lastIndexOf(p.label)) p.label = p.projectPath;
       }
-    } else if (name === 'sessions' && Array.isArray(result.rows)) {
-      for (const r of result.rows) {
+    } else if ((name === 'sessions' && Array.isArray(result.rows)) || (name === 'recent' && Array.isArray(result.sessions))) {
+      for (const r of name === 'recent' ? result.sessions : result.rows) {
         if (!isPlainObject(r)) continue;
         r.projectPath = pathOf(r.slug);
         r.title = titleOf(r.sessionId);
@@ -584,6 +589,16 @@ function decorateResult(name, result, lookups) {
           try { running = isRunning(r.sessionId) === true; } catch { running = false; }
         }
         r.isRunning = running;
+      }
+      if (name === 'recent' && Array.isArray(result.projects)) {
+        // One folder can have two names in the transcripts.
+        const byPath = new Map();
+        for (const { slug, share, sessions } of result.projects) {
+          const projectPath = pathOf(slug);
+          const one = byPath.get(projectPath) || { projectPath, share: 0, sessions: 0 };
+          byPath.set(projectPath, { projectPath, share: one.share + share, sessions: one.sessions + sessions });
+        }
+        result.projects = [...byPath.values()].sort((a, b) => b.share - a.share);
       }
     } else if (name === 'context' && typeof result.sessionId === 'string') {
       result.title = titleOf(result.sessionId);
@@ -1194,12 +1209,41 @@ function createQueries(db, deps) {
     };
   }
 
+  /** Who used the tokens between two instants, and what stands out (token-usage-recent.js). */
+  function recent(q) {
+    const req = request(q);
+    if (req.error) return req;
+    const { fromMs, toMs } = req;
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return bad('fromMs and toMs must be two instants');
+    if (toMs - fromMs > recentPart.MAX_SPAN_MS) return bad('the span is too long');
+    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs }) };
+  }
+
+  /**
+   * { weighted: { id: tokens } }: all that these sessions used, their agents too.
+   * sessionIds: one text, with commas between them. No list goes to the worker.
+   */
+  function ofSessions(q) {
+    const ids = isPlainObject(q) && typeof q.sessionIds === 'string' ? q.sessionIds.split(',') : [];
+    if (!ids.length || !ids.every((id) => SESSION_RE.test(id))) return bad('sessionIds must be session uuids');
+    const pr = pricing();
+    const weighted = {};
+    for (const id of ids) {
+      let sum = 0;
+      for (const row of stmt('ofSession').all(id)) sum += pr.weigh(row, pr.of(row.model).w);
+      weighted[id] = Math.round(sum);
+    }
+    return { weighted };
+  }
+
   return {
     summary: guarded('summary', summary),
     models: guarded('models', models),
     daily: guarded('daily', daily),
     sessions: guarded('sessions', sessions),
     context: guarded('context', context),
+    recent: guarded('recent', recent),
+    ofSessions: guarded('ofSessions', ofSessions),
   };
 }
 

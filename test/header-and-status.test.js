@@ -30,6 +30,7 @@ const APP = 'public/app.js';
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
 const { dropEndedMarks, dropGoneSessions } = require('../public/session-marks');
+const SessionCheck = require('../public/session-check');
 
 // The header status alone (the last function of the block above).
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
@@ -354,6 +355,7 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
+      SessionCheck,
       gridCards: new Map([['row-a', card]]),
       updateProjectStatusDots: () => { seen.projectDots++; },
       terminalHeaderStatus: header.status,
@@ -667,6 +669,7 @@ function bootTypedName() {
   app = load(RUNNING_CHECK + '\n' + LIST_AND_HEADER_TITLE, {
     file: APP,
     globals: {
+      samePathKey: require('../public/worktree-groups').samePathKey,
       setTimeout: clock.setTimeout,
       clearTimeout: clock.clearTimeout,
       console: { warn: (...args) => page.warns.push(args), error() {}, log() {} },
@@ -687,14 +690,14 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
-      scriptedRuns: { leftOut: [], leaveOut() {} },
+      scriptedRuns: { leftOut: [], leaveOut() {} }, SessionChains: require('../test-support/no-session-chains'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],
       cachedProjectTree: { projects: [] },
       cachedProjectTreeAll: { projects: [] },
       pendingSessions: new Map(),
-      RelaunchOptions: require('../public/relaunch-options'),
+      StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
       activePtyIds: new Set(),
       activeSessionId: null,
       gridViewActive: false,
@@ -705,6 +708,7 @@ function bootTypedName() {
       finishedAway: new Set(),
       unreadByHand: new Set(),
       dropEndedMarks,
+      SessionCheck,
       dropGoneSessions,
       sessionEventTimes: new Map(),
       gridCards: new Map(),
@@ -914,7 +918,7 @@ test('header-and-status: the header reads "Did not stop" for a live session whos
 test('header-and-status: while a Stop waits for the end of the session the header reads "Stopping…" and has no Stop button', () => {
   const header = fakeHeader();
   const ctx = load(HEADER_STATUS, { file: APP, globals: {
-    activeSessionId: 'sess1', activePtyIds: new Set(['sess1']), openSessions: new Map(), didNotStopIds: new Set(['sess1']), isStopping: (id) => id === 'sess1',
+    activeSessionId: 'sess1', openSessions: new Map(), activePtyIds: new Set(['sess1']), didNotStopIds: new Set(['sess1']), isStopping: (id) => id === 'sess1',
     terminalHeaderStatus: header.status, terminalStopBtn: header.stop, updatePtyTitle: () => {},
   } });
   ctx.updateTerminalHeader();
@@ -1100,6 +1104,7 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
       unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
+      SessionCheck,
       gridCards: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
@@ -1317,8 +1322,10 @@ function bootRenameBox(session, sync, redraw) {
     };
   };
   const globals = {
-    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
+    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]), SessionChains: require('../test-support/no-session-chains'),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
+    SidebarMotion: { release() {} },
+    sayFailure: (what, err, next) => order.push(['failed', what, err.message, next]),
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
   if (redraw) Object.assign(globals, { setTimeout, refreshSidebar: () => redraw(row.shows) });
@@ -1396,7 +1403,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   const titles = [];
   const order = [];
   let forked = null;
-  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title' };
+  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title', pulls: '["https://github.com/a/b/pull/1"]', forkedFrom: 'source-id' };
   const rowEl = {
     classList: classes(),
     querySelector: (selector) => (selector === '.session-summary' ? { textContent: 'the text of the sidebar row' } : null),
@@ -1423,6 +1430,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   await settled();
   assert.deepEqual(order, ['active new-id', 'reload']);
   assert.equal(ctx.terminalHeaderId.textContent, 'new-id', 'the id in the header is still the listener\'s to write');
+  assert.deepEqual([record.pulls, record.forkedFrom], [null, null], 'they are those of the session before: its transcript names its own');
   assert.equal(rowEl.classList.contains('active'), true, 'the row is still marked as the one on screen');
   assert.deepEqual(titles, [], 'the title comes from syncTerminalHeaderName at the end of the reload, not from here');
 });
@@ -1730,4 +1738,17 @@ test('header-and-status: a reload lets go of the sessions that are in no list an
   app.pendingSessions.clear();
   await page.reload();
   assert.ok(page.session('listed'), 'an empty answer says nothing about any session');
+});
+
+test('header-and-status: a name that could not be saved gives the row its title back, and that is said', async () => {
+  const session = { sessionId: 's1', name: 'Before', aiTitle: null, summary: 'first words' };
+  let row = null;
+  const { input, order } = bootRenameBox(session, null, (shows) => { row = shows; });
+  Object.defineProperty(session, 'sessionId', { get() { throw new Error('disk full'); } }); // what is asked first for the save
+  input.value = 'After';
+  await input.leave();
+  assert.deepEqual(order, [['failed', 'The new name was not saved. The session keeps the old one', 'disk full', 'What you typed: After']]);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.ok(row && row !== input, 'the box is gone: the list waits as long as it is there');
+  assert.equal(session.name, 'Before');
 });

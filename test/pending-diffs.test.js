@@ -50,7 +50,7 @@ async function cli(win) {
   const connect = async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, 'mcp', { headers: { 'x-claude-code-ide-authorization': authToken } });
     const answers = new Map();
-    ws.on('message', (raw) => { const m = JSON.parse(raw); answers.get(m.id)?.(m.result.content.map((c) => c.text)); });
+    ws.on('message', (raw) => { const m = JSON.parse(raw); answers.get(m.id)?.(m.error ? m.error.message : m.result.content.map((c) => c.text)); });
     await new Promise((resolve, reject) => { ws.on('open', resolve); ws.on('error', reject); });
     let calls = 0;
     const call = (name, args = {}) => new Promise((resolve) => {
@@ -193,6 +193,8 @@ function fakeEditor(text) {
   };
 }
 
+const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+
 function page() {
   const element = () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild(c) { this.children.push(c); }, children: [], addEventListener(_n, fn) { this.click = fn; }, querySelector: () => null });
   const sent = [];
@@ -204,14 +206,14 @@ function page() {
     'let filePanelEl = null, currentPanelSessionId = "s", mcpIndicatorEl = null, filesToggleEl = null, diffMode = "inline";'
       + ' const filePanelState = new Map(), DEFAULT_PANEL_WIDTH = 1;'
       + ' let shownTab = null;'
-      + cut('public/file-panel.js', 'function answerDiff(tab, action, content = null) {', 'function handleClose() {')
+      + cut('public/file-panel.js', 'function answerDiff(tab, action,', 'function handleClose() {')
       + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
       + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
       + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
-      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
+      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE emulation Indicator')
       + 'function basename(file) { return file; }'
       + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
-    { file: 'public/file-panel.js', globals: { switchPanel() {},
+    { file: 'public/file-panel.js', globals: { switchPanel() {}, diffFollow: { newerText: async () => null }, // diff-follow.js: test/file-panel-unsaved.test.js
       createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
@@ -229,7 +231,7 @@ function page() {
   return { ctx, sent, editors, actions, tick: () => { for (const fn of timers.splice(0)) fn(); } };
 }
 
-test('the page tells main the changed text once per change, and nothing while it is unchanged', () => {
+test('the page tells main the changed text once per change, and nothing while it is unchanged', async () => {
   const p = page();
   p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
   p.editors[0].click();
@@ -243,6 +245,7 @@ test('the page tells main the changed text once per change, and nothing while it
   assert.deepEqual(p.sent, [['draft', 's', 'd', 'ne!']]);
   p.editors[0].type('last');
   p.actions.children[0].click();
+  await settled();
   p.tick();
   assert.deepEqual(p.sent.slice(1), [['answer', 's', 'd', 'accept-edited', 'last']], 'no draft after the answer');
 });
@@ -255,10 +258,11 @@ test('a chunk rejected inside the diff is told to main too', () => {
   assert.deepEqual(p.sent, [['draft', 's', 'd', 'old']]);
 });
 
-test('the next page shows the changed text, and Accept there gives it to the CLI', () => {
+test('the next page shows the changed text, and Accept there gives it to the CLI', async () => {
   const p = page();
   p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new', draft: 'mine' });
   p.actions.children[0].click();
+  await settled();
   assert.deepEqual(p.sent, [['answer', 's', 'd', 'accept-edited', 'mine']]);
 });
 
@@ -312,7 +316,7 @@ const until = async (ask) => { while (!ask()) await new Promise((resolve) => set
 /** A window that notes what it is told of a lost connection. */
 const lostWindow = () => { const w = { told: [], isDestroyed: () => false, webContents: { send: (channel, ...args) => { if (channel === 'mcp-lost') w.told.push(args); } } }; return w; };
 
-test('a session that went on without the app finds its server again: same port, same token, a lock file of this process', async () => {
+test('a session that went on without the app finds its server again: same port, same token, a lock file of this process', async (t) => {
   const s = await cli(fakeWindow());
   const { port, authToken } = JSON.parse(JSON.stringify(s.server));
   bridge.shutdownAll(() => true);
@@ -321,6 +325,13 @@ test('a session that went on without the app finds its server again: same port, 
   const made = await bridge.takeBackMcpServer(s.id, [TMP], log, { port, authToken });
   assert.deepEqual(made, { port, authToken });
   assert.equal(JSON.parse(fs.readFileSync(lockOf(port), 'utf8')).pid, process.pid);
+  // The clearing up of the start has read the file of the app that crashed, and this one takes its place.
+  const mine = fs.readFileSync(lockOf(port), 'utf8');
+  fs.writeFileSync(lockOf(port), JSON.stringify({ ideName: 'Switchboard', pid: 99999999 }));
+  const read = fs.promises.readFile;
+  t.mock.method(fs.promises, 'readFile', async (...args) => { const text = await read(...args); if (args[0] === lockOf(port)) fs.writeFileSync(lockOf(port), mine); return text; });
+  await bridge.removeDeadLocks();
+  assert.equal(fs.readFileSync(lockOf(port), 'utf8'), mine);
   const win = fakeWindow();
   bridge.setMcpWindow(s.id, win);
   const again = await s.connect();
@@ -370,4 +381,43 @@ test('a session that ends before its port answers leaves no server behind', asyn
   assert.equal(await back, null);
   assert.equal(bridge.setMcpWindow(s.id, null), false);
   assert.equal(fs.existsSync(lockOf(s.server.port)), false);
+});
+
+test('a file on a share that does not answer is not read: the CLI is told, and no diff says that all of the file is new', { timeout: 5000 }, async (t) => {
+  const folderAccess = require('../folder-access');
+  let answer;
+  t.mock.method(folderAccess, 'answers', () => new Promise((resolve) => { answer = resolve; }));
+  t.mock.method(folderAccess, 'whyNot', () => 'share cannot be reached');
+  const read = t.mock.method(fs, 'readFileSync');
+  const win = fakeWindow();
+  const s = await cli(win);
+  const args = { old_file_path: '//server/share/a.js', new_file_contents: 'new', tab_name: 'a' };
+  for (const [tool, given] of [['openDiff', args], ['openFile', { filePath: args.old_file_path }]]) {
+    const said = s.call(tool, given);
+    await s.call('getDiagnostics');
+    answer(false);
+    assert.equal(await said, 'share cannot be reached');
+  }
+  assert.deepEqual([win.diffs(), read.mock.calls.filter((c) => String(c.arguments[0]).includes('share'))], [[], []]);
+  // Answered in the terminal meanwhile.
+  const said = s.call('openDiff', args);
+  await s.call('close_tab', { tab_name: 'a' });
+  answer(true);
+  assert.deepEqual(await said, ['TAB_CLOSED']);
+  assert.deepEqual(win.diffs(), []);
+});
+
+test('the port in the file is the one the server has, and the file of another app beside it stays', async () => {
+  const dir = path.join(TMP, '.claude', 'ide');
+  const theirs = path.join(dir, '1.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(theirs, 'theirs');
+  const made = await Promise.all(['port-a', 'port-b'].map((id) => bridge.startMcpServer(id, [TMP], fakeWindow(), log)));
+  for (const { port, authToken } of made) {
+    assert.ok(port > 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${port}.lock`), 'utf8')).authToken, authToken);
+  }
+  for (const id of ['port-a', 'port-b']) bridge.shutdownMcpServer(id);
+  assert.ok(made.every(({ port }) => !fs.existsSync(path.join(dir, `${port}.lock`))));
+  assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs');
 });

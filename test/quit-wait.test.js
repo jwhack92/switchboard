@@ -9,7 +9,6 @@ const path = require('path');
 
 const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
 
-/** Twice: a quit that goes on does so one turn later. */
 const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
 /**
@@ -20,8 +19,8 @@ const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((reso
 function setUp({ live = 0, leaving } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
-  let inEvent = false;
-  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inEvent) s.quits++; }, relaunch: () => { s.relaunches++; } };
+  let inTick = false; // Electron does nothing for a quit() in the tick of a will-quit
+  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inTick) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
     app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving,
@@ -39,8 +38,8 @@ function setUp({ live = 0, leaving } = {}) {
   s.pass = async (until) => { while (s.time < until && !s.quits) { s.answer(false); await settle(); } };
   s.willQuit = () => {
     let prevented = false;
-    inEvent = true;
-    setImmediate(() => { inEvent = false; });
+    inTick = true;
+    setImmediate(() => { inTick = false; });
     for (const fn of handlers) fn({ preventDefault() { prevented = true; } });
     return prevented;
   };
@@ -91,6 +90,14 @@ test('live terminals: held once, the databases stay open, and the quit goes on a
   assert.equal(s.willQuit(), false);
   assert.deepEqual(s.steps, ['endStarting', 'close databases']);
   assert.deepEqual(s.log, ['info [quit] 3 terminals ended in 0 ms']);
+});
+
+test('all programs are gone at once: the quit still goes on', async () => {
+  const s = setUp({ live: 1 });
+  assert.equal(s.willQuit(), true);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
 });
 
 test('a program that does not end, or a wait that fails: the quit goes on all the same', async () => {
@@ -170,13 +177,14 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
     globals: {
       app: { on: (_name, fn) => { willQuit = fn; } }, quitWait: { holding: () => held },
       closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
+      folderAccess: { end: () => closed.push('looks at folders') },
     },
   });
   willQuit();
   assert.deepEqual(closed, []);
   held = false;
   willQuit();
-  assert.deepEqual(closed, ['db', 'tokens']);
+  assert.deepEqual(closed, ['db', 'tokens', 'looks at folders']);
 });
 
 test('main.js: a second launch asks the wait first, before it makes a window', () => {

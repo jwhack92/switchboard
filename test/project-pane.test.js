@@ -10,7 +10,7 @@ const { cut, load } = require('../test-support/source-cut');
 const PANE = [
   cut('public/projects-view.js', '/** Hide every piece of project chrome.', "/** Restore this project's own last view"),
   cut('public/projects-view.js', '/** Called when the user leaves the Projects tab. */', '/**\n * Re-render whatever project view'),
-  cut('public/projects-view.js', '/** Called at the end of showSession().', 'function onMessagesShown('),
+  cut('public/projects-view.js', '/** Called at the end of showSession().', '/**\n * Called by showTaskLog.'),
 ].join('\n');
 
 function boot({ tab = 'projects', grid = false, open = [], active = null, filed = ['a'], shown = 'projectViewer' } = {}) {
@@ -61,4 +61,20 @@ test('from the page of a project to Plans or Agent files the pane is not left em
   assert.deepEqual(after({ open: ['a'], active: 'a' }), ['terminalArea']);
   assert.deepEqual(after({ grid: true }), ['terminalArea']);
   assert.deepEqual(after({ shown: 'settingsViewer' }), ['settingsViewer'], 'what else is open stays');
+});
+
+test('when a session takes the place of the page of its project, the window has its name again', () => {
+  const titled = [];
+  const viewer = { style: { display: 'flex' } };
+  const el = { style: {}, classList: { add() {} } };
+  const page = load(cut('public/projects-view.js', 'function enterWorking(project, session) {', '// --- Pane width'), {
+    file: 'public/projects-view.js',
+    globals: {
+      projectsUi: { selectedProjectId: 'p', trackByProject: {}, working: true }, projectViewer: viewer, mainEl: el, projectStrip: el, projectPanes: el,
+      rememberProjectSession() {}, saveProjectsUi() {}, applyPaneWidth() {}, renderStrip() {}, renderPanes() {},
+      showWindowTitle: () => titled.push(viewer.style.display),
+    },
+  });
+  page.enterWorking({ id: 'p' }, { sessionId: 'a' });
+  assert.deepEqual(titled, ['none'], 'asked once the page is away: the title goes by what is shown');
 });

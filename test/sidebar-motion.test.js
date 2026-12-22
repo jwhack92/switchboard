@@ -44,3 +44,37 @@ test('renamedRows: the row of a session that got a new id is the row of that new
   const signals = new Map([['new', { priorIds: ['first', 'old'] }], ['other', { priorIds: [] }]]);
   assert.deepEqual([...M.renamedRows(signals)], [['si-old', 'si-new']]);
 });
+
+test('while a name is typed in a row the rows keep their places, wherever the pointer is', (t) => {
+  let box = {};
+  let drawn = 0;
+  globalThis.document = { querySelector: (selector) => (selector === '#sidebar-content .session-rename-input' ? box : null) };
+  globalThis.refreshSidebar = () => { drawn += 1; };
+  t.after(() => { delete globalThis.document; delete globalThis.refreshSidebar; });
+  M.letGo();
+  assert.equal(M.isHeld(), true);
+  M.owe();
+  M.release();
+  assert.equal(drawn, 0);
+  box = null;
+  M.release(); // sidebar.js, once the box is gone
+  assert.equal(M.isHeld(), false);
+  assert.equal(drawn, 1);
+});
+
+test('after a press the rows keep their places as long as a second click can follow', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let drawn = 0;
+  globalThis.refreshSidebar = () => { drawn += 1; };
+  t.after(() => { delete globalThis.refreshSidebar; });
+  M.letGo();
+  M.press();
+  M.owe();
+  M.release();
+  assert.deepEqual([M.isHeld(), drawn], [true, 0]);
+  t.mock.timers.tick(600);
+  assert.deepEqual([M.isHeld(), drawn], [false, 1]);
+  M.press();
+  M.letGo(); // a session is started right after a click
+  assert.equal(M.isHeld(), false);
+});

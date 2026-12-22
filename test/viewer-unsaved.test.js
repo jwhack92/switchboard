@@ -193,13 +193,13 @@ test('a save that failed says so and keeps the text', async () => {
   page.disk.delete(A);
   await panel._save();
   assert.equal(notice(panel), 'failed');
-  assert.match(panel.notice.el.textContent, /Not saved: File does not exist/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. File does not exist/);
   assert.equal(panel.getContent(), 'one\nv2');
   assert.equal(panel.isDirty(), true);
 
   panel.opts.onSave = async () => { throw new Error('no answer'); };
   await panel._save();
-  assert.match(panel.notice.el.textContent, /Not saved: no answer/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. no answer/);
 
   page.disk.set(A, 'one\n');
   panel.opts.onSave = page.api.saveFileForPanel;
@@ -387,7 +387,7 @@ test('a save that fails after the file was left: the text is not lost', async ()
   assert.equal(notice(panel), null, 'nothing about a.md over b.md');
   panel.open('a.md', A, 'one\n');
   assert.equal(panel.getContent(), 'one\nv2');
-  assert.match(panel.notice.el.textContent, /Not saved: File does not exist/, 'said when it is back');
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. File does not exist/, 'said when it is back');
   panel.open('b.md', B, 'two\n');
   panel.open('a.md', A, 'one\n');
   assert.equal(notice(panel), 'restored', 'said once');
@@ -404,7 +404,7 @@ test('a save that fails when its file is back on screen says so there', async ()
   assert.equal(notice(panel), 'restored');
   answer({ ok: false, error: 'EBUSY' });
   await saving;
-  assert.match(panel.notice.el.textContent, /Not saved: EBUSY/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. EBUSY/);
 });
 
 test('a failed save does not hide that the file changed meanwhile', async () => {
@@ -471,12 +471,10 @@ test('the plan editor starts with the text it is given', () => {
       EditorState: { create: (c) => { config = c; return {}; }, readOnly: { of: (on) => ({ readOnly: on }) } },
       EditorView: class { static lineWrapping = {}; },
       Compartment: class { of() {} },
-      keymap: { of() {} },
       ...Object.fromEntries(['lineNumbers', 'highlightActiveLineGutter', 'highlightSpecialChars', 'history', 'foldGutter',
         'drawSelection', 'indentOnInput', 'bracketMatching', 'highlightActiveLine', 'highlightSelectionMatches',
         'cmFloatingSearch', 'markdown', 'syntaxHighlighting'].map((name) => [name, () => {}])),
-      ...Object.fromEntries(['defaultKeymap', 'historyKeymap', 'foldKeymap'].map((name) => [name, []])),
-      indentWithTab: {}, cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
+      editorKeys: () => [], cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
       editorColors: {}, appThemePatch: {}, cmChangeListener: {}, diskMarksField: {},
     },
   });
@@ -512,7 +510,7 @@ test('the Plans and the Memory tab hand on that a file is not UTF-8', async () =
   const { page, panel } = opened();
   const view = () => ({ style: {}, querySelector: () => null, querySelectorAll: () => [] });
   Object.assign(page.window, {
-    CSS: { escape: String }, planPanel: panel, memoryPanel: panel, hideAllViewers() {},
+    CSS: { escape: String }, planPanel: panel, memoryPanel: panel, hideAllViewers() {}, takeViewTurn: () => () => true,
     ...Object.fromEntries(['plansContent', 'memoryContent', 'placeholder', 'terminalArea', 'planViewer', 'statsViewer', 'settingsViewer', 'memoryViewer'].map((name) => [name, view()])),
   });
   const source = 'public/plans-memory-view.js';
@@ -682,4 +680,35 @@ test('unsaved text that is renamed to the deleted file on screen waits its turn'
   panel.open('old.txt', OLD, 'old\nOLD DRAFT');
   assert.equal(panel.getContent(), 'new\nMINE');
   assert.equal(notice(panel), 'changed');
+});
+
+// --- Beside the text before: the editor of a diff in the Git tab ---
+
+test('an editor beside the text before is as safe as the other one, and keeps that text', async () => {
+  const page = viewerPage({ disk: new Map([[A, 'two\n']]) });
+  const panel = page.panel();
+  const against = { text: 'one\n', split: true };
+  panel.open('a.md', A, 'two\n', { against });
+  assert.deepEqual([panel.editorView.original, panel.editorView.split], ['one\n', true]);
+  type(panel, 'MINE');
+  await page.write(A, 'agent\n');
+  assert.equal(notice(panel), 'changed');
+  await panel._save();
+  assert.equal(page.disk.get(A), 'agent\n');
+  assert.equal(notice(panel), 'refused');
+  // It is left, and opened again without the text before: the typed text is back.
+  panel.destroy();
+  panel.open('a.md', A, 'agent\n');
+  assert.equal(panel.editorView.original, undefined);
+  assert.equal(panel.getContent(), 'two\nMINE');
+  press(panel, 'Load the file');
+  // A link is followed from its preview, and Back shows both again.
+  panel.open('a.md', A, 'agent\n', { against });
+  type(panel, 'AGAIN');
+  const snapshot = panel.snapshot();
+  panel._closeText({ discard: true });
+  await panel.restore(snapshot);
+  assert.equal(panel.editorView.original, 'one\n');
+  assert.equal(panel.getContent(), 'agent\nAGAIN');
+  assert.equal(panel.isDirty(), true);
 });

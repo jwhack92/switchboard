@@ -210,11 +210,13 @@ function fakeWorkers() {
   return { made, WorkerClass: FakeWorker };
 }
 
+// On Windows '/r' is on the drive of this folder, and any drive but that of the user is asked first whether it answers.
+const LOCAL = { mayLook: () => true };
 const MISSED = { matches: [], total: 0, partial: true };
 
 test('client: one unref\'d worker, and each answer goes to its own lookup', async () => {
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass });
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
   assert.deepEqual(await names.lookup([], 'x.js'), { matches: [], total: 0, partial: false });
   assert.equal(made.length, 0, 'no roots, no worker');
   const first = names.lookup(['/r'], 'a.js', { suffix: 'p/a.js', limit: 3 });
@@ -233,7 +235,7 @@ test('client: one unref\'d worker, and each answer goes to its own lookup', asyn
 
 test('client: a crash answers partial and the next lookup starts a new worker', async () => {
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass });
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
   for (const [round, crash] of [worker => worker.emit('error', new Error('boom')), worker => worker.emit('exit', 1)].entries()) {
     const pending = [names.lookup(['/r'], 'a.js'), names.lookup(['/r'], 'b.js')];
     crash(made[round]);
@@ -249,7 +251,7 @@ test('client: a crash answers partial and the next lookup starts a new worker', 
 
 test('client: no answer by the deadline ends the worker', async () => {
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass });
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
   const pending = names.lookup(['/r'], 'a.js', { deadlineMs: 20 });
   assert.deepEqual(await pending, MISSED);
   assert.equal(made[0].terminated, 1);
@@ -262,16 +264,16 @@ test('client: no answer by the deadline ends the worker', async () => {
 
 test('client: a worker that cannot start or be posted to answers partial', async () => {
   class NoStart { constructor() { throw new Error('no thread'); } }
-  assert.deepEqual(await createFileNameIndex({ WorkerClass: NoStart }).lookup(['/r'], 'a.js'), MISSED);
+  assert.deepEqual(await createFileNameIndex({ WorkerClass: NoStart, access: LOCAL }).lookup(['/r'], 'a.js'), MISSED);
   const { WorkerClass } = fakeWorkers();
   class NoPost extends WorkerClass { postMessage() { throw new Error('closed'); } }
-  assert.deepEqual(await createFileNameIndex({ WorkerClass: NoPost }).lookup(['/r'], 'a.js'), MISSED);
+  assert.deepEqual(await createFileNameIndex({ WorkerClass: NoPost, access: LOCAL }).lookup(['/r'], 'a.js'), MISSED);
 });
 
 test('client: the worker stops after 60 s without a lookup', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass });
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
   let pending = names.lookup(['/r'], 'a.js');
   made[0].reply(0);
   await pending;
@@ -289,7 +291,7 @@ test('client: the worker stops after 60 s without a lookup', async (t) => {
 
 test('client: stop() ends the worker, answers what is pending and starts nothing again', async () => {
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass });
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
   const pending = names.lookup(['/r'], 'a.js');
   names.stop();
   assert.deepEqual(await pending, MISSED);
@@ -429,4 +431,26 @@ test('main.js stops the index in before-quit', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const quit = main.slice(main.indexOf("app.on('before-quit', (event) => {"), main.indexOf("app.on('will-quit', () => {"));
   assert.match(quit, /try \{ fileNames\.stop\(\); \} catch/);
+});
+
+test('a share that does not answer is not walked, and the answer says that something may be missing', async (t) => {
+  const root = tree('beside-a-share', ['x.js']);
+  const share = path.join(outer, 'share');
+  const index = createFileNameIndex({ access: { mayLook: (r) => r !== share, reachable: async (roots) => roots.filter((r) => r !== share) } });
+  t.after(() => index.stop());
+  assert.deepEqual(await index.lookup([root, share], 'x.js'), { matches: [{ root, relative: 'x.js' }], total: 1, partial: true });
+  assert.deepEqual(await index.lookup([share], 'x.js'), { matches: [], total: 0, partial: true });
+});
+
+test('a walk that hangs holds three threads at most, and reads no more once it was given up', async () => {
+  const folders = Array.from({ length: 10 }, (_, i) => ({ name: 'd' + i, isSymbolicLink: () => false, isDirectory: () => true, isFile: () => false }));
+  const held = [];
+  const index = createNameIndex({ limits: { ms: 60 }, fsp: {
+    readdir: (dir) => (dir === '/r' ? Promise.resolve(folders) : new Promise((resolve) => held.push(resolve))),
+  } });
+  assert.equal((await index.lookup({ roots: ['/r'], name: 'x.js' })).partial, true);
+  assert.equal(held.length, 3);
+  held.forEach((resolve) => resolve([]));
+  await new Promise(setImmediate);
+  assert.equal(held.length, 3);
 });

@@ -72,6 +72,7 @@ function toolbarPage(extra = {}) {
     document: { createElement: tag => new Element(tag), addEventListener() {} },
     navigator: { platform: 'Win32' },
     setTimeout: fn => fn(),
+    needEditor: async () => '',
     CustomEvent: class { constructor(type) { this.type = type; } },
     ...extra,
   });
@@ -112,7 +113,7 @@ test('with an old bundle a block stays as it is', async () => {
 
 test('a file preview joins wrapped lines; a message keeps them', () => {
   const context = toolbarPage();
-  // As codemirror-setup.js sets it for the app.
+  // As markdown-sanitize.js sets it for the app.
   marked.setOptions({ breaks: true, gfm: true });
   context.marked = marked;
   for (const name of ['markdown-sanitize.js', 'front-matter.js', 'viewer-toolbar.js', 'jsonl-viewer.js']) {
@@ -138,7 +139,7 @@ test('a preview drawn again after a change on disk is drawn as a file too', () =
 // ── style.css ───────────────────────────────────────────────────────
 
 const colors = require('../test-support/colors');
-const css = (source('colors.css') + source('style.css') + source('viewer-notice.css') + source('viewer-more.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+const css = (source('colors.css') + source('style.css') + source('viewer-notice.css') + source('viewer-more.css') + source('symbol-picker.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]).join('\n');
 const hasRule = name => new RegExp(`\\.${name}(?![\\w-])`).test(selectors);
 

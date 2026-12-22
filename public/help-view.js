@@ -1,9 +1,10 @@
-// Help: what is new (help-news.js), all keys (keyboard-keys.js), and one search over both.
+// Help: what is new (help-news.js), what else there is (help-more.js), all keys
+// (keyboard-keys.js), and one search over all three.
 //
 // Opened with the Help button in the status bar, from the quick switcher and with F1.
 // In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
 // Ctrl+Shift+H (Cmd on a Mac) opens it at the keys, from a terminal too: xterm.js sends
-// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global Settings,
+// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global settings,
 // the quick switcher and the page before the first session.
 // It is one more view of the panel that lies over the window (git-graph-panel.js),
 // which brings Close, Escape, Alt+Left and the way back of the keyboard.
@@ -15,6 +16,7 @@
 //   git-graph-panel.js: openPanelOver, historyPanel
 //   quick-switcher.js: closeCoveringViews, ignoreHeldKey, openQuickSwitcher, sessionOnScreen, showQuickSwitchNote
 //   switcher-actions.js: switcherActions; view-history.js: viewHistory, clickTab
+//   view-history.js: showStats; settings-panel.js: openSettingsViewer
 //   projects-view.js: selectProject, projectsUi; project-git-view.js: setProjectGitView
 //   settings-find.js: SettingsFind
 //   app.js: cachedProjectTree, isMac, sessionMap; file-panel.js: openFileBrowser; dialogs.js: isDialogOpen; open-menus.js: closeOpenMenus
@@ -30,24 +32,29 @@ function helpHasNews(news, stored) {
   return !Array.isArray(seen) || helpNewsIds(news).some((id) => !seen.includes(id));
 }
 
-/** Every typed word has to be somewhere in the text. */
+/** Every typed word has to begin a word of the text: "log" is not in "dialog". A sign, such as @, may stand anywhere. */
 function helpMatches(text, query) {
   const lower = text.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
+  const isLetter = (char) => /[\p{L}\p{N}]/u.test(char);
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + 1)) {
+      if (!at || !isLetter(word[0]) || !isLetter(lower[at - 1])) return true;
+    }
+    return false;
+  });
 }
 
-/** 'news' for F1 outside a terminal, 'keys' for Ctrl+Shift+H, else null: where Help opens. */
-function helpKey(e, mac) {
-  if (e.code === 'KeyH' && e.shiftKey && !e.altKey && (mac ? e.metaKey : e.ctrlKey)) return 'keys';
-  const alone = !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
-  return e.key === 'F1' && alone && !e.target?.classList?.contains('xterm-helper-textarea') ? 'news' : null;
-}
+/** What the search reads of an entry of help-news.js or help-more.js. */
+const helpEntryText = ({ text, where, also }, title) => [title, text, where, also].join('\n');
+
+/** 'news' for the key of Help (F1 in a terminal is the program's), 'keys' for the one at the keys, else null: where Help opens. */
+const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e)] || null);
 
 (function () {
   if (typeof document === 'undefined') return;
 
   const button = document.getElementById('help-btn');
-  const keyGroups = window.KeyboardKeys.keysFor(window.api.platform);
+  let keyGroups = []; // with the keys as they are set when Help opens
   let panel = null; // the one of git-graph-panel.js while Help is in it
   let view = null;  // what is in it
   const isOpen = () => !!panel && historyPanel === panel;
@@ -77,7 +84,16 @@ function helpKey(e, mac) {
   }
 
   /** needs: what has to be there first, or ''. run: opens the place, once Help is closed. inside: it is in Help. */
+  function showGitView(view) {
+    const project = gitProject();
+    clickTab('projects');
+    setProjectGitView(project, view);
+    selectProject(project.id, { tab: 'git' });
+  }
+
   const SHOW = {
+    settings: { needs: () => '', run: () => openSettingsViewer('global') },
+    stats: { needs: () => '', run: showStats },
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
       needs: () => '',
@@ -94,12 +110,11 @@ function helpKey(e, mac) {
     },
     'git-changes': {
       needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
-      run() {
-        const project = gitProject();
-        clickTab('projects');
-        setProjectGitView(project, 'changes');
-        selectProject(project.id, { tab: 'git' });
-      },
+      run: () => showGitView('changes'),
+    },
+    'git-worktrees': {
+      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
+      run: () => showGitView('worktrees'),
     },
   };
 
@@ -115,7 +130,7 @@ function helpKey(e, mac) {
       run() {
         // Asked for again: the session can have ended, or have another id now.
         const action = findAction(id, sessionOnScreen());
-        if (!action) { showQuickSwitchNote('That is not possible right now'); return undefined; }
+        if (!action) { showQuickSwitchNote('Not possible now: the session has ended or is not on screen'); return undefined; }
         return action.run();
       },
     };
@@ -172,12 +187,13 @@ function helpKey(e, mac) {
   }
 
   function createHelpView(sessionId) {
+    keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
     const root = el('div', 'help');
     const bar = el('div', 'help-bar');
     const input = el('input', 'help-search');
     input.type = 'text';
     input.spellcheck = false;
-    input.placeholder = 'Search what is new and all keys';
+    input.placeholder = 'Search features and keys';
     input.setAttribute('aria-label', input.placeholder);
     const found = el('span', 'help-found');
     found.setAttribute('role', 'status');
@@ -192,12 +208,15 @@ function helpKey(e, mac) {
     const rows = [];     // { el, text }
     const sections = []; // from the inside to the outside
 
-    function addGroup(parent, level, title, items, makeRow) {
+    /** What a row shows, a line for each part: a key and the word beside it are not one word. */
+    const rowText = (title, row) => [title, ...[...row.querySelectorAll('.help-what, .help-where, .help-keys')].map((one) => one.textContent)].join('\n');
+
+    function addGroup(parent, level, title, items, makeRow, textOf = () => '') {
       const box = el('section', 'help-group');
       const list = el('ul', 'help-list');
       for (const item of items) {
         const row = makeRow(item);
-        rows.push({ el: row, text: `${title}\n${row.textContent}` });
+        rows.push({ el: row, text: `${textOf(item, title)}\n${rowText(title, row)}` });
         list.append(row);
       }
       box.append(el(level, 'help-group-title', title), list);
@@ -233,14 +252,31 @@ function helpKey(e, mac) {
       box.append(el('h3', 'help-date', batch.title));
       for (const { id, title } of HELP_NEWS_GROUPS) {
         const entries = batch.entries.filter((entry) => entry.group === id);
-        if (entries.length) addGroup(box, 'h4', title, entries, (entry) => newsRow(entry, sessionId));
+        if (entries.length) addGroup(box, 'h4', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
       }
       news.append(box);
       sections.push(box);
     }
+    const more = part('more', 'What else there is');
+    for (const { id, title } of HELP_NEWS_GROUPS) {
+      const entries = HELP_MORE.filter((entry) => entry.group === id);
+      if (entries.length) addGroup(more, 'h3', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
+    }
     const keys = part('keys', 'All keys');
+    const firstKey = rows.length;
     for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
-    sections.push(news, keys);
+    /** The user has changed a key, here or in another window. The rows are the same ones. */
+    function drawKeys() {
+      keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
+      keyGroups.flatMap(({ place, keys: items }) => items.map((item) => ({ place, item }))).forEach(({ place, item }, i) => {
+        const row = rows[firstKey + i];
+        const drawn = keyRow(item);
+        drawn.hidden = row.el.hidden;
+        row.el.replaceWith(drawn);
+        Object.assign(row, { el: drawn, text: rowText(place, drawn) });
+      });
+    }
+    sections.push(news, more, keys);
     page.append(nothing);
     bar.append(found);
     root.append(bar, page);
@@ -272,12 +308,12 @@ function helpKey(e, mac) {
       mount: (body) => body.append(root),
       focus: () => { if (!root.contains(document.activeElement)) input.focus(); },
       destroy() {},
-      goTo,
+      goTo, drawKeys,
       at: () => at,
     };
   }
 
-  /** at: the part it opens at, 'news' or 'keys'. */
+  /** at: the part it opens at, 'news', 'more' or 'keys'. */
   function open(at = 'news') {
     if (isOpen()) { view.goTo(at); return; }
     closeOpenMenus();
@@ -289,10 +325,11 @@ function helpKey(e, mac) {
   }
 
   button.addEventListener('click', () => open());
+  AppKeys.onChange(() => { if (isOpen()) view.drawKeys(); });
   // Capturing: the panels and the quick switcher keep the keys pressed in them to
   // themselves, and a terminal would send them on.
   window.addEventListener('keydown', (e) => {
-    const at = helpKey(e, isMac);
+    const at = helpKey(e);
     if (!at) return;
     e.preventDefault();
     e.stopPropagation();
@@ -311,4 +348,4 @@ function helpKey(e, mac) {
   window.Help = { open, isOpen };
 })();
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpKey, helpNewsIds };
+if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpEntryText, helpKey, helpNewsIds };

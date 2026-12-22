@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
+const { READING_THREAD } = require('../reading-thread');
 const { createSearchStore } = require('../search-store');
 
 function boot(over = {}) {
@@ -32,7 +33,7 @@ test('answers go to the search that asked', async () => {
   const one = store.query({ n: 1 }), two = store.query({ n: 2 });
   const [worker] = workers;
   assert.equal(workers.length, 1);
-  assert.deepEqual([worker.file, worker.options], ['/app/workers/search.js', { workerData: { dbPath: 'd' } }]);
+  assert.deepEqual([worker.file, worker.options], ['/app/workers/search.js', { workerData: { dbPath: 'd' }, ...READING_THREAD }]);
   assert.deepEqual(worker.sent.map((m) => m.request), [{ n: 1 }, { n: 2 }]);
   worker.emit('message', { type: 'answer', id: worker.sent[1].id, places: [2], passages: [] });
   worker.emit('message', { type: 'answer', id: worker.sent[0].id, places: [1], passages: [] });
@@ -99,8 +100,24 @@ test('no answer in 10 s is null, and a late one does nothing', async () => {
   const one = store.query({});
   run(10000);
   assert.equal(await one, null);
+  assert.deepEqual(workers[0].sent.at(-1), { type: 'cancel', id: 1 }, 'the worker need not go on');
   workers[0].emit('message', { type: 'answer', id: 1, places: [], passages: [] });
   assert.equal(workers[0].ended, 0, 'it is only slow');
+});
+
+test('a search nobody waits for is null at once, and the worker is told, each once', async () => {
+  const { store, workers, timers, logged } = boot();
+  const left = new AbortController(), other = new AbortController();
+  const one = store.query({}, left.signal), two = store.query({}, other.signal);
+  left.abort();
+  assert.equal(await one, null);
+  assert.deepEqual(workers[0].sent.slice(2), [{ type: 'cancel', id: 1 }]);
+  assert.equal(timers.size, 1);
+  workers[0].emit('message', { type: 'answer', id: 2, places: [2], passages: [] });
+  assert.deepEqual(await two, { places: [2], passages: [] });
+  other.abort();
+  assert.equal(workers[0].sent.length, 3, 'what has its answer needs no end');
+  assert.deepEqual(logged, []);
 });
 
 test('the state is passed on when it is another one', () => {

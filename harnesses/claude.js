@@ -14,9 +14,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { scanLines } = require('../jsonl-scan');
+const { scanLineRanges, withoutLongTexts, CUT } = require('../jsonl-scan');
+const { ROW_TAG } = require('../session-row-version');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
+const { withLine } = require('../public/pull-requests');
+const { sourceOf } = require('../public/session-origin');
+const CloudLink = require('../public/cloud-link');
+const { messageWords } = require('../values');
 
 const id = 'claude';
 const label = 'Claude';
@@ -90,25 +95,24 @@ function transcriptPath({ sessionId, folder, sessionFile }) {
 const HEAD_BYTES = 4096;          // guard window for append-only transcripts
 const TEXT_CONTENT_CAP = 8000;    // how much body text the search index keeps
 const TEXT_LINE_CAP = 500;
+const LONG_LINE = 2048;           // bytes. A shorter one is parsed sooner than looked through
 
 function hashHead(fd, stat) {
   const n = Math.min(HEAD_BYTES, stat.size);
   if (n === 0) return '';
   const buf = Buffer.allocUnsafe(n);
   if (fs.readSync(fd, buf, 0, n, 0) !== n) throw new Error('JSONL head changed during read');
-  // Tag the state so a change to WHAT is accumulated invalidates saved offsets.
-  // v2: rows carry the directory the session ran in (cwd), which a row resumed
-  // from a v1 offset would never see.
-  // v3: and whether it is a scripted run (scripted).
+  // Tag the state so a change to WHAT is accumulated invalidates saved offsets:
+  // a row resumed from an older offset would never see what is new.
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v3:' + crypto.createHash('sha1')
+  return ROW_TAG + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null, cloud: null };
 }
 
 function stateFrom(prev, folder) {
@@ -121,24 +125,73 @@ function stateFrom(prev, folder) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
-    // A transcript that was moved here is looked at afresh: see applyLine.
+    // A transcript that was moved here is looked at afresh: see applyEntry.
     cwd: (prev.folder === folder && prev.cwd) || null,
     scripted: prev.scripted ?? null,
+    pulls: prev.pulls || null,
+    forkedFrom: prev.forkedFrom || null,
+    cloud: prev.cloud || null,
   };
 }
 
 const isText = (value) => typeof value === 'string' && value !== '';
 
-function applyLine(line, st, folder) {
-  let entry;
-  try { entry = JSON.parse(line); } catch { return; }
+const isMessage = (entry) => entry.type === 'user' || entry.type === 'assistant'
+  || (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'));
+
+/**
+ * Whether somebody worked in the session with this record. A title, a summary, a mode or another
+ * state is written long after that too, when the session is only looked at or tidied up. So are the
+ * notes Claude Code puts between the messages in its own name, and what a /compact leaves behind.
+ */
+const isWork = (entry) => isMessage(entry) && !entry.isMeta && !entry.isCompactSummary;
+
+/** The first text block of a record of any kind, whatever it is there. */
+function firstText({ message: msg }) {
+  if (typeof msg === 'string') return msg;
+  return typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text;
+}
+
+function parsed(line) {
+  try { return JSON.parse(line); } catch { return null; }
+}
+
+/**
+ * Whether a text that was cut out of this record is one that applyEntry would look at: whatever that
+ * reads has to stand here. Three things need not. Of isMeta and isCompactSummary only counts whether
+ * there is something. An id in forkedFrom or sessions has 36 characters, with every one of them
+ * written as an escape still fewer than are cut out, and a longer text is no id either way.
+ */
+function lacksText(entry, st) {
+  if (!entry || typeof entry !== 'object') return false;
+  const { type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl } = entry;
+  if ([type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl].includes(CUT)) return true;
+  return (!st.summary || st.textContent.length < TEXT_CONTENT_CAP) && firstText(entry) === CUT;
+}
+
+/** The same for the report of a cloud session. A long output is common, so only one that can hold an id is read whole. */
+function lacksReport(entry, data, from, to) {
+  const result = entry?.type === 'user' && entry.toolUseResult;
+  return !!result && [result.sessionUrl, result.stdout].includes(CUT) && data.subarray(from, to).includes('session_');
+}
+
+function applyLine(data, from, to, st, folder, sessionId) {
+  const short = to - from >= LONG_LINE ? withoutLongTexts(data, from, to) : null;
+  if (short) {
+    const entry = parsed(short);
+    if (!lacksText(entry, st) && !lacksReport(entry, data, from, to)) return applyEntry(entry, st, folder, sessionId);
+  }
+  applyEntry(parsed(data.toString('utf8', from, to)), st, folder, sessionId);
+}
+
+function applyEntry(entry, st, folder, sessionId) {
   if (!entry || typeof entry !== 'object') return;
 
   // Only texts are taken from a record. The database refuses anything else, and
   // it refuses the whole folder with it: one odd record hid every session there.
   if (isText(entry.timestamp)) {
     if (!st.firstTimestamp || entry.timestamp < st.firstTimestamp) st.firstTimestamp = entry.timestamp;
-    if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
+    if (isWork(entry) && (!st.lastTimestamp || entry.timestamp > st.lastTimestamp)) st.lastTimestamp = entry.timestamp;
   }
 
   // The first directory that fits the folder is the one the session runs in. A
@@ -151,22 +204,20 @@ function applyLine(line, st, folder) {
   if (isText(entry.entrypoint)) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
+  st.pulls = withLine(st.pulls, entry, sessionId);
+  st.cloud = CloudLink.withLine(st.cloud, entry, sessionId);
+  if (!st.forkedFrom) st.forkedFrom = sourceOf(entry, sessionId);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
 
-  if (entry.type === 'user' || entry.type === 'assistant' ||
-      (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'))) {
-    st.messageCount++;
-  }
+  if (isMessage(entry)) st.messageCount++;
 
   // First text block only, and for any record that carries one. Upstream joins
   // every text block and pushes only for conversation records — a different
   // corpus, which would need a new head-hash tag (see hashHead) and another
   // re-index to make old and new rows consistent.
-  const msg = entry.message;
-  const found = typeof msg === 'string' ? msg :
-    (typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text);
+  const found = firstText(entry);
   const text = isText(found) ? found : '';
 
   if (!st.summary && (entry.type === 'user' || (entry.type === 'message' && entry.role === 'user'))) {
@@ -190,10 +241,7 @@ function applyLine(line, st, folder) {
 function messageText(entry) {
   const role = entry?.type === 'message' ? entry.role : entry?.type;
   if (role !== 'user' && role !== 'assistant') return '';
-  const content = entry.message?.content || entry.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+  return messageWords(entry.message?.content || entry.content);
 }
 
 /**
@@ -213,6 +261,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
   try {
     fd = fs.openSync(filePath, 'r');
     const stat = fs.fstatSync(fd);
+    if (stat.isDirectory()) throw new Error('a folder has the name of a transcript'); // Windows would call it empty
     const fileMtime = stat.mtime.toISOString();
     const headHash = hashHead(fd, stat);
     const canResume = !!prev && !!headHash
@@ -225,8 +274,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
-    if (tail) applyLine(tail, st, folder);
+    const { consumed, read, tail } = scanLineRanges(fd, start, (data, from, to) => applyLine(data, from, to, st, folder, sessionId), stat.size);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
       onUnread();
@@ -242,7 +290,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
-      scripted: st.scripted,
+      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom, cloud: st.cloud,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.

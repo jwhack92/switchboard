@@ -12,10 +12,10 @@ const settle = async () => { for (let i = 0; i < 20; i += 1) await null; };
 
 /** Two windows; session a is shown in window 1, b in 2. read(id) is what a window reads on a screen. */
 function boot() {
-  const h = { clock: 1000, sent: [], typed: [], screens: { a: BOX, b: BOX }, onRead: null, timers: [], handlers: {}, owners: new Map([['a', 1], ['b', 2]]) };
+  const h = { warned: [], clock: 1000, sent: [], typed: [], screens: { a: BOX, b: BOX }, onRead: null, timers: [], handlers: {}, owners: new Map([['a', 1], ['b', 2]]) };
   h.sessions = new Map(['a', 'b'].map((id) => [id, { rendererAttached: true, outputMark: 5, projectPath: `/work/${id}` }]));
   h.a = h.sessions.get('a');
-  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {} });
+  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {}, statusFile: { knows: () => !!h.knows, look() {} } });
   const later = (fn, ms) => { const timer = { fn, at: h.clock + ms }; h.timers.push(timer); return timer; };
   h.advance = async (ms) => {
     const end = h.clock + ms;
@@ -47,7 +47,8 @@ function boot() {
     findSession: (id) => ({ id, session: h.sessions.get(id) || null }),
     signals: h.signals,
     write(session, data) { if (h.refuse) return false; h.typed.push([[...h.sessions].find(([, s]) => s === session)[0], data]); return true; },
-    log: { info() {} },
+    log: { info() {}, warn: (line) => h.warned.push(line) },
+    versionOf: (session) => session.version ?? null,
     now: () => h.clock, setTimeout: later, clearTimeout: (timer) => { h.timers = h.timers.filter((t) => t !== timer); },
   });
   h.ask = (id) => h.signals.noteNeedsYou(h.sessions.get(id), id, ASKED.text);
@@ -234,4 +235,59 @@ test('an open list is told once that it is old, and a closed one never', async (
   h.answers.output(h.a);
   await h.advance(5000);
   assert.deepEqual(h.sent, [[1, 'questions-changed']]);
+});
+
+test('a question of an unknown form is one line in the log for each version and part, without a word of the screen', () => {
+  const h = boot();
+  const tell = (windowId, ...args) => h.handlers['unknown-question']({ windowId }, ...args);
+  h.a.version = '9.9.1';
+  tell(1, 'a', 'hints');
+  tell(1, 'a', 'hints');
+  tell(2, 'b', 'hints');
+  tell(1, 'a', 'choices');
+  assert.deepEqual(h.warned, [
+    '[answer] a question of Claude Code 9.9.1 has a form that is not known here: hints',
+    '[answer] a question of Claude Code (version not known) has a form that is not known here: hints',
+    '[answer] a question of Claude Code 9.9.1 has a form that is not known here: choices',
+  ]);
+  for (const args of [[2, 'a', 'top'], [1, 'a', 'rm tide.txt'], [1, 'a', null], [1, 'gone', 'top']]) tell(...args);
+  assert.equal(h.warned.length, 3, 'another window, another word, a session that is gone');
+});
+
+test('two questions with the same words: an answer to the first, given late, does not go to the second', async () => {
+  // It is answered in the terminal, and the same is asked again: after some work, or at once in the same wait (its status file decides).
+  for (const again of [
+    (h) => { h.signals.noteAnswered(h.a, 'a'); h.clock += 10; h.ask('a'); },
+    (h) => { h.knows = true; h.signals.noteInput(h.a, 'a', '1'); },
+  ]) {
+    const h = boot();
+    h.ask('a');
+    const [{ asked }] = await h.list();
+    again(h);
+    h.a.outputMark += 1;
+    assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+    const [now] = await h.list();
+    assert.deepEqual(await h.answer({ asked: now.asked }), { ok: true });
+    assert.deepEqual(h.typed, [['a', '1']]);
+  }
+});
+
+test('a list read right after a key, with the old box still on the screen, is no list of the next question', async () => {
+  const h = boot();
+  h.knows = true;
+  h.ask('a');
+  h.signals.noteInput(h.a, 'a', '1');
+  h.clock += 20;
+  const [{ asked }] = await h.list();
+  h.a.outputMark += 1; // the next one, in the same words
+  assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+  assert.deepEqual(await h.answer({ asked: (await h.list())[0].asked }), { ok: true });
+
+  // A key that did nothing: it holds nothing up for long.
+  const still = boot();
+  still.knows = true;
+  still.ask('a');
+  still.signals.noteInput(still.a, 'a', '9');
+  still.clock += 5000;
+  assert.deepEqual(await still.answer({ asked: (await still.list())[0].asked }), { ok: true });
 });

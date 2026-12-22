@@ -55,7 +55,7 @@ const {
   shellArgs,
   windowsToWslPath,
 } = require('./shell-profiles');
-const { cmdStartsBatch, commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
+const { cmdStartsBatch, commandForShell, findExecutable, isPowerShell, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
 const { QUIT_WAIT_MS } = require('./pty-quit');
 
@@ -69,11 +69,6 @@ function defaultPty() {
 
 function taskKey(projectPath, label) {
   return `${projectPath}\0${label}`;
-}
-
-function isPowerShellPath(shellPath) {
-  const base = path.win32.basename(String(shellPath)).toLowerCase();
-  return base.includes('powershell') || base.includes('pwsh');
 }
 
 /** The args behind the command, each quoted unless it is shell text (task-config.js isShellText). */
@@ -94,6 +89,7 @@ function collapseCaseDuplicateKeys(env) {
 function createTaskManager(options = {}) {
   const runs = new Map();
   const watchers = new Map();
+  const dirOf = new WeakMap(); // watcher -> the folder it is on
   const spawnPty = options.pty || null;
   const loadTasks = options.loadProjectTasks || loadProjectTasks;
   const baseEnv = options.baseEnv || buildPtyEnv(process.env);
@@ -213,7 +209,7 @@ function createTaskManager(options = {}) {
   }
 
   function spawnSpec(task, projectPath) {
-    if (!fs.existsSync(task.cwd)) throw new Error(`Task working directory does not exist: ${task.cwd}`);
+    if (!fs.existsSync(task.cwd)) throw new Error(`The folder in which this task runs does not exist: ${task.cwd}. Correct “cwd” in tasks.json.`);
 
     // Always launch tasks through the selected login shell. Packaged desktop
     // apps inherit a minimal environment from LaunchServices, while the login
@@ -229,7 +225,7 @@ function createTaskManager(options = {}) {
       // wsl.exe itself needs a Windows cwd.
       cwd = projectPath;
     }
-    if (platform === 'win32' && isPowerShellPath(shell)) {
+    if (platform === 'win32' && isPowerShell(shell)) {
       let text;
       if (task.type === 'shell') {
         text = withExitSuffix(task.executable + argsText(shell, task), { raw: true });
@@ -619,6 +615,7 @@ function createTaskManager(options = {}) {
     };
     const watch = (dir, listener) => {
       const watcher = fs.watch(dir, listener);
+      dirOf.set(watcher, dir);
       // Windows reports a watched folder that is deleted as an error. All of
       // them are closed, and the next look at the list watches what is there.
       watcher.on('error', error => {
@@ -664,6 +661,23 @@ function createTaskManager(options = {}) {
       logger.debug?.(`[task] could not watch ${projectPath}: ${error.message}`);
     }
     watchers.set(projectPath, projectWatchers);
+  }
+
+  /**
+   * Run act(), which renames or deletes the folder `top`: on Windows a watch in
+   * it stands in the way (file-watch.js, without). Its projects are watched again after it.
+   */
+  async function without(top, act) {
+    const key = (dir) => (platform === 'win32' ? dir.toLowerCase() : dir);
+    const inside = (dir) => key(dir) === key(top) || key(dir).startsWith(key(top + path.sep));
+    const held = [...watchers].filter(([, open]) => open.some(watcher => inside(dirOf.get(watcher)))).map(([projectPath]) => projectPath);
+    for (const projectPath of held) {
+      for (const watcher of watchers.get(projectPath)?.splice(0) || []) watcher.close();
+      watchers.delete(projectPath);
+    }
+    try { return await act(); } finally {
+      for (const projectPath of held) ensureWatch(projectPath);
+    }
   }
 
   /**
@@ -750,6 +764,7 @@ function createTaskManager(options = {}) {
     startTask,
     stopAllTasks,
     stopTask,
+    without,
   };
 }
 

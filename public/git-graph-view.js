@@ -3,6 +3,8 @@
 //
 //   const view = createGitGraphView(source);   { sessionId } or { projectId, folderPath }
 //   view.mount(host);  view.focus();  view.destroy();
+//   { openNewest: true } opens the first row at once: the files that are not committed, if there are any
+//   watchOnScreen(element, tell)   for git-worktrees-view.js too
 //
 // Follows doctly/switchboard fedffd5 (public/project-git-graph-view.js) in
 // what it shows. It is written anew: upstream paints HTML strings over the
@@ -68,7 +70,7 @@
     window.api.onGitGraphChanged((viewId, stamp) => { const changed = views.get(viewId); if (changed) changed(stamp); });
   }
 
-  function createGitGraphView(source, { onScreen = watchOnScreen } = {}) {
+  function createGitGraphView(source, { onScreen = watchOnScreen, openNewest = false } = {}) {
     const id = nextId++;
     const prefs = loadPrefs();
     const show = { ref: '', remotes: prefs.remotes !== false, tags: prefs.tags !== false };
@@ -103,6 +105,8 @@
 
     const rootEl = el('div', 'gg-view');
     rootEl.tabIndex = -1; // has the keyboard while there is no list
+    rootEl.setAttribute('role', 'region');
+    rootEl.setAttribute('aria-label', 'Commits');
     const bar = el('div', 'gg-bar');
     const refSelect = el('select', 'gg-ref');
     refSelect.id = `gg-ref-${id}`;
@@ -279,8 +283,8 @@
         signature = '';
         where.replaceChildren();
         note.textContent = '';
-        showMessage(STATES[result.state] || 'There is no history to show', { detail: result.state === 'no-git' ? 'Install it, then restart Switchboard.' : result.folder, retry: true });
-        if (result.state === 'no-git') message.append(button('gg-btn', 'Get Git', '', () => window.api.openExternal(INSTALL_GIT_URL)));
+        showMessage(result.problem || STATES[result.state] || 'There is no history to show', { detail: result.state === 'no-git' ? 'Install it, then restart Switchboard.' : result.folder, retry: true });
+        if (result.state === 'no-git') message.append(button('gg-btn', 'Get Git', '', () => openWebPage(INSTALL_GIT_URL)));
         return;
       }
       if (result.refMissing) show.ref = '';
@@ -300,6 +304,8 @@
       if (mode === 'first') { listTop = 0; list.scrollTop = 0; }
       paintList();
       if (mode === 'refresh') readOpenChanges();
+      // The first row is the files on disk when they differ from the last commit.
+      if (openNewest) { openNewest = false; choose(0); }
     }
 
     /** Read the pane again when it shows the files on disk: they change without a trace in the list. A commit never does. */
@@ -690,4 +696,5 @@
   }
 
   root.createGitGraphView = createGitGraphView;
+  root.watchOnScreen = watchOnScreen;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -66,16 +66,8 @@
 .sp-hint { color: var(--c-quiet-73c); font-size: 11px; }
 .sp-btn {
   flex-shrink: 0;
-  padding: 4px 10px;
-  background: rgb(var(--c-veil) / 0.04);
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 6px;
-  color: var(--c-text-86);
-  font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
-.sp-btn:hover { background: rgb(var(--c-veil) / 0.09); }
 .sp-btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .sp-form { padding: 14px 16px; overflow-y: auto; }
 .sp-form-name { margin-bottom: 12px; color: var(--c-text-86b); font-size: 14px; }
@@ -102,7 +94,8 @@
   box-shadow: 0 16px 48px rgb(var(--c-shadow) / 0.4);
 }
 .sp-editor-box h3 { margin-bottom: 14px; color: var(--c-text-87); font-size: 15px; font-weight: 600; }
-.sp-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+/* The room at its edge is for the ring of what stands there. */
+.sp-body { display: flex; flex-direction: column; min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; }
 .sp-toolbar { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; margin-bottom: 10px; }
 .sp-notice:not(:empty) { flex-shrink: 0; margin-bottom: 10px; color: var(--c-text-83b); font-size: 12px; }
 .sp-items { min-height: 80px; overflow-y: auto; }
@@ -118,7 +111,7 @@
 }
 .sp-item-text { flex: 1; min-width: 0; }
 .sp-tool { padding: 3px 8px; font-size: 11px; }
-.sp-text { min-height: 120px; resize: vertical; font-family: monospace; line-height: 1.5; }
+.sp-text { height: min(212px, 22vh); min-height: 100px; resize: vertical; font-family: monospace; line-height: 1.5; }
 .sp-editor-box .new-session-actions { flex-shrink: 0; margin-top: 14px; }
 
 /* --- Under a text field --- */
@@ -134,3 +127,8 @@
   .sp-item { flex-wrap: wrap; }
   .sp-item-text { flex: 1 0 100%; }
 }
+
+/* --- Commands, skills and agents in the list --- */
+.sp-heading { padding: 8px 10px 4px; color: var(--c-quiet-73c); font-size: 11px; font-weight: 600; }
+.sp-heading:not(:first-child) { margin-top: 4px; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
+.sp-row.is-command .sp-name { font-family: monospace; font-size: 12px; }

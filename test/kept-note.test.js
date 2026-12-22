@@ -10,7 +10,8 @@ const session = () => ({
   sig: { busy: false, busySinceMs: null, needsYou: true, needsYouSinceMs: 300, movedOn: false, turn: { id: 'x' }, enterTimer: {} },
   _asked: new Set(['May I?']), away: { doneAt: 1, waitAt: 2, startedAt: null, workedMs: 3, stoppedAt: 0, seenAt: 4, toldAt: 5, waits: true },
   _scheduleRun: { id: 'run', scheduleId: 'plan', state: 'waiting', seen: 'waiting', isNew: false, look: 9, timer: {} },
-  mcpServer: { port: 4001, authToken: 'token' }, _cli: { pid: 77, status: 'waiting' }, knownJsonlFiles: new Set(['a.jsonl', 'b.jsonl']),
+  mcpServer: { port: 4001, authToken: 'token' }, _cli: { pid: 77, status: 'waiting', on: 'newer' }, knownJsonlFiles: new Set(['a.jsonl', 'b.jsonl']),
+  cloud: { takeOver: 'c1' }, takesOver: 'new', startedWith: { model: 'opus' }, leftIds: ['x'], leftByResume: ['old'], rekeyedAtMs: 50, movedTo: { id: 'next', sinceMs: 60, isNew: true },
 });
 
 test('kept note: what a session needs comes back from its note, over JSON', () => {
@@ -22,9 +23,10 @@ test('kept note: what a session needs comes back from its note, over JSON', () =
   assert.doesNotMatch(JSON.stringify(note), /secret output/);
   const record = recordOf(note);
   const was = session();
-  for (const name of ['realSessionId', 'priorIds', 'projectPath', 'projectFolder', 'terminalKind', 'hostToken', 'worktreeLaunch', '_openedAt', '_cliBusy', '_busySince', '_titleBusy', '_titleText', 'altScreen', 'inputModes', '_asked', 'away']) {
+  for (const name of ['realSessionId', 'priorIds', 'projectPath', 'projectFolder', 'terminalKind', 'hostToken', 'worktreeLaunch', '_openedAt', '_cliBusy', '_busySince', '_titleBusy', '_titleText', 'altScreen', 'inputModes', '_asked', 'away', 'cloud', 'takesOver', 'startedWith', 'leftIds', 'leftByResume', 'rekeyedAtMs', 'movedTo']) {
     assert.deepEqual(record[name], was[name], name);
   }
+  assert.deepEqual([record.cliPid, record.cliOn], [77, 'newer']);
   assert.deepEqual([record.sig.needsYou, record.sig.needsYouSinceMs, record.sig.movedOn, record.sig.turn, record.sig.enterTimer], [true, 300, false, null, null]);
 });
 

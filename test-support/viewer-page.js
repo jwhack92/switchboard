@@ -1,6 +1,6 @@
 'use strict';
 // test-support/viewer-page.js: a small page on which the shipped viewer files
-// run: text-base.js, viewer-notice.js, viewer-toolbar.js, viewer-panel.js and,
+// run: editor-load.js, text-base.js, viewer-notice.js, viewer-toolbar.js, viewer-panel.js and,
 // for the tests that need it, file-panel.js or parts of projects-view.js.
 //
 // Real: those files, CodeMirror's state and its undo history. Fake: the DOM,
@@ -143,6 +143,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     CMEditorView: { lineWrapping: [] },
     createPlanEditor: (parent, doc = '', opts) => fakeEditor(parent, doc, opts),
     createEditableViewer: (parent, doc, _name, opts) => fakeEditor(parent, doc, opts),
+    createDiffEditor: (parent, original, doc, _name, { split, ...opts }) => Object.assign(fakeEditor(parent, doc, opts), { original, split }),
     document: {
       createElement: (tag) => new El(tag),
       createTextNode: (text) => Object.assign(new El(), { own: text }),
@@ -154,12 +155,13 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
       activeElement: null,
     },
     navigator: { platform: 'Win32' },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
     renderMarkdownDocument: (text) => 'rendered:' + text,
     requestAnimationFrame: () => {},
     // A button's "Saved" goes after a second or more: the file's process does not stay for it.
     setTimeout: (fn, ms, ...args) => { const timer = setTimeout(fn, ms, ...args); return ms >= 1000 ? timer.unref() : timer; },
-    clearTimeout, console,
+    clearTimeout, console, KeyTitles: require('./key-titles').keyTitles(),
     ...globals,
   };
   window.window = window;
@@ -187,7 +189,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     },
     async settle() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); },
   };
-  page.run('icons.js', 'text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
+  page.run('editor-load.js', 'icons.js', 'text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
   return page;
 }
 

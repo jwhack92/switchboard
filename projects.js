@@ -10,8 +10,8 @@
 //
 // Rows live in their own tables (db.js: projects, project_folders, tracks) and
 // the session ↔ project link is session_meta.projectId / trackId. Nothing here
-// is keyed on the `project:<path>` settings blob, which is deleted when a folder
-// is hidden.
+// is keyed on the `project:<path>` settings blob, which belongs to a folder of the
+// Sessions list.
 //
 // Like session-cache.js this is a singleton initialised with init(ctx) so tests
 // can hand it a fake db and a fake session list.
@@ -50,6 +50,10 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const gitReviewed = require('./git-reviewed');
+const gitStage = require('./git-stage');
+const folderAccess = require('./folder-access');
+const gitCommit = require('./git-commit');
+const gitDiscard = require('./git-discard');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -61,6 +65,7 @@ const DEFAULT_ROOT_NAME = 'Switchboard';
 const REPOS_DIR = 'repos';
 const ADDED_FILES_DIR = 'added-files';
 const BRANCH_NAME_RE = /^(?!-)[A-Za-z0-9._\/-]+$/;
+const badBranch = (name) => `“${name}” cannot be the name of a branch. Use letters, digits, “.”, “_”, “/” and “-”, and no “-” at the start.`;
 const FOLDER_MODES = new Set(['in-place', 'worktree']);
 const PROJECT_STATUSES = new Set(['active', 'done']);
 // A .env is a few lines; anything larger under that name is something else.
@@ -73,6 +78,8 @@ let db, log, notifyRendererProjectsChanged, isHarnessId;
 let onScheduleSkipped = () => {};
 let onScheduleHeldBack = () => {};
 let isScheduleStarting = () => false;
+let readyToGo = async () => async () => {};
+let withoutWatches = (_top, act) => act();
 
 function init(ctx) {
   db = ctx.db;
@@ -87,6 +94,10 @@ function init(ctx) {
   onScheduleHeldBack = ctx.onScheduleHeldBack || (() => {});
   // A start is under way that no session shows yet (schedule-runs.js).
   isScheduleStarting = ctx.isScheduleStarting || (() => false);
+  // Before a checkout is deleted: throws what is in the way, answers what puts back what it took out (git-worktrees.js).
+  readyToGo = ctx.readyToGo || (async () => async () => {});
+  // As in file-watch.js.
+  withoutWatches = ctx.withoutWatches || ((_top, act) => act());
 }
 
 // --- Root and slugs ---
@@ -210,7 +221,7 @@ function writeProjectFiles(root, name, folderPaths) {
  */
 function createProjectFile(projectId, name, content) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (!PROJECT_FILES.includes(name)) return { error: `Not a project file: ${name}` };
   const filePath = path.join(project.root, name);
   if (fs.existsSync(filePath)) return { ok: true, filePath, created: false };
@@ -242,8 +253,15 @@ function addedFilesAtRoot(root) {
   return { dirPath, files };
 }
 
+const lastAdded = new Map();   // root -> the answer of the last look
+
+/** addedFilesAtRoot, and while the share of the project may not be looked at, what was there last. */
+function knownAddedFiles(root) {
+  if (folderAccess.mayLook(root)) lastAdded.set(root, addedFilesAtRoot(root));
+  return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
+}
 /** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
-const folderGone = (project) => `The project folder is not there: ${project.root}`;
+const folderGone = (project) => folderAccess.noAnswer(project.root) || `The folder of the project is not there: ${project.root}. Bring it back, or remove the project from the list.`;
 
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
@@ -258,7 +276,7 @@ const RECENT_FILES_MAX_ENTRIES = 5000;
  */
 function listRecentProjectFiles(projectId, limit = 5) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (!isDirectory(project.root)) return { error: folderGone(project) };
   const count = Math.max(1, Math.min(50, Number(limit) || 5));
   const root = project.root;
@@ -310,8 +328,8 @@ function uniqueAddedFilePath(dirPath, name) {
  */
 async function addProjectFiles(projectId, sourcePaths) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
-  if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'No files were dropped' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
+  if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'What you dropped is no file on this computer. Save it first, then drop the file.' };
   // Not made anew for them: it would stand where the real one has to come back to.
   if (!isDirectory(project.root)) return { error: folderGone(project) };
 
@@ -322,7 +340,7 @@ async function addProjectFiles(projectId, sourcePaths) {
   for (const raw of sourcePaths) {
     const source = typeof raw === 'string' && path.isAbsolute(raw) ? path.resolve(raw) : '';
     if (!source) {
-      errors.push(`${path.basename(String(raw || 'File')) || 'File'}: Source path must be absolute`);
+      errors.push(`${path.basename(String(raw || 'File')) || 'File'}: is no file on this computer`);
       continue;
     }
     if (seen.has(source)) continue;
@@ -330,15 +348,15 @@ async function addProjectFiles(projectId, sourcePaths) {
     const label = path.basename(source) || String(raw || 'File');
     try {
       const stat = await fs.promises.lstat(source);
-      if (!stat.isFile()) throw new Error('Only files can be added');
+      if (!stat.isFile()) throw new Error('only files can be added, not folders');
       await fs.promises.mkdir(dirPath, { recursive: true });
       const dirStat = await fs.promises.lstat(dirPath);
-      if (!dirStat.isDirectory()) throw new Error(`${ADDED_FILES_DIR} must be a regular folder`);
+      if (!dirStat.isDirectory()) throw new Error(`“${ADDED_FILES_DIR}” in the project folder is not a folder. Rename it, then add the file again.`);
       const [rootReal, dirReal] = await Promise.all([
         fs.promises.realpath(project.root),
         fs.promises.realpath(dirPath),
       ]);
-      if (path.dirname(dirReal) !== rootReal) throw new Error(`${ADDED_FILES_DIR} must be inside the project folder`);
+      if (path.dirname(dirReal) !== rootReal) throw new Error(`“${ADDED_FILES_DIR}” in the project folder leads to another place, so nothing is put there.`);
       const destination = uniqueAddedFilePath(dirPath, label);
       await fs.promises.copyFile(source, destination, fs.constants.COPYFILE_EXCL);
       added.push(path.basename(destination));
@@ -393,7 +411,7 @@ function syncBriefFile(filePath, block) {
  */
 async function syncProjectBrief(projectId) {
   const project = db.getProject(projectId);
-  if (!project) return;
+  if (!project || !await folderAccess.answers(project.root)) return;
   const folders = db.listProjectFolders(projectId);
   const block = managedBlock(project.name, project.root, folders.map(f => f.path));
   for (const file of BRIEF_FILES) {
@@ -435,7 +453,7 @@ async function syncAllProjectBriefs() {
  */
 async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (typeof content !== 'string') return { error: 'Brief must be text' };
   if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
@@ -457,7 +475,7 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
       else note = `${s.name} has different text and was left as it is.`;
     }
   } catch (err) {
-    return { error: `Could not write the brief: ${err.message}` };
+    return { error: `The brief was not saved. Your text is still in the editor. ${err.message}` };
   }
   await syncProjectBrief(projectId);
   const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
@@ -473,8 +491,8 @@ function isDirectory(p) {
 function normalizeFolderSpec(spec) {
   if (!spec || typeof spec !== 'object') return { error: 'Folder must be an object' };
   const folderPath = typeof spec.path === 'string' ? spec.path.trim() : '';
-  if (!folderPath || !path.isAbsolute(folderPath)) return { error: 'Folder path must be absolute' };
-  if (!isDirectory(folderPath)) return { error: `This folder does not exist: ${folderPath}` };
+  if (!folderPath || !path.isAbsolute(folderPath)) return { error: 'Enter the full path of the folder.' };
+  if (!isDirectory(folderPath)) return { error: `This folder does not exist: ${folderPath}. Choose another one.` };
   const mode = spec.mode || 'in-place';
   if (!FOLDER_MODES.has(mode)) return { error: `Unknown folder mode: ${mode}` };
   // Only a worktree needs .env copied; an in-place folder already has its own.
@@ -493,7 +511,7 @@ function realOrResolved(p) {
   let current = resolved;
   const tail = [];
   for (;;) {
-    try { return path.join(fs.realpathSync(current), ...tail); } catch {}
+    try { return path.join(folderAccess.realPath(current), ...tail); } catch {}
     const parent = path.dirname(current);
     if (parent === current) return resolved;
     tail.unshift(path.basename(current));
@@ -501,7 +519,18 @@ function realOrResolved(p) {
   }
 }
 
-function isInside(child, parent) {
+/** As the disk compares names. Windows: a terminal of VS Code says c:\app, others C:\app. */
+const spelled = (p, platform = process.platform) => (platform === 'win32' ? p.toLowerCase() : p);
+
+/** Are these two one folder? By the disk too: git names the share behind a mapped drive. */
+function isSameFolder(a, b) {
+  if (spelled(realOrResolved(a)) === spelled(realOrResolved(b))) return true;
+  const [one, other] = [folderIdentity(a), folderIdentity(b)];
+  return one !== null && one === other;
+}
+
+function isInside(child, parent, platform = process.platform) {
+  [child, parent] = [spelled(child, platform), spelled(parent, platform)];
   if (child === parent) return true;
   return child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 }
@@ -533,7 +562,7 @@ function scheduleNode(row) {
   };
 }
 
-function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = addedFilesAtRoot(row.root)) {
+function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = knownAddedFiles(row.root)) {
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
@@ -566,23 +595,25 @@ function loadProjectNode(id) {
 
 async function createProject(spec) {
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Project name is required' };
+  if (!name) return { error: 'Give the project a name.' };
 
   const folders = [];
   for (const raw of (Array.isArray(spec.folders) ? spec.folders : [])) {
+    await folderAccess.mustAnswer(raw?.path);
     const normalized = normalizeFolderSpec(raw);
     if (normalized.error) return { error: normalized.error };
     if (folders.some(f => f.path === normalized.path)) continue;
     folders.push(normalized);
   }
   const branchName = typeof spec.branchName === 'string' && spec.branchName.trim() ? spec.branchName.trim() : null;
-  if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: `Invalid branch name: ${branchName}` };
+  if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: badBranch(branchName) };
 
-  const slug = uniqueSlug(name);
   const rootDir = projectsRoot();
+  await folderAccess.mustAnswer(rootDir);
+  const slug = uniqueSlug(name);
   const root = path.join(rootDir, slug);
   if (fs.existsSync(root)) {
-    return { error: `A folder named "${slug}" already exists in ${rootDir}` };
+    return { error: `There is already a folder “${slug}” in ${rootDir}. Give the project another name.` };
   }
 
   // In-place folders are listed in the brief right away; worktree folders
@@ -608,7 +639,7 @@ async function createProject(spec) {
     // Half a folder would stay in the way: the next try would only say that it
     // exists. It was made just now, so nothing in it is the user's.
     if (made) { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} }
-    return { error: `Could not create ${root}: ${err.message}` };
+    return { error: `The folder of the project could not be made: ${root}. ${err.message}` };
   }
   inPlace.forEach((f, i) => db.upsertProjectFolder({ projectId: row.id, path: f.path, mode: 'in-place', sortOrder: i }));
 
@@ -626,11 +657,11 @@ async function createProject(spec) {
 
 function updateProject(id, patch) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const clean = {};
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Project name is required' };
+    if (!name) return { error: 'Give the project a name.' };
     clean.name = name;
   }
   if (patch?.status !== undefined) {
@@ -641,7 +672,7 @@ function updateProject(id, patch) {
   if (patch?.branchName !== undefined) {
     clean.branchName = typeof patch.branchName === 'string' && patch.branchName.trim() ? patch.branchName.trim() : null;
     // Asked here as when a project is made: else it is "Saved", and every worktree fails later.
-    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: `Invalid branch name: ${clean.branchName}` };
+    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: badBranch(clean.branchName) };
   }
   if (patch?.defaultCwd !== undefined) {
     const cwd = normalizeCwdWithinProject(row, patch.defaultCwd);
@@ -680,11 +711,11 @@ function updateProject(id, patch) {
  */
 function normalizeSnooze(row, value, status) {
   if (value === null || value === '') return { snoozedUntil: null, snoozedAt: null };
-  if (typeof value !== 'string') return { error: 'Wake time must be an ISO date' };
+  if (typeof value !== 'string') return { error: 'This is not a date and a time. Pick them again.' };
   const wake = Date.parse(value);
-  if (!Number.isFinite(wake)) return { error: 'Wake time must be an ISO date' };
-  if (wake <= Date.now()) return { error: 'Wake time must be in the future' };
-  if (status === 'done') return { error: 'A finished project cannot be snoozed' };
+  if (!Number.isFinite(wake)) return { error: 'This is not a date and a time. Pick them again.' };
+  if (wake <= Date.now()) return { error: 'Pick a time in the future.' };
+  if (status === 'done') return { error: 'A project that is done cannot be set aside. Reopen it first.' };
   const iso = new Date(wake).toISOString();
   const sameWake = row.snoozedUntil && Date.parse(row.snoozedUntil) === wake && row.snoozedAt;
   return { snoozedUntil: iso, snoozedAt: sameWake ? row.snoozedAt : new Date().toISOString() };
@@ -696,25 +727,58 @@ function armSchedules(rows) {
   for (const row of rows) db.updateSchedule(row.id, { armedAt });
 }
 
+// --- Undo ---
+
+const UNDO_KEPT = 20;
+const removals = new Map(); // number → what puts it back
+
+/** Keeps the way back for what goes. Answers its number. */
+function keepRemoval(putBack) {
+  const undo = crypto.randomUUID();
+  removals.set(undo, putBack);
+  for (const old of [...removals.keys()].slice(0, -UNDO_KEPT)) removals.delete(old);
+  return undo;
+}
+
+/** Undo of a removal above or below, in the same run of the app. → { ok, ... } with what putBack answers, or { error } */
+async function undoRemoval(undo) {
+  const putBack = removals.get(undo);
+  if (!putBack) return { error: 'This can no longer be undone.' };
+  removals.delete(undo);
+  let result;
+  try { result = putBack(); } catch (err) {
+    log.error?.('[projects] not undone:', err);
+    const isTaken = /UNIQUE/.test(err.message);
+    return { error: isTaken ? 'There is another one with this name now. Rename it, and add this one again.' : `It could not be put back. ${err.message}` };
+  }
+  if (result.projectId) await syncProjectBrief(result.projectId);
+  refreshPlanWatchers();
+  notifyRendererProjectsChanged();
+  return { ok: true, ...result };
+}
+
 /** Rows only. The folder on disk and every session stay. */
 function deleteProject(id) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
+  const rows = db.projectRows?.(id);
   db.deleteProject(id);
+  const undo = rows && keepRemoval(() => { db.putBackProject(rows); return { projectId: id }; });
   log.info?.(`[projects] removed "${row.name}" (folder kept at ${row.root})`);
   refreshPlanWatchers();
   notifyRendererProjectsChanged();
-  return { ok: true, root: row.root };
+  return { ok: true, root: row.root, undo };
 }
 
 async function attachFolder(id, spec) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
+  await folderAccess.mustAnswer(spec?.path);
   const normalized = normalizeFolderSpec(spec);
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
   const existing = db.listProjectFolders(id);
-  if (existing.some(f => f.path === normalized.path)) return { ok: true, project: loadProjectNode(id) };
+  if (existing.some(f => spelled(f.path) === spelled(normalized.path))) return { ok: true, project: loadProjectNode(id) };
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: id, path: normalized.path, mode: 'in-place', sortOrder });
   db.updateProject(id, { modified: new Date().toISOString() });
@@ -819,21 +883,25 @@ function worktreeBranchFor(project, requested) {
  * Switchboard writes no instruction files or ignore rules in the repository.
  */
 async function attachWorktree(project, spec, { notify = true } = {}) {
+  try { await folderAccess.mustAnswer(project.root, spec?.path); } catch (err) { return { error: err.message }; }
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
-  if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}` };
+  if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
-  try { top = await git.repoRoot(source); } catch { return { error: `${source} is not inside a git repository` }; }
-  if (realOrResolved(top) !== realOrResolved(source)) {
+  try { top = await git.repoRoot(source); } catch (err) {
+    // Without git no folder is in a repository. The page has the words for that (public/plain-words.js).
+    return { error: err.code === 'ENOENT' ? err.message : `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` };
+  }
+  if (!isSameFolder(top, source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
   const branch = worktreeBranchFor(project, spec.branch);
-  if (!BRANCH_NAME_RE.test(branch)) return { error: `Invalid branch name: ${branch}` };
+  if (!BRANCH_NAME_RE.test(branch)) return { error: badBranch(branch) };
 
   const existing = db.listProjectFolders(project.id);
-  if (existing.some(f => f.sourcePath === source)) return { error: 'That repository is already attached on a branch' };
+  if (existing.some(f => f.sourcePath && spelled(f.sourcePath) === spelled(source))) return { error: 'This repository is attached already.' };
   const target = path.join(project.root, REPOS_DIR, path.basename(source));
   if (fs.existsSync(target)) return { error: `${target} already exists` };
-  if (existing.some(f => f.path === target)) return { error: 'That folder is already attached' };
+  if (existing.some(f => f.path === target)) return { error: 'This folder is attached already.' };
 
   try {
     fs.mkdirSync(path.join(project.root, REPOS_DIR), { recursive: true });
@@ -848,7 +916,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
       await git.worktreeAdd(source, target, branch);
     }
   } catch (err) {
-    return { error: `git worktree add failed: ${err.message}` };
+    return { error: `Git could not make the worktree. ${err.message}` };
   }
 
   // The checkout has tracked files only. Bring the .env files the user picked
@@ -873,32 +941,68 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
  */
 async function detachFolder(id, folderPath, opts = {}) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const folder = db.listProjectFolders(id).find(f => f.path === folderPath) || null;
   let worktreeRemoved = false;
   if (folder?.mode === 'worktree') {
+    if (opts.removeWorktree) await folderAccess.mustAnswer(folder.path, folder.sourcePath);
     if (opts.removeWorktree && fs.existsSync(folder.path)) {
       try {
-        await git.worktreeRemove(folder.sourcePath, folder.path, { force: !!opts.force });
+        await removeCheckout(folder, !!opts.force);
         worktreeRemoved = true;
       } catch (err) {
-        return { error: `Could not remove the worktree: ${err.message}`, dirty: git.isDirtyWorktreeError(err) };
+        return { error: `Git did not delete the worktree. ${err.message}`, dirty: git.isDirtyWorktreeError(err) };
       }
     }
   }
   db.deleteProjectFolder(id, folderPath);
   // A default or track cwd that pointed into the detached folder falls back
   // to the project folder rather than a place the project no longer works in.
-  if (row.defaultCwd && isInside(realOrResolved(row.defaultCwd), realOrResolved(folderPath))) {
-    db.updateProject(id, { defaultCwd: null });
-  }
-  for (const track of db.listTracks(id)) {
-    if (track.cwd && isInside(realOrResolved(track.cwd), realOrResolved(folderPath))) db.updateTrack(track.id, { cwd: null });
-  }
+  const startedThere = !!row.defaultCwd && isInside(realOrResolved(row.defaultCwd), realOrResolved(folderPath));
+  if (startedThere) db.updateProject(id, { defaultCwd: null });
+  const tracksThere = db.listTracks(id).filter(track => track.cwd && isInside(realOrResolved(track.cwd), realOrResolved(folderPath)));
+  for (const track of tracksThere) db.updateTrack(track.id, { cwd: null });
+  // A checkout that was removed is not made again.
+  const undo = folder && !worktreeRemoved ? keepRemoval(() => {
+    if (!db.getProject(id)) throw new Error('Its project is gone.');
+    // Not what was attached or chosen since.
+    if (!db.listProjectFolders(id).some(f => f.path === folder.path)) db.upsertProjectFolder({ ...folder, projectId: id });
+    if (startedThere && !db.getProject(id).defaultCwd) db.updateProject(id, { defaultCwd: row.defaultCwd });
+    for (const track of tracksThere) if (db.getTrack(track.id) && !db.getTrack(track.id).cwd) db.updateTrack(track.id, { cwd: track.cwd });
+    return { projectId: id };
+  }) : null;
   db.updateProject(id, { modified: new Date().toISOString() });
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
-  return { ok: true, project: loadProjectNode(id), worktreeRemoved };
+  return { ok: true, project: loadProjectNode(id), worktreeRemoved, undo };
+}
+
+// Checkouts git took off its list without deleting all of them, in this run of the app.
+const halfGone = new Set();
+
+/**
+ * Deletes the folder of a worktree with git. On Windows a program that works in it keeps the folder, and by
+ * then git has forgotten the worktree and refuses to do it again: the rest is deleted here, now or the next time.
+ */
+async function removeCheckout({ path: checkout, sourcePath }, force) {
+  const rest = async () => {
+    await fs.promises.rm(checkout, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    halfGone.delete(checkout);
+  };
+  // Where git keeps what it knows of this worktree. It goes with the entry on the list.
+  let known = null;
+  try { known = path.resolve(checkout, /^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(path.join(checkout, '.git'), 'utf8'))[1]); } catch { /* then git says what is wrong */ }
+  // Not one that was attached anew at this place since: that is git's to look through.
+  if (halfGone.has(checkout) && !(known && fs.existsSync(known))) return withoutWatches(checkout, rest);
+  halfGone.delete(checkout);
+  const putBack = await readyToGo(checkout);
+  return withoutWatches(checkout, async () => {
+    try { await git.worktreeRemove(sourcePath, checkout, { force }); } catch (err) {
+      if (!known || fs.existsSync(known) || !fs.existsSync(path.dirname(path.dirname(known)))) { await putBack(); throw err; }
+      halfGone.add(checkout);
+      try { await rest(); } catch { throw new Error(`Git took it off its list, but could not delete all of its folder. A program may be using it. What is left is in ${checkout}`); }
+    }
+  });
 }
 
 /** Source repository of a project worktree folder, for task inheritance. */
@@ -930,7 +1034,7 @@ function launchContext(projectId, cwd) {
   const addDirs = [];
   for (const p of candidates) {
     const realP = realOrResolved(p);
-    if (realP === real || isInside(realP, real)) continue;
+    if (isInside(realP, real)) continue;
     if (!addDirs.includes(p)) addDirs.push(p);
   }
   // Starting inside a project worktree: the caller must not ask the CLI for
@@ -964,13 +1068,13 @@ function mergeAddDirs(existing, extra) {
  */
 function normalizeCwdWithinProject(project, cwd) {
   if (cwd === undefined || cwd === null || cwd === '') return { cwd: null };
-  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { error: 'Folder must be an absolute path' };
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { error: 'Enter the full path of the folder.' };
   const resolved = path.resolve(cwd);
-  if (!isDirectory(resolved)) return { error: `This folder does not exist: ${resolved}` };
+  if (!isDirectory(resolved)) return { error: `This folder does not exist: ${resolved}. Choose another one.` };
   const real = realOrResolved(resolved);
   const allowed = [project.root, ...db.listProjectFolders(project.id).map(f => f.path)];
   if (!allowed.some(p => isInside(real, realOrResolved(p)))) {
-    return { error: 'Folder must be the project folder, an attached folder, or inside one of them' };
+    return { error: 'Sessions of a project start in its own folder, in an attached one, or in a folder inside these. Choose one of them, or attach this one first.' };
   }
   return { cwd: resolved };
 }
@@ -978,15 +1082,15 @@ const normalizeTrackCwd = normalizeCwdWithinProject;
 
 function normalizeTrackCli(cli) {
   if (cli === undefined || cli === null || cli === '') return { cli: null };
-  if (typeof cli !== 'string' || !isHarnessId(cli)) return { error: `Unknown CLI: ${cli}` };
+  if (typeof cli !== 'string' || !isHarnessId(cli)) return { error: `Switchboard cannot start this program: ${cli}` };
   return { cli };
 }
 
 function createTrack(projectId, spec) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Track name is required' };
+  if (!name) return { error: 'Give the track a name.' };
   const cwd = normalizeTrackCwd(project, spec.cwd);
   if (cwd.error) return { error: cwd.error };
   const cli = normalizeTrackCli(spec.cli);
@@ -1005,13 +1109,13 @@ function createTrack(projectId, spec) {
 
 function updateTrack(id, patch) {
   const track = db.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
   const project = db.getProject(track.projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const clean = {};
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Track name is required' };
+    if (!name) return { error: 'Give the track a name.' };
     clean.name = name;
   }
   if (patch?.cwd !== undefined) {
@@ -1040,11 +1144,16 @@ function updateTrack(id, patch) {
 /** Sessions keep their project and a snapshot of the deleted track's name. */
 function deleteTrack(id, { archiveSessions = false } = {}) {
   const track = db.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
+  const rows = db.trackRows?.(id);
   const sessionIds = db.deleteTrack(id, { archiveSessions }) || [];
+  const undo = rows && keepRemoval(() => {
+    if (!db.getProject(track.projectId)) throw new Error('Its project is gone.');
+    return { projectId: track.projectId, trackId: id, sessionIds: db.putBackTrack(rows, { archived: archiveSessions }) };
+  });
   db.updateProject(track.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
-  return { ok: true, projectId: track.projectId, formerTrackName: track.name, sessionIds };
+  return { ok: true, projectId: track.projectId, formerTrackName: track.name, sessionIds, undo };
 }
 
 // --- Schedules ---
@@ -1062,12 +1171,12 @@ const SCHEDULE_TIMING_KEYS = ['every', 'atHour', 'atMinute', 'weekday', 'cron'];
 /** Validate the timing fields of a spec. Returns { timing } or { error }. */
 function normalizeScheduleTiming(spec, existing = null) {
   const every = spec.every === undefined ? existing?.every : spec.every;
-  if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Pick when the task runs' };
+  if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Choose when the task runs.' };
   const pick = (key, name, lo, hi, fallback) => {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be between ${lo} and ${hi}` };
+    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be a whole number from ${lo} to ${hi}.` };
     return n;
   };
   const timing = { every, atHour: null, atMinute: null, weekday: null, cron: null };
@@ -1075,7 +1184,7 @@ function normalizeScheduleTiming(spec, existing = null) {
     // Only an imported file gets here, and the dialog never edits the cron:
     // picking a preset replaces it. Keep whatever the row already has.
     const cron = spec.cron === undefined ? existing?.cron : spec.cron;
-    if (typeof cron !== 'string' || cron.trim().split(/\s+/).length !== 5) return { error: 'A cron schedule needs five fields' };
+    if (typeof cron !== 'string' || cron.trim().split(/\s+/).length !== 5) return { error: 'The times of this task are not complete: they need five parts, such as 0 9 * * 1. Choose when it runs from the list.' };
     timing.cron = cron.trim();
     return { timing };
   }
@@ -1102,17 +1211,17 @@ function normalizeSchedulePlace(spec) {
   const projectId = spec.projectId || null;
   if (projectId) {
     const project = db.getProject(projectId);
-    if (!project) return { error: 'Project not found' };
+    if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
     let trackId = spec.trackId || null;
     if (trackId) {
       const track = db.getTrack(trackId);
-      if (!track || track.projectId !== projectId) return { error: 'Track not found in that project' };
+      if (!track || track.projectId !== projectId) return { error: 'This track is not there any more. Choose another one.' };
     }
     return { projectId, trackId, cwd: null };
   }
   const cwd = typeof spec.cwd === 'string' ? spec.cwd.trim() : '';
-  if (!cwd || !path.isAbsolute(cwd)) return { error: 'A folder schedule needs a folder' };
-  if (!isDirectory(cwd)) return { error: `This folder does not exist: ${cwd}` };
+  if (!cwd || !path.isAbsolute(cwd)) return { error: 'Choose a folder for the task.' };
+  if (!isDirectory(cwd)) return { error: `This folder does not exist: ${cwd}. Choose another one.` };
   return { projectId: null, trackId: null, cwd: path.resolve(cwd) };
 }
 
@@ -1124,7 +1233,7 @@ function normalizeScheduleConfig(value) {
   try {
     const config = sessionConfig.normalizeByCli(value);
     for (const runtime of Object.keys(config)) {
-      if (!isHarnessId(runtime)) return { error: `Unknown CLI: ${runtime}` };
+      if (!isHarnessId(runtime)) return { error: `Switchboard cannot start this program: ${runtime}` };
     }
     return { config };
   } catch (err) { return { error: err.message }; }
@@ -1132,9 +1241,9 @@ function normalizeScheduleConfig(value) {
 
 function createSchedule(spec) {
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Give the task a name' };
+  if (!name) return { error: 'Give the task a name.' };
   const prompt = typeof spec?.prompt === 'string' ? spec.prompt.trim() : '';
-  if (!prompt) return { error: 'The task needs a prompt' };
+  if (!prompt) return { error: 'Type what the task is to do.' };
   const place = normalizeSchedulePlace(spec || {});
   if (place.error) return { error: place.error };
   const timing = normalizeScheduleTiming(spec || {});
@@ -1158,7 +1267,7 @@ function createSchedule(spec) {
 
 function updateSchedule(id, patch) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   const clean = {};
   if (patch?.sessionConfig !== undefined) {
     const config = normalizeScheduleConfig(patch.sessionConfig);
@@ -1167,22 +1276,22 @@ function updateSchedule(id, patch) {
   }
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Give the task a name' };
+    if (!name) return { error: 'Give the task a name.' };
     clean.name = name;
   }
   if (typeof patch?.prompt === 'string') {
     const prompt = patch.prompt.trim();
-    if (!prompt) return { error: 'The task needs a prompt' };
+    if (!prompt) return { error: 'Type what the task is to do.' };
     clean.prompt = prompt;
   }
   // A schedule can move between tracks of its project, but never between a
   // project and a folder: that is a different row in a different place.
   if (patch?.trackId !== undefined) {
-    if (!row.projectId) return { error: 'A folder schedule has no track' };
+    if (!row.projectId) return { error: 'This task belongs to a folder and not to a project, so it cannot be in a track.' };
     const trackId = patch.trackId || null;
     if (trackId) {
       const track = db.getTrack(trackId);
-      if (!track || track.projectId !== row.projectId) return { error: 'Track not found in that project' };
+      if (!track || track.projectId !== row.projectId) return { error: 'This track is not there any more. Choose another one.' };
     }
     clean.trackId = trackId;
   }
@@ -1211,7 +1320,7 @@ function updateSchedule(id, patch) {
 
 function deleteSchedule(id) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   db.deleteSchedule(id);
   // Drop its fire slots now rather than at the next tick, so a schedule
   // recreated under the same id is not suppressed by its predecessor's slot.
@@ -1249,13 +1358,20 @@ function schedulePausedReason(row) {
  */
 function resolveScheduleLaunch(id) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
   if (!isDirectory(context.target.projectPath)) {
-    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+    return { name: row.name, error: folderAccess.noAnswer(context.target.projectPath)
+      || `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
   }
   return { schedule: scheduleNode(row), ...context };
+}
+
+/** Where the session of a schedule starts, or null. Only the rows are read. */
+function scheduleFolder(id) {
+  const row = db.getSchedule(id);
+  return (row && resolveScheduleContext(row).target?.projectPath) || null;
 }
 
 // Shared by the dialog's preview and the actual launch. Defaults are resolved
@@ -1265,9 +1381,9 @@ function resolveScheduleContext(row) {
   let runtime = row.cli || null;
   if (row.projectId) {
     const project = db.getProject(row.projectId);
-    if (!project) return { error: 'Project not found' };
+    if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
     const track = row.trackId ? db.getTrack(row.trackId) : null;
-    if (row.trackId && (!track || track.projectId !== project.id)) return { error: 'Track not found in that project' };
+    if (row.trackId && (!track || track.projectId !== project.id)) return { error: 'This track is not there any more. Choose another one.' };
     target = {
       projectPath: track?.cwd || project.defaultCwd || project.root,
       projectId: project.id,
@@ -1276,7 +1392,7 @@ function resolveScheduleContext(row) {
     };
     if (!runtime && track?.cli) runtime = track.cli;
   } else {
-    if (typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd)) return { error: 'A folder schedule needs a folder' };
+    if (typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd)) return { error: 'Choose a folder for the task.' };
     target = { projectPath: row.cwd, projectId: null, trackId: null, projectName: null };
   }
   // FORK: upstream is `runtime || 'claude'`. createSchedule/updateTrack already
@@ -1407,6 +1523,9 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
       ? scheduleTime.dueSince(row, explicit, nowMs)
       : fireGate.due(row, nowMs);
     if (dueAt === null) continue;
+    // Turned on or given its time after that minute: the last tick can be a while
+    // ago, since none is made while no schedule is on.
+    if (!ownWindow && dueAt + 60 * 1000 <= scheduleTime.recordedTime(row.armedAt, nowMs)) continue;
     if (ownWindow && fireGate.hasFired(row, dueAt)) continue;
 
     // The durable half of the guard, and why the in-memory memo is not all of
@@ -1560,11 +1679,11 @@ function assignSession(sessionId, projectId, trackId) {
     notifyRendererProjectsChanged();
     return { ok: true };
   }
-  if (!db.getProject(projectId)) return { error: 'Project not found' };
+  if (!db.getProject(projectId)) return { error: 'This project is not there any more. It may have been removed in another window.' };
   let cleanTrack = null;
   if (trackId) {
     const track = db.getTrack(trackId);
-    if (!track || track.projectId !== projectId) return { error: 'Track not found in that project' };
+    if (!track || track.projectId !== projectId) return { error: 'This track is not there any more. Choose another one.' };
     cleanTrack = trackId;
   }
   db.setSessionAssignment(sessionId, projectId, cleanTrack);
@@ -1621,7 +1740,7 @@ function buildProjectTrees(folderLists) {
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
   // Read once for all lists: this runs again at every change of any session.
-  const addedById = new Map(projectRows.map(row => [row.id, addedFilesAtRoot(row.root)]));
+  const addedById = new Map(projectRows.map(row => [row.id, knownAddedFiles(row.root)]));
   const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
     row,
     folderRows.filter(f => f.projectId === row.id),
@@ -1710,7 +1829,7 @@ function hasBody(content) {
 /** Everything the Plan tab shows: parsed tracker and todos, which files exist, and the session links. */
 function readProjectPlan(projectId) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   watchPlanFolder(project);
   const planPath = path.join(project.root, 'plan.md');
   const trackerPath = path.join(project.root, TRACKER_FILE);
@@ -1738,7 +1857,7 @@ function readProjectPlan(projectId) {
 function readProjectSideFile(projectId, name) {
   if (!PROJECT_SIDE_FILES.includes(name)) return { error: `Unknown file: ${String(name)}` };
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   watchPlanFolder(project);
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
@@ -1752,22 +1871,22 @@ function findPlanItem(filePath, name, lineNo, key) {
   const disk = readTextFile(filePath);
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const line = planParser.findLine(disk.content, Number(lineNo), key);
-  if (line === -1) return { error: `${name} has changed, and this item could not be found in it. Nothing was written.` };
+  if (line === -1) return { error: `Nothing was changed: ${name} has other text now, and this item is not in it any more. Refresh the page.` };
   return { content: disk.content, line };
 }
 
 /** Tick or untick one item of the tracker ('plan') or the todos ('todos'). */
 function setPlanItem(projectId, kind, lineNo, done, key) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
-  if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
+  if (!fs.existsSync(filePath)) return { error: `The file ${name} is not there any more, so nothing was changed. Refresh the page.` };
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
-  if (!result.ok) return { error: 'That line is not a checkbox' };
+  if (!result.ok) return { error: 'Nothing was changed: this line of the file is another one now. Refresh the page, then try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
@@ -1776,16 +1895,16 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
 /** Rewrite the text of one checkbox line of the tracker ('plan') or the todos ('todos'). */
 function editPlanItem(projectId, kind, lineNo, text, key) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
-  if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
-  if (!String(text || '').trim()) return { error: 'Nothing to save' };
+  if (!fs.existsSync(filePath)) return { error: `The file ${name} is not there any more, so nothing was changed. Refresh the page.` };
+  if (!String(text || '').trim()) return { error: 'The text is empty. Type something, or press Escape to keep the old one.' };
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
-  if (!result.ok) return { error: 'That line is not a checkbox' };
+  if (!result.ok) return { error: 'Nothing was changed: this line of the file is another one now. Refresh the page, then try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
@@ -1802,11 +1921,11 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
 /** Append "- [ ] text" to the todos (or the tracker), creating the file when missing. */
 function appendPlanItem(projectId, kind, text) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const clean = String(text || '').trim();
-  if (!clean) return { error: 'Nothing to add' };
+  if (!clean) return { error: 'The text is empty. Type something first.' };
   const filePath = path.join(project.root, name);
   const heading = `${project.name} ${kind === 'plan' ? 'plan tracker' : 'todos'}`;
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
@@ -1832,6 +1951,7 @@ let planCtx = null;             // { activeSessions, send }
 
 function initPlanWatch(ctx) {
   planCtx = ctx;
+  folderAccess.onAnswer(refreshPlanWatchers);
   refreshPlanWatchers();
 }
 
@@ -1844,7 +1964,8 @@ function refreshPlanWatchers() {
     try { entry.watcher.close(); } catch {}
     planWatchers.delete(id);
   }
-  for (const row of rows) watchPlanFolder(row);
+  // One on a share that is not answering is not looked at now. onAnswer comes back here.
+  for (const row of rows) if (folderAccess.mayLook(row.root, { tell: !planWatchers.has(row.id) })) watchPlanFolder(row);
 }
 
 /** Tells a folder from another one that has its name later. null when there is none. */
@@ -1873,7 +1994,11 @@ function watchPlanFolder(row) {
   if (folder) startPlanWatcher(row, folder, entry?.snapshots);
 }
 
+// A server that takes no watch ends each at once: it is not asked for another over and over.
+const REAL_WATCH_MS = 10000;
+
 function startPlanWatcher(row, folder, known) {
+  const began = Date.now();
   const snapshots = known || new Map();
   for (const name of [TRACKER_FILE, TODOS_FILE]) if (!snapshots.has(name)) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
   const pending = new Set();
@@ -1902,9 +2027,27 @@ function startPlanWatcher(row, folder, known) {
     log.error?.(`[projects] watcher error for ${row.root}`, err);
     // Windows reports a deleted folder this way, and cannot let go of its name while it is watched.
     try { watcher.close(); } catch {}
-    if (planWatchers.get(row.id)?.watcher === watcher) planWatchers.delete(row.id);
+    if (planWatchers.get(row.id)?.watcher !== watcher) return;
+    planWatchers.delete(row.id);
+    // The connection to a share broke: watched anew at once, or when it answers again (onAnswer).
+    if (Date.now() - began >= REAL_WATCH_MS && folderAccess.isAsked(row.root)) folderAccess.answers(row.root).then((there) => { if (there) refreshPlanWatchers(); }).catch(() => {});
   });
   planWatchers.set(row.id, { watcher, snapshots, folder });
+}
+
+/**
+ * Run act(), which renames or deletes the folder `top`: on Windows a watch below
+ * it stands in the way (file-watch.js, without). What is still there is watched again.
+ */
+async function withoutPlanWatches(top, act) {
+  const key = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+  for (const row of planCtx ? db.listProjects() : []) {
+    const entry = planWatchers.get(row.id);
+    if (!entry || !(key(row.root) + path.sep).startsWith(key(top) + path.sep)) continue;
+    try { entry.watcher.close(); } catch {}
+    entry.folder = null; // watched anew, with what was read last
+  }
+  try { return await act(); } finally { refreshPlanWatchers(); }
 }
 
 /** The running session of a project that most recently started, or null. */
@@ -1947,7 +2090,11 @@ function onPlanFileChanged(projectId, name) {
   const project = db.getProject(projectId);
   const entry = planWatchers.get(projectId);
   if (!project || !entry) return;
-  const next = readTextOrEmpty(path.join(project.root, name));
+  let next = '';
+  try { next = fs.readFileSync(path.join(project.root, name), 'utf8'); } catch (err) {
+    // Any other error does not say that the list is empty: every tick in it would be new at the next look.
+    if (err.code !== 'ENOENT') { planCtx.send?.('project-plan-changed', projectId); return; }
+  }
   const prev = entry.snapshots.get(name) || '';
   entry.snapshots.set(name, next);
   if (next === prev) return;
@@ -1971,15 +2118,19 @@ function stopPlanWatchers() {
 const GIT_STATUS_TTL_MS = 30 * 1000;
 const gitStatusCache = new Map(); // folder path → { at, status }
 
-/** { git: false } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly. */
+/** { git: false, gone? } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly. */
 async function folderGitInfo(folderPath, { force = false } = {}) {
   const cached = gitStatusCache.get(folderPath);
   if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return cached.status;
   let status = { git: false };
   try {
-    if (await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
+    await folderAccess.mustAnswer(folderPath);
+    if (!fs.existsSync(folderPath)) status = { git: false, gone: true };
+    else if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
+    // Not kept: the page asks again as soon as the share is back.
+    if (err.code === 'NOT_REACHABLE') return status;
   }
   gitStatusCache.set(folderPath, { at: Date.now(), status });
   return status;
@@ -1992,7 +2143,8 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
  */
 async function folderGitBranch(folderPath) {
   try {
-    if (await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
+    await folderAccess.mustAnswer(folderPath);
+    if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
   } catch (err) {
     log.info?.('[projects] git branch failed for', folderPath, err.message);
   }
@@ -2001,7 +2153,7 @@ async function folderGitBranch(folderPath) {
 
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const byPath = {};
   await Promise.all(db.listProjectFolders(projectId).map(async (folder) => {
     byPath[folder.path] = await folderGitInfo(folder.path, { force });
@@ -2010,35 +2162,47 @@ async function folderGitStatus(projectId, { force = false } = {}) {
 }
 
 const withReviewed = (folderPath) => (info) => (info.git ? { ...info, reviewed: gitReviewed.of(folderPath, info.changes) } : info);
+/** git.snapshot, with a `problem` when the folder itself cannot be used: that is not "not a repository". */
+async function folderSnapshot(folderPath) {
+  try { await folderAccess.mustAnswer(folderPath); } catch (err) { return { git: false, problem: err.message }; }
+  const problem = folderAccess.whatIsWrong(folderPath);
+  if (problem) return { git: false, problem };
+  const state = await git.snapshot(folderPath);
+  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
+}
 
-/** Detailed, read-only Git information for the repositories attached to a project. */
-async function projectGitInfo(projectId) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+/**
+ * Detailed, read-only Git information for the repositories attached to a project. One read of
+ * a project at a time: every change of its sessions asks for this again (shared-read.js).
+ */
+const projectGitInfo = require('./shared-read').createSharedRead(async (projectId) => {
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folders = db.listProjectFolders(projectId);
   const repositories = await Promise.all(folders.map(async (folder) => ({
     path: folder.path,
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
     // One that cannot be read keeps its place, with what git says about it.
-    ...(await git.snapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
+    ...(await folderSnapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
       log.info?.('[projects] git info failed for', folder.path, err.message);
       return { git: false, error: err.message };
     })),
   })));
   return { ok: true, repositories };
-}
+});
 
 /** The project's row for a folder attached to it. Throws for any other folder. */
 function attachedFolder(projectId, folderPath) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folder = db.listProjectFolders(projectId).find(item => item.path === folderPath);
-  if (!folder) throw new Error('Repository is not attached to this project');
+  if (!folder) throw new Error('This repository is not attached to the project any more.');
   return folder;
 }
 
 /** Diff one changed file, restricted to a folder already attached to the project. */
 async function projectGitDiff(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
@@ -2058,26 +2222,61 @@ async function setProjectGitReviewed(projectId, folderPath, filePath, mark) {
 /** Add one untracked file to .gitignore, under the same restriction. */
 async function projectGitIgnore(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
+}
+
+/** An answer of git-stage.js, git-commit.js or git-discard.js for the page: `state` with the marks, and without the list, which is there already. */
+function withState(folderPath, { state, ...answer }) {
+  if (!state) return { ok: true, ...answer };
+  const { changes, ...rest } = withReviewed(folderPath)(state);
+  return { ok: true, ...answer, state: rest };
+}
+
+/** Stage changed files, or take them out of the index again (git-stage.js). Same restriction. */
+async function projectGitStage(projectId, folderPath, files, on) {
+  const folder = attachedFolder(projectId, folderPath);
+  return withState(folder.path, await gitStage.setStaged(folder.path, files, !!on));
+}
+
+/** Commit what is staged (git-commit.js), end that, and the commit that could be amended. Same restriction. */
+async function projectGitCommit(projectId, folderPath, request) {
+  const folder = attachedFolder(projectId, folderPath);
+  return withState(folder.path, await gitCommit.commit(folder.path, request || {}));
+}
+async function projectGitCommitStop(projectId, folderPath) {
+  return { ok: true, ...(await gitCommit.stop(attachedFolder(projectId, folderPath).path)) };
+}
+async function projectGitLastCommit(projectId, folderPath) {
+  return { ok: true, commit: await gitCommit.lastCommit(attachedFolder(projectId, folderPath).path) };
+}
+
+/** Take changes back (git-discard.js). trash(path): into the recycle bin. Same restriction. */
+async function projectGitDiscard(projectId, folderPath, files, trash) {
+  const folder = attachedFolder(projectId, folderPath);
+  return withState(folder.path, await gitDiscard.discard(folder.path, files, { trash }));
 }
 
 module.exports = {
   init,
   projectsRoot, slugify,
-  createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
+  createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval,
+  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
+  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
-  initPlanWatch, stopPlanWatchers,
+  initPlanWatch, refreshPlanWatchers, stopPlanWatchers, withoutPlanWatches, isInside,
   editPlanItem,
   listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,
-  listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
+  listSchedules, createSchedule, updateSchedule, deleteSchedule, scheduleFolder, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
   // The fire gate is module state, so a test that drives two ticks needs to be
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
+  // For tasks that come from a file (settings-carry.js).
+  normalizeScheduleTiming, normalizeScheduleConfig,
   assignSession, recordLaunchAssignment,
   buildProjectTrees, sessionProjectFolders,
 };

@@ -1,0 +1,55 @@
+/* The table "Keys" of the global settings (keys-settings.js). */
+.settings-field-control:has(> #sv-keys) { display: block; }
+#sv-keys { box-sizing: border-box; width: 100%; max-width: 320px; }
+.ks-found { min-height: 18px; margin: 4px 0; color: var(--c-quiet-79); font-size: 12px; }
+.ks-list { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.ks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 2px 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); }
+.ks-more { margin-top: 10px; }
+.ks-row[hidden], .ks-more[hidden], .ks-all[hidden] { display: none; }
+.ks-main {
+  flex: 1 1 230px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--c-text-86b);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ks-main:hover { background: rgb(var(--c-veil) / 0.05); }
+.ks-name { flex: 1; min-width: 0; }
+.ks-place { color: var(--c-quiet-79); font-size: 11px; }
+.ks-key {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  background: rgb(var(--c-veil) / 0.06);
+  border: 1px solid rgb(var(--c-veil) / 0.14);
+  border-radius: 5px;
+  color: var(--c-text-91c);
+  font: inherit;
+  font-size: 12px;
+}
+.ks-key.is-none { background: none; border-color: transparent; color: var(--c-quiet-79); }
+.is-changed .ks-key { border-color: rgb(var(--c-accent-tint5) / 0.55); }
+.is-asking .ks-key { background: rgb(var(--c-accent-tint5) / 0.16); border-color: var(--c-accent-82); color: var(--c-text-93); }
+.ks-btn {
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ks-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ks-main:focus-visible, .ks-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.ks-say { flex: 1 0 100%; color: var(--c-waiting-77); font-size: 12px; line-height: 1.5; }
+.ks-say.is-done { color: var(--c-quiet-79); }
+.ks-all-say { text-align: right; }
+.ks-all-say:focus { outline: none; }
+.ks-say:not(:empty) { padding: 4px 8px 8px; }
+.ks-tools { display: flex; flex-shrink: 0; gap: 6px; }
+.ks-say .ks-tools { padding-top: 6px; }
+.ks-foot { display: flex; align-items: flex-start; gap: 16px; padding-top: 10px; }
+.ks-note { flex: 1; color: var(--c-quiet-79); font-size: 12px; line-height: 1.5; }

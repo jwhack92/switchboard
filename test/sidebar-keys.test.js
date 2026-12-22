@@ -6,6 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { load } = require('../test-support/source-cut');
+const { keyPage } = require('../test-support/key-page');
 const { placeFor } = require('../public/sidebar-keys');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
@@ -23,4 +25,51 @@ test('the list keeps the keyboard over a redraw: asked before morphdom, given ba
   const at = ['SidebarKeys.remember()', 'SidebarKeys.dress(newSidebar)', 'morphdom(sidebarContent', 'if (keepKeyboard()) return;', '// Restore terminal focus'].map((s) => js.indexOf(s));
   assert.ok(at.every((n) => n > 0), String(at));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});
+
+/** The file in a page with an empty list. changed(rows): what the page tells its observer of these. */
+function boot() {
+  const page = keyPage();
+  const list = page.make('div', { id: 'sidebar-content' });
+  page.document.getElementById = (id) => (id === 'sidebar-content' ? list : null);
+  let told = null;
+  const outline = (root, selector) => root.querySelectorAll(selector);
+  load(read('sidebar-keys.js'), {
+    file: 'public/sidebar-keys.js',
+    globals: { ...page.globals, module: undefined, SidebarMotion: { outline }, MutationObserver: class { constructor(fn) { told = fn; } observe() {} } },
+  });
+  return { page, list, keys: page.window.SidebarKeys, changed: (rows) => told(rows.map((target) => ({ target }))) };
+}
+
+test('the sessions of one plan are a level under its head, as Left goes', () => {
+  const { page, keys } = boot();
+  const root = page.make('div', { parent: null });
+  const add = (parent, className) => page.make('div', { parent, className, id: className });
+  const levels = (box) => {
+    const row = add(box, 'session-item');
+    const plan = add(box, 'slug-group');
+    const head = add(plan, 'slug-group-header');
+    const inside = add(add(plan, 'slug-group-sessions'), 'session-item');
+    keys.dress(root);
+    return [row, head, inside].map((el) => Number(el.getAttribute('aria-level')));
+  };
+  assert.deepEqual(levels(add(root, 'project-group')), [2, 2, 3]);
+  assert.deepEqual(levels(add(root, 'older-folder')), [3, 3, 4]);
+});
+
+test('the row on screen is said to be it, and a change of another row does not go through the list', () => {
+  const { page, list, changed } = boot();
+  const [a, b] = ['a', 'b'].map((id) => page.make('div', { parent: list, className: 'session-item', id }));
+  const current = () => [a, b].filter((row) => row.getAttribute('aria-current') === 'true').map((row) => row.id);
+  a.classList.add('active');
+  changed([a]);
+  assert.deepEqual(current(), ['a']);
+  a.classList.remove('active');
+  b.classList.add('active');
+  changed([a, b]);
+  assert.deepEqual(current(), ['b']);
+  for (const name of ['querySelector', 'querySelectorAll']) list[name] = () => assert.fail('the whole list was looked through');
+  a.classList.add('is-running');
+  changed([a]);
+  assert.deepEqual(current(), ['b']);
 });

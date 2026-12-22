@@ -27,7 +27,13 @@ const needsGit = { skip: !haveGit && 'git not installed' };
  */
 function makeRepo(t) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-git-config-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  // Of several commands at once the first to fail is told; another can be in the folder a moment longer.
+  t.after(async () => {
+    for (let left = 50; ; left--) {
+      try { return fs.rmSync(base, { recursive: true, force: true }); } catch (err) { if (!left) throw err; }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  });
   const repo = repoWith({ '.gitattributes': '*.txt filter=z\n*.bin diff=t\n', 'a.txt': 'one\n', 'b.bin': 'one\n' }, path.join(base, 'repo'));
   fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
   fs.writeFileSync(path.join(repo, 'b.bin'), 'two\n');

@@ -84,20 +84,23 @@
     bar.style.display = 'none';
     const input = make('input', 'terminal-search-input');
     input.type = 'text';
-    input.placeholder = 'Find...';
+    input.placeholder = 'Find…';
+    input.setAttribute('aria-label', 'Find in the preview');
     bar.appendChild(input);
     const count = make('span', 'terminal-search-count');
+    count.setAttribute('role', 'status');
     bar.appendChild(count);
     const button = (className, title, text, run) => {
       const element = make('button', className, text);
       element.type = 'button';
       element.title = title;
+      element.setAttribute('aria-label', title.split(' ')[0]);    // the text is only a sign
       element.addEventListener('click', run);
       bar.appendChild(element);
     };
     button('terminal-search-prev', 'Previous (Shift+Enter)', '\u25B2', () => goTo(active - 1));
     button('terminal-search-next', 'Next (Enter)', '\u25BC', () => goTo(active + 1));
-    button('terminal-search-close', 'Close (Escape)', '\u00D7', () => close());
+    button('terminal-search-close', 'Close (Esc)', '\u00D7', () => close());
     anchor.appendChild(bar);
     target.parentElement.insertBefore(anchor, target);
 

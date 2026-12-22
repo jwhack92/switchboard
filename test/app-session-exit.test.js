@@ -189,6 +189,16 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
     assert.match(page.entries.get('c1').writes[1], /install Claude Code/, 'what to do about it');
   });
 
+  await t.test('the terminal of a cloud session stays too, and is sent to its page: a click on it starts nothing', () => {
+    const page = bootExit({ rows: [{ ...TERMINAL, cloud: { start: 'x' } }], open: ['t1'], active: 't1' });
+    page.exit('t1', DIED[1]);
+    const [line] = page.entries.get('t1').writes;
+    assert.match(line, /this terminal has ended \(code 127\)/);
+    assert.match(line, /install Claude Code, then try again on the page Cloud sessions\./);
+    assert.doesNotMatch(line, /click/);
+    assert.deepEqual(page.calls.destroyed, []);
+  });
+
   await t.test('a dead Claude session: grid view, a pending session, a session not open here, a terminal that cannot be written', () => {
     // Grid view: the same, plus the grid's count.
     const grid = bootExit({ rows: [CLAUDE], open: ['c1'], active: 'c1', grid: true });

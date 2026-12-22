@@ -68,7 +68,7 @@
       try { got = await window.api.listScheduleRuns(); } catch (err) { got = { error: err.message }; }
       loading = false;
       if (gone) return;
-      if (got.error) note.textContent = `The runs cannot be read: ${got.error}`;
+      if (got.error) tellIn(note, `The runs cannot be read. ${got.error}`);
       else { runs = got; draw(); }
       if (again) { again = false; load(); }
     }
@@ -160,7 +160,7 @@
         const next = buttons.find((one) => one.dataset.key === at.dataset.key) || itemOf(focused)?.querySelector('button');
         if (next) next.focus({ preventScroll: true }); else root.closest('.gg-panel').focus();
       }
-      note.textContent = cachedSchedules.length ? '' : 'There are no scheduled tasks. The clock on a folder or a project makes one.';
+      note.textContent = cachedSchedules.length ? '' : 'There are no scheduled tasks. “New scheduled task…” in the menu of a folder or a project makes one.';
       if (toShow) {
         const target = itemOf(toShow);
         toShow = null;

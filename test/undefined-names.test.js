@@ -22,8 +22,8 @@ const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 const BROWSER = new Set(`window document navigator performance crypto localStorage sessionStorage CSS
   setTimeout clearTimeout setInterval requestAnimationFrame cancelAnimationFrame requestIdleCallback cancelIdleCallback getComputedStyle getSelection atob
   addEventListener removeEventListener dispatchEvent innerWidth innerHeight devicePixelRatio alert confirm
-  URL Blob TextDecoder Event Node NodeFilter Range StaticRange Highlight
-  CustomEvent MouseEvent DOMRect requestIdleCallback matchMedia ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));
+  URL Blob TextDecoder TextEncoder Event Node NodeFilter Range StaticRange Highlight
+  CustomEvent MouseEvent DOMRect requestIdleCallback matchMedia AudioContext ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));
 const LANGUAGE = new Set(vm.runInNewContext('Object.getOwnPropertyNames(globalThis)'));
 const NODE = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename']);
 
@@ -37,6 +37,7 @@ const LIBRARIES = {
   'addon-webgl.js': ['WebglAddon'],
   'addon-serialize.js': ['SerializeAddon'],
   'morphdom-umd.js': ['morphdom'],
+  'marked.umd.js': ['marked'],
 };
 // Made by "npm run bundle:codemirror" from this file, and not in the repository.
 const BUNDLE = 'codemirror-bundle.js';
@@ -48,7 +49,6 @@ const NOBODY_DEFINES = {
   module: 'the end of a script that main or a test loads as well',
   require: 'json-reader.js under Node',
   copy: 'only the console of the developer tools has it',
-  canManageBrowserEntry: 'file-actions.js, note 2 at its top',
   hideViewerPanels: 'task-runner.js, the FORK note beside it',
   'window.JsoncParser': 'json-reader.js looks for a parser that a build could add',
   'window.api.openFileExternally': 'file-actions.js, note 1 at its top: taken away on purpose',
@@ -80,7 +80,7 @@ function checkPage(scripts, { given = [], api = new Set() } = {}) {
 }
 
 const pageScripts = scriptsOf('index.html');
-const own = pageScripts.filter((src) => !src.startsWith('../') && src !== BUNDLE);
+const own = pageScripts.filter((src) => !src.startsWith('../'));
 
 test('every script a page names is there', () => {
   assert.ok(own.length > 60, 'the script tags were read');
@@ -104,7 +104,7 @@ test('the page scripts use no name and no window.api call that nobody defines', 
   }
   const answer = checkPage(Object.fromEntries(own.map((src) => [src, read('public', src)])), { given, api: exposedKeys(read('preload.js'), 'api') });
   // Behind a look at `module`, at the top of those that a test loads as well.
-  const wrong = answer.wrong.filter((line) => !/^((find-in-view|file-refs)\.js:[56]|sidebar-model\.js:5|session-state\.js:4|sidebar-details\.js:10|view-menu\.js:13) require$/.test(line));
+  const wrong = answer.wrong.filter((line) => !/^((find-in-view|file-refs)\.js:[56]|sidebar-model\.js:5|session-state\.js:4|sidebar-details\.js:10|view-menu\.js:\d+|list-views\.js:18|start-options\.js:11|terminal-links\.js:1[56]|(?:text|editor)-refs\.js:7|attempts\.js:24|cloud-link\.js:11|key-titles\.js:13) require$/.test(line));
   assert.deepEqual(wrong, []);
   assert.deepEqual(answer.guarded, Object.keys(NOBODY_DEFINES).sort());
   assert.deepEqual(answer.unclear, SET_BY_VARIABLE);

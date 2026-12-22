@@ -80,6 +80,19 @@ test('a run works, waits, works and has finished, with the first line of its rep
   assert.equal(h.timers.length, 0, 'nothing goes on after it');
 });
 
+test('a run whose agents go on after its turn still works, and its reply is the one after them', async () => {
+  const h = boot();
+  h.start();
+  await h.signal('s1', 'busy');
+  h.end = { state: 'done', reply: 'I have started two agents' };
+  h.runs.changed('s1', { busy: false, needsYou: false, work: { agents: 2 } });
+  await settle();
+  assert.equal(h.last().state, 'working');
+  h.end = { state: 'done', reply: 'All is well' };
+  await h.signal('s1', 'rest');
+  assert.deepEqual([h.last().state, h.last().reply], ['finished', 'All is well']);
+});
+
 test('one that finished goes on when an agent comes back, and is left alone once the user types', async () => {
   const h = boot();
   const session = h.start();

@@ -31,6 +31,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
     isOpen: () => !box.hidden,
     open() {
       historyFind.close({ focus: false }); // it has the same place
+      box.style.top = `${document.getElementById('jsonl-viewer-header').offsetHeight + 3}px`; // two lines high where it is narrow
       box.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       document.addEventListener('pointerdown', outside, true);
@@ -79,6 +80,7 @@ const historyJump = (() => {
 
   let seeking = null;  // { page, select }: a jump that waits for earlier messages
   let from = null;     // where a selection with the keys began
+  let landed = null;   // the message jumped to, until the user scrolls
   let shown = null;    // while the list is open: { page, list, note, items: Map of message -> button }
 
   const mine = () => [...body.querySelectorAll('.jsonl-mine')];
@@ -89,6 +91,8 @@ const historyJump = (() => {
     const view = body.getBoundingClientRect();
     const held = document.activeElement?.closest?.('.jsonl-mine');
     if (held && body.contains(held)) {
+      // What is above it can get its real height only later, and push it out of the view.
+      if (held === landed) return { el: held, reached: true };
       const at = held.getBoundingClientRect();
       if (at.bottom > view.top && at.top < view.bottom) return { el: held, reached: true };
     }
@@ -105,6 +109,7 @@ const historyJump = (() => {
     } else {
       from = null;
     }
+    landed = el;
     historyGoTo({ entry: el, from: HISTORY_JUMP_TOP });
     el.focus({ preventScroll: true });
     // What came into view may have another height than was reckoned with.
@@ -208,6 +213,9 @@ const historyJump = (() => {
     to?.focus();
   });
 
+  for (const type of ['wheel', 'pointerdown']) body.addEventListener(type, () => { landed = null; }, { passive: true });
+  body.addEventListener('keydown', (e) => { if (!e.altKey && ![1, 2].includes(e.location)) landed = null; }); // 1 and 2: Shift and the like, held for a jump
+
   // --- The newest ---
 
   function placeNewest() {
@@ -238,7 +246,7 @@ const historyJump = (() => {
     getSelection().selectAllChildren(page);
   });
 
-  const forget = () => { seeking = null; from = null; };
+  const forget = () => { seeking = null; from = null; landed = null; };
 
   return { needs, written, forget };
 })();

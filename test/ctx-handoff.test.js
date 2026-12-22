@@ -48,7 +48,7 @@ const ELLIPSIS = '\u2026';   // "Writing…"
 const TICK = '\u2713';       // "412K ✓"
 const MIDDOT = '\u00b7';     // "412K / 1M · 41%"
 
-const HANDOFF_PATH = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
+const HANDOFF_PATH = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -57,7 +57,7 @@ function sidecar(over = {}) {
     v: 1,
     session_id: 'sess-1',
     slug: 'some-slug',
-    cwd: 'C:\\Users\\jhack\\Bitbucket\\switchboard',
+    cwd: 'C:\\Users\\alice\\Bitbucket\\switchboard',
     transcript_path: 'C:\\t\\sess-1.jsonl',
     used_percentage: 41.2,
     total_input_tokens: 412345,
@@ -259,34 +259,34 @@ test('chipLevel uses the exported thresholds', () => {
 
 // ── deriveCtxDir ────────────────────────────────────────────────────────────
 
-const CTX_DIR = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx';
+const CTX_DIR = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx';
 
 test('deriveCtxDir: the real diagnostics path, with backslashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack\\AppData\\Roaming\\switchboard\\diagnostics'),
+    deriveCtxDir('C:\\Users\\alice\\AppData\\Roaming\\switchboard\\diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: forward slashes in, backslashes out', () => {
   assert.equal(
-    deriveCtxDir('C:/Users/jhack/AppData/Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:/Users/alice/AppData/Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: mixed slashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack/AppData\\Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:\\Users\\alice/AppData\\Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: AppData/Roaming is matched case-insensitively', () => {
   for (const p of [
-    'C:\\Users\\jhack\\appdata\\roaming\\switchboard\\diagnostics',
-    'C:\\Users\\jhack\\APPDATA\\ROAMING\\switchboard\\diagnostics',
-    'C:/Users/jhack/appData/roaming/switchboard/diagnostics',
+    'C:\\Users\\alice\\appdata\\roaming\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\APPDATA\\ROAMING\\switchboard\\diagnostics',
+    'C:/Users/alice/appData/roaming/switchboard/diagnostics',
   ]) {
     assert.equal(deriveCtxDir(p), CTX_DIR, p);
   }
@@ -303,7 +303,7 @@ test('deriveCtxDir: no AppData/Roaming segment means inert (null)', () => {
   for (const p of [
     'D:\\sb-data\\diagnostics',
     'D:/sb-data/diagnostics',
-    'C:\\Users\\jhack\\AppData\\Local\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\AppData\\Local\\switchboard\\diagnostics',
     '/home/jason/.config/switchboard/diagnostics',
     '',
   ]) {
@@ -1343,14 +1343,14 @@ test('buttonModel: no input at all is an invisible, disabled model', () => {
 test('continuePrompt: backslashes become forward slashes', () => {
   assert.equal(
     continuePrompt(HANDOFF_PATH),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
 test('continuePrompt: a forward-slash path is left alone', () => {
   assert.equal(
-    continuePrompt('C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md'),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    continuePrompt('C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md'),
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
@@ -1368,7 +1368,7 @@ test('launchFolder: the session\'s own folder comes first', () => {
 });
 
 test('launchFolder: falls back to the sidecar\'s cwd when the session has no projectPath', () => {
-  const cwd = 'C:\\Users\\jhack\\Bitbucket\\switchboard';
+  const cwd = 'C:\\Users\\alice\\Bitbucket\\switchboard';
   for (const session of [null, undefined, {}, { projectPath: '' }, { projectPath: null }, { projectPath: 42 }]) {
     assert.equal(launchFolder(session, sidecar()), cwd, JSON.stringify(session));
   }
@@ -1768,11 +1768,11 @@ test('meterWidth: one decimal at most, written the way the browser hands it back
 // ── pollDue ─────────────────────────────────────────────────────────────────
 
 test('pollDue: every running session is read once per round, never all in one tick', () => {
-  assert.equal(POLL_EVERY_TICKS, 15);
+  assert.equal(POLL_EVERY_TICKS, 60);
   for (const count of [1, 3, 10, 15, 16, 40]) {
     const ids = Array.from({ length: count }, (_, i) => `sess-${String(i).padStart(3, '0')}`);
     const seen = new Map();
-    for (let tick = 31; tick < 31 + POLL_EVERY_TICKS; tick++) {
+    for (let tick = 121; tick < 121 + POLL_EVERY_TICKS; tick++) {
       const due = pollDue(tick, ids);
       assert.ok(due.length <= Math.ceil(count / POLL_EVERY_TICKS), `${count} sessions, tick ${tick}: ${due.length}`);
       for (const id of due) seen.set(id, (seen.get(id) || 0) + 1);
@@ -1787,8 +1787,8 @@ test('pollDue: the slot does not depend on the order the ids arrive in', () => {
   for (let tick = 1; tick <= 30; tick++) {
     assert.deepEqual(pollDue(tick, ids), pollDue(tick, [...ids].reverse()), `tick ${tick}`);
   }
-  assert.deepEqual(pollDue(15, ids), ['a']);
-  assert.deepEqual(pollDue(14, ids), ['b']);
+  assert.deepEqual(pollDue(60, ids), ['a']);
+  assert.deepEqual(pollDue(59, ids), ['b']);
   assert.deepEqual(ids, ['c', 'a', 'd', 'b'], 'the input is not sorted in place');
 });
 
@@ -2037,6 +2037,7 @@ function boot(opts = {}) {
     sendInput: (id, data) => { sent.push([id, data]); typeInto(id, data); },
     onCliBusyState: (cb) => { listeners.busy = cb; },
     onProcessExited: (cb) => { listeners.exit = cb; },
+    onCtxChanged: (cb) => { listeners.ctx = cb; },
     // A fork event as the window gets it: the script's own listener first
     // (index.html loads ctx-handoff.js before app.js), then what app.js's
     // listener does to the terminal this fake window has open: it goes with the
@@ -2071,7 +2072,7 @@ function boot(opts = {}) {
     static now() { return now; }
   }
   const context = vm.createContext({
-    window: { api },
+    window: { api, whileVisible: opts.page?.whileVisible },
     // dialogs.js's in-page confirm: it answers through a Promise, where the
     // native box this stood for returned a boolean.
     confirmDialog: async (message, options) => { confirms.push(message); confirmOptions.push(options); return knobs.confirmAnswer; },
@@ -2079,6 +2080,8 @@ function boot(opts = {}) {
       getElementById: (id) => byId[id] || null,
       createElement: (tag) => fakeElement(tag, byId),
       querySelectorAll: () => [],
+      addEventListener: opts.page?.addEventListener,
+      hidden: false,
     },
     console: { error: (...args) => { errors.push(args.map(String).join(' ')); } },
     sessionStorage: {
@@ -2111,7 +2114,7 @@ function boot(opts = {}) {
       const sessionMap = new Map([['${SID}', { sessionId: '${SID}', projectPath: 'C:\\\\proj', type: 'claude' }]]);
       window._isOwnedElsewhere = () => false;
       window._openSessions = new Map([['${SID}', { terminal: __knobs.terminal }]]);
-      async function resolveDefaultSessionOptions(target) { return __knobs.resolveOptions(target); }
+      async function resolveDefaultSessionOptions(target, sessionId) { return __knobs.resolveOptions(target, sessionId); }
       async function launchNewSession(target, options, extra) {
         __launches.push(JSON.stringify({ target, options }));
         __launchExtras.push(extra);
@@ -2911,7 +2914,7 @@ test('browser: Continue starts one sibling in the same folder, no worktree, told
   assert.equal(h.launches.length, 1);
   assert.deepEqual(JSON.parse(h.launches[0]), {
     target: { projectPath: 'C:\\proj' },
-    options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue' },
+    options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue', goesOnFrom: SID },
   });
   assert.deepEqual(h.sent, [], 'Continue types nothing into the old session');
   assert.equal(h.confirms.length, 0);
@@ -2935,6 +2938,7 @@ test('browser: Continue from an ultracode session starts the sibling in ultracod
     options: {
       model: 'm', effort: 'ultracode',
       initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue',
+      goesOnFrom: SID,
     },
   });
 });
@@ -3047,7 +3051,7 @@ test('browser: a stopped session with a newer handoff due still offers Continue 
   assert.equal(h.launches.length, 1);
 });
 
-test('browser: after the first round the 15 s poll reads one running session per tick, each once a round', async () => {
+test('browser: after the first round the poll reads one running session per tick, each once a round', async () => {
   const h = boot();
   const ids = ['sess-a', 'sess-b', 'sess-c', SID];
   h.run(`activePtyIds = new Set(${JSON.stringify(ids)})`);
@@ -3063,6 +3067,62 @@ test('browser: after the first round the 15 s poll reads one running session per
   }
   assert.deepEqual([...seen.keys()].sort(), [...ids].sort());
   for (const [id, times] of seen) assert.equal(times, 1, id);
+});
+
+test('browser: what main says the hook has written is read at once, and only that', async () => {
+  const h = boot();
+  h.run(`activePtyIds = new Set(['sess-a', 'sess-b'])`);
+  await h.ticks(1);
+  h.reads.length = 0;
+  const sessionsRead = () => [...new Set(h.reads.splice(0).map(file => path.win32.basename(file).split('.')[0]))].sort();
+  await h.advance(600);
+  h.listeners.ctx({ ids: ['sess-a', 'not-running'], states: [], limits: false, all: false });
+  await flush();
+  assert.deepEqual(sessionsRead(), ['sess-a']);
+  // Written again right after that read: read once more, after the hook's 500 ms.
+  h.listeners.ctx({ ids: ['sess-a'], states: [], limits: false, all: false });
+  await flush();
+  assert.deepEqual(sessionsRead(), []);
+  await h.advance(500);
+  assert.deepEqual(sessionsRead(), ['sess-a']);
+  h.listeners.ctx({ ids: [], states: [], limits: false, all: true });
+  await h.ticks(1);
+  assert.deepEqual(sessionsRead(), ['sess-a', 'sess-b']);
+});
+
+test('browser: the clock of the computer set back does not stop the reads', async () => {
+  const h = boot();
+  await h.ticks(1);
+  h.reads.length = 0;
+  await h.advance(-3600000);
+  h.listeners.ctx({ ids: [SID], states: [], limits: false, all: false });
+  await flush();
+  assert.ok(h.reads.some(file => file.includes(SID)));
+});
+
+test('browser: a hidden window reads nothing until it is back, except for a request that is on its way', async () => {
+  const visibility = [];
+  let tick = null, keepsOn = null, wakes = 0;
+  const h = boot({ page: {
+    addEventListener: (_name, fn) => visibility.push(fn), hidden: false,
+    whileVisible: (run, everyMs, options) => { assert.equal(everyMs, 1000); assert.equal(options.always, true); tick = run; keepsOn = options.keepsOn; return () => { wakes += 1; }; },
+  } });
+  await h.ticks(1);
+  h.reads.length = 0;
+  await h.advance(5000);
+  h.run('document.hidden = true');
+  h.listeners.ctx({ ids: [SID], states: [SID], limits: false, all: false });
+  await flush();
+  assert.deepEqual(h.reads, []);
+  assert.equal(keepsOn(), false);
+  h.run(`handoffSetRequest(handoffEntry('${SID}'), { phase: 'requested', atMs: Date.now(), reason: '' })`);
+  assert.deepEqual([keepsOn(), wakes], [true, 1]);
+  h.run(`handoffSetRequest(handoffEntry('${SID}'), { phase: 'idle', atMs: 0, reason: '' })`);
+  h.run('document.hidden = false');
+  for (const fn of visibility) fn();
+  tick();
+  await flush();
+  assert.ok(h.reads.some(file => file.includes(SID)), 'read in the moment it is back');
 });
 
 test('browser: entries for sessions that are gone are dropped; the active and the running ones stay', async () => {
@@ -3123,6 +3183,14 @@ async function bootNamed(fields, { localStorage = fakeLocalStorage(), ids = [NEW
   await h.refresh();
   return { h, localStorage };
 }
+
+test('browser: Continue starts the sibling with what was chosen for the old session', async () => {
+  const { h } = await bootNamed({ name: 'Relaunch work' });
+  const asked = [];
+  h.knobs.resolveOptions = async (target, sessionId) => { asked.push(sessionId); return { permissionMode: 'plan' }; };
+  await h.click('primary');
+  assert.deepEqual(asked, [SID], 'the options of that session are asked for, not only those of the folder');
+});
 
 test('browser: Continue names the sibling after the old session, numbered 2, and remembers it', async () => {
   const { h, localStorage } = await bootNamed({ name: 'Relaunch work' });
@@ -3218,7 +3286,7 @@ test('browser: a session with nothing to carry over continues unnamed, as before
     assert.equal(h.launches.length, 1, JSON.stringify(fields));
     assert.deepEqual(JSON.parse(h.launches[0]), {
       target: { projectPath: 'C:\\proj' },
-      options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue' },
+      options: { model: 'm', initialPrompt: 'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/h/handoff.md in full before doing anything else, then continue', goesOnFrom: SID },
     });
     assert.equal(h.launchExtras[0].name, null);
     assert.deepEqual(remembered(localStorage), [], 'nothing to remember');
@@ -3276,6 +3344,15 @@ test('browser: a sibling whose terminal did not open is not remembered', async (
   await h.click('primary');
   assert.equal(h.launchExtras[0].name, 'Relaunch work 2');
   assert.deepEqual(remembered(localStorage), []);
+});
+
+test('browser: the next messages go along to the session that Continue started, and nowhere when none was', async () => {
+  for (const [id, expected] of [['new-id', [[SID, 'new-id']]], [null, []]]) {
+    const { h } = await bootNamed({ name: 'Relaunch work' }, { ids: [id] });
+    h.run('window.followed = []; window.NextMessages = { follow: (...ids) => window.followed.push(ids) };');
+    await h.click('primary');
+    assert.deepEqual(JSON.parse(h.run('JSON.stringify(window.followed)')), expected);
+  }
 });
 
 // ── the ultracode button, and the mark on a reading that has stopped ────────
@@ -4745,7 +4822,7 @@ test('ctx-handoff: typingGate asks first unless the screen says empty', () => {
   const gate = (screen) => typingGate(buttonArgs({ screen }));
   assert.deepEqual(gateFacts(gate(scr('empty'))), { allowed: true, override: false, reason: '', advice: '' });
   assert.deepEqual(gateFacts(gate(scr('draft'))), { allowed: true, override: true, reason: TEXT_IN_BOX, advice: '' });
-  for (const screen of [scr('unknown'), undefined, null, 'empty', {}, scr('a state of a later version')]) {
+  for (const screen of [scr('unknown'), scr('working'), undefined, null, 'empty', {}, scr('a state of a later version')]) {
     assert.deepEqual(gateFacts(gate(screen)), { allowed: true, override: true, reason: NO_PROMPT, advice: '' }, JSON.stringify(screen));
   }
   assert.deepEqual(gateFacts(gate(scr('question'))), { allowed: false, override: false, reason: ASKING, advice: 'Answer it in the terminal first.' });
@@ -5025,6 +5102,35 @@ test('browser: the page reads the live screen with its cursor row, and the rows 
   assert.equal(h.run('handoffScreenRead("' + SID + '")'), null);
   assert.equal(h.run('handoffScreenRows("' + SID + '")'), null);
   assert.equal(h.inputs().screen.state, 'unknown');
+  assert.deepEqual(h.errors, []);
+});
+
+test("browser: the page's screen read carries solid rows only when cells can be read", async () => {
+  const h = await bootUltra(false);
+  const read = () => JSON.parse(h.run('JSON.stringify(handoffScreenRead("' + SID + '"))'));
+  assert.deepEqual(read().solid, {}, 'the lines of this fake have no getCell');
+  assert.equal(h.inputs().screen.state, 'empty');
+  // Lines with cells, the suggestion in the box dim. The rows stand below some scrolled-off ones.
+  h.knobs.scrollback = ['old', 'older'];
+  h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'keep going';
+  h.run(`{
+    const buffer = window._openSessions.get("${SID}").terminal.buffer;
+    const active = Object.getOwnPropertyDescriptor(buffer, 'active').get;
+    Object.defineProperty(buffer, 'active', { get() {
+      const real = active.call(buffer);
+      return { ...real, getLine(y) {
+        const line = real.getLine(y);
+        if (!line) return line;
+        const text = line.translateToString(true);
+        return { translateToString: line.translateToString, length: text.length, getCell: (x) => ({
+          getChars: () => text[x], getWidth: () => 1, isDim: () => (x >= 2 && text.startsWith('${PROMPT_POINTER}') ? 1 : 0),
+          isFgRGB: () => false, getFgColor: () => -1,
+        }) };
+      } };
+    } });
+  }`);
+  assert.deepEqual(read().solid, { [PROMPT_CURSOR_ROW]: PROMPT_POINTER });
+  assert.equal(h.inputs().screen.state, 'empty');
   assert.deepEqual(h.errors, []);
 });
 
@@ -6291,7 +6397,7 @@ test('browser: a working line above the box of a busy session whose turn has end
   showEmptyPrompt(h);
   h.knobs.rows[48] = '✻ Pondering… (3s · esc to interrupt)';
   await h.tick();
-  assert.equal(h.inputs().screen.state, 'unknown');
+  assert.equal(h.inputs().screen.state, 'working');   // the gate takes it for 'unknown'
   assert.equal(h.header().primaryEnabled, true);
   assert.equal(h.header().primaryOverride, true);
   h.knobs.confirmAnswer = false;
@@ -7131,6 +7237,19 @@ test("clear re-key (T2 a): the text for a value that is not carried is the butto
   assert.equal(ULTRACODE_UNKNOWN_TITLE, "Not known yet. The hook reports it after the session's first turn.");
 });
 
+test('browser: a /resume of another conversation shows nothing of the one that was left', async () => {
+  const h = await bootUltra(true, {});
+  h.setState(writtenVmState(h, { ultracode: true }));
+  h.setHandoffFile(true);
+  await h.refresh();
+  assert.ok(String(h.header().primary).startsWith('Continue in new session'), 'before: the one that is left has a handoff');
+  h.run(`globalThis.__before = handoffRt.cache.get('${SID}')`);
+  h.listeners.fork(SID, NEW_SID, 'resume');
+  assert.equal(h.run(`handoffRt.cache.get('${NEW_SID}') === __before`), true, 'the entry stays the one of the terminal');
+  const { id, state, handoffReadable } = entryOf(h, NEW_SID);
+  assert.deepEqual([id, state, handoffReadable], [NEW_SID, null, false]);
+});
+
 test('browser: a clear re-key moves the same entry object and leaves the old conversation behind', async () => {
   const storage = new Map();
   const h = await bootUltra(true, { storage });
@@ -7359,6 +7478,29 @@ test('browser: a clear re-key lands while the asks-first box is open: the yes st
 
 const HOUR = 3600000;
 
+test('browser: hidden, and main sees the session at work for longer than the page: before the app types it looks again', async () => {
+  let keepsOn;
+  const h = boot({ readCtxState: true, page: { addEventListener() {}, whileVisible: (_run, _ms, options) => { ({ keepsOn } = options); return () => {}; } } });
+  let busy = true, reads = 0;
+  h.knobs.ctxReply = () => { reads++; return { sidecar: null, state: null, codes: {}, handoffReadable: null, busy }; };
+  const allowed = () => h.run(`typingGate({ ...handoffInputs('${SID}'), pendingRow: false, running: true }).allowed`);
+  const look = async () => { h.run(`handoffLookAgain('${SID}')`); await h.advance(1000); };
+  await h.ticks(2);
+  h.busyEvent(true);
+  h.run('document.hidden = true');
+  h.busyEvent(false);
+  await h.advance(10000);
+  assert.equal(keepsOn(), false, 'no round runs');
+  await look();
+  assert.equal(allowed(), false, 'main still sees it at work');
+  busy = false;
+  await look();
+  assert.equal(allowed(), true);
+  const before = reads;
+  await look();
+  assert.equal(reads, before, 'one at rest is not read again');
+});
+
 test('browser: after the clock was set back the files are still read', async () => {
   const h = await bootEnded();
   const before = h.header().primary;
@@ -7429,3 +7571,73 @@ test('gateText: the box names a draft in the input box beside the stronger reaso
     + 'If your own text is there, the line is typed after it and is not sent.');
   assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
 });
+
+// ── one part of the app types at a time (typing-turn.js) ───────────────────
+
+/** The turn is granted when free() is called; h.given is what came back. */
+function withTurn(h, ok = true) {
+  h.given = [];
+  h.asked = [];
+  h.run('window').TypingTurn = { take: (id) => new Promise((resolve) => {
+    h.asked.push(id);
+    h.free = async () => { resolve({ ok, why: ok ? '' : 'Switchboard is typing something else.', give: (typed) => h.given.push(typed) }); await flush(); };
+  }) };
+  return h;
+}
+
+for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultracode', () => bootUltra(false), '/effort ultracode']]) {
+  const click = (h) => (name === 'Hand off' ? h.click('primary') : clickUltra(h));
+
+  test(`browser: ${name} waits for its turn, once, and gives it back after its Enter`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    await click(h); // it is under way
+    assert.deepEqual([h.sent, h.asked], [[], [SID]]);
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], []]);
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line], [SID, '\r']], [true]]);
+  });
+
+  test(`browser: ${name} when another part of the app types: nothing is typed, and the note says so`, async () => {
+    const h = withTurn(await start(), false);
+    await click(h);
+    await h.free();
+    assert.deepEqual(h.sent, []);
+    assert.equal(h.header().note, 'Not typed. Switchboard is typing something else.');
+    assert.equal(h.request().phase, 'idle');
+  });
+
+  test(`browser: ${name}: a line is at the prompt once it has its turn: nothing is typed over it`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'my own text';
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[], [false]]);
+    assert.equal(h.header().note, 'Not typed. The session changed.');
+  });
+
+  test(`browser: ${name}: the user types in the same moment: not over it, and no Enter after it`, async () => {
+    for (const when of ['before', 'after']) {
+      const h = withTurn(await start());
+      let isTyping = when === 'before', may = 'yes';
+      h.run('window').PromptTyping = { atRest: async () => true, isTyping: () => isTyping, notePaste() {}, mayEnter: () => may };
+      await click(h);
+      await h.free();
+      may = 'no';
+      await h.advance(1300);
+      assert.deepEqual([h.sent, h.given], when === 'before' ? [[], [false]] : [[[SID, line]], [true]]);
+      if (when === 'before') assert.equal(h.header().note, 'Not typed. You are typing into the session.');
+      isTyping = false;
+    }
+  });
+
+  test(`browser: ${name}: the Enter is held for good: the turn is given back`, async () => {
+    const h = withTurn(await start());
+    h.knobs.echo = false;
+    await click(h);
+    await h.free();
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], [true]]);
+  });
+}

@@ -47,6 +47,24 @@ function setup(t, overrides = {}) {
   return { h, index };
 }
 
+test('a project on a share that does not answer: only what Claude Code keeps itself is read', async (t) => {
+  const { h, index } = setup(t, { reachable: async () => [] });
+  h.write(['work', 'dev', 'app', 'CLAUDE.md'], 'in the project');
+  h.write(['claude', 'projects', 'P-app', 'memory', 'MEMORY.md'], 'memory');
+  const { reads } = await h.during(() => index.list());
+  assert.deepEqual(reads, [h.at('claude', 'projects', 'P-app', 'memory', 'MEMORY.md')]);
+});
+
+test('all projects are asked for at once, so that a silent share is waited for once', async (t) => {
+  const asked = [];
+  const { h, index } = setup(t, { reachable: async (paths) => { asked.push([...paths].sort()); return paths.filter((p) => p !== 'S:\\one'); } });
+  h.meta = new Map([['P-one', { projectPath: 'S:\\one' }], ['P-app', { projectPath: h.project }], ['P-none', { projectPath: null }]]);
+  for (const folder of h.meta.keys()) fs.mkdirSync(h.at('claude', 'projects', folder), { recursive: true });
+  const file = h.write(['work', 'dev', 'app', 'CLAUDE.md'], 'in the project');
+  const { reads } = await h.during(() => index.list());
+  assert.deepEqual([asked, reads], [[[h.project, 'S:\\one'].sort()], [file]]);
+});
+
 test('the list has every place a memory file can be, the project changed last first, and no empty file', async (t) => {
   const { h, index } = setup(t);
   const old = new Date('2026-01-01T00:00:00Z');
@@ -125,6 +143,17 @@ test('a hidden project leaves the list and the index, and comes back; a new proj
   assert.equal(h.rows.get(file).title, 'dev/renamed a.md');
 });
 
+test('what the sidebar takes for hidden is hidden here too: other upper and lower case on Windows, and a worktree of a hidden project', async (t) => {
+  const { h, index } = setup(t);
+  const worktree = path.join(h.project, '.claude', 'worktrees', 'w1');
+  h.write(['claude', 'projects', 'P-app', 'a.md'], 'text');
+  h.write(['claude', 'projects', 'P-tree', 'a.md'], 'text');
+  h.meta = new Map([['P-app', { projectPath: h.project }], ['P-tree', { projectPath: worktree }]]);
+  h.hidden = new Set([process.platform === 'win32' ? h.project.toUpperCase() : h.project]);
+  assert.deepEqual((await index.list()).projects, []);
+  assert.equal(h.rows.size, 0);
+});
+
 test('rows that could not be written are written by the next pass, and the list is answered all the same', async (t) => {
   let broken = true;
   const rows = [];
@@ -164,4 +193,19 @@ test('nothing is written after close, and a failing pass neither rejects refresh
   const running = h.during(index.refresh);
   index.close();
   assert.deepEqual((await running).written, []);
+});
+
+test('a skill goes by the name of its folder, the ones of the user and of a project, and is found by it', async (t) => {
+  const { h, index } = setup(t);
+  h.write(['claude', 'skills', 'tides', 'SKILL.md'], 'when is high tide');
+  h.write(['claude', 'skills', 'tides', 'notes.md'], 'not the skill itself');
+  h.write(['claude', 'skills', 'empty', 'readme.txt'], 'no skill');
+  const own = h.write(['work', 'dev', 'app', '.claude', 'skills', 'paint', 'SKILL.md'], 'how to paint');
+  h.write(['claude', 'projects', 'P-app', 'home.md'], 'home');
+  const { global: { files }, projects } = await index.list();
+  assert.deepEqual(files.map((f) => [f.name, f.filename, f.displayPath]), [['tides', 'SKILL.md', '~/.claude/skills/tides/']]);
+  assert.deepEqual(projects[0].files.map((f) => [f.name, f.filename, f.displayPath, f.source]),
+    [[undefined, 'home.md', '~/.claude', 'claude-home'], ['paint', 'SKILL.md', 'dev/app/.claude/skills/paint/', 'project']]);
+  assert.ok(h.surfaced.includes(own), 'it may be read and saved');
+  assert.equal(h.rows.get(own).title, 'dev/app paint SKILL.md');
 });

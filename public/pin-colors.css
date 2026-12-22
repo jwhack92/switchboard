@@ -1,0 +1,42 @@
+/* The color of a pinned session and of a folder (pin-colors.js): a thin mark at the
+   left edge. The colors are in colors.css. */
+[data-pin-color="red"] { --pin-color: var(--c-pin-red); }
+[data-pin-color="orange"] { --pin-color: var(--c-pin-orange); }
+[data-pin-color="yellow"] { --pin-color: var(--c-pin-yellow); }
+[data-pin-color="green"] { --pin-color: var(--c-pin-green); }
+[data-pin-color="blue"] { --pin-color: var(--c-pin-blue); }
+[data-pin-color="purple"] { --pin-color: var(--c-pin-purple); }
+[data-pin-color="brown"] { --pin-color: var(--c-pin-brown); }
+[data-pin-color="gray"] { --pin-color: var(--c-pin-gray); }
+
+.pin-color::before,
+#sidebar-content .session-item[data-pin-color] .session-row::before,
+#sidebar-content :is(.project-header, .worktree-header, .sessions-more-toggle)[data-pin-color]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--pin-color);
+  pointer-events: none;
+}
+#sidebar-content :is(.worktree-header, .sessions-more-toggle)[data-pin-color] { position: relative; }
+#sidebar-content .session-item[data-pin-color] .session-drag-handle { left: 2px; } /* beside the mark, not on it */
+
+/* As wide as the empty edge it stands in, so that the pointer finds its name. */
+.pin-color { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; }
+.grid-card-header:has(> .pin-color), .quick-switch-row:has(> .pin-color), #terminal-header:has(.pin-color) { position: relative; }
+
+/* In a menu. The one in use has a ring. */
+.pin-swatch { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--pin-color, var(--c-quiet-64d)); background: var(--pin-color, transparent); }
+.pin-swatch.on { outline: 1.5px solid currentColor; outline-offset: 1.5px; }
+
+/* The system takes backgrounds away. The frame can be seen on any ground, whatever the color is. */
+@media (forced-colors: active) {
+  .pin-color::before,
+  #sidebar-content .session-item[data-pin-color] .session-row::before,
+  #sidebar-content :is(.project-header, .worktree-header, .sessions-more-toggle)[data-pin-color]::before { forced-color-adjust: none; outline: 1px solid CanvasText; }
+  .pin-swatch { forced-color-adjust: none; border-color: CanvasText; }
+}

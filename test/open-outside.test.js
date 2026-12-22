@@ -121,8 +121,8 @@ test('macOS: a folder that is a program to the system is shown, not opened', asy
   for (const platform of ['win32', 'linux']) await openFolder(programs[0], { shell, platform });
   assert.deepEqual(calls, [['show', link], ['open', programs[0]], ['open', programs[0]]]);
   calls.length = 0;
-  await manageProjectEntry(dir, 'Tool.app', 'open-folder', undefined, { shell, platform: 'darwin' });
-  await manageProjectEntry(dir, 'src', 'open-folder', undefined, { shell, platform: 'darwin' });
+  await manageProjectEntry(dir, 'Tool.app', 'open-folder', { shell, platform: 'darwin' });
+  await manageProjectEntry(dir, 'src', 'open-folder', { shell, platform: 'darwin' });
   assert.deepEqual(calls, [['show', programs[0]], ['open', plain[0]]]);
 });
 
@@ -131,9 +131,18 @@ test('main opens a folder for the page through the same rule, and nothing that i
   const asked = [];
   load(cut('main.js', "ipcMain.handle('open-path'", '// --- IPC: get-project-lists ---'), {
     file: 'main.js',
-    globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
+    globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, folderAccess: { mustAnswer: async () => {} }, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
   });
   assert.equal((await handlers['open-path'](null, dir)).ok, true);
-  assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'Not a folder');
+  assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'The folder “plain.txt” is not there any more. It may have been moved, renamed or deleted.');
   assert.deepEqual(asked, [dir]);
+});
+
+test('a file on a drive that does not answer: that is said, and not that it could start a program', async () => {
+  const error = 'Drive N: cannot be reached. Check the network and try again.';
+  const silent = async () => { throw Object.assign(new Error(error), { code: 'NOT_REACHABLE' }); };
+  const outside = createOpenOutside({ platform: 'win32', shell: {}, fsp: { realpath: silent, lstat: silent } });
+  assert.equal(await outside.canOpen('N:\\a.pdf'), false);
+  assert.deepEqual(await outside.open('N:\\a.pdf'), { ok: false, error });
+  assert.deepEqual(await outside.reveal('N:\\a.pdf'), { ok: false, error });
 });

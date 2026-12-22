@@ -81,7 +81,7 @@ function stripJsonComments(text, filePath) {
         if (text[i] !== '\n' && text[i] !== '\r') out[i] = ' ';
         i += 1;
       }
-      if (!closed) throw new Error(`${filePath}: unterminated block comment at offset ${start}`);
+      if (!closed) throw new Error(`${filePath}: a comment that starts with /* has no end. It is in line ${text.slice(0, start).split('\n').length}.`);
       continue;
     }
     i += 1;
@@ -121,10 +121,10 @@ function parseJsonc(text, filePath = 'tasks.json') {
   try {
     document = JSON.parse(stripped);
   } catch (error) {
-    throw new Error(`${filePath}: ${error.message}`);
+    throw new Error(`${filePath} is not valid JSON, so no task can be read. ${error.message}`);
   }
   if (!document || typeof document !== 'object' || Array.isArray(document)) {
-    throw new Error(`${filePath}: expected a JSON object`);
+    throw new Error(`${filePath} must start with { and end with }, with the list “tasks” in between.`);
   }
   return document;
 }
@@ -249,7 +249,7 @@ function expandString(value, context) {
   return value.replace(/\$\{([^}]+)\}/g, (match, name) => {
     if (Object.prototype.hasOwnProperty.call(variables, name)) return variables[name];
     if (name.startsWith('env:')) return envValue(context, name.slice(4)) ?? '';
-    throw new Error(`Unsupported task variable ${match}`);
+    throw new Error(`Switchboard does not know the variable ${match}. Write its value in tasks.json instead.`);
   });
 }
 
@@ -316,8 +316,10 @@ function resolveEnvFile(envFile, context) {
     if (fallback !== candidates[0]) candidates.push(fallback);
   }
 
+  // The project itself can be opened through a link, a junction on Windows.
+  const realRoots = [...roots, ...roots.map(root => realpath(root))];
   const allowed = candidates.filter(candidate =>
-    insideAnyRoot(roots, candidate) && insideAnyRoot(roots, realpath(candidate)));
+    insideAnyRoot(roots, candidate) && insideAnyRoot(realRoots, realpath(candidate)));
 
   if (!allowed.length) {
     return {
@@ -326,7 +328,7 @@ function resolveEnvFile(envFile, context) {
       status: 'rejected',
       keys: [],
       env: {},
-      error: `Task env file "${declared}" resolves to ${candidates[0]}, which is outside the project root (${roots.join(', ')}). Refusing to read it.`,
+      error: `The env file “${declared}” of this task leads to ${candidates[0]}, which is outside the project (${roots.join(', ')}). It was not read.`,
     };
   }
 
@@ -346,7 +348,7 @@ function resolveEnvFile(envFile, context) {
       lastError = error;
     }
   }
-  throw new Error(`Could not read task env file ${allowed[0]}: ${lastError?.message}`);
+  throw new Error(`The env file of this task could not be read: ${allowed[0]}. ${lastError?.message}`);
 }
 
 // -- (a) resolved command line --------------------------------------------
@@ -381,7 +383,7 @@ function hashHex(value) {
 
 function normalizeArgs(args, context) {
   if (args == null) return [];
-  if (!Array.isArray(args)) throw new Error('Task args must be an array');
+  if (!Array.isArray(args)) throw new Error('“args” of this task must be a list: ["one", "two"].');
   return args.map(arg => String(expandValue(valueOf(arg), context)));
 }
 
@@ -495,7 +497,7 @@ function normalizeTask(rawTask, root, context, key) {
 
   if (type === 'npm') {
     const script = valueOf(task.script || task.command);
-    if (!script) throw new Error(`Task "${label}" is missing its npm script`);
+    if (!script) throw new Error(`The task “${label}” does not say which npm script it runs. Add “script” to it in tasks.json.`);
     normalized.type = 'npm';
     // The folder of the package.json, when it is not the project's own.
     if (task.path) normalized.cwd = path.resolve(cwd, expandString(String(task.path), variableContext));
@@ -510,12 +512,12 @@ function normalizeTask(rawTask, root, context, key) {
 
   if (type !== 'shell' && type !== 'process') {
     normalized.supported = false;
-    normalized.error = `Task type "${type}" is not supported yet`;
+    normalized.error = `Switchboard cannot run a task of the type “${type}”. It runs shell, process and npm.`;
     return normalized;
   }
 
   const command = valueOf(task.command);
-  if (command == null || command === '') throw new Error(`Task "${label}" is missing its command`);
+  if (command == null || command === '') throw new Error(`The task “${label}” does not say what it runs. Add “command” to it in tasks.json.`);
   normalized.executable = expandString(String(command), variableContext);
   if (context.fallbackWorkspaceFolder
       && path.isAbsolute(normalized.executable)
@@ -594,9 +596,9 @@ function loadTasksFromText(text, options) {
   const filePath = options.filePath || path.join(workspaceFolder, TASKS_RELATIVE_PATH);
   const root = parseJsonc(text, filePath);
   if (root.version && root.version !== '2.0.0') {
-    throw new Error(`${filePath}: only tasks.json version 2.0.0 is supported`);
+    throw new Error(`${filePath} has the version ${root.version}. Switchboard reads version 2.0.0 only.`);
   }
-  if (!Array.isArray(root.tasks)) throw new Error(`${filePath}: expected a tasks array`);
+  if (!Array.isArray(root.tasks)) throw new Error(`${filePath} has no list “tasks”.`);
 
   const context = {
     workspaceFolder,
@@ -619,7 +621,7 @@ function loadTasksFromText(text, options) {
     }
   });
   const duplicate = tasks.find((task, index) => tasks.findIndex(other => other.label === task.label) !== index);
-  if (duplicate) throw new Error(`${filePath}: duplicate task label "${duplicate.label}"`);
+  if (duplicate) throw new Error(`${filePath} has two tasks with the label “${duplicate.label}”. Rename one of them.`);
   return tasks;
 }
 
@@ -666,10 +668,10 @@ function resolveTaskGraph(tasks, label) {
 
   function visit(taskLabel) {
     const task = byLabel.get(taskLabel);
-    if (!task) throw new Error(`Task "${taskLabel}" was not found`);
+    if (!task) throw new Error(`There is no task “${taskLabel}” in tasks.json. It may have been renamed.`);
     if (!task.supported) throw new Error(task.error);
     if (visiting.has(taskLabel)) {
-      throw new Error(`Task dependency cycle detected at "${taskLabel}"`);
+      throw new Error(`The task “${taskLabel}” waits for itself, through the tasks in its “dependsOn”. Take one of them out in tasks.json.`);
     }
     visiting.add(taskLabel);
     const dependencies = task.dependsOn.map(visit);

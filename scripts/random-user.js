@@ -8,7 +8,8 @@
 //
 // The app runs in a temporary folder with invented sessions and a stand-in for
 // claude, as in the smoke check (scripts/smoke). It has 40 sessions in four
-// folders and two windows. The steps come from the seed (random-user/steps.js),
+// folders and two windows. What the later features do is in random-user/features.js, what must
+// hold on the disk and among the programs in random-user/watch.js. The steps come from the seed (random-user/steps.js),
 // so the same seed does the same again; what a user would wait for is waited
 // for here too, but two runs never have quite the same timing. The first thing
 // that does not hold (random-user/rules.js) ends the run: it is printed with
@@ -20,6 +21,7 @@
 //   --copies N       so many of them at the same time (about one per processor)
 //   --shortest       after a failure: look for the shortest list that still fails
 //   --replay <file>  do the steps of such a file, and not those of a seed
+//   --often <kind>   that kind of step (steps.js) eight times as often; can be given several times
 //   --ignore <rule>  do not stop at this one; can be given several times
 //   --tell           print every step as it is done
 //   --pictures       a picture of the window after each step
@@ -30,7 +32,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeSteps, shortest } = require('./random-user/steps');
+const { KINDS, makeSteps, shortest } = require('./random-user/steps');
 const { runSteps } = require('./random-user/session');
 
 const args = process.argv.slice(2);
@@ -50,14 +52,15 @@ async function main() {
   if (!['linux', 'win32'].includes(process.platform)) throw new Error('only Windows and Linux are supported');
   const seed = number('seed', 1), count = number('steps', 300), runs = number('runs', 1), copies = number('copies', 1);
   const out = path.resolve(all('out')[0] || path.join(os.tmpdir(), 'random-user'));
-  const ignore = all('ignore');
+  const ignore = all('ignore'), often = all('often');
+  for (const kind of often) if (!KINDS.some(([, name]) => name === kind)) throw new Error(`there is no step "${kind}"`);
   const [replay] = all('replay');
   fs.mkdirSync(out, { recursive: true });
   const read = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const write = (file, steps) => fs.writeFileSync(file, steps.map((step) => JSON.stringify(step)).join('\n') + '\n');
 
   const jobs = replay ? [{ name: path.basename(replay, '.jsonl'), steps: read(replay) }]
-    : Array.from({ length: runs }, (_, i) => ({ name: `seed-${seed + i}`, steps: makeSteps(seed + i, count) }));
+    : Array.from({ length: runs }, (_, i) => ({ name: `seed-${seed + i}`, steps: makeSteps(seed + i, count, often) }));
   let clean = 0;
   let failed = 0;
 
@@ -75,6 +78,7 @@ async function main() {
       clean += done;
       if (!has('pictures')) fs.rmSync(shoot, { recursive: true, force: true });
       console.log(`PASS ${name}: ${done} steps in ${seconds} s, ${[...passedOver.values()].reduce((a, b) => a + b, 0)} of them passed over`);
+      if (has('tell')) console.log(`     passed over: ${[...passedOver].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ${n}`).join(', ')}`);
       return;
     }
     failed++;

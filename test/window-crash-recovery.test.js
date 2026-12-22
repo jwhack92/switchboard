@@ -36,7 +36,7 @@ function boot() {
   const registryModule = { exports: {} };
   load(cut('window-registry.js', "const { BrowserWindow } = require('electron');"), {
     file: 'window-registry.js', globals: { module: registryModule },
-    modules: { electron: { BrowserWindow: {
+    modules: { './window-front': null, electron: { BrowserWindow: {
       getAllWindows: () => windows.filter((w) => !w.isDestroyed()),
       fromId: (id) => windows.find((w) => w.id === id) || null,
       fromWebContents: (contents) => windows.find((w) => w.webContents === contents) || null,
@@ -60,7 +60,7 @@ function boot() {
     + cut('main.js', 'function scheduleHostWindow() {', 'function fireSchedules('), {
     file: 'main.js',
     globals: {
-      path, log, registry, activeSessions, sessionRestore, setImmediate, windowReturn: { take: (id) => reopened.get(id) || null }, keptReturn: { take: () => null }, __dirname: ROOT,
+      path, log, registry, activeSessions, sessionRestore, setImmediate, windowReturn: { take: (id) => reopened.get(id) || null }, keptReturn: { take: () => null, idNow: (id) => id }, __dirname: ROOT,
       Date: { now: () => clock.now },
       ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     },
@@ -286,7 +286,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
     globals: {
       console: { warn() {} }, openSessions, runRestore,
       sessionMap: new Map(['a', 'b'].map((id) => [id, { sessionId: id, projectPath: '/work/' + id }])),
-      RelaunchOptions: require('../public/relaunch-options'),
+      StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
@@ -354,6 +354,7 @@ test('a session without a transcript yet gets its row back', async () => {
   // Started, nothing typed: only the page that crashed knew of it.
   const h = await page({ crashed: { sessions: [running('a'), running('new'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' } });
   const pending = [...h.ctx.pendingSessions];
+  assert.equal(pending[0][1].session.summary, 'New session', 'and its row has words');
   assert.deepEqual(pending.map(([id, p]) => [id, p.session.sessionId, p.projectPath, p.folder]), [['new', 'new', '/work/new', 'folder of /work/new']]);
   const usual = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a' } });
   assert.equal(usual.ctx.pendingSessions.size, 0);

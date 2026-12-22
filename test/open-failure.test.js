@@ -1,6 +1,6 @@
 'use strict';
 // A session whose terminal could not be opened: what the window shows and what
-// Retry asks for (public/open-failure.js, with openSession of public/app.js and
+// Try again asks for (public/open-failure.js, with openSession of public/app.js and
 // the status bar line of public/status-note.js). The archive's Undo line
 // (public/archive-undo.js) is tested here too: it uses the same page.
 
@@ -61,7 +61,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     openSessions,
     sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
     pendingSessions: new Map(Object.entries(pending)),
-    RelaunchOptions, gridCards: new Map(),
+    StartOptions: require('../public/start-options'), RelaunchOptions, gridCards: new Map(),
     sessionBusyState: new Map(),
     activePtyIds: new Set(),
     activeSessionId: null,
@@ -87,28 +87,28 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const source = MODULES.map((file) => cut(file, '// ' + file.slice('public/'.length))).join('\n');
   page.ctx = load(source + '\n' + OPEN_SESSION, { file: 'public/open-failure.js', globals });
   page.panel = (id) => openSessions.get(id).element.kids.find((k) => k.className === 'open-failure') || null;
-  page.note = () => (info.after && info.after.style.display !== 'none' ? info.after : null);
+  page.note = () => (info.after?.kids.length ? info.after : null); // between two notes it is there, and empty
   page.press = async (el) => { el.heard.click(); await settle(); };
   return page;
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await null; };
 
 const S1 = { sessionId: 's1', projectPath: 'C:\\work\\alpha', name: 'Alpha' };
-const GONE = { ok: false, error: 'the folder of this session does not exist any more: C:\\work\\alpha' };
+const GONE = { ok: false, error: 'This folder no longer exists: C:\\work\\alpha' };
 
-test('open failure: a session that does not open is shown with the reason, Retry, settings and messages', async () => {
+test('open failure: a session that does not open is shown with the reason, Try again, settings and messages', async () => {
   const page = boot({ answers: [GONE] });
   await page.ctx.openSession(S1);
   assert.deepEqual(page.calls.shown, ['s1', 's1'], 'at once, and again with the reason');
   const panel = page.panel('s1');
-  assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The folder C:\\work\\alpha does not exist any more.');
-  assert.deepEqual(panel.labels(), ['Retry', 'Change settings…', 'View messages']);
+  assert.equal(panel.querySelector('.open-failure-reason').textContent, 'This folder no longer exists: C:\\work\\alpha');
+  assert.deepEqual(panel.labels(), ['Try again', 'Change settings…', 'Message history']);
   assert.equal(El.focused, panel, 'the panel has the keyboard, not the dead terminal');
   El.focused = null;
   page.ctx.focusSessionView(page.openSessions.get('s1'));
   assert.equal(El.focused, panel, 'also when a box or a repaint gives the keyboard back');
   await page.press(panel.button('Change settings…'));
-  await page.press(panel.button('View messages'));
+  await page.press(panel.button('Message history'));
   assert.deepEqual([page.calls.dialogs, page.calls.messages], [['s1'], ['s1']]);
 });
 
@@ -142,11 +142,11 @@ test('open failure: another session clicked while this one opens stays on screen
   assert.ok(page.panel('s1'), 'the reason waits there');
 });
 
-test('open failure: Retry opens the same session with the settings of that moment, and the panel goes', async () => {
+test('open failure: Try again opens the same session with the settings of that moment, and the panel goes', async () => {
   const page = boot({ answers: [GONE, { ok: true }] });
   await page.ctx.openSession(S1);
   const entry = page.openSessions.get('s1');
-  await page.press(page.panel('s1').button('Retry'));
+  await page.press(page.panel('s1').button('Try again'));
   assert.deepEqual(page.calls.opens[1], ['s1', 'C:\\work\\alpha', false, { permissionMode: 'plan' }]);
   assert.equal(page.panel('s1'), null);
   assert.equal(page.openSessions.get('s1'), entry, 'the same terminal, which has been getting the output');
@@ -156,12 +156,12 @@ test('open failure: Retry opens the same session with the settings of that momen
   assert.equal(page.calls.polls, 1);
 });
 
-test('open failure: a terminal opened by Retry is told the size of the pane, which was fitted while there was none', async () => {
+test('open failure: a terminal opened by Try again is told the size of the pane, which was fitted while there was none', async () => {
   const page = boot({ answers: [GONE, GONE, { ok: true }] });
   await page.ctx.openSession(S1);
-  await page.press(page.panel('s1').button('Retry'));
+  await page.press(page.panel('s1').button('Try again'));
   assert.deepEqual(page.calls.resized, [], 'nothing to size yet');
-  await page.press(page.panel('s1').button('Retry'));
+  await page.press(page.panel('s1').button('Try again'));
   assert.deepEqual(page.calls.resized, [['s1', 97, 41, page.calls.shown.length]], 'after it is shown, which may fit it');
 });
 
@@ -175,20 +175,20 @@ test('open failure: a click on a session that has since been opened elsewhere at
   assert.equal(page.openSessions.get('s1').closed, false);
 });
 
-test('open failure: a second Retry while one is under way asks nothing, and a failed one shows the new reason', async () => {
+test('open failure: a second Try again while one is under way asks nothing, and a failed one shows the new reason', async () => {
   let answer;
   const page = boot({ answers: [GONE, () => new Promise((resolve) => { answer = resolve; }), { ok: true }] });
   await page.ctx.openSession(S1);
-  const retry = page.panel('s1').button('Retry');
+  const retry = page.panel('s1').button('Try again');
   await page.press(retry);
   assert.equal(retry.disabled, true);
   await page.press(retry);
   assert.equal(page.calls.opens.length, 2);
-  answer({ ok: false, error: 'Error spawning PTY: access denied' });
+  answer({ ok: false, error: 'The terminal could not be started: access denied' });
   await settle();
   assert.equal(page.panel('s1').querySelector('.open-failure-reason').textContent, 'The terminal could not be started: access denied');
   assert.equal(page.openSessions.get('s1').element.kids.filter((k) => k.className === 'open-failure').length, 1, 'one panel, not two');
-  await page.press(page.panel('s1').button('Retry'));
+  await page.press(page.panel('s1').button('Try again'));
   assert.equal(page.panel('s1'), null);
 });
 
@@ -196,7 +196,7 @@ test('open failure: a retry that ends after the user went to another session lea
   let answer;
   const page = boot({ answers: [GONE, () => new Promise((resolve) => { answer = resolve; })] });
   await page.ctx.openSession(S1);
-  await page.press(page.panel('s1').button('Retry'));
+  await page.press(page.panel('s1').button('Try again'));
   page.ctx.activeSessionId = 's2';
   answer({ ok: true });
   await settle();
@@ -204,20 +204,20 @@ test('open failure: a retry that ends after the user went to another session lea
   assert.equal(page.panel('s1'), null);
 });
 
-test('open failure: a click on the row shows the panel again and asks nothing; Resume with config is a retry', async () => {
+test('open failure: a click on the row shows the panel again and asks nothing; Resume with options is a retry', async () => {
   const launch = RelaunchOptions.remember({ forkFrom: 'old', initialPrompt: 'go', model: 'a' }, () => ({}));
   const page = boot({ answers: [GONE, { ok: true }], pending: { s1: { launch } } });
   const entry = page.ctx.createTerminalEntry(S1);
   page.ctx.sessionOpenFailed(entry, 'x');
-  assert.deepEqual(page.panel('s1').labels(), ['Retry', 'Change settings…'], 'there are no messages yet');
+  assert.deepEqual(page.panel('s1').labels(), ['Try again', 'Change settings…'], 'there are no messages yet');
   await page.ctx.openSession(S1);
   assert.equal(page.calls.opens.length, 0);
   assert.deepEqual(page.calls.destroyed, []);
   await page.ctx.openSession(S1, { model: 'b' });
   const again = ['s1', S1.projectPath, false, { forkFrom: 'old', initialPrompt: 'go', model: 'b', relaunch: true }];
   assert.deepEqual(page.calls.opens, [again], 'the fork and the prompt are still part of the launch');
-  await page.press(page.panel('s1').button('Retry'));
-  assert.deepEqual(page.calls.opens, [again, again], 'and so is what was chosen, at the next Retry');
+  await page.press(page.panel('s1').button('Try again'));
+  assert.deepEqual(page.calls.opens, [again, again], 'and so is what was chosen, at the next Try again');
   assert.equal(launch.options.filed, true, 'it ran: main has written down where it belongs');
 });
 
@@ -234,15 +234,15 @@ test('open failure: a launch in the background leaves the view alone; its row co
 test('open failure: a session that comes with its instructions is not offered the settings form, which would put its own over them', () => {
   const page = boot({ pending: { s1: { launch: RelaunchOptions.remember({ hasTranscript: true, appendSystemPrompt: 'make a schedule' }, () => ({})) } } });
   page.ctx.sessionOpenFailed(page.ctx.createTerminalEntry(S1), 'x');
-  assert.deepEqual(page.panel('s1').labels(), ['Retry']);
+  assert.deepEqual(page.panel('s1').labels(), ['Try again']);
 });
 
-test('open failure: a plain terminal offers Retry only, and a session dismissed meanwhile shows nothing', async () => {
+test('open failure: a plain terminal offers Try again only, and a session dismissed meanwhile shows nothing', async () => {
   const page = boot();
   const entry = page.ctx.createTerminalEntry({ sessionId: 't1', projectPath: 'C:\\x', type: 'terminal' });
   page.ctx.sessionOpenFailed(entry, 'x');
-  assert.deepEqual(page.panel('t1').labels(), ['Retry']);
-  await page.press(page.panel('t1').button('Retry'));
+  assert.deepEqual(page.panel('t1').labels(), ['Try again']);
+  await page.press(page.panel('t1').button('Try again'));
   assert.deepEqual(page.calls.opens, [['t1', 'C:\\x', true, { type: 'terminal' }]]);
   const shown = page.calls.shown.length;
   const gone = page.ctx.createTerminalEntry(S1);
@@ -259,13 +259,13 @@ test('open failure: a program that did not start after the terminal had opened i
     const entry = page.openSessions.get('s1');
     const elsewhere = new El('input');
     if (typing) entry.terminal.focus(); else El.focused = elsewhere;
-    page.ctx.sessionNotStarted(entry, 'Error spawning PTY: Cannot create process, error code: 193');
+    page.ctx.sessionNotStarted(entry, 'The terminal could not be started: Cannot create process, error code: 193');
     const panel = page.panel('s1');
     assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The terminal could not be started: Cannot create process, error code: 193');
     assert.equal(El.focused, typing ? panel : elsewhere);
     assert.deepEqual(page.calls.shown, ['s1'], 'the view stays where it is');
-    assert.equal(entry.terminal.written, '\x1bc', 'the text with the reason would stand above a session that Retry starts');
-    await page.press(panel.button('Retry'));
+    assert.equal(entry.terminal.written, '\x1bc', 'the text with the reason would stand above a session that Try again starts');
+    await page.press(panel.button('Try again'));
     assert.deepEqual(page.calls.opens[1], ['s1', S1.projectPath, false, { model: 'b' }], 'with what was chosen');
     assert.equal(page.panel('s1'), null);
   }
@@ -300,7 +300,7 @@ test('open failure: in the grid the panel of the active card gets the keyboard b
   El.focused = null;
   page.ctx.focusSessionView(entry);
   assert.equal(El.focused, page.panel('s1'));
-  const retry = page.panel('s1').button('Retry');
+  const retry = page.panel('s1').button('Try again');
   retry.focus();
   page.ctx.focusSessionView(entry); // the focus on it has selected the card
   assert.equal(El.focused, retry);

@@ -10,6 +10,8 @@ const PILL_TITLES = {
   attention: 'Asked you something and has no answer yet',
   long: 'Long turn: how long it has been working on one request',
   aside: 'Set aside: it calls for you again then',
+  limit: 'Stopped at a limit of your plan. Plan usage has more: click the usage in the status bar',
+  goesOn: 'Goes on by itself when the limit is over. Click to take that back',
   agents: 'Agents that work in the background',
   workflow: 'Agents finished / started in its running workflows',
 };
@@ -35,10 +37,11 @@ function buildSessionPill() {
 
 function fillSessionPill(pill, st) {
   const shown = SessionState.pillFor(st);
-  pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
+  if (!shown && pill.hidden) return;    // most have none
+  pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '') + (shown?.goesOn ? ' goes-on' : '');
   pill.hidden = !shown;
-  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
-  pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
+  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : shown.goesOn ? PILL_TITLES.goesOn : PILL_TITLES[shown.kind] || '';
+  stampHtml(pill.querySelector('.pill-sym'), shown ? SidebarModel.pillSymbol(shown.kind) : '');
   const text = pill.querySelector('.pill-text');
   text.textContent = shown ? shown.text : '';
   if (shown?.kind === 'long') {
@@ -61,12 +64,14 @@ function fillAlarmPill(pill, st) {
 
 /** Writes a state into a row of the sidebar. */
 function showSessionState(item, st) {
-  item.dataset.state = st.state;
   const symbol = item.querySelector('.session-state');
   const word = SessionState.stateText(st);
-  symbol.innerHTML = SidebarModel.stateSymbol(st.state);
-  symbol.title = word;
-  symbol.setAttribute('aria-label', word);
+  if (item.dataset.state !== st.state || symbol.title !== word) {
+    item.dataset.state = st.state;
+    stampHtml(symbol, SidebarModel.stateSymbol(st.state));
+    symbol.title = word;
+    symbol.setAttribute('aria-label', word);
+  }
   fillSessionPill(item.querySelector('.session-pill'), st);
 }
 
@@ -74,6 +79,7 @@ function showSessionState(item, st) {
 function paintSessionRow(sessionId) {
   const item = document.getElementById('si-' + sessionId);
   if (item) showSessionState(item, stateForId(sessionId));
+  window.SidebarStrip?.draw();
 }
 
 /** Counts every session main knows of, not the rows: filters and folds hide rows. */
@@ -90,7 +96,7 @@ function buildCountLine() {
     const el = document.createElement(alarm ? 'button' : 'span');
     el.dataset.part = part.key;
     el.textContent = part.text;
-    if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' ? `. ${isMac ? 'Cmd' : 'Ctrl'}+Shift+J opens it` : '');
+    if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
     line.append(el);
   });
   return line;

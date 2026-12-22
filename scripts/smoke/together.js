@@ -31,7 +31,7 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
 
   await askOver(async () => {
     await page.eval(`showNewSessionDialog({ projectPath: ${JSON.stringify(run.harbor)} })`);
-    await page.waitFor('the New Session dialog', shown('.new-session-dialog .sp-first-message'));
+    await page.waitFor('the New session dialog', shown('.new-session-dialog .sp-first-message'));
   });
   if (!await page.eval('!!document.activeElement.closest(".new-session-dialog")')) throw new Error('the session took the keyboard from the dialog over it');
   await page.escape();
@@ -116,7 +116,7 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   await page.waitFor('the folder in the switcher', 'document.querySelector(".quick-switch-row.selected")?.textContent.includes("New session in")');
   await page.enter();
   await page.waitFor('the reason on screen', `activeSessionId !== ${JSON.stringify(spaced.id)} && document.getElementById('terminal-header').offsetParent
-    && document.querySelector('.open-failure-reason')?.checkVisibility() && document.querySelector('.open-failure-reason').textContent.includes('does not exist any more')`);
+    && document.querySelector('.open-failure-reason')?.checkVisibility() && document.querySelector('.open-failure-reason').textContent.includes('no longer exists')`);
   // Its row says so too, above the fold, and can be dismissed there.
   await page.waitFor('the mark in its row', `document.getElementById('si-' + activeSessionId)?.querySelector('.session-unopened .mark-label')?.textContent === 'failed to start' && !document.getElementById('si-' + activeSessionId).closest('#older-fold')`);
 }

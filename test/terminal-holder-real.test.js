@@ -211,7 +211,7 @@ test('real: ten programs that end at the same moment, again and again, and the h
 test('real: a holder that cannot start says why', onWindows, async (t) => {
   const dir = dataFolder(t);
   const root = tempFolder(t);
-  for (const name of ['terminal-holder.js', 'terminal-holder-ring.js', 'terminal-holder-talk.js', 'write-whole.js']) fs.copyFileSync(path.join(ROOT, name), path.join(root, name));
+  for (const name of ['terminal-holder.js', 'terminal-holder-ring.js', 'terminal-holder-talk.js', 'write-whole.js', 'unfinished.js']) fs.copyFileSync(path.join(ROOT, name), path.join(root, name));
   const { state, reason } = await client(t, dir, { prepare: async () => ({ file: process.execPath, script: path.join(root, 'terminal-holder.js'), version: 'x' }) }).ready();
   assert.equal(state, 'failed');
   assert.match(reason, /Cannot find module '\.\/pty-spawn'/);

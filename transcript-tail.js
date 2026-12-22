@@ -7,6 +7,7 @@ const fs = require('fs');
  * jsonl-scan.js has the forward readers.
  */
 
+const FIRST_BYTES = 16 * 1024;   // mostly the last line is wanted, at the end of every turn of every session
 const CHUNK_BYTES = 256 * 1024;
 const PAGE_BYTES = 1024 * 1024;
 const LAST_MESSAGE_MAX = 4000;
@@ -20,6 +21,7 @@ async function* linesFromEnd(filePath, before) {
   try {
     const { size } = await file.stat();
     let pos = before === undefined ? size : Math.min(before, size);
+    let step = FIRST_BYTES;
     let pieces = [];   // the end of a line whose beginning is further forward in the file
     const take = (first) => {
       const line = pieces.length ? Buffer.concat([first, ...pieces]).toString('utf8') : first.toString('utf8');
@@ -27,7 +29,8 @@ async function* linesFromEnd(filePath, before) {
       return line;
     };
     while (pos > 0) {
-      const length = Math.min(CHUNK_BYTES, pos);
+      const length = Math.min(step, pos);
+      step = Math.min(step * 4, CHUNK_BYTES);
       pos -= length;
       const chunk = Buffer.allocUnsafe(length);
       for (let got = 0; got < length;) {
@@ -82,13 +85,16 @@ async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = 
   return { entries: entries.reverse(), start };
 }
 
-/** What the assistant said last, as { text, truncated }. Tool calls and thinking are not the reply. */
+/**
+ * What the assistant said last, as { text, truncated }. Tool calls and thinking are not the reply, nor
+ * are the copies of earlier messages that Claude Code keeps of its requests ('api-request-blob').
+ */
 async function lastAssistantMessage(filePath) {
   for await (const { line } of linesFromEnd(filePath)) {
     if (!line.includes('assistant')) continue;
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant')) continue;
+    if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant') || entry.type === 'api-request-blob') continue;
     const body = entry.message?.content;
     let text = '';
     if (typeof body === 'string') text = body;

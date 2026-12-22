@@ -71,7 +71,7 @@ function bootPage() {
       const previous = page.active;
       return { release({ focus = true } = {}) { if (focus) ctx.restoreFocusAfterAppDialog(previous); } };
     },
-    SessionConfigForm: { mount: () => ({ getOptions: () => ({}) }) },
+    StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'), pendingSessions: new Map(), SessionConfigForm: { mount: () => ({ getOptions: () => ({}) }) },
     launchNewSession: (project) => { page.calls.push('start ' + project.projectPath); },
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },
     loadProjects: async () => {},

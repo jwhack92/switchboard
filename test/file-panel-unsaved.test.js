@@ -31,7 +31,7 @@ async function panelPage() {
   page.told = 0;   // how often the Files tab, which is not on this page, was told of a rename
   page.window.applyProjectFileAction = async () => { page.told++; };
   page.api.onFindInFiles = () => {};
-  page.run('file-actions.js', 'diff-draft.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'find-in-files.js', 'recent-files.js', 'file-panel.js');
+  page.run('file-actions.js', 'diff-draft.js', 'diff-follow.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'find-in-files.js', 'recent-files.js', 'file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };
@@ -305,6 +305,7 @@ async function diffPage(answer) {
   const page = await panelPage();
   page.answer = answer;
   page.said = [];
+  page.api.mcpDiffDraft = () => {};
   page.window.alert = (message) => page.said.push(message);
   page.mcp.onMcpOpenDiff('s1', 'd1', { oldFilePath: FILE, oldContent: 'v1\n', newContent: 'new\r\n' });
   page.save = () => page.eval('handleDiffSave()');
@@ -329,20 +330,95 @@ test('the file changed after the diff came in: ask first', async () => {
   }
 });
 
+const pressIn = (page, label) => page.eval('diffFollow').el.all().find((c) => c.tagName === 'BUTTON' && c.textContent === label).click();
+const barOf = (page) => { const { el } = page.eval('diffFollow'); return el.style.display === 'none' ? '' : el.textContent; };
+const diffOf = (page) => page.eval("getSessionState('s1').tabs.active");
+
+test('the session writes the file of an open diff: the bar says so, and compares it with the file as it is now', async () => {
+  const page = await diffPage();
+  await page.settle();
+  assert.equal(barOf(page), '');
+  type({ editorView: diffOf(page).editorView.b }, 'typed');
+  await page.write(FILE, 'agent\n');
+  assert.match(barOf(page), /changed on disk after this diff was made/);
+  pressIn(page, 'Compare with the file now');
+  await page.settle();
+  const tab = diffOf(page);
+  assert.deepEqual([barOf(page), tab.oldContent, tab.editorView.b.state.doc.toString()], ['', 'agent\n', 'new\ntyped']);
+  await page.save();
+  assert.deepEqual([page.asked, page.disk.get(FILE)], [[], 'new\ntyped'], 'the two were seen side by side: no question');
+});
+
+test('Keep this diff: nothing asks about that text any more, and the next one is told of again', async () => {
+  const page = await diffPage();
+  await page.write(FILE, 'agent\n');
+  pressIn(page, 'Keep this diff');
+  await page.write(FILE, 'agent\n');
+  assert.equal(barOf(page), '');
+  await page.write(FILE, 'agent again\n');
+  assert.match(barOf(page), /changed on disk/);
+  await page.write(FILE, 'v1\n');
+  assert.equal(barOf(page), '', 'it is again what the diff was made of');
+  await page.write(FILE, 'agent\n');
+  await page.save();
+  assert.deepEqual([page.asked, page.disk.get(FILE)], [[], 'new\n']);
+});
+
+test('Accept over a newer file asks: No answers nothing, Compare first shows it, Replace accepts', async () => {
+  for (const [answer, answers, left] of [[false, 0, 'v1\n'], ['other', 0, 'agent\n'], [true, 1, 'v1\n']]) {
+    const page = await diffPage(answer);
+    page.disk.set(FILE, 'agent\n'); // nobody has told the page yet
+    await page.eval('handleDiffAction')(diffOf(page), 'accept');
+    await page.settle();
+    assert.deepEqual([page.asked.length, page.answers.length, diffOf(page).oldContent], [1, answers, left], String(answer));
+  }
+  const page = await diffPage(false);
+  page.disk.set(FILE, 'agent\n');
+  await page.eval('handleDiffAction')(diffOf(page), 'reject');
+  assert.deepEqual([page.asked.length, page.answers.length], [0, 1]);
+});
+
+test('a hidden window asks nothing until it is seen, and a diff that is not on screen is not watched', async () => {
+  const page = await diffPage();
+  await page.settle();
+  const before = page.reads.length;
+  await page.hide(true);
+  await page.write(FILE, 'agent\n');
+  assert.equal(page.reads.length, before);
+  await page.hide(false);
+  assert.match(barOf(page), /changed on disk/);
+  const left = [];
+  page.api.unwatchFile = async (filePath) => { left.push(filePath); };
+  await page.go('s2');
+  assert.deepEqual(left, [FILE]);
+});
+
 test('a diff that cannot be saved says so', async () => {
   const page = await diffPage();
   page.disk.delete(FILE);
   await page.save();
-  assert.deepEqual(page.said, ['Not saved: File does not exist']);
+  assert.deepEqual(page.said, ['Not saved. Your text is still here. File does not exist']);
+});
+
+test('a diff that is closed while Accept looks at its file still gets an answer: the CLI waits for one', async () => {
+  const page = await diffPage(false);
+  const diff = diffOf(page);
+  page.disk.set(FILE, 'agent\n');
+  const accepting = page.eval('handleDiffAction')(diff, 'accept');
+  await page.eval('closeTab')(diff);
+  await accepting;
+  assert.deepEqual(page.answers, [['s1', 'd1', 'reject', null]]);
 });
 
 test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CRLF', async () => {
   let page = await diffPage();
   page.eval("handleDiffAction(getSessionState('s1').tabs.active, 'accept')");
+  await page.settle();
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept', null]]);
   page = await diffPage();
   type({ editorView: page.eval("getSessionState('s1').tabs.active.editorView.b") }, 'x\n');
   page.eval("handleDiffAction(getSessionState('s1').tabs.active, 'accept')");
+  await page.settle();
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });
 
@@ -351,7 +427,7 @@ test('a diff the user emptied is accepted empty, not as Claude wrote it', async 
   const diff = page.eval("getSessionState('s1').tabs.active");
   const { b } = diff.editorView;
   b.dispatch({ changes: { from: 0, to: b.state.doc.length } });
-  page.eval('handleDiffAction')(diff, 'accept');
+  await page.eval('handleDiffAction')(diff, 'accept');
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', '']]);
 });
 
@@ -520,6 +596,6 @@ test('what was changed in a diff is still there after a look at another tab, and
   assert.equal(diff.editorView.b.state.doc.toString(), 'new\nx\n');
   page.eval('handleDiffModeToggle')();
   assert.deepEqual(drafts, [['s1', 'd1', 'new\nx\n']]);
-  page.eval('handleDiffAction')(diff, 'accept');
+  await page.eval('handleDiffAction')(diff, 'accept');
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });

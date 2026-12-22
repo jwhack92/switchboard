@@ -16,6 +16,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { fileKey } = require('./file-identity');
+const { withoutFolders } = require('./log-detail');
 
 const FILES_MAX = 5000;
 const PATHS_MAX = 5000;
@@ -23,6 +24,9 @@ const PATH_MAX = 4096;
 
 const isPath = (value) => typeof value === 'string' && value !== '' && value.length <= PATH_MAX && !value.includes('\0');
 const isShare = (name) => /^[\\/]{2}/.test(name);
+const COMMITS_MAX = 100;
+const MADE_KEPT = 1000;
+const isCommit = (one) => /^[0-9a-f]{40,64}$/.test(one?.hash) && Number.isFinite(one.ms);
 const pathsOf = (value) => (Array.isArray(value) ? value.filter(isPath).slice(0, PATHS_MAX) : []);
 
 /**
@@ -40,11 +44,12 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
   // what is not asked for again while only the sessions it knows go on
   const views = new Map();
   const heard = new WeakSet();
+  const madeBy = new Map(); // commit -> the session that made it, once found
 
   function sessionsFor(projectId) {
     const running = new Set(runningIds());
-    return allSessions().filter(({ sessionId, folder }) => sessionId && folder).map(({ sessionId, folder, projectPath, modified }) => ({
-      id: sessionId, dir: path.join(projectsDir, folder, sessionId), cwd: projectPath || null, modified: Date.parse(modified) || 0,
+    return allSessions().filter(({ sessionId, folder }) => sessionId && folder).map(({ sessionId, folder, projectPath, created, modified }) => ({
+      id: sessionId, dir: path.join(projectsDir, folder, sessionId), cwd: projectPath || null, modified: Date.parse(modified) || 0, createdMs: Date.parse(created) || 0,
       sure: running.has(sessionId) || projectOf(sessionId) === projectId,
     }));
   }
@@ -113,11 +118,26 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     if (views.get(windowId) === view) sessionFiles.setRepoView(windowId, view);
     let commits = new Map();
     try { commits = await commitsOf(view, typeof head === 'string' ? head : '', names, got.by); } catch (err) {
-      log.warn(`[changed-by] the last commits are not known: ${err.message}`); // then older changes count too
+      log.warn(`[changed-by] the last commits are not known: ${withoutFolders(err.message)}`); // then older changes count too
     }
     // git gives whole seconds.
     const by = got.by.map(([name, list]) => [name, list.filter((one) => !one.ms || one.ms >= (commits.get(name) || 0) + 1000)]).filter(([, list]) => list.length);
     return { ok: true, by, listed: got.listed, left: got.left };
+  }
+
+  /** { ok, by: [[hash, session id]] }: which sessions made these commits [{ hash, ms }] of a folder's repository, where that is known. */
+  async function committedBy(projectId, folderPath, given) {
+    const folder = projectFolder(projectId, folderPath);
+    const commits = (Array.isArray(given) ? given : []).filter(isCommit).slice(0, COMMITS_MAX).map(({ hash, ms }) => ({ hash, ms }));
+    const unknown = commits.filter(({ hash }) => !madeBy.has(hash));
+    if (unknown.length) {
+      const { roots } = await git.worktrees(folder);
+      const found = await sessionFiles.ask({ type: 'committed-by', commits: unknown, roots, sessions: sessionsFor(projectId) });
+      if (found.error) throw new Error(found.error);
+      if (madeBy.size >= MADE_KEPT) madeBy.clear();
+      for (const [hash, id] of found) madeBy.set(hash, id);
+    }
+    return { ok: true, by: commits.filter(({ hash }) => madeBy.has(hash)).map(({ hash }) => [hash, madeBy.get(hash)]) };
   }
 
   /** What the page says about its view: 'hidden' with its window, or 'closed'. */
@@ -173,17 +193,18 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
   function registerIpc(ipcMain) {
     const handle = (channel, answer) => ipcMain.handle(channel, async (...args) => {
       try { return await answer(...args); } catch (err) {
-        log.warn(`[changed-by] ${channel}: ${err.message}`);
+        log.warn(`[changed-by] ${channel}: ${withoutFolders(err.message)}`);
         return { error: err.message };
       }
     });
     handle('changed-by', ask);
     handle('changed-by-view', setView);
+    handle('committed-by', (_event, ...args) => committedBy(...args));
     handle('session-turn-files', (_event, sessionId) => (typeof sessionId === 'string' ? sessionFiles.turn(sessionId) : null));
     handle('session-review-place', (_event, sessionId, paths) => (typeof sessionId === 'string' ? placeOf(sessionId, paths) : null));
   }
 
-  return { ask, setView, placeOf, registerIpc };
+  return { ask, setView, placeOf, committedBy, registerIpc };
 }
 
 module.exports = { createChangedBy };

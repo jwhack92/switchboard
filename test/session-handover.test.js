@@ -257,7 +257,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       console, setTimeout, clearTimeout,
       openSessions: sessions, activeSessionId: null, gridViewActive: false,
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
-      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
+      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
       window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
@@ -625,7 +625,7 @@ test('adopt of a session that ended on the way: its history, then the banner; th
   await h.adopt(MESSAGE);
   assert.equal(wrote(h).length, 2);
   assert.equal(wrote(h)[0], 'HISTORY');
-  assert.match(wrote(h)[1], /exited during move/);
+  assert.match(wrote(h)[1], /the session ended while it moved/);
   assert.equal(h.sessions.get('s1').closed, true);
 
   const code = adopting([() => { code.sessions.get('s1').exitBanner = 'exited (code 3)'; return { ok: false, exited: true, history: 'HISTORY' }; }]);
