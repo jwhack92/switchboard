@@ -18,6 +18,7 @@ test('View menu: four checkboxes, the grid and the windows, then what otherwise 
   const items = V.items(OFF, act(calls));
   assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', '-', 'Quick switcher', 'Needs you', 'Since you were away', 'More']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N', 'Ctrl+Shift+P', 'Ctrl+Shift+A', 'Ctrl+Shift+S']);
+  assert.deepEqual(V.items({ ...OFF, today: true }, act([])).slice(0, 6).map((item) => item.checked), [false, false, true, false, undefined, undefined]);
   const more = items.at(-1).submenu;
   assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', 'Sort the list now']);
   for (const item of [...items, ...more]) item.onClick?.();
@@ -36,6 +37,7 @@ test('View menu: scripted runs have a line only when there are any, or while the
   const shown = items({ count: 0, shown: true })[4];
   assert.equal(shown.label, 'Scripted runs');
   assert.notEqual(shown.icon, line.icon);
+  assert.deepEqual([line.checked, shown.checked], [false, true]);
 });
 
 test('a checkbox that is on looks different from one that is off', () => {

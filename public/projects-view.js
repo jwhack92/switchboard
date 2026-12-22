@@ -3255,6 +3255,7 @@ function buildMenu(items, depth = 0) {
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    if (item.checked !== undefined) { row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(item.checked)); }
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');
       row.setAttribute('aria-expanded', 'false');

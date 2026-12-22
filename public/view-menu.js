@@ -33,9 +33,9 @@
    */
   function items(flags, act, { mac = false, scripted = null } = {}) {
     return [
-      ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
+      ...Object.entries(LABELS).map(([name, label]) => ({ label, checked: !!flags[name], icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
-        ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
+        ? [{ label: SCRIPTED, checked: !!scripted.shown, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },

@@ -150,6 +150,13 @@ test('a screen reader hears a menu with its items', () => {
   assert.equal(menu.children[2].getAttribute('aria-disabled'), 'true');
 });
 
+test('a screen reader hears whether an entry is ticked', () => {
+  const { app, document } = boot();
+  app.showContextMenu([{ label: 'Running', checked: true }, { label: 'Pinned', checked: false }, { label: 'New window' }], { x: 1, y: 1 });
+  assert.deepEqual(document.querySelector('.ctx-menu').children.map((el) => [el.getAttribute('role'), el.getAttribute('aria-checked')]),
+    [['menuitemcheckbox', 'true'], ['menuitemcheckbox', 'false'], ['menuitem', null]]);
+});
+
 test('a list or dialog that opens over the menu gets the keys, and the menu is gone', () => {
   const { button, open, press, make, document, calls } = boot();
   button.focus();
