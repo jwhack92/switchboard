@@ -147,7 +147,13 @@ const historyAgents = (() => {
     to.page.readOn(); // it may have come near its top just before
   }
 
-  return { start, links };
+  /** By the key of main's list. */
+  async function openKey(key) {
+    const agent = list.find((one) => one.key === key);
+    if (agent) await open(agent);
+  }
+
+  return { start, links, openKey };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

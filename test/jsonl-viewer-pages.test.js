@@ -120,6 +120,7 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
     setTimeout: (fn) => { timers.push(fn); }, requestAnimationFrame: (fn) => { timers.push(fn); },
     activeSessionId: null, console,
     historyFind: { reset() { find.waits = false; }, needs: () => find.waits },
+    historySeek: { reset() {}, needs: () => false },
     hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
