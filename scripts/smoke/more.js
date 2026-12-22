@@ -7,6 +7,7 @@
 // the other checks fill the wait. It can start its session during any of them.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
@@ -313,6 +314,8 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
+  // The console of Windows 10 ends each row it has wrapped as if the program had.
+  const oldConsole = process.platform === 'win32' && Number(os.release().split('.')[2]) < 21376;
   await check('a line that the terminal wrapped is copied as one line', async () => {
     const { id } = SESSIONS.special;
     const line = 'the rope is long and '.repeat(16) + 'ends';
@@ -324,7 +327,7 @@ async function runChecks(run, out, results) {
       terminal.clearSelection();
       return terminal.cols < ${line.length} && text.split(/\\r?\\n/).includes(${JSON.stringify(`heard: ${line}`)});
     })()`);
-  });
+  }, { known: oldConsole && 'it whole in a copy' });
 
   await check('a plan is saved, and a newer one on disk is not overwritten unasked', async () => {
     const onDisk = () => fs.readFileSync(run.plan, 'utf8');
@@ -531,7 +534,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question', 'document.activeElement.matches(".sp-form input")');
     await page.send('Input.insertText', { text: 'paint' });
     await page.enter();
-    const whole = `heard: ${JSON.stringify(`Look at the pier.\rThen paint in ${run.lighthouse}.`)}`;
+    // On Windows the lines of a paste end in another way (paste-lines.js).
+    const lineEnd = process.platform === 'win32' ? '\n' : '\r';
+    const whole = `heard: ${JSON.stringify(`Look at the pier.${lineEnd}Then paint in ${run.lighthouse}.`)}`;
     await page.waitFor('it to be sent whole', `${screenOf(id)}.replace(/\\n/g, '').includes(${JSON.stringify(whole)})`);
 
     await hasKeyboard(page, id);
@@ -958,7 +963,9 @@ async function runChecks(run, out, results) {
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.dashed)} })`);
     const terminal = await page.waitFor('the terminal', `activeSessionId !== ${JSON.stringify(id)} && activeSessionId`);
     await hasKeyboard(page, terminal);
-    await page.send('Input.insertText', { text: `"${process.execPath}" -e "console.log(6*7);setInterval(()=>{},999)"` });
+    // PowerShell takes a program in quotes for a text.
+    const node = process.platform === 'win32' ? 'node' : `"${process.execPath}"`;
+    await page.send('Input.insertText', { text: `${node} -e "console.log(6*7);setInterval(()=>{},999)"` });
     await page.enter();
     await says(page, terminal, '\n42');
 

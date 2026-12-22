@@ -99,7 +99,7 @@ function drawBox() {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
-    const rows = draft.split('\r');
+    const rows = draft.split(/[\r\n]/);
     process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `\u276f ${rows.join('\r\n  ')}`, rule, '  status'].join('\r\n')}`
       + `\x1b[${head.length + 2 + rows.length};${3 + rows.at(-1).length}H`);
   };

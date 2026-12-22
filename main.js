@@ -35,6 +35,10 @@ log.transports.console.level = app.isPackaged ? 'info' : 'debug';
 // for packaged builds from build.appId; dev runs need it explicitly.
 if (process.platform === 'win32') {
   app.setAppUserModelId('ai.doctly.switchboard');
+  // What Windows starts at a click on a notification. Electron makes an id up
+  // where the Start menu entry has none, and leaves it in the registry. A run
+  // from source has its own: the installed app's clicks are not for it.
+  app.setToastActivatorCLSID(app.isPackaged ? '{56CC9DC0-4CC2-4B11-A18C-8288093B24EA}' : '{EE771590-3B60-41FB-8E75-39980CF86831}');
 }
 
 // A dead stdout must never kill the app.

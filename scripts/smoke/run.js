@@ -379,7 +379,8 @@ async function runChecks(run, out, results) {
       while (body.scrollTop > 0) {
         body.scrollTop -= 250;
         await new Promise((done) => requestAnimationFrame(done));
-        const places = [...document.querySelectorAll('#jsonl-viewer-body .jsonl-text > p')].map((el) => [el, el.getBoundingClientRect().top]).filter(([, y]) => y > 0 && y < innerHeight);
+        // Not what the browser has yet to lay out (content-visibility): nobody sees it, and its place is no place.
+        const places = [...document.querySelectorAll('#jsonl-viewer-body .jsonl-text > p')].filter((el) => el.checkVisibility({ contentVisibilityAuto: true })).map((el) => [el, el.getBoundingClientRect().top]).filter(([, y]) => y > 0 && y < innerHeight);
         await frame();
         for (const [el, y] of places) if (Math.abs(el.getBoundingClientRect().top - y) > 1) wrong.push(el.textContent.slice(0, 30) + ' by ' + (el.getBoundingClientRect().top - y));
       }
