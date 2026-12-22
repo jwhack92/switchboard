@@ -385,6 +385,7 @@ function bootInit(opts = {}) {
     tokenUsageInitTimer: null,
     tokenUsage: { init: (ctx) => { inits.push(ctx); if (opts.initThrows) throw new Error('init blew up'); return opts.initResult || { ok: true, state: 'ok' }; } },
     log,
+    dataFolder: { tokensTidied: () => {} },
     registry: { broadcast: () => {} },
     PROJECTS_DIR: 'C:\\Users\\x\\.claude\\projects',
     app: { getVersion: () => { if (opts.versionThrows) throw new Error('no version'); return '9.9.9'; } },
@@ -409,7 +410,7 @@ test('main wiring: init is deferred 3 s and is handed the contract\'s ctx', () =
   assert.equal(vm.runInContext('tokenUsageInitTimer', h.context), null);
   assert.equal(h.inits.length, 1);
   const ctx = h.inits[0];
-  assert.deepEqual(Object.keys(ctx).sort(), ['appVersion', 'broadcast', 'folderMeta', 'isRunning', 'log', 'projectsDir', 'sessionInfo', 'watching', 'workerPath']);
+  assert.deepEqual(Object.keys(ctx).sort(), ['appVersion', 'broadcast', 'folderMeta', 'isRunning', 'log', 'projectsDir', 'sessionInfo', 'tidied', 'watching', 'workerPath']);
   assert.equal(ctx.log, h.log);
   assert.equal(typeof ctx.broadcast, 'function');
   assert.equal(ctx.projectsDir, 'C:\\Users\\x\\.claude\\projects');

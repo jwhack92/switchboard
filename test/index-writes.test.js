@@ -32,7 +32,7 @@ for (const name of ['upsertSearchEntries', 'setName']) {
     p.cache.refreshFolder(FOLDER);
     assert.equal(p.db.getMeta('s1')?.name, 'Typed');
     assert.match(p.db.search.get('s1').title, /^Typed /);
-    assert.match(p.db.search.get('s1').body, /needle/);
+    assert.match(p.db.rows.get('s1').textContent, /needle/);
   });
 }
 
@@ -89,7 +89,7 @@ test('a session stays when its transcript cannot be read or changes while it is 
   assert.ok(calls >= 2);
   assert.ok(p.db.rows.has('s1'));
   p.list();
-  assert.match(p.db.search.get('s1').body, /more/, 'read again, though nothing was written since');
+  assert.match(p.db.rows.get('s1').textContent, /more/, 'read again, though nothing was written since');
 });
 
 test('a transcript that could not be looked at is looked at again, also when a newer one was indexed', (t) => {
@@ -107,10 +107,10 @@ test('a transcript that could not be looked at is looked at again, also when a n
   });
   p.list();
   mock.mock.restore();
-  assert.match(p.db.search.get('newer').body, /seen/);
-  assert.doesNotMatch(p.db.search.get('older').body, /missed/);
+  assert.match(p.db.rows.get('newer').textContent, /seen/);
+  assert.doesNotMatch(p.db.rows.get('older').textContent, /missed/);
   p.list();
-  assert.match(p.db.search.get('older').body, /missed/);
+  assert.match(p.db.rows.get('older').textContent, /missed/);
 });
 
 test('a name given while the full scan is written stays, in the list and in search', async (t) => {
@@ -145,7 +145,7 @@ test('a transcript dated next year, from a wrong clock, does not hide what chang
   p.reboot(); // the app was closed while the session went on
   p.append(FOLDER, 's1', { type: 'user', cwd: CWD, message: { content: 'missed' } });
   p.list();
-  assert.match(p.db.search.get('s1').body, /missed/);
+  assert.match(p.db.rows.get('s1').textContent, /missed/);
   const opened = t.mock.method(fs, 'readdirSync');
   p.list();
   assert.equal(opened.mock.calls.filter((call) => String(call.arguments[0]).endsWith(FOLDER)).length, 1, 'only the look at its times: it is not refreshed at every check');

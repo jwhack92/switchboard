@@ -686,6 +686,7 @@ const stmts = {
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
   cachePathsBySlug: db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?'),
+  cacheTextsAfter: db.prepare('SELECT rowid, sessionId, textContent FROM session_cache WHERE rowid > ? ORDER BY rowid LIMIT ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
   cacheDeleteFolder: db.prepare('DELETE FROM session_cache WHERE folder = ?'),
   // Cache meta statements
@@ -909,6 +910,11 @@ function getCachedFolder(sessionId) {
 
 function getCachedSession(sessionId) {
   return stmts.cacheGetSession.get(sessionId) || null;
+}
+
+/** The next sessions after that rowid, with the start of their text (session-starts.js). */
+function getTextsAfter(rowid, count) {
+  return stmts.cacheTextsAfter.all(rowid, count);
 }
 
 function getProjectPathsBySlug(slug) {
@@ -1410,7 +1416,7 @@ const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing,
 
 return {
   getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setColor, setStartOptions, copyStartOptions,
-  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
+  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getTextsAfter, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
@@ -1455,6 +1461,9 @@ try {
 }
 const { store, recovery } = opened;
 
+/** The setting with what was done to the two databases last: { lists, tokens }, each { at, before, after } (data-folder.js). */
+const TIDIED = 'dataTidied';
+
 let damage = null;
 let damageListener = null;
 function noteDamage(err) {
@@ -1467,7 +1476,7 @@ function noteDamage(err) {
 // Most callers can do nothing about a full disk or a database in use, and some
 // swallow the error. So a change that got lost is told in one place. The index
 // is read out of the transcripts again, so nobody has to know about that.
-const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
+const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getTextsAfter', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
   'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
@@ -1517,6 +1526,15 @@ Object.assign(module.exports, {
   onDamage(listener) {
     damageListener = listener;
     if (damage) listener(damage);
+  },
+  /** At the quit, when nothing writes any more: { before, after } in bytes, or null when it is not due (db-pack.js). */
+  packIfDue(nowMs = Date.now()) {
+    const done = () => store.getSetting(TIDIED) || {};
+    const note = (what) => store.setSetting(TIDIED, { ...done(), lists: { at: nowMs, ...what } });
+    db.pragma('busy_timeout = 200'); // another program that has the file: next month
+    const sizes = require('./db-pack').packIfDue(db, { file: DB_PATH, nowMs, lastMs: done().lists?.at ?? null, noteStart: () => note({}) });
+    if (sizes) note(sizes);
+    return sizes;
   },
   backupIfDue() {
     if (!db.open) return null;

@@ -31,7 +31,7 @@ function boot({ env = {}, global = {} } = {}) {
         { sessionId: 'c', folder: 'H', modified: '2026-01-03', projectPath: null },
       ]),
       searchByType: (type) => (type === 'session' ? ['a', 'b', 'c'] : ['p']),
-      dbModule: { getSearchTitles: () => [], getSearchTexts: () => [{ id: 'p', title: 'a plan', body: 'x marks it' }] },
+      dbModule: { getSearchTitles: () => [], getTextsAfter: (after) => (after ? [] : ['a', 'b', 'c'].map((sessionId) => ({ rowid: 1, sessionId, textContent: 'xyz' }))), getSearchTexts: () => [{ id: 'p', title: 'a plan', body: 'x marks it' }] },
     },
   });
   return { made, writes, sent, asked, signals, from: (id, name, ...args) => handlers[name]({ sender: { id } }, ...args), call: (name, ...args) => handlers[name]({ sender: { id: 1 } }, ...args) };

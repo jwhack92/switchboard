@@ -1,0 +1,36 @@
+// data-folder-settings.js: the line about the data folder in the global settings: where it is, how
+// large, its biggest parts, and what the app did last to make it smaller (data-folder.js in main).
+//
+//   DataFolderSettings.attach(form)   a new form is on the page. The folder is measured then
+(function () {
+  'use strict';
+
+  const { sizeText } = typeof window !== 'undefined' ? window.SessionKeep : require('./session-keep');
+
+  const NAMES = {
+    tokens: 'token numbers', oldTokens: 'token numbers from before a rebuild', lists: 'list of sessions', search: 'search',
+    copies: 'copies of sessions', backups: 'backups', other: 'the rest',
+  };
+  const SHOWN = 3;
+
+  function folderText({ dir, bytes, parts, tidied }) {
+    const largest = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, SHOWN).filter(([, size]) => size >= bytes / 100);
+    return `${dir} has ${sizeText(bytes)}${largest.length ? `: ${largest.map(([part, size]) => `${NAMES[part]} ${sizeText(size)}`).join(', ')}` : ''}.${tidiedText(tidied)}`;
+  }
+
+  function tidiedText(tidied) {
+    const done = Object.entries(tidied).sort((a, b) => b[1].at - a[1].at);
+    if (!done.length) return '';
+    const on = new Date(done[0][1].at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+    return ` Last made smaller on ${on}: ${done.map(([part, { before, after }]) => `${NAMES[part]} from ${sizeText(before)} to ${sizeText(after)}`).join(', ')}.`;
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { folderText };
+  if (typeof document === 'undefined') return;
+
+  function attach(root) {
+    const text = root.querySelector('#sv-data-folder');
+    window.api.getDataFolder().then((state) => { text.textContent = folderText(state); }, (err) => { text.textContent = `The folder could not be measured: ${err.message}`; });
+  }
+  window.DataFolderSettings = { attach };
+})();
