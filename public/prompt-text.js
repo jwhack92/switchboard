@@ -98,8 +98,15 @@
     return [...byName, ...prompts.filter((p) => !byName.includes(p) && words.every(has(`${p.name}\n${p.text}`)))];
   }
 
+  /**
+   * What a terminal sends by itself (focus, mouse, replies to queries): nobody
+   * typed it. A string reply has more than its two first bytes; Alt and ] or P
+   * are only those two.
+   */
+  const TERMINAL_REPLY = /^\x1b(?:[\]P_][\s\S]|\[(?:[<?>M]|[IO]$|\d+;\d+R$))/;
+
   const api = {
-    LIMITS, cleanPromptText, storedPromptText, bracketedPaste, placeholdersIn, fillPlaceholders, dateValue,
+    LIMITS, TERMINAL_REPLY, cleanPromptText, storedPromptText, bracketedPaste, placeholdersIn, fillPlaceholders, dateValue,
     promptProjectOf, promptProjectKey, promptsFor, filterPrompts,
   };
   if (typeof window !== 'undefined') window.PromptText = api;

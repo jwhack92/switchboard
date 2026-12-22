@@ -553,7 +553,7 @@ function createPlanUse({
   function typeInto(windowId, id, text) {
     return new Promise((resolve) => {
       const request = ++asks;
-      const late = setTimer(() => { asked.delete(request); resolve({ ok: false, why: 'Its window did not answer. Look at the session before you send it again.' }); }, ANSWER_MS);
+      const late = setTimer(() => { asked.delete(request); resolve({ ok: false, isUnsure: true, why: 'Its window did not answer. Look at the session before you send it again.' }); }, ANSWER_MS);
       asked.set(request, { windowId, done: (answer) => { clearTimer(late); asked.delete(request); resolve(answer); } });
       if (!registry.sendTo(windowId, 'plan-go-on', request, id, text, now() + ANSWER_MS)) asked.get(request).done({ ok: false, why: 'No window shows it.' });
     });
@@ -614,7 +614,7 @@ function createPlanUse({
       turns.take(session, ME);
       handled.set(session, session.sig.limit.atMs);
       answer = await typeInto(windowId, id, words);
-      turns.give(session, ME, { sent: answer.ok });
+      turns.give(session, ME, { sent: answer.ok || answer.isUnsure === true });
     }
     if (!answer.ok) { refuse(session, answer.why); return; }
     log.info(`[plan] session=${id} go on: sent`);
@@ -622,6 +622,13 @@ function createPlanUse({
     said.set(session, { ...answer, atMs: now() });
     changed();
     return true;
+  }
+
+  /** The page that was to type is gone, by a reload too, and will not answer. Else the session would be held until ANSWER_MS is over. */
+  function pageGone(windowId) {
+    for (const one of [...asked.values()]) {
+      if (one.windowId === windowId) one.done({ ok: false, isUnsure: true, why: 'Its window was closed or loaded again while it was typed. Look at the session before you send it again.' });
+    }
   }
 
   // --- For the pages ---
@@ -714,7 +721,7 @@ function createPlanUse({
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used,
     ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, setGoOn, setWords, hideHint, registerIpc,
-    wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn),
+    wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn), pageGone: safely(pageGone),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,
     shutdown() { keep(); isClosed = true; clearTimer(timer); timer = null; goOn.clear(); queue.clear(); },

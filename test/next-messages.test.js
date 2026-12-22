@@ -87,7 +87,8 @@ test('five messages: each goes when the turn before it has ended, and not before
   await h.pass(900);
   assert.deepEqual(h.texts(), [], 'the end shows in several places: a moment of rest first');
   await h.pass(200);
-  assert.deepEqual(h.jobs, [{ win: 1, no: 1, sessionId: 'a', text: 'one' }]);
+  assert.deepEqual(h.jobs, [{ win: 1, no: 1, sessionId: 'a', text: 'one', untilMs: h.jobs[0].untilMs }]);
+  assert.ok(h.jobs[0].untilMs > h.T && h.jobs[0].untilMs < h.T + 90000, 'the window gives up before main does');
   h.done('sent');
   await h.pass(3000);
   assert.deepEqual(h.texts(), ['one'], 'the prompt is empty and nothing works, but its turn has not begun');
@@ -644,4 +645,13 @@ test('an answer about no message breaks nothing, while a list waits', async () =
   await h.add('one');
   assert.doesNotThrow(() => h.listeners['next-message-done']({ win: 1 }, undefined, undefined));
   assert.equal((await h.view()).items.length, 1);
+});
+
+test('a paste of the user while a message is on its way is the user\'s: Pause does not hold it back', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  await h.call('pause', 'a');
+  assert.equal(arrives(h, PASTE('my own words')), true);
+  assert.equal(arrives(h, PASTE('one')), false);
 });

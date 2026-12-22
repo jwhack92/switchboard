@@ -41,6 +41,7 @@ async function all() {
   let h = null;
   const turns = createTypingTurns({ onFree: () => h.next.free('a'), setTimer: (...args) => h.setTimer(...args), clearTimer: (timer) => h.clearTimer(timer) });
   h = boot({ turns });
+  h.turns = turns;
   h.add('a');
   h.a = Object.assign(h.map.get('a'), { _titleBusy: false, _idleSince: 0, outputMark: 5 });
   h.jobs = [];
@@ -128,4 +129,18 @@ test('a message to all is being typed: the next message waits, and goes when tha
   h.message.done(1, copyId, 'unsent');
   await h.goTo(h.T + 2000);
   assert.equal(h.jobs.length, 1);
+});
+
+test('the window goes while it types "continue": the session is not held for minutes, and the user hears of it', async () => {
+  const h = await all();
+  await h.goTo(T0 + HOUR + AFTER_MS + 500);
+  assert.equal(h.typed().length, 1);
+  h.plan.pageGone(2);
+  await h.goTo(h.T + 100);
+  assert.equal(h.turns.isTaken(h.a, 'a button'), true, 'that was another window');
+  assert.deepEqual(h.notSent(), []);
+  h.plan.pageGone(1);
+  await h.goTo(h.T + SENT_MS + 100);
+  assert.equal(h.turns.isTaken(h.a, 'a button'), false);
+  assert.match(JSON.stringify(h.notSent()), /closed or loaded again/);
 });

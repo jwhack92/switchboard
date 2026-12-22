@@ -7535,6 +7535,21 @@ for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultr
     assert.equal(h.header().note, 'Not typed. The session changed.');
   });
 
+  test(`browser: ${name}: the user types in the same moment: not over it, and no Enter after it`, async () => {
+    for (const when of ['before', 'after']) {
+      const h = withTurn(await start());
+      let isTyping = when === 'before', may = 'yes';
+      h.run('window').PromptTyping = { atRest: async () => true, isTyping: () => isTyping, notePaste() {}, mayEnter: () => may };
+      await click(h);
+      await h.free();
+      may = 'no';
+      await h.advance(1300);
+      assert.deepEqual([h.sent, h.given], when === 'before' ? [[], [false]] : [[[SID, line]], [true]]);
+      if (when === 'before') assert.equal(h.header().note, 'Not typed. You are typing into the session.');
+      isTyping = false;
+    }
+  });
+
   test(`browser: ${name}: the Enter is held for good: the turn is given back`, async () => {
     const h = withTurn(await start());
     h.knobs.echo = false;

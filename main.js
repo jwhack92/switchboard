@@ -461,7 +461,7 @@ const titleOf = (id) => {
 const typingTurns = require('./typing-turns').createTypingTurns({
   onFree: (session) => { const id = sessionTransitions.keyOf(session); if (id) nextMessages.free(id); },
 });
-const pageTurns = require('./typing-turns-page').createPageTurns({ ipcMain, registry, findSession: resolveLiveSession, turns: typingTurns });
+const pageTurns = require('./typing-turns-page').createPageTurns({ ipcMain, registry, findSession: resolveLiveSession, turns: typingTurns, alsoGone: (windowId) => { if (planUse) planUse.pageGone(windowId); } });
 // A list of messages for one session, each sent when the turn before it has ended.
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
