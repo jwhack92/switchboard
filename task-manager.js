@@ -57,6 +57,7 @@ const {
 } = require('./shell-profiles');
 const { cmdStartsBatch, commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
+const { QUIT_WAIT_MS } = require('./pty-quit');
 
 const MAX_BUFFER_SIZE = 256 * 1024;
 
@@ -493,8 +494,10 @@ function createTaskManager(options = {}) {
   }
 
   // killSent is the Tasks runner's own copy of the "kill once" rule of
-  // pty-guard.js: a run whose kill went through is not killed again, and takes
-  // no input and no resize, until it is started again (resetRun).
+  // pty-guard.js: a run whose kill went through takes no input and no resize
+  // until it is started again (resetRun). It is not killed again either, except
+  // by a Stop that comes after QUIT_WAIT_MS: from then on pty-quit.js ends a
+  // program that ignored the first one.
   function endProcess(target) {
     if (!options.endQuiet || target.hasOutput) { target.process.kill(); return; }
     options.endQuiet(target.process.pid, (error) => {
@@ -512,10 +515,10 @@ function createTaskManager(options = {}) {
     for (const target of targets) {
       if (target?.state !== 'running') continue;
       target.stopRequested = true;
-      if (target.killSent === true) continue;
+      if (target.killSent === true && Date.now() - target.killSentAt < QUIT_WAIT_MS) continue;
       try {
         if (target.process) endProcess(target);
-        if (target.process) target.killSent = true;
+        if (target.process) Object.assign(target, { killSent: true, killSentAt: Date.now() });
       } catch (error) { logger.warn(`[task] stop ${target.label}: ${error.message}`); }
     }
     if (!run.virtual && !run.process) {
@@ -555,9 +558,9 @@ function createTaskManager(options = {}) {
       .filter(run => run.projectPath === projectPath && run.state === 'running')
       .sort((a, b) => Number(b.virtual) - Number(a.virtual));
     for (const run of activeRuns) {
-      // Stopping a compound marks its children too, so do not kill the same
-      // process a second time when those child runs are visited below.
-      if (!run.stopRequested && run.state === 'running') stopTask(projectPath, run.label);
+      // Stopping a compound stops its children too; stopTask does not kill the
+      // same process a second time when those child runs are visited below.
+      if (run.state === 'running') stopTask(projectPath, run.label);
     }
     return { ok: true, stopped: activeRuns.length };
   }

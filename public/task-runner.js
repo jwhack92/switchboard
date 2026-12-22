@@ -142,7 +142,7 @@ function closeTaskPopover() {
 
 function taskStateText(run) {
   if (!run) return '';
-  if (run.state === 'running') return 'Running';
+  if (run.state === 'running') return run.stopRequested ? 'Stopping' : 'Running';
   if (run.state === 'failed') return run.exitCode == null ? 'Failed' : `Failed (${run.exitCode})`;
   if (run.state === 'exited') return run.exitCode == null ? 'Finished' : `Exited ${run.exitCode}`;
   if (run.state === 'stopped') return 'Stopped';

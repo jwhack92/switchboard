@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
 const { createTaskManager } = require('../task-manager');
+const { QUIT_WAIT_MS } = require('../pty-quit');
 
 const PROJECT = 'C:\\repo\\ends';
 const LOG = { info() {}, warn() {}, error() {}, debug() {} };
@@ -30,4 +31,19 @@ test('a task ended by a signal has failed, and what depends on it does not start
   assert.match(build.output, /\[Task ended by signal 11\]/);
   assert.equal(h.procs.length, 1);
   assert.equal(h.run('deploy').state, 'failed');
+});
+
+test('a task that does not follow Stop is asked again by a later Stop, not by one that comes at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const h = await boot(task('deaf'));
+  await h.start('deaf');
+  for (const stop of [() => h.manager.stopTask(PROJECT, 'deaf'), () => h.manager.stopAllTasks(PROJECT)]) {
+    const before = h.procs[0].kills;
+    stop();
+    stop();
+    assert.equal(h.procs[0].kills, before + 1);
+    // pty-quit.js ends a program that is still there at a second kill after this time.
+    t.mock.timers.tick(QUIT_WAIT_MS);
+  }
+  assert.equal(h.run('deaf').stopRequested, true);
 });
