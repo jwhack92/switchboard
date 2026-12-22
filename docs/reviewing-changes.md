@@ -95,6 +95,15 @@ The sessions stand at the top of the list under the name of the task, with what 
 
 A merge never pushes, pulls or fetches, and touches no branch but the one you merge into.
 
+## Staying up to date: Bring in main…
+
+While your sessions work, the main branch goes on. Switchboard says how many commits a branch is behind, and when this computer last fetched: in the Worktrees view, under **Changes** in the Git tab, in **Work of this session**, and in the dialog that makes a pull request. The main branch of `origin` counts; without one, the local main branch.
+
+- Nothing is fetched by itself. **Fetch** asks `origin` what is new, and changes no file and no branch of yours. It says when there is no answer or the sign-in is refused. It cannot ask for a password; a terminal can.
+- **Bring in main…** is beside it, and behind **More** in the menu of a session whose branch is behind. It is **Merge into…** the other way round: the commits, the files, whether it fits, and **Undo** afterwards. A branch with commits of its own gets a merge commit, any other moves on without one. Nothing is rebased and nothing is pushed. There is no **Undo** for the main branch itself, which is then where `origin` is.
+- While a session works in the folder, or files there are not committed, nothing is merged. **Ask the session to do it** puts a message into its next messages, and it goes when no turn runs. When files would have a conflict, **Ask the session to solve it** names them in the message. When the session does not run, the list is paused until you open it and press **Go on**.
+- For several, choose them in the Worktrees view, or **Choose all**, then **Bring main into…**. They are done one after the other. Those that do not fit are left as they are and named at the end.
+
 ## Making a pull request
 
 **Make a pull request…** is in the Git tab of a project, under **Changes**, and behind **More** in the menu of a session. It is there when the remote `origin` is on github.com and the branch is not the main one and has commits that the main one does not. It takes [gh](https://cli.github.com), the program of GitHub, signed in with `gh auth login`.

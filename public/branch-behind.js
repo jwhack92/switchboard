@@ -1,0 +1,263 @@
+// branch-behind.js: how many commits of the main branch a branch does not have, "Fetch",
+// and the ways into "Bring in main…", whose dialog is that of "Merge into…" (git-land.js).
+//
+//   BranchBehind.strip({ place, … })        one line with its buttons, for one branch
+//   BranchBehind.place(body, project, state)   that line in the Git tab, below the branch
+//   BranchBehind.addTo(entries, session)    the menu of a session, with the entry once main has said that it is behind
+//   BranchBehind.fetcher({ place, done })   the button "Fetch" and what came of it
+//   BranchBehind.several({ … })             brings the main branch into several branches, one after the other
+//
+// place: where the repository is, for main (git-land-ipc.js). Nothing fetches by itself:
+// what is told is what this computer knows, with the time of the last fetch.
+// Names and what git prints are only ever set as text.
+//
+// Depends on globals: makeEl, formatDate (utils.js), tellIn (plain-words.js), GitLand
+// (git-land.js), WorktreeDialogs (git-worktrees-dialogs.js), alertDialog (dialogs.js),
+// PICONS (projects-view.js), window.api.
+
+(function (root) {
+  const FRESH_MS = 3000; // the Git tab is drawn twice at each change of a session
+  const FILES_TOLD = 5;
+  const OUTPUT_TOLD = 1500;
+
+  const count = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+  const el = (...args) => makeEl(...args);
+  const ask = async (action, place, ...args) => {
+    try { return await window.api.gitLand(action, place, ...args); } catch (err) { return { ok: false, error: err.message }; }
+  };
+
+  // --- Words ---
+
+  const behindText = (n, main) => (n ? `${count(n, 'commit')} behind ${main.branch}` : `Has all of ${main.branch}`);
+  /** When this computer last asked origin. '' for a main branch that is only here. */
+  const sinceText = ({ main, at }) => (!main.remote ? '' : at ? `last fetched ${formatDate(new Date(at))}` : 'not known when it was last fetched');
+  const bringLabel = (main) => `Bring in ${main.name.length > 40 ? `${main.name.slice(0, 39)}…` : main.name}…`;
+  const quoted = (names) => names.map((name) => `“${name}”`).join(', ');
+
+  /** What became of one of several: [text, kind]. kind: ok, no, or '' when there was nothing to do. */
+  function outcomeOf(answer) {
+    if (answer.already) return ['Had everything already.', ''];
+    if (answer.ok && answer.done.length) return [answer.hookFailed ? `Up to date. ${answer.hookFailed.why}` : 'Up to date.', answer.hookFailed ? 'no' : 'ok'];
+    const files = answer.conflicts || [];
+    if (files.length) {
+      const more = files.length - FILES_TOLD;
+      return [`Left as it was. ${count(files.length, 'file')} would have a conflict: ${files.slice(0, FILES_TOLD).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`, 'no'];
+    }
+    return [`Left as it was. ${answer.failed?.why || answer.error}`, 'no'];
+  }
+
+  /** What is said at the end. results: [{ branch, kind }]; kind undefined: it was not tried. */
+  function endText(results) {
+    const names = (is) => results.filter(is).map(({ branch }) => branch);
+    const [good, left, untried] = [names(({ kind }) => kind === 'ok' || kind === ''), names(({ kind }) => kind === 'no'), names(({ kind }) => kind === undefined)];
+    return [
+      good.length ? `${count(good.length, 'branch is', 'branches are')} up to date.` : 'No branch was changed.',
+      left.length && `Not brought up to date: ${quoted(left)}.`,
+      untried.length && `Not tried: ${quoted(untried)}.`,
+    ].filter(Boolean).join(' ');
+  }
+
+  // --- Fetch ---
+
+  /** { button, said }. busy(on): it has begun or ended. done(): there may be something new. */
+  function fetcher({ place, done }) {
+    const button = el('button', 'wt-btn', 'Fetch');
+    const said = el('div', 'bb-said');
+    said.setAttribute('role', 'status');
+    let isBusy = false;
+    const name = (text, label, title) => { button.textContent = text; button.setAttribute('aria-label', label); button.title = title; };
+    const rest = () => name('Fetch', 'Fetch from origin', 'Ask origin what is new. No file and no branch of yours changes');
+    rest();
+    button.onclick = async (e) => {
+      if (e?.detail > 1) return; // the second click of a double click would stop it
+      if (isBusy) { ask('stop-fetch', place); return; }
+      isBusy = true;
+      name('Stop', 'Stop fetching', '');
+      said.className = 'bb-said';
+      said.textContent = 'Asking origin what is new…';
+      const answer = await ask('fetch', place);
+      isBusy = false;
+      rest();
+      if (!answer.ok) {
+        said.className = 'bb-said bad';
+        if (answer.output) said.textContent = `${answer.error}\n${answer.output.slice(-OUTPUT_TOLD)}`; // as git wrote it
+        else tellIn(said, answer.error);
+        return;
+      }
+      said.textContent = 'Fetched.';
+      done();
+    };
+    return { button, said };
+  }
+
+  // --- One branch ---
+
+  /**
+   * leave(): the dialog it stands in closes before another one opens. done(): something was merged,
+   * undone or fetched. Answers { root, load }: load() asks main again.
+   */
+  function strip({ place, leave = () => {}, done = () => {} }) {
+    const line = el('div', 'bb-line');
+    line.hidden = true;
+    const text = el('span', 'bb-text');
+    const bring = el('button', 'wt-btn');
+    bring.dataset.key = 'bring-in';
+    const { button, said } = fetcher({ place, done: () => { load(); done(); } });
+    button.dataset.key = 'fetch';
+    line.append(text, bring, button, said);
+    let request = 0;
+
+    function paint({ branch, main, counts, canFetch, at }) {
+      const n = counts[branch];
+      line.hidden = n === undefined;
+      if (line.hidden) return;
+      const had = document.activeElement === bring;
+      text.textContent = [behindText(n, main), sinceText({ main, at })].filter(Boolean).join(', ');
+      text.classList.toggle('behind', n > 0);
+      text.title = main.remote ? `As far as this computer knows${at ? `, by the fetch of ${new Date(at).toLocaleString()}` : ''}. Nothing is fetched by itself.` : '';
+      bring.hidden = !n;
+      bring.textContent = bringLabel(main);
+      bring.setAttribute('aria-label', `Bring ${main.branch} into ${branch}`);
+      bring.onclick = () => { leave(); root.GitLand.open({ place, branch, bring: true, done: () => { load(); done(); } }); };
+      button.hidden = !canFetch;
+      if (had && bring.hidden && canFetch) button.focus();
+    }
+
+    async function load() {
+      const mine = ++request;
+      const answer = await ask('behind', place);
+      if (mine !== request) return;
+      if (answer.ok && answer.main) paint(answer); else line.hidden = true;
+    }
+    return { root: line, load };
+  }
+
+  // --- The Git tab ---
+
+  let shown = null; // { key, at, line }
+
+  /** After PullMake.place(), whose button stays next to the branch. */
+  function place(body, project, { repositories = [], selectedRepo }) {
+    const repo = repositories.find((one) => one.path === selectedRepo);
+    const overview = body.querySelector('#git-overview');
+    if (!repo?.git || !overview) return;
+    const key = `${project.id}\n${repo.path}`;
+    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path } }) };
+    const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
+    if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
+    const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
+    if (state === shown.state && Date.now() - shown.at < FRESH_MS) return;
+    Object.assign(shown, { state, at: Date.now() });
+    shown.line.load();
+  }
+
+  // --- The menu of a session ---
+
+  const known = new Map(); // session → { main, n } as main said last
+
+  /** Behind "More", as "Make a pull request…" (pull-make.js): main has mostly said by then whether it applies. */
+  function addTo(entries, session) {
+    const id = session.sessionId;
+    const list = entries.find((one) => one?.label === 'More')?.submenu;
+    if (!list || session.type === 'terminal' || !session.projectPath) return entries;
+    let item = null;
+    const put = (found) => {
+      const at = list.indexOf(item);
+      if (at >= 0) list.splice(at, 1);
+      if (!found) return;
+      item = { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
+      list.splice(list.findLastIndex((one) => /^Copy (?:session ID|resume command)$/.test(one.label)) + 1, 0, item);
+    };
+    put(known.get(id));
+    ask('behind', { session: id }).then((answer) => {
+      const n = answer.ok ? answer.counts[answer.branch] : 0;
+      const found = n ? { main: answer.main, n } : null;
+      if (found) known.set(id, found); else known.delete(id);
+      put(found);
+    });
+    return entries;
+  }
+
+  // --- Several ---
+
+  /**
+   * items: [{ branch, path, behind }]. places: the folders of all worktrees.
+   * One that does not fit, or where somebody works, stays as it is. done(): something was merged.
+   * closed(): the dialog is gone, and the button that opened it can be too.
+   */
+  function several({ place: at, main, items, places, done = () => {}, closed = () => {} }) {
+    let state = 'asks'; // then 'runs', then 'over'
+    let isStopped = false;
+    const results = items.map(({ branch }) => ({ branch, kind: undefined }));
+    const box = root.WorktreeDialogs.openDialog(`Bring “${main.branch}” into ${count(items.length, 'branch', 'branches')}`, 'gl-dialog', () => { isStopped = true; closed(); });
+    const { dialog, actions } = box;
+    const status = el('div', 'gl-status', 'One after the other, each with a merge commit where the branch has commits of its own. A branch that does not fit, or where a session works, is left as it is.');
+    status.setAttribute('role', 'status');
+    const list = el('ul', 'bb-list');
+    const rows = items.map(({ branch, behind }) => {
+      const row = el('li', 'gl-branch');
+      const verdict = el('div', 'gl-verdict', behindText(behind, main));
+      row.append(el('div', 'gl-name mono', branch), verdict);
+      list.append(row);
+      return { row, verdict };
+    });
+    const cancel = el('button', 'add-project-cancel-btn', 'Cancel');
+    const go = el('button', 'add-project-add-btn', 'Bring in');
+    actions.append(cancel, go);
+    dialog.append(status, list, actions);
+    cancel.onclick = () => {
+      if (state !== 'runs') { box.close(); return; }
+      isStopped = true;
+      cancel.disabled = true;
+      ask('stop', at);
+    };
+    go.focus();
+
+    go.onclick = async () => {
+      if (state !== 'asks') return;
+      state = 'runs';
+      cancel.textContent = 'Stop';
+      cancel.focus();
+      go.remove();
+      let isChanged = false;
+      for (const [i, { branch, path }] of items.entries()) {
+        if (isStopped) break;
+        const { row, verdict } = rows[i];
+        status.textContent = `${i + 1} of ${items.length}: “${branch}”…`;
+        verdict.textContent = 'Bringing it in… The hooks of the repository can take a while.';
+        row.scrollIntoView?.({ block: 'nearest' });
+        const answer = await ask('merge', at, { into: branch, bring: true, asItIs: true });
+        const [text, kind] = outcomeOf(answer);
+        results[i].kind = kind;
+        isChanged ||= !!answer.done?.length;
+        verdict.className = `gl-verdict ${kind}`;
+        tellIn(verdict, text);
+        const output = (answer.failed || answer.hookFailed)?.output;
+        if (output) {
+          const printed = el('pre', 'gl-output', output.slice(-OUTPUT_TOLD));
+          printed.tabIndex = 0;
+          printed.setAttribute('role', 'group');
+          printed.setAttribute('aria-label', `What Git and the hooks printed for ${branch}`);
+          row.append(printed);
+        }
+        if (kind === 'no' && !answer.done?.length && path) row.append(root.GitLand.askPart({ source: { ...main, conflicts: answer.conflicts || [] }, into: branch, folder: path, places, leave: box.close }));
+      }
+      state = 'over';
+      if (isChanged) done();
+      const end = endText(results);
+      if (box.closed) {
+        // Closed with Escape meanwhile: somebody has to hear how it ended.
+        if (results.some(({ kind }) => kind === 'no' || kind === undefined)) await alertDialog(end, { title: `Bring in “${main.branch}”` });
+        return;
+      }
+      status.textContent = isChanged ? `${end} Nothing was pushed. Undo is above the list of worktrees.` : end;
+      cancel.disabled = false;
+      cancel.textContent = 'Close';
+      if (!dialog.contains(document.activeElement)) cancel.focus();
+    };
+  }
+
+  const api = { strip, place, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.BranchBehind = api;
+})(typeof window !== 'undefined' ? window : globalThis);

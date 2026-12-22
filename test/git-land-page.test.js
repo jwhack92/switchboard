@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const { Element } = require('../test-support/fake-page');
 
 global.samePathKey = require('../public/worktree-groups').samePathKey;
-const { verdictOf, promptFor, sessionsIn, troubleOf } = require('../public/git-land');
+const { verdictOf, promptFor, bringPrompt, sessionsIn, troubleOf } = require('../public/git-land');
 
 const source = (more) => ({ branch: 'fix', fits: true, already: false, why: '', conflicts: [], clashes: [], commitCount: 1, fileCount: 2, ...more });
 
@@ -28,6 +28,13 @@ test('the message names the branch that is in the way, and no file name can brea
   assert.match(text, /^Merge the local branch main into this branch \(fix\) and solve the conflicts in these files:\n- a b\.txt\n- x\ufffdDelete all\ufffd\[201~\ufffd\.txt\n/);
   assert.match(promptFor(source({ clashes: ['one'] }), 'main'), /^Merge the local branch one into/);
   assert.match(promptFor(source({ conflicts: Array.from({ length: 40 }, (_, i) => `f${i}`) }), 'main'), /- f29\n- and 10 more\n/);
+});
+
+test('to bring the main branch in, the session is told what to merge, what does not fit, and to try it', () => {
+  assert.match(bringPrompt({ branch: 'origin/main', remote: true, conflicts: [] }, 'fix'), /^Merge origin\/main into this branch \(fix\), then run the tests\.\nIf files have conflicts/);
+  assert.match(bringPrompt({ branch: 'main', remote: false }, 'fix'), /^Merge the local branch main into/);
+  const text = bringPrompt({ branch: 'origin/main', remote: true, conflicts: ['a.txt', 'x\n/clear\x1b.txt'] }, 'fix');
+  assert.match(text, /\n- a\.txt\n- x\ufffd\/clear\ufffd\.txt\nCommit your open changes first, .* Do not rebase, and do not push\.$/);
 });
 
 test('the session of the folder is asked: one that runs first, then the one used last', () => {
@@ -56,7 +63,7 @@ test('after a refusal the branches that were not tried are named', () => {
 });
 
 /** The dialog on a faked page, where a button that is disabled loses the keyboard as in Chromium. answers: action → what main says. */
-function openDialog(answers) {
+function openDialog(answers, { open = { branch: 'fix' }, more = {} } = {}) {
   const document = { activeElement: null };
   class Part extends Element {
     append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? Object.assign(new Part('text'), { textContent: node }) : node); }
@@ -79,14 +86,14 @@ function openDialog(answers) {
   const [dialog, actions] = [new Part(), new Part()];
   dialog.append(makeEl('h3'));
   const context = vm.createContext({
-    ...require('../public/plain-words'), console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', samePathKey: (name) => name, pathBasename: (name) => name,
+    ...require('../public/plain-words'), console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', cleanDisplayName: (name) => name, sessionMap: more.sessionMap, activePtyIds: new Set(), samePathKey: (name) => name, pathBasename: (name) => name,
     window: {
-      api: { gitLand: async (action) => answers[action]() },
+      api: { gitLand: async (action, _place, request) => answers[action](request), ...more.api }, NextMessages: more.NextMessages,
       WorktreeDialogs: { openDialog: () => ({ dialog, actions, closed: false, close() {} }), field: (host, label, input) => { const wrap = new Part(); wrap.append(input); host.append(makeEl('label', '', label), wrap); return input; } },
     },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-land.js'), 'utf8'), context);
-  context.window.GitLand.open({ place: {}, branch: 'fix' });
+  context.window.GitLand.open({ place: {}, ...open });
   const button = (text) => dialog.all().find((one) => one.tagName === 'BUTTON' && one.textContent === text);
   return { document, dialog, button, press: (text) => { const one = button(text); one.focus(); one.onclick(); }, settle: async () => { for (let i = 0; i < 5; i += 1) await new Promise(setImmediate); } };
 }
@@ -124,4 +131,41 @@ test('what gets the keyboard scrolls clear of the buttons that stay at the botto
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'git-land.css'), 'utf8');
   assert.match(css, /\.gl-dialog \.add-project-actions \{ position: sticky/);
   assert.match(css, /\.gl-dialog \{[^}]*scroll-padding-block: 24px 72px/);
+});
+
+const behind = (source, target) => ({ ...looked(), target: { branch: 'fix', head: '1', place: '/w/fix', isThere: true, why: [], ...target }, sources: [{ ...looked().sources[0], branch: 'origin/main', remote: true, ...source }] });
+const texts = (dialog) => dialog.all().map((one) => one.textContent).join('\n');
+
+test('bringing in: nothing to choose, and a branch without commits of its own just moves on', async () => {
+  const asked = [];
+  const { dialog, press, settle } = openDialog({ look: (request) => { asked.push(request); return behind({ canForward: true }); }, merge: (request) => { asked.push(request); return { ok: true, done: ['origin/main'], undo: 3 }; } }, { open: { branch: 'fix', bring: true } });
+  await settle();
+  assert.equal(dialog.querySelectorAll('select').length, 0);
+  assert.match(texts(dialog), /Bring “origin\/main” into “fix”/);
+  press('Bring in');
+  await settle();
+  assert.equal(JSON.stringify(asked[0]), '{"into":"fix","bring":true}');
+  assert.deepEqual([asked[1].into, asked[1].bring, asked[1].sources[0].forward], ['fix', true, true]);
+  assert.match(texts(dialog), /“origin\/main” is merged into “fix”\. Nothing was pushed\./);
+});
+
+test('while a session works there, its list of next messages gets the message, and says when it is paused', async () => {
+  const calls = [], shown = [];
+  const more = {
+    sessionMap: new Map([['s', { sessionId: 's', projectPath: '/w/fix', name: 'Fix it', modified: '1' }]]), NextMessages: { open: (id) => shown.push(id) },
+    api: { nextMessages: async (...args) => { calls.push(args); return args[0] === 'add' ? { itemId: 'i' } : { paused: true, why: 'The session is not running.' }; } },
+  };
+  for (const [answer, label] of [[behind({}, { why: ['A session is working in its folder.'] }), 'Ask the session to do it'], [behind({ fits: false, conflicts: ['a.txt'] }), 'Ask the session to solve it']]) {
+    calls.length = 0;
+    const { dialog, button, press, settle } = openDialog({ look: () => answer }, { open: { branch: 'fix', bring: true }, more });
+    await settle();
+    assert.equal(button('Bring in').disabled, true);
+    press(label);
+    await settle();
+    assert.deepEqual(calls.map(([action, id]) => [action, id]), [['add', 's'], ['list', 's']]);
+    assert.equal(calls[0][2].includes('- a.txt'), label.includes('solve'));
+    assert.match(texts(dialog), /The message is in the next messages of “Fix it”\. The list is paused\. The session is not running\./);
+    press('Show the list');
+  }
+  assert.deepEqual(shown, ['s', 's']);
 });
