@@ -139,26 +139,26 @@ function createSessionAttempts({
     const names = namesFor(slugOf(title), attempts.length, { refs, taken: await entriesIn(place) });
     // A folder inside the repository is the same folder inside each worktree.
     const inside = await read(['rev-parse', '--show-prefix'], folder);
-    const made = [];
     const id = newId();
     const at = now();
-    try {
+    const made = [];
     // Each is written down when it is there: when the app is closed before the last, they stand in the list.
     const withMade = () => [...list().filter((one) => one.id !== id), { id, name: title, folder, at, attempts: made }];
     let task;
+    try {
       for (const [i, branch] of names.entries()) {
         const { path: tree } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) });
         made.push({ n: i + 1, tree, folder: tree, branch, base: '', model: word(attempts[i]?.model), effort: word(attempts[i]?.effort) });
         made[i].base = await read(['rev-parse', '--verify', 'HEAD^{commit}'], tree);
         if (inside && await isFolder(path.join(tree, inside))) made[i].folder = path.join(tree, inside).replace(/[\\/]+$/, '');
-      }
         if (made.length < names.length) save({ v: 1, tasks: withMade() });
-    } catch (err) {
+      }
       const tasks = withMade();
       task = tasks.at(-1);
       store(tasks);
-      const left = [];
+    } catch (err) {
       try { if (list().some((one) => one.id === id)) save({ v: 1, tasks: list().filter((one) => one.id !== id) }); } catch (error) { log.warn(`[attempts] ${id} is still written down: ${error.message}`); }
+      const left = [];
       for (const { tree } of made.reverse()) {
         const why = await worktrees.undo(tree).catch((error) => error.message);
         if (why) left.push(`${tree}\n${why}`);
@@ -213,22 +213,26 @@ function createSessionAttempts({
 
   // --- To end ---
 
+  /** Where git is asked about the others: the folder they were begun in can be gone, a worktree itself for one. */
+  const askedIn = async ({ task, attempt }) => (await isFolder(task.folder) ? task.folder : attempt.tree);
+
   /** The worktrees of the others, as mergedOnes() of git-worktrees.js tells of some: those that can go, and why the rest stay. */
   async function others(id, n, by) {
-    const { task } = find(id, n);
+    const { task, attempt } = find(id, n);
+    const folder = await askedIn({ task, attempt });
     const looked = [];
     // One after the other: each look reads a whole folder.
     for (const { tree, branch } of task.attempts.filter((one) => one.n !== n)) {
-      const seen = await check(task.folder, by, tree).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; });
+      const seen = await check(folder, by, tree).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; });
       looked.push({ path: tree, branch, commit: null, ...seen });
     }
     return { safe: looked.filter((one) => !one.stays.length), staying: looked.filter((one) => one.stays.length) };
   }
 
-  function removeOne(id, n, by, tree, seen) {
-    const { task } = find(id, n);
+  async function removeOne(id, n, by, tree, seen) {
+    const { task, attempt } = find(id, n);
     if (!task.attempts.some((one) => one.n !== n && one.tree === tree)) throw new Error('This worktree is none of the other attempts.');
-    return remove(task.folder, by, tree, seen);
+    return remove(await askedIn({ task, attempt }), by, tree, seen);
   }
 
   /** They are ordinary sessions from now on. Nothing of them is touched. */

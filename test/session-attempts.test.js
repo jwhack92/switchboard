@@ -112,6 +112,18 @@ test('a worktree that went is gone, also when that cannot be written down', asyn
   assert.ok(!fs.existsSync(other.tree));
 });
 
+test('the others can go when the folder they were begun in is gone', async (t) => {
+  const { repo, attempts } = setUp(t);
+  const start = path.join(repo, 'later');
+  fs.mkdirSync(start);
+  const { id, attempts: [, other] } = await attempts.make(start, { name: 'Fix', from: 'refs/heads/main', attempts: TWO });
+  fs.rmdirSync(start);
+  const { safe, staying } = await attempts.others(id, 1, 7);
+  assert.deepEqual([safe.map((one) => one.branch), staying], [['fix-2'], []]);
+  await attempts.removeOne(id, 1, 7, other.tree, safe[0]);
+  assert.ok(!fs.existsSync(other.tree));
+});
+
 test('what is asked for is looked at first', async (t) => {
   const { repo, attempts, branches } = setUp(t);
   const spec = { name: 'Fix', from: 'refs/heads/main', attempts: TWO };
