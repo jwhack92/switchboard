@@ -12,6 +12,7 @@ const { execFileSync } = require('child_process');
 
 const { createFinder, LIMITS } = require('../workers/find-in-files');
 const { createFindInFiles, cleanRequest } = require('../find-in-files');
+const { initRepo } = require('../test-support/git-repo');
 
 const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-find-')));
 test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
@@ -30,9 +31,8 @@ const git = (root, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', '
 
 function repo(name, files, ...more) {
   const root = tree(name, files);
-  git(root, 'init', '-q');
+  initRepo(root);
   git(root, 'add', '-f', ...(more.length ? more : ['.']));
-  git(root, 'commit', '-q', '-m', 'x');
   return root;
 }
 

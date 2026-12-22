@@ -13,7 +13,7 @@ const git = require('../git');
 const { setStaged } = require('../git-stage');
 const { commit, lastCommit, stop, asText } = require('../git-commit');
 const projects = require('../projects');
-const { gitRaw, gitIn, repoWith, configure } = require('../test-support/git-repo');
+const { gitRaw, gitIn, hashOf, repoWith, configure } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 const slash = (file) => file.replace(/\\/g, '/');
@@ -26,7 +26,7 @@ function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
 const hook = (repo, name, script) => { fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true }); fs.writeFileSync(path.join(repo, '.git', 'hooks', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
 const seenIn = async (repo) => (await git.changedFiles(repo)).changes.filter((change) => change.staged);
-const headOf = (repo) => gitIn(repo, 'rev-parse', 'HEAD');
+const headOf = (repo) => hashOf(repo);
 const filesOf = (repo) => gitIn(repo, 'show', '--format=', '--name-only', 'HEAD').split('\n').filter(Boolean);
 const noLocks = (repo) => assert.deepEqual(fs.readdirSync(path.join(repo, '.git')).filter((name) => name.endsWith('.lock')), []);
 const until = async (check) => { for (let i = 0; i < 600 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25)); assert.ok(check(), 'in time'); };

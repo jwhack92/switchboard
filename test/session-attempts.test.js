@@ -14,7 +14,7 @@ const { createGitGraphService } = require('../git-graph-service');
 const { createSessionAttempts, registerSessionAttempts, cleanTasks, slugOf, tidyName } = require('../session-attempts');
 const { sessionsIn } = require('../session-attempts-in');
 const { readAttempt } = require('../session-attempt-read');
-const { gitIn, commitAll, repoWith } = require('../test-support/git-repo');
+const { gitIn, commitAll, hashOf, repoWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 const TWO = [{ model: 'opus', effort: 'high' }, { model: 'sonnet', effort: '' }];
@@ -45,7 +45,7 @@ test.describe('attempts', { concurrency: 4 }, () => {
 
 test('each attempt gets a branch and a folder of its own from one commit, and the windows hear of it', async (t) => {
   const { base, repo, attempts, told, branches } = setUp(t);
-  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  const head = hashOf(repo);
   const task = await attempts.make(repo, { name: 'Fix  the login', from: 'refs/heads/main', attempts: TWO });
   assert.equal(task.name, 'Fix the login');
   assert.deepEqual(task.attempts.map(({ n, tree, folder, branch, base: from, model, effort }) => [n, tree === folder, path.relative(base, tree), branch, from, model, effort]), [

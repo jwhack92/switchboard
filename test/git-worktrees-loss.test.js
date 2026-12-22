@@ -12,7 +12,7 @@ const path = require('node:path');
 require('../test-support/patient-git'); // before git.js
 const { createGitWorktrees } = require('../git-worktrees');
 const { walk, mountsIn } = require('../workers/walk-folder');
-const { gitIn, repoWith } = require('../test-support/git-repo');
+const { gitIn, commitAll, repoWith, worktreeWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 const write = (file, text = 'new\n') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -22,14 +22,12 @@ function setUp(t, options = {}) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith({ 'a.txt': 'one\n', '.gitignore': 'node_modules/\n*.log\n*.db\n.env*\nout/\n' }, path.join(base, 'repo'));
   const at = (name) => path.join(base, name);
-  const make = (name, ...more) => { gitIn(repo, 'worktree', 'add', '-q', ...(more.length ? more : ['-b', name]), at(name)); return at(name); };
+  const make = (name, ...more) => { if (more.length) gitIn(repo, 'worktree', 'add', '-q', ...more, at(name)); else worktreeWith(repo, at(name), name); return at(name); };
   return { base, repo, at, make, trees: createGitWorktrees({ log, ...options }) };
 }
 function commitIn(place, name) {
   write(path.join(place, `${name}.txt`));
-  gitIn(place, 'add', '-A');
-  gitIn(place, 'commit', '-q', '-m', name);
-  return gitIn(place, 'rev-parse', 'HEAD');
+  return commitAll(place, name);
 }
 
 test.describe('what goes with a worktree', { concurrency: 4 }, () => {

@@ -14,6 +14,7 @@ const { execFileSync } = require('child_process');
 const { createFinder } = require('../workers/find-in-files');
 const { createReplaceInFiles, cleanReplace } = require('../replace-in-files');
 const { readForReplace, writeOver } = require('../replace-in-files-disk');
+const { initRepo } = require('../test-support/git-repo');
 
 const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-replace-')));
 test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
@@ -31,9 +32,8 @@ function tree(name, files) {
 const git = (root, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { cwd: root, stdio: 'pipe' });
 function repo(name, files) {
   const root = tree(name, files);
-  git(root, 'init', '-q');
+  initRepo(root);
   git(root, 'add', '-f', '.');
-  git(root, 'commit', '-q', '-m', 'x');
   return root;
 }
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
