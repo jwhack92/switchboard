@@ -1,0 +1,47 @@
+/* "Merge into…" (git-land.js). After git-worktrees.css, whose buttons and fields it has. */
+
+.add-project-dialog.gl-dialog { width: 600px; }
+.gl-dialog h3 { overflow-wrap: anywhere; }
+/* Merge and Cancel stay in sight, however long the lists are. */
+.add-project-dialog.gl-dialog { padding-bottom: 0; }
+.gl-dialog .add-project-actions { position: sticky; bottom: 0; margin: 12px -20px 0; border-top: 1px solid rgb(var(--c-veil) / 0.08); padding: 12px 20px; background: var(--c-raised-24c); }
+.gl-status { min-height: 18px; margin-top: 12px; color: var(--c-text-86b); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 8px; }
+.gl-body:empty { display: none; }
+.gl-problem { min-height: 0; }
+.gl-problem:empty { display: none; }
+.gl-stops { color: var(--c-waiting-78b); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-branch { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 6px; border: 1px solid rgb(var(--c-veil) / 0.1); border-radius: 8px; padding: 10px 12px; }
+.gl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gl-name { flex: 1; min-width: 120px; color: var(--c-text-91); font-size: 12px; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.gl-verdict { color: var(--c-quiet-69b); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-verdict.ok { color: var(--c-running-78); }
+.gl-verdict.no { color: var(--c-waiting-78b); }
+.gl-note { color: var(--c-quiet-69b); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.gl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.gl-ask .gl-note { flex: 1; min-width: 200px; }
+
+.gl-fold summary { width: fit-content; border-radius: 4px; color: var(--c-text-82b); font-size: 12px; cursor: pointer; }
+.gl-fold summary:focus-visible, .gl-text:focus-visible, .gl-output:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+.gl-list { margin: 4px 0 0; padding: 0; max-height: 180px; overflow-y: auto; list-style: none; color: var(--c-text-82b); font-size: 11.5px; line-height: 1.6; }
+.gl-conflicts { overflow-wrap: anywhere; font-size: 11px; }
+.gl-commit, .gl-file { display: flex; gap: 9px; min-width: 0; }
+.gl-id { flex: none; color: var(--c-quiet-69b); font-size: 11px; }
+.gl-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-commit .wt-quiet { flex: none; }
+.gl-path { flex: 1; min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
+.gl-plus, .gl-minus { flex: none; font-variant-numeric: tabular-nums; }
+.gl-plus { color: var(--c-running-78); }
+.gl-minus { color: var(--c-failed-84); }
+.gl-more { color: var(--c-quiet-69b); }
+
+.gl-message .new-project-label { margin-top: 2px; }
+.gl-text { box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid rgb(var(--c-veil) / 0.1); border-radius: 6px; padding: 7px 9px; background: rgb(var(--c-veil) / 0.05); color: var(--c-text-86b); font: inherit; font-size: 12.5px; line-height: 1.45; }
+.gl-how { margin: 0; border: 0; padding: 0; }
+.gl-how .wt-start { align-items: flex-start; margin-top: 4px; line-height: 1.4; }
+.gl-how input { flex: none; margin: 2px 0 0; }
+.gl-dialog .gl-add { flex: none; max-width: 100%; min-height: 30px; }
+.gl-output { box-sizing: border-box; max-height: 180px; margin: 8px 0 0; overflow: auto; border-radius: 6px; padding: 8px 10px; background: rgb(var(--c-veil) / 0.05); color: var(--c-text-82b); font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* In the Worktrees view: what was merged and can be undone. */
+.wt-landed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 14px; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); color: var(--c-text-82b); font-size: 11.5px; overflow-wrap: anywhere; }

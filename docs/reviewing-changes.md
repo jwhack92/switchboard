@@ -28,7 +28,7 @@ The Git tab of a project has three views, **Changes**, **History** and **Worktre
 
 A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
 
-Looking changes nothing in the repository. Staging, committing and discarding do, and so do **Add to .gitignore** and saving a file you opened. Switchboard never pushes, pulls or fetches.
+Looking changes nothing in the repository. Staging, committing, discarding and merging do, and so do **Add to .gitignore** and saving a file you opened. Switchboard never pushes, pulls or fetches.
 
 ## Many folders of one repository: Worktrees
 
@@ -41,3 +41,18 @@ Looking changes nothing in the repository. Staging, committing and discarding do
 - **New worktree…** makes a new branch and its folder, and starts a session in it.
 
 Nothing is removed unless you ask for it.
+
+## Bringing the work together: Merge into…
+
+**Merge into…** is at each worktree in the Worktrees view, and in the menu of a worktree in the list of sessions. The main branch is chosen first. It takes Git 2.38 or newer.
+
+- Before anything is done you see the commits, the files with + and −, and whether the branch fits. This look changes nothing in the repository. **Add a branch…** takes more branches along, in the order you give them, and says which one does not fit with which. One that does not fit is left out.
+- You choose between a merge commit, whose message you can edit, and a fast-forward where that is possible. Several branches get a merge commit each.
+- Where the target is checked out, the merge runs in that folder. Your hooks and your signing run as in a terminal, and **Stop** ends them. Nothing is merged while that folder has files that are not committed, while a session or a task works in it, or when a file that Git ignores would be written over. A session that rests at its prompt is not in the way. Switchboard cannot see what you do in a plain terminal there.
+- Where the target is checked out nowhere, no file on disk changes. Your signing is used, but the hooks do not run.
+- When a merge fails, for example because a hook refuses, the folder is put back as it was. If a hook had written into the files, its text is in the stash. Of several branches, those merged before stay merged.
+- **Ask a session**, at a branch that does not fit, opens the session of its worktree, or a new one, and puts a message at the prompt: which branch to merge, and the files to solve. You read it and send it.
+- **Undo** moves the target back. It is there until the target has another commit, a remote branch has the merge, or Switchboard ends.
+- Afterwards the Worktrees view offers to remove the worktree, with the same checks as **Remove…**.
+
+Switchboard never pushes, pulls or fetches, and touches no branch but the one you merge into.
