@@ -6,13 +6,13 @@
 // a phase, an item and a tick are.
 //
 // A tracker is markdown: every level-2 heading is a phase, the "- [ ]" lines
-// under it are its items. A heading may carry its own checkbox
+// ("1. [ ]" too) under it are its items. A heading may carry its own checkbox
 // ("## [x] Phase 1: …"). A phase is done when its heading is ticked, or when
 // it has items and all of them are ticked. A tracker with no level-2 headings
 // is read as one phase per top-level item. A todo file is just its items.
 
 (function (root) {
-  const CHECKBOX_RE = /^(\s*[-*]\s+\[)( |x|X)(\]\s*)(.*)$/;
+  const CHECKBOX_RE = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)( |x|X)(\]\s*)(.*)$/;
   const HEADING_RE = /^(#{1,6})(\s+)(?:\[( |x|X)\]\s+)?(.*)$/;
 
   function splitLines(text) {

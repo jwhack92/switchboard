@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parsePlan, parseTodos, findLine, tickedTexts } = require('../public/plan-parser');
+const { parsePlan, parseTodos, toggleLine, setLineText, findLine, tickedTexts } = require('../public/plan-parser');
 
 const texts = (items) => items.map((it) => it.text);
 
@@ -30,4 +30,13 @@ test('an example with the words of an item does not stand in the way of a tick',
 test('a code block that is never closed, and code in a line, hide nothing', () => {
   assert.deepEqual(texts(parseTodos('- [ ] a\n```\n- [ ] b\n')), ['a', 'b']);
   assert.deepEqual(texts(parseTodos('```x``` is a word\n- [ ] a\n```x``` too\n')), ['a']);
+});
+
+test('items of a numbered list and of a "+" list are items; a tick and an edit keep the mark', () => {
+  const text = '1. [ ] one\r\n   2) [x] two\r\n+ [ ] three';
+  assert.deepEqual(texts(parseTodos(text)), ['one', 'two', 'three']);
+  assert.equal(toggleLine(text, 0, true).content, '1. [x] one\r\n   2) [x] two\r\n+ [ ] three');
+  assert.equal(setLineText(text, 2, 'drei').content, '1. [ ] one\r\n   2) [x] two\r\n+ [ ] drei');
+  assert.deepEqual(parsePlan('## P\n1. [x] one\n2. [x] two\n').done, 1);
+  assert.deepEqual(parseTodos('1.[ ] no\n12 [ ] no\n1. no [ ]\n'), []);
 });
