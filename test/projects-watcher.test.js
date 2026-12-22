@@ -77,6 +77,30 @@ test('a changed transcript is refreshed by its id, once per burst', () => {
   assert.equal(h.of('refresh').length, 2, 'the longest-wait timer went with the burst');
 });
 
+test('many folders at once: a break after each slice, and the windows are told once at the end', () => {
+  const folders = ['A', 'B', 'C', 'D', 'E'];
+  let h;
+  const order = [];
+  h = boot({ known: folders, refresh: (folder) => { h.ms += 5; order.push(folder); return folder === 'A'; } });
+  for (const folder of folders) h.send(at(folder, 's.jsonl'));
+  h.timers.set('typing', { fn: () => order.push('typing'), at: 501 });
+  h.advance(600);
+  assert.deepEqual(order, ['A', 'B', 'typing', 'C', 'D', 'E']);
+  assert.equal(h.of('notify').length, 1);
+  h.send(at('B', 's.jsonl'));
+  h.advance(600);
+  assert.equal(h.of('notify').length, 1, 'only for a batch with a change');
+});
+
+test('a quit between two slices ends the work', () => {
+  let h;
+  h = boot({ refresh: () => { h.ms += 20; h.watcher.close(); return true; } });
+  h.send(at('F', 's1.jsonl'));
+  h.send(at('G', 's2.jsonl'));
+  h.advance(5000);
+  assert.equal(h.of('refresh').length, 1);
+});
+
 test('nothing is broadcast when no refresh changed the list', () => {
   const h = boot({ refresh: () => false });
   h.send(at('F', 's1.jsonl'));
@@ -260,10 +284,10 @@ test('with a real folder watch, a new and a grown transcript are reported by id'
   const w = watchProjects({
     dir, log: { info() {}, warn() {}, error() {} }, report() {},
     hasProjectPath: () => true, noteTranscript() {},
-    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); wake(); return false; },
+    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); if (ids) wake(); return false; },
     notify() {}, reindexMemory() {}, recover: () => false,
   });
-  t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const next = () => new Promise((resolve) => { wake = resolve; });
   await new Promise((resolve) => setTimeout(resolve, 200));
   for (const text of ['one\n', 'two\n']) {
@@ -299,7 +323,7 @@ test('a fork and a /clear are followed while subagents write without a pause, on
     notify() {}, reindexMemory() {}, recover: () => false,
   });
   const busy = setInterval(() => fs.appendFileSync(path.join(agents, 'agent-1.jsonl'), '{}\n'), 50);
-  t.after(() => { clearInterval(busy); w.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { clearInterval(busy); w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const next = () => new Promise((resolve) => { moved = resolve; });
   await new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -324,6 +348,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   let options = null;
   const context = vm.createContext({
     require: () => ({ watchProjects: (o) => { options = o; return { close() {} }; } }),
+    mainStall: { named: (_name, fn) => fn },
     PROJECTS_DIR: '/projects', log: {}, mainFaults: { report: note('report') },
     getFolderMeta: (folder) => ({ F: { projectPath: '/p' }, N: { projectPath: null } })[folder] || null,
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },

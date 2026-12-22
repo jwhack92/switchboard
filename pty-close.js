@@ -49,12 +49,21 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
  * Lets go of a terminal whose program has ended. On Windows node-pty reads each
  * terminal in a worker thread and stops it only in kill(), so one that ended by
  * itself (/exit, a task that is done) kept its thread and about 17 MB until the
- * app quit. This stops the thread and does not touch the console: a close now
- * would be a second one. Its last output has been read when onExit is called.
+ * app quit. This stops the thread. Its last output has been read when onExit is
+ * called.
+ *
+ * The console (conhost.exe, 1.6 MB) of a program that ended by itself stays until
+ * the app quits: node-pty has forgotten it by now, and its kill() does nothing any
+ * more (measured on Windows 10). To close it before the end would also end what
+ * the program left running in it.
+ *
+ * node-pty never closes the pipe for the input. An open pipe keeps its listeners,
+ * and with them the session and all its output: some 350 KB for each that ended.
  */
 function releasePty(ptyProcess) {
   const reader = ptyProcess && ptyProcess._agent && ptyProcess._agent._conoutSocketWorker;
   if (reader && typeof reader.dispose === 'function') reader.dispose();
+  if (reader) ptyProcess._agent._inSocket?.destroy();
 }
 
 module.exports = { closePty, releasePty, FORCE_END_MS };

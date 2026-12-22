@@ -29,7 +29,7 @@ function harness({ inspectResult = null, storeOverrides = {} } = {}) {
       return inspectResult === null ? '' : JSON.stringify(inspectResult);
     },
   });
-  return { dir: d, calls, cleanup: () => fs.rmSync(d, { recursive: true, force: true }) };
+  return { dir: d, calls, cleanup: () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
 }
 
 // ---------------------------------------------------------------- registry

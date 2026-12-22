@@ -11,7 +11,7 @@ const path = require('path');
 const { headLines } = require('../session-head');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-session-head-'));
-test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let files = 0;
 function file(text) {

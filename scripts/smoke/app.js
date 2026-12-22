@@ -11,8 +11,12 @@ const WebSocket = require('ws');
 const repo = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** On a computer that is busy with other work: SMOKE_PATIENCE=4 waits four times as long. */
+const PATIENCE = Math.max(1, Number(process.env.SMOKE_PATIENCE) || 1);
+
 /** Asks until the answer is truthy. what: named in the error, so a timeout says what was missing. */
 async function waitFor(what, ask, ms = 8000) {
+  ms *= PATIENCE;
   const until = Date.now() + ms;
   let last = '';
   for (;;) {
@@ -173,19 +177,33 @@ class MainProcess extends Page {
 // What stands after --electron on the command line of run.js, for the apps of both sets.
 const at = process.argv.indexOf('--electron');
 const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
+// The program after --program: a built app instead of this folder (npx electron-builder --dir).
+const ownArgs = at > 0 ? process.argv.slice(0, at) : process.argv;
+const PROGRAM = ownArgs.includes('--program') ? path.resolve(ownArgs[ownArgs.indexOf('--program') + 1] || '') : null;
+
+/** Why a built app may not be started for a check, or null. One that knows where updates are would fetch and install them. */
+function refuseProgram(program) {
+  if (!fs.existsSync(program) || !fs.statSync(program).isFile()) return `there is no program ${program}`;
+  const folders = [path.join(path.dirname(program), 'resources'), path.join(path.dirname(program), '..', 'Resources')];
+  const updates = folders.map((dir) => path.join(dir, 'app-update.yml')).find((file) => fs.existsSync(file));
+  return updates ? `it would look for updates: delete ${updates} from this copy first` : null;
+}
 
 /**
  * One start of the app. errors: what its windows reported since they were last taken.
  * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
  * before the app; switches: the ones after it. inspect: with main().
+ * program: a built app, which needs no folder and no Electron.
  */
 class App {
-  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, program = appDir === repo ? PROGRAM : null }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
+    const why = program && refuseProgram(program);
+    if (why) throw new Error(`refused: ${why}`);
     const args = [
-      ...extraArgs, appDir, `--user-data-dir=${userData}`,
+      ...extraArgs, ...(program ? [] : [appDir]), `--user-data-dir=${userData}`,
       '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
       // Chromium asks for updates and dictionaries on its own; a check needs no network.
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
@@ -197,7 +215,7 @@ class App {
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
-    const electron = require(require.resolve('electron', { paths: [appDir] }));
+    const electron = program || require(require.resolve('electron', { paths: [appDir] }));
     // A page that crashes on Linux may first be written out whole for the system's crash
     // reports, for a minute on a runner of GitHub. With this limit it is not.
     const command = process.platform === 'linux' ? ['prlimit', '--core=1:1', electron, ...args] : [electron, ...args];
@@ -289,4 +307,4 @@ class App {
   }
 }
 
-module.exports = { App, Page, waitFor, sleep };
+module.exports = { App, Page, PATIENCE, waitFor, sleep, refuseProgram };

@@ -21,6 +21,7 @@ function filesTab() {
       projectsUi: { files: new Map() },
       PICONS: new Proxy({}, { get: () => () => '' }),
       escapeHtml: String,
+      pressable: (el) => el, rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
       bindFileEntryMenu() {},
       renderPlanMeta() {},
       fileKey: (p, name) => `${p.id}:${name}`,
@@ -41,7 +42,7 @@ function filesTab() {
     return page.disk.has(filePath) ? { ok: true, filePath, previewType: 'text', content: page.disk.get(filePath) } : { ok: false, error: 'ENOENT' };
   };
   page.run('file-actions.js', 'file-renames.js');
-  page.window.filePanelState = new Map();
+  page.window.moveTabs = page.window.renderPanel = () => {};   // the panel beside the terminal is not on this page
   const run = (block) => vm.runInContext(block, page.window, { filename: 'projects-view.js' });
   run(cut('public/projects-view.js', '// --- Files tab: the project folder', '/** True when plan.md holds more'));
   run(cut('public/projects-view.js', 'function editingInPage() {', '/** What a track card is currently showing of it'));
@@ -261,7 +262,8 @@ test('the trash still empties the editor', async () => {
   type(page.editor().panel, 'TYPED');
   await page.window.applyProjectFileAction({ action: 'trash', projectPath: ROOT, relativePath: 'plan.md', filePath: real('plan.md') });
   assert.equal(page.editor().panel.filePath, '');
-  assert.equal(page.editor().panel.holdsUnsaved(real('plan.md')), false);
+  await page.open('plan.md');
+  assert.equal(page.editor().panel.getContent(), 'one\n', 'the text is given up');
 });
 
 // --- The list of files ---

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- The app's policy, as public/index.html has it. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data: file:; connect-src 'self' file:; frame-src 'self' blob: file: switchboard-preview:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>File viewer states</title>
+  <link rel="stylesheet" href="../public/style.css">
+  <link rel="stylesheet" href="../public/viewer-notice.css">
+  <link rel="stylesheet" href="../public/viewer-more.css">
+</head>
+<body>
+  <div id="app-container">
+    <div id="main">
+      <div id="plan-viewer" style="display:none;"></div>
+      <div id="project-viewer" style="display:none;"></div>
+      <div id="project-strip" style="display:none;"></div>
+      <div id="project-panes" style="display:none;"></div>
+      <div id="jsonl-viewer" style="display:none;">
+        <div id="jsonl-viewer-header">
+          <span id="jsonl-viewer-title">Message History</span>
+          <span id="jsonl-viewer-session-id"></span>
+          <button id="history-find-btn"></button>
+        </div>
+        <div id="jsonl-viewer-body"></div>
+      </div>
+      <div id="terminal-area">
+        <div id="terminal-header" style="display:none;">
+          <div id="terminal-header-controls"><button id="terminal-stop-btn"></button></div>
+        </div>
+        <div id="terminals"></div>
+      </div>
+    </div>
+  </div>
+  <!-- First: it makes the window.api the scripts below find. -->
+  <script src="file-viewer-states.js"></script>
+  <script src="../public/codemirror-bundle.js"></script>
+  <script src="../public/icons.js"></script>
+  <script src="../public/markdown-sanitize.js"></script>
+  <script src="../public/viewer-toolbar.js"></script>
+  <script src="../public/json-reader.js"></script>
+  <script src="../public/find-matches.js"></script>
+  <script src="../public/find-in-view.js"></script>
+  <script src="../public/text-base.js"></script>
+  <script src="../public/viewer-notice.js"></script>
+  <script src="../public/text-changes.js"></script>
+  <script src="../public/viewer-follow.js"></script>
+  <script src="../public/viewer-panel.js"></script>
+  <script src="../public/copy-text.js"></script>
+  <script src="../public/diff-draft.js"></script>
+  <script src="../public/panel-tabs.js"></script>
+  <script src="../public/file-browser.js"></script>
+  <script src="../public/file-menu.js"></script>
+  <script src="../public/recent-files.js"></script>
+  <script src="../public/file-panel.js"></script>
+  <script src="../public/utils.js"></script>
+  <script src="../public/terminal-links.js"></script>
+  <script src="../public/file-refs.js"></script>
+  <script src="../public/history-page.js"></script>
+  <script src="../public/history-find.js"></script>
+  <script src="../public/history-agents.js"></script>
+  <script src="../public/jsonl-viewer.js"></script>
+  <script src="../public/dialogs.js"></script>
+  <script src="../public/session-state.js"></script>
+  <!-- For the context menu the chooser and the breadcrumb use. -->
+  <script src="../public/projects-view.js"></script>
+</body>
+</html>

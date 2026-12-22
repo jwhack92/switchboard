@@ -36,6 +36,7 @@ const LIMITS = {
   refs: 5000,
   stashes: 50,
   files: 1000,
+  subjectChars: 2000,
   bodyChars: 20_000,
   diffLines: 4000,
   lineChars: 1000,
@@ -311,7 +312,8 @@ function createGitGraphService({ git = require('./git') } = {}) {
       naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : filterArgs(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
+      // The commits wait for this one, so it gets less time than elsewhere.
+      more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -340,6 +342,13 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return [from || EMPTY_TREE[(to || '').length] || EMPTY_TREE[40], ...(to ? [to] : [])];
   }
 
+  /** The same for a repository. Without a hash on either side (no commit yet) only git knows how long its hashes are. */
+  async function revsOf(root, from, to) {
+    const revs = sides(from, to);
+    if (from != null || to != null || await textOr(['rev-parse', '--show-object-format'], root, '') !== 'sha256') return revs;
+    return [EMPTY_TREE[64]];
+  }
+
   /** Files git does not know. All of them, or per folder where that is too many. */
   async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
@@ -352,7 +361,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   }
 
   async function changes(root, from, to) {
-    const revs = sides(from, to);
+    const revs = await revsOf(root, from, to);
     const off = to == null ? await filterArgs(read, root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
@@ -398,7 +407,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   async function commit(folder, hash) {
     assertHash(hash);
     const { root } = await repository(folder);
-    const fields = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%<(2000,trunc)%s', '%b'];
+    const fields = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%s', '%b'];
     const out = await read(['log', '--max-count=1', '--no-color', '--no-show-signature', '--no-notes',
       `--pretty=tformat:${fields.join('%x00')}`, hash, '--'], root, { maxBytes: MB });
     const [full, parentList, authorName, authorEmail, authorDate, committerName, committerEmail, commitDate, subject = '', body = ''] = out.stdout.split('\0');
@@ -408,9 +417,10 @@ function createGitGraphService({ git = require('./git') } = {}) {
       ok: true,
       commit: {
         hash: full, parents, authorName, authorEmail, authorDate, committerName, committerEmail, commitDate,
-        subject: subject.trimEnd(),
+        // A message without an empty line is all subject to git.
+        subject: subject.length > LIMITS.subjectChars ? `${subject.slice(0, LIMITS.subjectChars)}…` : subject,
         body: message.slice(0, LIMITS.bodyChars),
-        bodyCut: message.length > LIMITS.bodyChars,
+        bodyCut: out.truncated || subject.length > LIMITS.subjectChars || message.length > LIMITS.bodyChars,
       },
       ...(await filesOf(root, full, parents)),
     };
@@ -426,8 +436,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
   /** One file's diff. from and to as in compare; oldPath is where a renamed file was. */
   async function fileDiff(folder, spec) {
     const { from = null, to = null, path: filePath, oldPath = null } = spec || {};
-    const revs = sides(from, to);
+    sides(from, to); // refuse a bad hash before any git runs
     const { root } = await repository(folder);
+    const revs = await revsOf(root, from, to);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
     const off = to == null ? await filterArgs(read, root) : [];
     const diffOf = (between) => read([...off, ...DIFF_ARGS, '--unified=3', ...between, '--', ...names], root, { maxBytes: MB }).catch((err) => {

@@ -19,7 +19,7 @@ const projects = require('../projects');
 const { cut } = require('../test-support/source-cut');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-text-file-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let count = 0;
 function file(content, name = `f${++count}.txt`) {
@@ -110,6 +110,42 @@ test('reading says when a file is not UTF-8, and only then', () => {
   assert.equal(readPreviewFile(file(LATIN1)).notUtf8, true);
   assert.equal('notUtf8' in readPreviewFile(file('Füße \u{1F600} \uFFFD')), false, 'U+FFFD can be real text');
   assert.equal(decodeText(Buffer.from('\uFEFFa')).content, '\uFEFFa');
+});
+
+test('read as text, a page, an SVG and a large file come as their source; a picture and a binary do not', () => {
+  const at = (name, bytes) => { const filePath = path.join(dir, name); fs.writeFileSync(filePath, bytes); return filePath; };
+  const asText = filePath => readPreviewFile(filePath, undefined, { asText: true });
+  for (const [name, kind] of [['p.html', 'html'], ['p.svg', 'image']]) {
+    const filePath = at(name, '<p>');
+    assert.equal(readPreviewFile(filePath).previewType, kind);
+    const { previewType, content, previewUrl } = asText(filePath);
+    assert.deepEqual([previewType, content, previewUrl], ['text', '<p>', undefined]);
+  }
+  const large = at('large.txt', 'x'.repeat(2 * 1024 * 1024 + 1));
+  assert.ok(readPreviewFile(large).tail, 'else only its end');
+  assert.equal(asText(large).content.length, 2 * 1024 * 1024 + 1);
+  assert.equal(asText(file(LATIN1)).notUtf8, true);
+  assert.equal(asText(at('p.png', 'x')).previewType, 'image');
+  assert.throws(() => asText(at('b.dat', 'a\0b')), { code: 'PREVIEW_UNAVAILABLE' });
+  assert.throws(() => asText(dir), error => error.code !== 'PREVIEW_UNAVAILABLE');
+});
+
+test('of a long text only the end is read, from the start of a line on', () => {
+  const lines = Array.from({ length: 300000 }, (_, i) => `line ${i + 1} \u00fc\n`).join('');
+  const answer = readPreviewFile(file(lines));
+  assert.deepEqual(answer.tail, { size: Buffer.byteLength(lines) });
+  assert.equal('notUtf8' in answer, false);
+  assert.match(answer.content, /^line \d+ \u00fc\n/);
+  assert.ok(lines.endsWith(answer.content));
+  assert.ok(answer.content.length > 1.5 * 1024 * 1024 && Buffer.byteLength(answer.content) <= 2 * 1024 * 1024);
+  // One line without an end is cut between two letters.
+  const long = '\u20ac'.repeat(1024 * 1024);
+  const end = readPreviewFile(file(long));
+  assert.equal('notUtf8' in end, false);
+  assert.ok(long.endsWith(end.content));
+  assert.equal('tail' in readPreviewFile(file('short\n')), false);
+  // What is no text has no end to read.
+  assert.throws(() => readPreviewFile(file(Buffer.alloc(3e6))), { code: 'PREVIEW_UNAVAILABLE' });
 });
 
 test('every save from an editor goes through saveTextFile', () => {
@@ -223,4 +259,59 @@ test('a brief that a session changed meanwhile is not overwritten', async () => 
   assert.equal(text(p.at('CLAUDE.md')), 'agent\n');
   assert.equal(text(p.at('AGENTS.md')), 'agent\n');
   assert.match((await projects.saveBrief('p', 'x', { file: '../x.md', base: '' })).error, /Unknown file/);
+});
+
+// --- A disk that is full ---
+
+/** Runs fn while every write past `room` new bytes fails as on a full disk. Bytes a file already has can be written again. */
+function onFullDisk(room, fn) {
+  const { writeSync, writeFileSync, openSync } = fs;
+  const full = () => Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  fs.writeSync = (fd, bytes, from, length, at) => {
+    const grows = Math.max(0, at + length - fs.fstatSync(fd).size);
+    if (!grows) return writeSync(fd, bytes, from, length, at);
+    if (room <= 0) throw full();
+    const fits = Math.min(length, length - grows + room);
+    room -= grows;
+    return writeSync(fd, bytes, from, fits, at);
+  };
+  // Empties the file, then writes what fits: what the real one does.
+  fs.writeFileSync = (file, data, options) => {
+    const fd = openSync(file, (options && options.flag) || 'w');
+    try {
+      const bytes = Buffer.from(data);
+      writeSync(fd, bytes, 0, Math.min(bytes.length, room), 0);
+      if (bytes.length > room) throw full();
+    } finally { fs.closeSync(fd); }
+  };
+  try { return fn(); } finally { Object.assign(fs, { writeSync, writeFileSync }); }
+}
+
+test('a save that does not fit on the disk leaves the file as it was', () => {
+  const old = 'one\ntwo\n'.repeat(500);
+  const f = file(old);
+  assert.throws(() => onFullDisk(100, () => saveTextFile(f, 'new\n' + old + 'and more\n'.repeat(50), old)), { code: 'ENOSPC' });
+  assert.equal(text(f), old);
+  assert.throws(() => onFullDisk(0, () => saveTextFile(f, old + 'x', old)), { code: 'ENOSPC' });
+  assert.equal(text(f), old);
+});
+
+test('a save works for a longer, a shorter and an empty text, and keeps the file itself', () => {
+  const f = file('middle\n');
+  if (process.platform !== 'win32') fs.chmodSync(f, 0o640);
+  const { ino, mode } = fs.statSync(f);
+  let base = 'middle\n';
+  for (const next of ['a much longer text: Füße\n', 'short\n', '', 'again\n']) {
+    assert.deepEqual(saveTextFile(f, next, base), { ok: true });
+    assert.equal(text(f), next);
+    base = next;
+  }
+  assert.equal(fs.statSync(f).ino, ino);
+  assert.equal(fs.statSync(f).mode, mode);
+});
+
+test('a new file that does not fit is not left behind half written', () => {
+  const f = path.join(dir, 'new-on-full-disk.md');
+  assert.throws(() => onFullDisk(3, () => saveTextFile(f, 'too long', '')), { code: 'ENOSPC' });
+  assert.equal(fs.existsSync(f), false);
 });

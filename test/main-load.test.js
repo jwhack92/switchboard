@@ -172,6 +172,7 @@ function childMain() {
       const { watchProjects } = origLoad.apply(this, arguments);
       return { watchProjects: (options) => watchProjects({ ...options, watch: guardedFs.watch }) };
     }
+    if (request === './main-stall') return origLoad.apply(this, arguments);      // the real one: it wraps every handler
     if (bare === 'fs') return guardedFs;
     if (bare === 'fs/promises') return guardedFs.promises;
     if (bare === 'electron') return electron;
@@ -329,7 +330,7 @@ function parentMain() {
       cached.dataFiles = fs.readdirSync(path.join(root, 'data')).sort();
       return cached;
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 

@@ -10,41 +10,36 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
+require('../test-support/patient-git'); // before git.js
 const git = require('../git');
+const { gitIn, initRepo, configure, commitAll, repoWith } = require('../test-support/git-repo');
 
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout.trim();
-}
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-git-partial-')));
+test.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-/** A clone without old texts, set back one commit: what a.txt was is not there. */
-function makeClone(t) {
-  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-git-partial-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
-  const source = path.join(base, 'source');
-  fs.mkdirSync(source);
-  gitIn(source, 'init', '-q', '-b', 'main');
-  for (const [key, value] of [['user.email', 'test@example.com'], ['user.name', 'Test'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false'], ['uploadpack.allowFilter', 'true'], ['uploadpack.allowAnySHA1InWant', 'true']]) {
-    gitIn(source, 'config', key, value);
+let count = 0;
+/** A clone without old texts, set back one commit: what a.txt was is not there. Made once, and copied. */
+function makeClone() {
+  const first = path.join(base, 'clone');
+  if (!count) {
+    const text = Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join('');
+    const source = repoWith({ 'a.txt': text + 'x\n' }, path.join(base, 'source'));
+    configure(source, { 'uploadpack.allowFilter': 'true', 'uploadpack.allowAnySHA1InWant': 'true' });
+    fs.writeFileSync(path.join(source, 'a.txt'), text + 'y\n');
+    commitAll(source, 'second');
+    gitIn(base, 'clone', '-q', '-c', 'core.autocrlf=false', '--filter=blob:none', 'file://' + source.replace(/\\/g, '/').replace(/^(?=[^/])/, '/'), 'clone');
+    gitIn(first, 'reset', '-q', '--soft', 'HEAD~1');
   }
-  const text = Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join('');
-  for (const [subject, last] of [['first', 'x\n'], ['second', 'y\n']]) {
-    fs.writeFileSync(path.join(source, 'a.txt'), text + last);
-    gitIn(source, 'add', '-A');
-    gitIn(source, 'commit', '-q', '-m', subject);
-  }
-  gitIn(base, 'clone', '-q', '-c', 'core.autocrlf=false', '--filter=blob:none', 'file://' + source.replace(/\\/g, '/').replace(/^(?=[^/])/, '/'), 'clone');
-  const clone = path.join(base, 'clone');
-  gitIn(clone, 'reset', '-q', '--soft', 'HEAD~1');
+  const clone = path.join(base, `clone${count += 1}`);
+  fs.cpSync(first, clone, { recursive: true });
   return { clone, missing: () => gitIn(clone, 'rev-list', '--objects', '--all', '--missing=print').split('\n').filter(line => line.startsWith('?')) };
 }
 
-test('a renamed file whose old text is missing: status and snapshot still answer, as deleted and added', needsGit, async (t) => {
-  const { clone, missing } = makeClone(t);
+test('a renamed file whose old text is missing: status and snapshot still answer, as deleted and added', needsGit, async () => {
+  const { clone, missing } = makeClone();
   gitIn(clone, 'mv', 'a.txt', 'b.txt');
   const before = missing();
   assert.equal(before.length, 1);
@@ -56,19 +51,16 @@ test('a renamed file whose old text is missing: status and snapshot still answer
   assert.deepEqual(missing(), before, 'nothing was fetched');
 });
 
-test('a diff that needs a missing text says so, and the lines count as not counted', needsGit, async (t) => {
-  const { clone, missing } = makeClone(t);
+test('a diff that needs a missing text says so, and the lines count as not counted', needsGit, async () => {
+  const { clone, missing } = makeClone();
   const before = missing();
   await assert.rejects(git.fileDiff(clone, 'a.txt'), /not on this computer.*partial clone/);
   assert.deepEqual((await git.snapshot(clone)).stats, { insertions: 0, deletions: 0, uncounted: true });
   assert.deepEqual(missing(), before, 'nothing was fetched');
 });
 
-test('a repository without a commit: its files have a diff, and nothing is called uncounted', needsGit, async (t) => {
-  const { clone } = makeClone(t);
-  const empty = path.join(clone, '..', 'empty');
-  fs.mkdirSync(empty);
-  gitIn(empty, 'init', '-q');
+test('a repository without a commit: its files have a diff, and nothing is called uncounted', needsGit, async () => {
+  const empty = initRepo(path.join(base, 'empty'));
   fs.writeFileSync(path.join(empty, 'new.txt'), 'one\n');
   gitIn(empty, 'add', '-A');
   assert.match((await git.fileDiff(empty, 'new.txt')).diff, /^\+one$/m);

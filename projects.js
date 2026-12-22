@@ -50,9 +50,10 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
-const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile, writeTextInPlace } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -196,7 +197,7 @@ function briefRules(root) {
 
 function writeIfMissing(filePath, content) {
   if (fs.existsSync(filePath)) return false;
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   return true;
 }
 
@@ -323,7 +324,7 @@ function createProjectFile(projectId, name, content) {
   if (fs.existsSync(filePath)) return { ok: true, filePath, created: false };
   const label = name.replace(/\.md$/, '').replace(/-/g, ' ');
   const text = typeof content === 'string' ? content : `# ${project.name} ${label}\n\n`;
-  try { fs.writeFileSync(filePath, text, 'utf8'); } catch (err) { return { error: err.message }; }
+  try { writeTextInPlace(filePath, text); } catch (err) { return { error: err.message }; }
   return { ok: true, filePath, created: true };
 }
 
@@ -495,7 +496,7 @@ function syncBriefFile(filePath, block) {
   const next = range
     ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
+  if (next !== text) writeTextInPlace(filePath, keepFileFormat(next, disk.content));
   return true;
 }
 
@@ -1182,11 +1183,11 @@ const SCHEDULE_TIMING_KEYS = ['every', 'atHour', 'atMinute', 'weekday', 'cron'];
 function normalizeScheduleTiming(spec, existing = null) {
   const every = spec.every === undefined ? existing?.every : spec.every;
   if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Pick when the task runs' };
-  const pick = (key, lo, hi, fallback) => {
+  const pick = (key, name, lo, hi, fallback) => {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `${key} must be between ${lo} and ${hi}` };
+    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be between ${lo} and ${hi}` };
     return n;
   };
   const timing = { every, atHour: null, atMinute: null, weekday: null, cron: null };
@@ -1199,17 +1200,17 @@ function normalizeScheduleTiming(spec, existing = null) {
     return { timing };
   }
   if (every === 'hour' || every === 'day' || every === 'weekdays' || every === 'week') {
-    const m = pick('atMinute', 0, 59, 0);
+    const m = pick('atMinute', 'minute', 0, 59, 0);
     if (m?.error) return m;
     timing.atMinute = m;
   }
   if (every === 'day' || every === 'weekdays' || every === 'week') {
-    const h = pick('atHour', 0, 23, 9);
+    const h = pick('atHour', 'hour', 0, 23, 9);
     if (h?.error) return h;
     timing.atHour = h;
   }
   if (every === 'week') {
-    const d = pick('weekday', 0, 6, 1);
+    const d = pick('weekday', 'weekday', 0, 6, 1);
     if (d?.error) return d;
     timing.weekday = d;
   }
@@ -1371,7 +1372,9 @@ function resolveScheduleLaunch(id) {
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
-  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
+  if (!isDirectory(context.target.projectPath)) {
+    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+  }
   return { schedule: scheduleNode(row), ...context };
 }
 
@@ -1523,7 +1526,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
     // minutes that already ran; a recorded run is proof one did. It cannot see
     // the DST repeat — that is a strictly later instant than the first fire,
     // so this comparison lets it through — which is why both exist.
-    const lastRunMs = Date.parse(row.lastRunAt || '');
+    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
     if (Number.isFinite(lastRunMs) && dueAt <= lastRunMs) {
       fireGate.markFired(row, dueAt);
       continue;
@@ -1699,6 +1702,12 @@ function recordLaunchAssignment(sessionId, options) {
   return { projectId, trackId };
 }
 
+/** A session's project folders, root first: the project by id, else by cwd. */
+function sessionProjectFolders({ projectId, cwd } = {}) {
+  const project = (projectId && db.getProject(projectId)) || projectForCwd(cwd);
+  return project ? [project.root, ...db.listProjectFolders(project.id).map(f => f.path)] : [];
+}
+
 // --- The tree ---
 
 /** The project whose root contains cwd, or null. Explicit filing beats this. */
@@ -1763,15 +1772,14 @@ function fileSessions(folders, byId, projectIdForCwd) {
     }
   }
 
-  const byModified = (a, b) => new Date(b.modified || 0) - new Date(a.modified || 0);
   const projects = [];
   for (const node of byId.values()) {
-    node.sessions.sort(byModified);
+    newestFirst(node.sessions);
     let latest = null;
     let count = node.sessions.length;
     for (const s of node.sessions) if (!latest || s.modified > latest) latest = s.modified;
     for (const track of node.tracks) {
-      track.sessions.sort(byModified);
+      newestFirst(track.sessions);
       count += track.sessions.length;
       for (const s of track.sessions) if (!latest || s.modified > latest) latest = s.modified;
     }
@@ -1874,7 +1882,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
 }
@@ -1892,7 +1900,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
   // on it are gone from its row after the smallest correction.
@@ -1918,7 +1926,7 @@ function appendPlanItem(projectId, kind, text) {
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const content = planParser.appendItem(disk.content, clean, heading);
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   pageWrote(projectId, name, disk.content, content);
   return { ok: true };
 }
@@ -2189,5 +2197,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTrees,
+  projectForCwd, buildProjectTrees, sessionProjectFolders,
 };

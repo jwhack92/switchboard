@@ -39,6 +39,66 @@ test('nothing typed: the new text is shown, without a notice', async () => {
   assert.equal(notice(panel), null);
 });
 
+test('a deleted file keeps its text on screen and says so, until it is back', async () => {
+  const { page, panel } = opened();
+  await page.gone(A);
+  assert.equal(panel.getContent(), 'one\n');
+  assert.equal(notice(panel), 'gone');
+  await page.write(A, 'back\n');
+  assert.equal(panel.getContent(), 'back\n');
+  assert.equal(notice(panel), null);
+});
+
+test('the end of a long file: said, not edited, and followed', async () => {
+  const { page, panel } = opened();
+  const read = page.api.readFileForPanel;
+  let size = 3e6;
+  page.api.readFileForPanel = async (filePath) => ({ ...await read(filePath), tail: { size } });
+  await page.write(A, 'the end\n');
+  assert.equal(panel.getContent(), 'the end\n');
+  assert.equal(notice(panel), 'tail');
+  type(panel, 'MINE');
+  assert.equal(panel.isDirty(), false);
+  await panel._save();
+  assert.deepEqual(page.saves, []);
+  panel.reveal({ line: 12 });
+  assert.match(panel.notice.el.textContent, /Line 12 is not looked for/);
+  size = 4e6;
+  await page.write(A, 'the end\nmore\n');
+  assert.equal(panel.getContent(), 'the end\nmore\n');
+  assert.match(panel.notice.el.textContent, /4000000|3\.8 MB/);
+  await page.gone(A);
+  assert.equal(notice(panel), 'gone');
+  await page.write(A, 'the end\n');
+  assert.equal(notice(panel), 'tail');
+});
+
+test('typed text is not compared with the end of a file that grew too long', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  const read = page.api.readFileForPanel;
+  page.api.readFileForPanel = async (filePath) => ({ ...await read(filePath), tail: { size: 3e6 } });
+  await page.write(A, 'the end\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(panel._doc.base, 'one\n', 'a save is still refused by main');
+  assert.match(panel.notice.el.textContent, /too long/);
+});
+
+test('a hidden window reads a changed file once, when it is looked at again', async () => {
+  const { page, panel } = opened();
+  await page.hide(true);
+  page.reads.length = 0;
+  await page.write(A, 'agent\n');
+  await page.write(A, 'agent 2\n');
+  assert.equal(page.reads.length, 0);
+  await page.hide(false);
+  assert.equal(page.reads.length, 1);
+  assert.equal(panel.getContent(), 'agent 2\n');
+  await page.hide(true);
+  await page.hide(false);
+  assert.equal(page.reads.length, 1, 'nothing changed meanwhile');
+});
+
 test('something typed: the text stays, and the notice says the file changed', async () => {
   const { page, panel } = opened();
   type(panel, 'MINE');
@@ -251,7 +311,7 @@ test('undo in the first file does not empty it, and undoes what was typed', () =
 
 test('the search bar of the first file is not left for the second', () => {
   const { page, panel } = opened();
-  panel.editorEl._cmSearchBar = {};
+  panel.editorEl._cmSearchBar = { close() {} };
   panel.editorEl.appendChild(new page.El());
   panel.open('b.md', B, 'two');
   assert.equal(panel.editorEl._cmSearchBar, undefined);
@@ -325,12 +385,12 @@ test('a save that fails after the file was left: the text is not lost', async ()
   panel.open('b.md', B, 'two\n');
   await saving;
   assert.equal(notice(panel), null, 'nothing about a.md over b.md');
-  panel.open('a.md', A, 'one\n', { returning: true });
+  panel.open('a.md', A, 'one\n');
   assert.equal(panel.getContent(), 'one\nv2');
   assert.match(panel.notice.el.textContent, /Not saved: File does not exist/, 'said when it is back');
   panel.open('b.md', B, 'two\n');
-  panel.open('a.md', A, 'one\n', { returning: true });
-  assert.equal(notice(panel), null, 'said once');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(notice(panel), 'restored', 'said once');
 });
 
 test('a save that fails when its file is back on screen says so there', async () => {
@@ -366,7 +426,7 @@ test('an image that is written again is shown again, and its watch ends with it'
   page.api.watchFile = (filePath) => watched.push(filePath);
   page.api.unwatchFile = (filePath) => watched.splice(watched.indexOf(filePath), 1);
   page.api.readFileForPanel = async () => ({ ok: true, filePath: P, previewType: 'image', mimeType: 'image/png', base64: 'BBBB' });
-  const src = () => panel.mediaEl.children.map((e) => e.src);
+  const src = () => panel.mediaEl.all().filter((e) => e.tagName === 'IMG').map((e) => e.src);
   panel.open('p.png', P, undefined, { previewType: 'image', mimeType: 'image/png', base64: 'AAAA' });
   assert.deepEqual(watched, [P]);
   await page.write(P, '');
@@ -417,7 +477,7 @@ test('the plan editor starts with the text it is given', () => {
         'cmFloatingSearch', 'markdown', 'syntaxHighlighting'].map((name) => [name, () => {}])),
       ...Object.fromEntries(['defaultKeymap', 'historyKeymap', 'foldKeymap'].map((name) => [name, []])),
       indentWithTab: {}, cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
-      dracula: {}, markdownExtras: {}, appThemePatch: {},
+      dracula: {}, markdownExtras: {}, appThemePatch: {}, cmChangeListener: {}, diskMarksField: {}, quietCode: {},
     },
   });
   context.createPlanEditor({}, '# plan A');
@@ -592,7 +652,7 @@ test('both unsaved texts live on when the renamed file has one too', async () =>
     assert.equal(panel.getContent(), 'new\nMINE', 'the file did not leave the screen');
     panel.open('b.md', B, 'two\n');
     panel.relocate((p) => p.replace('old.txt', 'now.txt'));
-    panel.open('now.txt', 'C:\\w\\now.txt', 'new\nMINE', { returning: true });
+    panel.open('now.txt', 'C:\\w\\now.txt', 'new\nMINE');
     assert.equal(panel.getContent(), 'old\nOLD DRAFT', 'and the other one follows the next rename');
     assert.equal(notice(panel), 'changed');
   }
@@ -602,7 +662,7 @@ test('the old text is never put on screen without a word', () => {
   const { page, panel } = withDeletedDraft();
   renameToOld(page, panel);
   panel.open('b.md', B, 'two\n');
-  panel.open('old.txt', OLD, 'old\n', { returning: true });
+  panel.open('old.txt', OLD, 'old\n');
   assert.equal(panel.getContent(), 'old\nOLD DRAFT');
   assert.equal(notice(panel), 'restored');
 });

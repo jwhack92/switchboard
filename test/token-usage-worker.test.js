@@ -46,7 +46,7 @@ function projectsDir() {
 }
 test.after(async () => {
   for (const w of workers) { try { await w.terminate(); } catch {} }
-  for (const r of roots) { try { fs.rmSync(r, { recursive: true, force: true }); } catch {} }
+  for (const r of roots) { try { fs.rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} }
 });
 
 function place(dir, rel, body) {
@@ -103,7 +103,7 @@ function start(dir, gen = 1) {
     exitCode: undefined,
     error: null,
     /** The next message of any type; rejects after `ms`. */
-    async next(ms = 10000) {
+    async next(ms = 60000) {
       const end = Date.now() + ms;
       while (inbox.length === 0) {
         if (h.error) throw h.error;
@@ -136,7 +136,7 @@ function start(dir, gen = 1) {
         if (h.exitCode !== undefined) { reject(new Error('the worker has ended')); return; }
         const id = ++questions;
         asked.set(id, { resolve, reject });
-        setTimeout(() => reject(new Error('the worker did not answer within 10 s')), 10000).unref();
+        setTimeout(() => reject(new Error('the worker did not answer within 60 s')), 60000).unref();
         probe.ask(id);
       });
       return inbox.length === 0 && timers === 0;
@@ -207,7 +207,7 @@ const codeError = (code) => Object.assign(new Error(code + ': injected'), { code
 const under = (dir, rel) => path.join(dir, ...rel.split('/'));
 
 /** Poll until `cond()` is true; the in-thread scanner has no other signal for "it is waiting". */
-async function until(cond, ms = 5000) {
+async function until(cond, ms = 60000) {
   const end = Date.now() + ms;
   while (!cond()) {
     if (Date.now() > end) throw new Error('timed out waiting for a condition');

@@ -66,11 +66,9 @@
       }
     } catch { appDefaults = {}; }
 
-    const shortName = isProject
-      ? shortProjectPath(projectPath)
-      : 'Global';
+    const shortName = isProject ? shortProjectPath(projectPath) : '';
 
-    settingsViewerTitle.textContent = (isProject ? 'Project Settings — ' : 'Global Settings — ') + shortName;
+    settingsViewerTitle.textContent = isProject ? 'Project Settings — ' + shortName : 'Global Settings';
 
     // Show settings viewer, hide others
     if (settingsViewer.style.display === 'none') covered = window.ViewReturn.coveredViews(displayOf);
@@ -82,15 +80,25 @@
     document.getElementById('jsonl-viewer').style.display = 'none';
     settingsViewer.style.display = 'flex';
 
+    // The permission picker is one control over two keys, and "Default (none)"
+    // is saved as permissionMode null, so for it the project's own choice is
+    // "either key is stored", whatever the value.
+    function usesGlobal(fieldName) {
+      if (fieldName === 'permissionMode') {
+        return current.permissionMode === undefined && current.dangerouslySkipPermissions === undefined;
+      }
+      return current[fieldName] === undefined || current[fieldName] === null;
+    }
+
     function useGlobalCheckbox(fieldName) {
       if (!isProject) return '';
-      const useGlobal = current[fieldName] === undefined || current[fieldName] === null;
+      const useGlobal = usesGlobal(fieldName);
       return `<label class="settings-use-global"><input type="checkbox" data-field="${fieldName}" class="use-global-cb" ${useGlobal ? 'checked' : ''}> Use global default</label>`;
     }
 
     function fieldValue(fieldName, fallback) {
       const base = appDefaults[fieldName] !== undefined ? appDefaults[fieldName] : fallback;
-      if (isProject && (current[fieldName] === undefined || current[fieldName] === null)) {
+      if (isProject && (fieldName === 'permissionMode' ? current[fieldName] === undefined : usesGlobal(fieldName))) {
         return globalSettings[fieldName] !== undefined ? globalSettings[fieldName] : base;
       }
       return current[fieldName] !== undefined ? current[fieldName] : base;
@@ -98,7 +106,7 @@
 
     function fieldDisabled(fieldName) {
       if (!isProject) return '';
-      return (current[fieldName] === undefined || current[fieldName] === null) ? 'disabled' : '';
+      return usesGlobal(fieldName) ? 'disabled' : '';
     }
 
     // Sentinel for the --dangerously-skip-permissions option in the Permission
@@ -133,41 +141,6 @@
     const speechVoiceValue = fieldValue('speechVoice', '');
     const speechRateValue = fieldValue('speechRate', 1);
     const speechWindowValue = fieldValue('speechWindowSec', 30);
-
-    // What the form is about to be rendered with. Compared against the form's
-    // contents on save so an untouched field is not written out as an explicit
-    // override. permissionMode is paired with dangerouslySkipPermissions here
-    // because the two are one control in the UI.
-    const renderedValues = {
-      dangerouslySkipPermissions: dangerSkipValue,
-      permissionMode: dangerSkipValue ? null : (permModeValue || null),
-      worktree: worktreeValue,
-      worktreeName: worktreeNameValue,
-      chrome: chromeValue,
-      preLaunchCmd: preLaunchValue,
-      addDirs: addDirsValue,
-      visibleSessionCount: visCountValue,
-      sessionMaxAgeDays: maxAgeValue,
-      terminalTheme: themeValue,
-      terminalFontFamily: fontFamilyValue,
-      terminalFontSize: fontSizeValue,
-      uiScale: uiScaleValue,
-      projectBaseDir: projectBaseValue,
-      mcpEmulation: mcpEmulationValue,
-      shellProfile: shellProfileValue,
-      restoreOnStartup: restoreValue,
-      speakReplies: speakRepliesValue,
-      speakAlerts: speakAlertsValue,
-      speechVoice: speechVoiceValue,
-      speechRate: speechRateValue,
-      speechWindowSec: speechWindowValue,
-    };
-    // min/max on a number input is advisory only, and the other read-backs in
-    // this file do no clamping, so an out-of-range value would be stored.
-    const clampNum = (n, lo, hi, fallback) =>
-      (Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : fallback);
-    const unchanged = (a, b) =>
-      a === b || (a == null && b == null) || String(a) === String(b);
 
     // Discover available shell profiles
     let shellProfiles = [];
@@ -497,6 +470,7 @@
           <div class="settings-field-info">
             <span class="settings-label">Version</span>
             <div class="settings-description"><span id="sv-current-version"></span> <span id="sv-update-status"></span></div>
+            <div class="settings-description" id="sv-program"></div>
           </div>
           <div class="settings-field-control">
             <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
@@ -504,6 +478,7 @@
         </div>
       </div>` : ''}
 
+      <div class="session-config-error" id="sv-save-error" role="alert"></div>
       <div class="settings-btn-row">
         <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
         <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
@@ -511,6 +486,11 @@
       </div>
     </div>
   `;
+
+    nameFields(settingsViewerBody);
+    // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
+    settingsViewerBody.tabIndex = -1;
+    settingsViewerBody.focus();
 
     // Use-global checkboxes toggle field disabled state
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
@@ -529,90 +509,105 @@
       });
     });
 
+    const field = (id) => settingsViewerBody.querySelector('#' + id);
+    const saveError = field('sv-save-error');
+
+    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
+    const NUMBERS = isProject ? [] : [
+      ['visibleSessionCount', 'sv-visible-count', 'Max Visible Sessions', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
+      ['sessionMaxAgeDays', 'sv-max-age', 'Session Max Age', 1, 365, 3, true],
+      ['terminalFontSize', 'sv-terminal-font-size', 'Terminal Font Size', 8, 32, 12, true],
+      ['speechRate', 'sv-speech-rate', 'Speech Rate', 0.5, 3, 1, false],
+      ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
+    ];
+
+    /** Every setting as the form has it; undefined: the project uses the global one. */
+    function readForm() {
+      const form = {
+        worktree: field('sv-worktree').checked,
+        worktreeName: field('sv-worktree-name').value.trim(),
+        chrome: field('sv-chrome').checked,
+        preLaunchCmd: field('sv-pre-launch').value.trim(),
+        addDirs: field('sv-add-dirs').value.trim(),
+      };
+      // permissionMode and dangerouslySkipPermissions are one choice in the UI
+      // and mutually exclusive in main.js.
+      const pm = field('sv-perm-mode').value;
+      form.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
+      form.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
+      if (isProject) {
+        settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
+          if (!cb.checked) return;
+          form[cb.dataset.field] = undefined;
+          if (cb.dataset.field === 'permissionMode') form.dangerouslySkipPermissions = undefined;
+        });
+        return form;
+      }
+      form.terminalTheme = field('sv-terminal-theme').value;
+      form.terminalFontFamily = field('sv-terminal-font').value.trim();
+      form.uiScale = parseFloat(field('sv-ui-scale').value) || 1;
+      form.projectBaseDir = field('sv-project-base').value.trim();
+      form.mcpEmulation = field('sv-mcp-emulation').checked;
+      form.shellProfile = field('sv-shell-profile').value || 'auto';
+      form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
+      form.speakReplies = field('sv-speak-replies').value || 'off';
+      form.speakAlerts = field('sv-speak-alerts').checked;
+      form.speechVoice = field('sv-speech-voice').value || '';
+      for (const [key, id] of NUMBERS) form[key] = field(id).validity?.badInput ? 'not a number' : field(id).value.trim();
+      return form;
+    }
+
+    // Only what is edited here is written. An absent setting means "use the app
+    // default", and must not become an explicit one. And the form can be behind:
+    // another window may have saved since, or a list has no entry for what is
+    // stored (a voice Windows has not reported yet, a shell that is gone).
+    const rendered = readForm();
+
+    /** { settings } to write, or { error } for the user. */
+    function editedSettings() {
+      const settings = {};
+      const form = readForm();
+      for (const key of Object.keys(form)) if (form[key] !== rendered[key]) settings[key] = form[key];
+      if ('permissionMode' in settings || 'dangerouslySkipPermissions' in settings) {
+        settings.permissionMode = form.permissionMode;
+        settings.dangerouslySkipPermissions = form.dangerouslySkipPermissions;
+      }
+      for (const [key, , label, min, max, normal, whole] of NUMBERS) {
+        if (!(key in settings)) continue;
+        const n = settings[key] === '' ? normal : Number(settings[key]);
+        if (!(n >= min && n <= max) || (whole && !Number.isInteger(n))) {
+          return { error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.` };
+        }
+        settings[key] = n;
+      }
+      return { settings };
+    }
+
+    let saveCtxLimits = null; // set below, when the project has them
+
     // Save button
     settingsViewerBody.querySelector('#sv-save-btn').addEventListener('click', async () => {
-      let settings = {};
-
-      if (isProject) {
-        // Only save fields where "use global" is unchecked
-        settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
-          if (!cb.checked) {
-            const field = cb.dataset.field;
-            const fieldMap = {
-              permissionMode: () => settingsViewerBody.querySelector('#sv-perm-mode').value || null,
-              worktree: () => settingsViewerBody.querySelector('#sv-worktree').checked,
-              worktreeName: () => settingsViewerBody.querySelector('#sv-worktree-name').value.trim(),
-              chrome: () => settingsViewerBody.querySelector('#sv-chrome').checked,
-              preLaunchCmd: () => settingsViewerBody.querySelector('#sv-pre-launch').value.trim(),
-              addDirs: () => settingsViewerBody.querySelector('#sv-add-dirs').value.trim(),
-            };
-            if (fieldMap[field]) settings[field] = fieldMap[field]();
-          }
-        });
-        // permissionMode and dangerouslySkipPermissions are one choice in the
-        // UI and mutually exclusive in main.js, so write them together.
-        const pmCb = settingsViewerBody.querySelector('.use-global-cb[data-field="permissionMode"]');
-        if (pmCb && !pmCb.checked) {
-          const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
-          settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
-          settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
-        }
-      } else {
-        const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
-        settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
-        settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
-        settings.worktree = settingsViewerBody.querySelector('#sv-worktree').checked;
-        settings.worktreeName = settingsViewerBody.querySelector('#sv-worktree-name').value.trim();
-        settings.chrome = settingsViewerBody.querySelector('#sv-chrome').checked;
-        settings.preLaunchCmd = settingsViewerBody.querySelector('#sv-pre-launch').value.trim();
-        settings.addDirs = settingsViewerBody.querySelector('#sv-add-dirs').value.trim();
-        settings.visibleSessionCount = parseInt(settingsViewerBody.querySelector('#sv-visible-count').value) || 10;
-        settings.sessionMaxAgeDays = parseInt(settingsViewerBody.querySelector('#sv-max-age').value) || 3;
-        settings.terminalTheme = settingsViewerBody.querySelector('#sv-terminal-theme').value || 'switchboard';
-        settings.terminalFontFamily = settingsViewerBody.querySelector('#sv-terminal-font').value.trim();
-        settings.terminalFontSize = clampNum(parseInt(settingsViewerBody.querySelector('#sv-terminal-font-size').value), 8, 32, 12);
-        settings.uiScale = parseFloat(settingsViewerBody.querySelector('#sv-ui-scale').value) || 1;
-        settings.projectBaseDir = settingsViewerBody.querySelector('#sv-project-base').value.trim();
-        settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
-        settings.shellProfile = settingsViewerBody.querySelector('#sv-shell-profile').value || 'auto';
-        settings.restoreOnStartup = settingsViewerBody.querySelector('#sv-restore-startup').value || 'ask';
-        settings.speakReplies = settingsViewerBody.querySelector('#sv-speak-replies').value || 'off';
-        settings.speakAlerts = settingsViewerBody.querySelector('#sv-speak-alerts').checked;
-        settings.speechVoice = settingsViewerBody.querySelector('#sv-speech-voice').value || '';
-        settings.speechRate = clampNum(parseFloat(settingsViewerBody.querySelector('#sv-speech-rate').value), 0.5, 3, 1);
-        settings.speechWindowSec = clampNum(parseInt(settingsViewerBody.querySelector('#sv-speech-window').value), 5, 300, 30);
-      }
-
-      // An absent setting means "use the app default". Writing every field on
-      // every Save turned that into a permanent explicit override for settings
-      // the user never chose — which is how dangerouslySkipPermissions ended up
-      // pinned to false. Keep only fields that were already stored or actually
-      // edited, so a Save with no changes is a real no-op.
-      if (!isProject) {
-        for (const key of Object.keys(settings)) {
-          if (current[key] === undefined && unchanged(settings[key], renderedValues[key])) {
-            delete settings[key];
-          }
-        }
-        // Ctrl+wheel saves the size while this panel is open somewhere, so an
-        // unedited field here can be out of date and must not be written back.
-        for (const key of ['terminalFontFamily', 'terminalFontSize']) {
-          if (unchanged(settings[key], renderedValues[key])) delete settings[key];
-        }
+      const { settings, error } = editedSettings();
+      saveError.textContent = error || '';
+      if (error) return;
+      if (saveCtxLimits && !await saveCtxLimits()) {
+        saveError.textContent = 'The handoff limits were not saved, see above.';
+        return;
       }
 
       // Merge inside a transaction rather than read-modify-write out here.
       // The old sequence (getSetting -> spread -> setSetting) drops any key a
       // second window wrote in between, which is how a tightened setting could
       // silently revert to its default.
-      if (typeof window.api.mergeSetting === 'function') {
-        await window.api.mergeSetting(settingsKey, settings);
-      } else {
-        if (!isProject) {
-          const existing = (await window.api.getSetting('global')) || {};
-          settings = { ...existing, ...settings };
-        }
-        await window.api.setSetting(settingsKey, settings);
+      try {
+        // "Use global default": the project's own value goes away in the same write.
+        const unset = Object.keys(settings).filter((key) => settings[key] === undefined);
+        for (const key of unset) delete settings[key];
+        const reply = await window.api.mergeSetting(settingsKey, settings, unset);
+        if (reply && reply.ok === false) throw new Error(reply.error);
+      } catch (err) {
+        saveError.textContent = 'Not saved: ' + err.message;
+        return;
       }
 
       // Apply immediately — a size control whose effect you cannot see is
@@ -650,13 +645,13 @@
       saveBtn.textContent = '✓ Saved';
       saveBtn.style.background = '#2ea043';
       saveBtn.style.color = '#fff';
-      setTimeout(() => closeSettingsViewer(), 600);
+      // Not a page opened since, of another project.
+      setTimeout(() => { if (field('sv-save-btn') === saveBtn) closeSettingsViewer(); }, 600);
     });
 
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
-    // (read-ctx-limits / write-ctx-limits, ctx-limits.js). Not part of Save
-    // Settings: it is another file, and main may refuse a value, which is said
-    // here. The inputs are in K tokens; blank = the default's.
+    // (read-ctx-limits / write-ctx-limits, ctx-limits.js). It is another file,
+    // with a button of its own, and main may refuse a value, which is said here. The inputs are in K tokens; blank = the default's.
     const ctxSection = settingsViewerBody.querySelector('#sv-ctx-limits-section');
     if (ctxSection) {
       const limitIn = settingsViewerBody.querySelector('#sv-ctx-limit');
@@ -664,10 +659,13 @@
       const note = settingsViewerBody.querySelector('#sv-ctx-limits-note');
       const saveCtx = settingsViewerBody.querySelector('#sv-ctx-limits-save');
       const k = (tokens) => String(tokens / 1000);
+      const typed = (input) => (input.validity?.badInput ? 'not a number' : input.value);
+      let shown = null;
       const show = (reply) => {
         if (!reply || reply.error) { note.textContent = 'Could not read the limits' + (reply && reply.error ? ' (' + reply.error + ').' : '.'); return; }
         limitIn.value = reply.own.limit == null ? '' : k(reply.own.limit);
         rearmIn.value = reply.own.rearm == null ? '' : k(reply.own.rearm);
+        shown = [typed(limitIn), typed(rearmIn)];
         settingsViewerBody.querySelector('#sv-ctx-limit-default').textContent = k(reply.defaults.limit);
         settingsViewerBody.querySelector('#sv-ctx-rearm-default').textContent = k(reply.defaults.rearm);
         limitIn.placeholder = k(reply.defaults.limit);
@@ -683,17 +681,22 @@
         ctxSection.style.display = 'none';
       } else {
         window.api.readCtxLimits(projectPath).then(show, () => show(null));
-        saveCtx.addEventListener('click', async () => {
+        const writeLimits = async () => {
           const limit = parseLimitK(limitIn, 'The limit');
           const rearm = parseLimitK(rearmIn, 'The re-arm step');
-          if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return; }
+          if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return false; }
           let reply;
           try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
           catch (err) { reply = { ok: false, error: String(err && err.message || err) }; }
-          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return; }
+          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return false; }
           show(reply);
           note.textContent = 'Saved. ' + note.textContent;
-        });
+          return true;
+        };
+        saveCtx.addEventListener('click', writeLimits);
+        // Limits typed and not saved by their own button: Save Settings closes
+        // the page, and they would be gone.
+        saveCtxLimits = async () => !shown || (shown[0] === typed(limitIn) && shown[1] === typed(rearmIn)) || writeLimits();
       }
     }
 
@@ -709,6 +712,7 @@
         const el = settingsViewerBody.querySelector('#sv-current-version');
         if (el) el.textContent = `v${v}`;
       });
+      window.showProgramPlace?.(settingsViewerBody.querySelector('#sv-program')); // program-notice.js
       listenForUpdates();
       checkUpdatesBtn.addEventListener('click', () => {
         window.api.updaterCheck();

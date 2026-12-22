@@ -8,8 +8,12 @@
 //   --app <dir>       another checkout to measure, with its own npm ci and `npm run bundle:codemirror`
 //   --json <file>     where the numbers go as well (default: switchboard-bench.json in the temporary folder)
 //   --profile <dir>   also write processor profiles there
+//   --only sessions   one start, then only what the sessions do: about a minute
+//   --only main       two starts, then what holds the main process up, part by part (main-thread.js): some minutes.
+//                     The measurement of the heaviest use: --transcripts 2000 --projects 60 --big-mb 100
+//                     --subagents 3000 --sessions 20 --printing 3 --writing 20 --idle-seconds 120
 //   --runs 3  --projects 25  --transcripts 1200  --big 3  --big-mb 60  --subagents 300  --memories 300
-//   --sessions 8  --printing 4  --work-seconds 30  --idle-seconds 20
+//   --sessions 8  --printing 4  --writing 4  --work-seconds 30  --idle-seconds 20
 //
 // Like the smoke check, whose parts it uses, it has temporary folders only,
 // invented transcripts, and a stand-in for claude: the real one never runs. It
@@ -40,6 +44,7 @@ const { writeData, moreLines, RARE_WORD } = require('./data');
 const { summarize, longestPerWindow, quietAt, formatTable } = require('./numbers');
 const { parseOptions, RARE } = require('./options');
 const { createProfiler } = require('./profiler');
+const { prepareMain, measureMain, formatParts } = require('./main-thread');
 
 const TOTAL_MS = 600000;
 const ANSWER_MS = 45000;
@@ -77,7 +82,7 @@ const quoted = JSON.stringify;
 
 async function runAll(run, options, data, numbers) {
   const { runs, workSeconds, idleSeconds } = options;
-  const profiler = createProfiler(options.profile && path.resolve(options.profile));
+  const profiler = createProfiler(options.only !== 'main' && options.profile && path.resolve(options.profile)); // main-thread.js has its own
   const byRole = (role) => data.transcripts.filter((t) => t.role === role);
   const sessions = byRole('session');
   const start = () => {
@@ -174,6 +179,32 @@ async function runAll(run, options, data, numbers) {
     }
   }
 
+  /** What the sessions nobody looks at cost: one that prints nothing is in view, and nobody does anything. */
+  async function watch() {
+    const quiet = sessions[options.printing];
+    if (!quiet || !options.printing) return;
+    phase(run, 'one session in view, the others print');
+    await show(quiet);
+    await sleep(2000);
+    const used = async () => ({ at: Date.now(), of: await app.processes() });
+    const from = Date.now();
+    let last = await used();
+    for (let i = 0; i < 3; i++) {
+      await sleep(4000);
+      const next = await used();
+      const share = (type) => {
+        const sum = ({ of }) => of.filter((p) => !type || p.type === type).reduce((total, p) => total + p.cpuSeconds, 0);
+        return 100 * 1000 * (sum(next) - sum(last)) / (next.at - last.at);
+      };
+      numbers.add('processor use of the page while others print', '%', share('Tab'));
+      numbers.add('processor use of the main process while others print', '%', share('Browser'));
+      numbers.add('processor use of all processes while others print', '%', share());
+      last = next;
+    }
+    await sleep(SETTLE_MS);
+    await pauses('while others print', from, Date.now(), 3);
+  }
+
   async function work() {
     phase(run, 'the work');
     const quiet = sessions.slice(options.printing);
@@ -183,7 +214,12 @@ async function runAll(run, options, data, numbers) {
     for (let i = 0; Date.now() < to; i++) {
       const typed = quiet.length ? quiet[i % quiet.length] : null;
       for (const session of [sessions[i % (options.printing || sessions.length)], typed]) {
-        if (session) await numbers.measure('click on a running session to its text', 'ms', () => show(session));
+        if (!session) continue;
+        const from = Date.now();
+        await numbers.measure('click on a running session to its text', 'ms', () => show(session));
+        if (session === typed) continue;
+        await sleep(150);
+        await pauses('while a session that prints is shown', from, Date.now());
       }
       if (typed) {
         for (const key of 'abc') {
@@ -237,7 +273,13 @@ async function runAll(run, options, data, numbers) {
     await page.value('clearSearch()');
   }
 
-  for (let i = 0; i < runs; i++) {
+  if (options.only === 'main') {
+    await measureMain({ run, options, data, start, phase });
+    return;
+  }
+  const onlySessions = options.only === 'sessions';
+  if (onlySessions) await startAndSettle('empty database');
+  for (let i = 0; i < runs && !onlySessions; i++) {
     for (const dir of [run.data, run.userData]) fs.rmSync(dir, { recursive: true, force: true });
     for (const dir of [run.data, run.userData]) fs.mkdirSync(dir);
     await startAndSettle('empty database');
@@ -245,13 +287,16 @@ async function runAll(run, options, data, numbers) {
     await startAndSettle('filled database');
     if (i < runs - 1) await app.quit();
   }
-  phase(run, 'the token scan');
-  const scanFrom = Date.now();
-  await waitFor('the token scan to end', () => quietAt(app.usage.filter((u) => u.from >= app.startedAt + TOKEN_SCAN_MS), { stretchMs: 1500 }), ANSWER_MS);
-  await pauses('during the token scan', scanFrom, Date.now());
-  await app.stopSampling();
-  await idle();
-  const parts = [['changes', changes], ['sessions', openSessions], ['work', work], ['histories', histories], ['searches', searches]];
+  if (!onlySessions) {
+    phase(run, 'the token scan');
+    const scanFrom = Date.now();
+    await waitFor('the token scan to end', () => quietAt(app.usage.filter((u) => u.from >= app.startedAt + TOKEN_SCAN_MS), { stretchMs: 1500 }), ANSWER_MS);
+    await pauses('during the token scan', scanFrom, Date.now());
+    await app.stopSampling();
+    await idle();
+  } else await app.stopSampling();
+  const parts = [['changes', changes], ['sessions', openSessions], ['watch', watch], ['work', work], ['histories', histories], ['searches', searches]]
+    .filter(([name]) => !onlySessions || ['sessions', 'watch', 'work'].includes(name));
   for (const [name, part] of parts) {
     await profiler.begin('main', app.main);
     await profiler.begin('page', page);
@@ -307,8 +352,10 @@ async function main() {
     proveStandin(run);
     phase(run, 'the data');
     const data = writeData(options, run, Date.now());
-    const printers = data.transcripts.filter((t) => t.role === 'session').slice(0, options.printing);
-    fs.writeFileSync(path.join(run.runDir, 'printers.json'), JSON.stringify(Object.fromEntries(printers.map((t) => [t.id, t.file]))));
+    if (options.only === 'main') prepareMain(data, run, Date.now());
+    const printers = data.transcripts.filter((t) => t.role === 'session')
+      .map((t, i) => [t.id, { file: t.file, prints: i < options.printing, writes: i < Math.max(options.printing, options.writing) }]);
+    fs.writeFileSync(path.join(run.runDir, 'printers.json'), JSON.stringify(Object.fromEntries(printers)));
     const about = {
       app: appDir, commit: commitOf(appDir), when: new Date(from).toISOString(), platform: process.platform,
       processors: os.cpus().length, processor: os.cpus()[0]?.model, memoryGb: Math.round(os.totalmem() / 2 ** 30), dataMb: Math.round(data.bytes / 2 ** 20), options,
@@ -318,9 +365,10 @@ async function main() {
     await Promise.race([runAll(run, options, data, numbers), cutOff]).catch((err) => { failed = err.message.includes(', at: ') ? err.message : `${err.message}, at: ${run.now}`; });
     const metrics = numbers.list();
     const seconds = Math.round((Date.now() - from) / 1000);
-    fs.writeFileSync(json, JSON.stringify({ about: { ...about, seconds, failed }, metrics: metrics.map((m) => ({ ...m, ...summarize(m.samples) })) }, null, 2) + '\n');
+    fs.writeFileSync(json, JSON.stringify({ about: { ...about, seconds, failed }, metrics: metrics.map((m) => ({ ...m, ...summarize(m.samples) })), parts: run.parts }, null, 2) + '\n');
+    if (run.parts) console.log(formatParts(run.parts).join('\n'));
     if (metrics.length) console.log(formatTable(metrics).join('\n'));
-    console.log('A pause of 0 ms: none of 10 ms or more in the main process, none of 50 ms or more in the page.');
+    if (metrics.length) console.log('A pause of 0 ms: none of 10 ms or more in the main process, none of 50 ms or more in the page.');
     console.log(`${seconds} s. Numbers: ${json}`);
     if (failed) throw new Error(failed);
   } finally {

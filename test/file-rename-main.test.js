@@ -15,12 +15,12 @@ const { createFileWatchers } = require('../file-watch');
 const { createPanelPathGuard } = require('../save-containment');
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-rename-')));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const HANDLER = cut('main.js', "ipcMain.handle('manage-project-entry'", "ipcMain.handle('add-project-files'");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(condition, what) {
-  for (let i = 0; i < 200; i++) { if (condition()) return; await wait(25); }
+  for (const end = Date.now() + 10_000; Date.now() < end;) { if (condition()) return; await wait(25); }
   assert.fail(`never happened: ${what}`);
 }
 
@@ -32,6 +32,7 @@ function boot(t) {
   for (const name of ['a.md', 'never-shown.md']) fs.writeFileSync(at('one', 'two', name), 'text\n');
   const changed = [];
   const sent = [];
+  const diffs = [];
   const windows = [{ id: 1 }, { id: 2 }];
   const fileWatchers = createFileWatchers({ send: (...args) => changed.push(args), settleMs: 30, retryMs: 20, retries: 3 });
   t.after(() => windows.forEach((w) => fileWatchers.release(w.id)));
@@ -43,6 +44,7 @@ function boot(t) {
     globals: {
       ipcMain: { handle: (_name, fn) => { handler = fn; } },
       manageProjectEntry, fileWatchers, panelPaths, memoryPaths, path, process,
+      moveDiffFiles: (...args) => diffs.push(args),
       log: { error() {} },
       shell: { trashItem: async (p) => fs.renameSync(p, path.join(dir, `trash-${path.basename(root)}`)) },
       dialog: { showMessageBox: async () => ({ response: 1 }) },
@@ -57,7 +59,7 @@ function boot(t) {
   panelPaths.surface(file);
   memoryPaths.surface(file);
   for (const w of windows) assert.deepEqual(fileWatchers.watch(file, w.id), { ok: true });
-  return { root, at, file, changed, sent, fileWatchers, panelPaths, memoryPaths, act: (rel, action, name) => handler({ sender: 1 }, root, rel, action, name) };
+  return { root, at, file, changed, sent, diffs, fileWatchers, panelPaths, memoryPaths, act: (rel, action, name) => handler({ sender: 1 }, root, rel, action, name) };
 }
 
 test('a folder two levels above a file that is open can be renamed', async (t) => {
@@ -125,4 +127,13 @@ test('only what is below the folder moves, not a name that starts the same', () 
     assert.equal(guard.allows(`${from}${sep}a.md`), false);
     assert.equal(guard.allows(`${from}s${sep}a.md`), true);
   }
+});
+
+test('the open diffs are told where a renamed file is now, and nothing of a rename that is refused', async (t) => {
+  const p = boot(t);
+  fs.mkdirSync(p.at('taken'));
+  await p.act('one', 'rename', 'taken');
+  assert.deepEqual(p.diffs, []);
+  await p.act('one', 'rename', 'uno');
+  assert.deepEqual(p.diffs, [[p.at('one'), p.at('uno')]]);
 });

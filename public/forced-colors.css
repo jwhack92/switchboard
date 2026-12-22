@@ -1,0 +1,32 @@
+/* Contrast themes of Windows. The system takes every background and shadow
+   away, and what the app said with a background only was gone: whether a switch
+   is on, which row, tab or choice is the chosen one, the charts, the dots.
+   Loaded after style.css. */
+@media (forced-colors: active) {
+  /* Switches: a frame, and a filled knob on the side it is on. */
+  .settings-toggle-slider, .ws-switch { border: 1px solid ButtonText; forced-color-adjust: none; background: Canvas; }
+  .settings-toggle-slider::before, .ws-switch::after { background: ButtonText; }
+  .settings-toggle input:checked + .settings-toggle-slider, .ws-switch-input:checked + .ws-switch { background: Highlight; }
+  .settings-toggle input:checked + .settings-toggle-slider::before, .ws-switch-input:checked + .ws-switch::after { background: HighlightText; }
+  .settings-toggle input:disabled + .settings-toggle-slider { border-color: GrayText; }
+
+  /* What is chosen. The ring of the focus is an outline too, so this is a frame inside. */
+  .permission-option.selected, .pane-seg-btn.on, .token-chip.active, .git-workspace-nav-btn.active, .stats-subtab.active,
+  .proj-row.selected, .pane-session.here, .ws-file-row.selected, .git-file-row.selected, .quick-switch-row.selected,
+  .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus {
+    forced-color-adjust: none; background: Highlight; color: HighlightText;
+  }
+  :is(.permission-option.selected, .proj-row.selected, .pane-session.here, .git-file-row.selected, .quick-switch-row.selected, .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus) :not(svg, svg *, button, button *, [class*="dot"]) {
+    color: HighlightText !important;
+  }
+  .ws-tab:not(.active), .sidebar-tab:not(.active) { border-bottom-color: Canvas; }
+
+  /* Charts, bars and dots keep their colors: they are the numbers. */
+  .heatmap-cell, .heatmap-legend-cell, .daily-chart-bar, .daily-chart-bar-msgs, .daily-chart-legend-dot, .token-seg,
+  .usage-fill, .ws-progress-fill, .token-progress-fill, .quota-fill, [class*="-dot"], .header-icon-btn::before { forced-color-adjust: none; }
+  .heatmap-cell, .heatmap-legend-cell, .usage-track, .ws-progress, .quota-track { outline: 1px solid GrayText; }
+  .header-icon-btn::before { background: ButtonText; }
+
+  /* The ring of these was a shadow. */
+  input:focus-visible, select:focus-visible, textarea:focus-visible, .gg-list:focus-visible { outline: 2px solid Highlight; }
+}

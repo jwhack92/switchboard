@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('./encode-project-path');
+const { isLocalFolder } = require('./terminal-file-links');
 
 const before = new Map(); // session id -> the worktrees that were there before its first start
 const given = new Map();  // path of a worktree -> the id of the session that was sent back into it
@@ -23,7 +24,10 @@ function repositoryRoot(projectPath) {
       const git = path.join(dir, '.git');
       if (fs.statSync(git).isDirectory()) return dir;
       const linked = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(git, 'utf8'));
-      return linked ? path.resolve(dir, linked[1]) : dir;
+      const root = linked ? path.resolve(dir, linked[1]) : dir;
+      // Somebody else may have written the link: another computer is not asked, except the one the project is on.
+      const share = (folder) => path.parse(folder).root.toLowerCase();
+      return isLocalFolder(root) || share(root) === share(dir) ? root : dir;
     } catch {}
     if (path.dirname(dir) === dir) return projectPath;
   }
@@ -87,4 +91,4 @@ function relaunch({ sessionId, projectPath, projectsDir, sessionOptions, othersS
   return { isNew: true, sessionOptions: options };
 }
 
-module.exports = { relaunch, noteWorktrees };
+module.exports = { relaunch, noteWorktrees, hasTranscript };

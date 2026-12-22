@@ -561,7 +561,9 @@
     function commitHead(commit) {
       const box = el('div', 'gg-head');
       box.append(el('div', 'gg-title', commit.subject || '(no message)'));
-      if (commit.body) box.append(el('div', 'gg-body', commit.body + (commit.bodyCut ? '\n… the rest of the message is not shown' : '')));
+      if (commit.body || commit.bodyCut) {
+        box.append(el('div', 'gg-body', [commit.body, commit.bodyCut && '… the rest of the message is not shown'].filter(Boolean).join('\n')));
+      }
       const hash = el('span', 'gg-full-hash', commit.hash);
       const copy = button('gg-link', 'Copy', 'Copy the commit hash', () => {
         copyText(commit.hash).then((copied) => { if (copied) copy.textContent = 'Copied'; });

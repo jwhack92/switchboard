@@ -368,7 +368,7 @@ function runParent() {
       assert.equal(r.status, 0, 'child (' + mode + ', ' + tz + ') failed:\n' + r.stderr + '\n' + r.stdout);
       return JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8'));
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 
@@ -1059,6 +1059,14 @@ function runParent() {
     const dailyDone = decorateResult('daily', structuredClone(daily), LOOKUPS);
     assert.deepEqual(dailyDone.projects.map((p) => [p.projectPath, p.label]), [['C:\\proj\\alpha', 'alpha'], [SLUG_B, SLUG_B]]);
     assert.equal(decorateResult('context', structuredClone(context), LOOKUPS).title, 'Alpha one');
+  });
+
+  test('decorateResult: two projects whose folders have one name get their whole path as label', () => {
+    const { decorateResult } = require('../token-usage-queries');
+    const paths = { a: 'C:\\work\\app', b: 'C:\\home\\app', c: 'C:\\home\\site' };
+    const out = decorateResult('daily', { projects: ['a', 'b', 'c', 'gone'].map((slug) => ({ slug })) },
+      { folderMeta: (slug) => ({ projectPath: paths[slug] }) });
+    assert.deepEqual(out.projects.map((p) => p.label), [paths.a, paths.b, 'site', 'gone']);
   });
 
   test('decorateResult: the lookups run for the rows it is given only, once per project, and a failing one leaves the row as it was', () => {

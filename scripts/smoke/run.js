@@ -6,6 +6,7 @@
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
 // --all: afterwards the second set too (more.js), in folders and an app of its own.
+// --second: only that one, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -13,6 +14,8 @@
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
+// A built app instead of this folder, in a copy without resources/app-update.yml:
+//   npm run smoke -- --all --program dist/linux-unpacked/switchboard
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
 // set to a folder with a long name or accents, everything runs in there.
 //
@@ -27,8 +30,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { App, waitFor, sleep } = require('./app');
+const { execFileSync, spawn } = require('child_process');
+const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
 const more = require('./more');
 const endurance = require('./endurance');
@@ -136,6 +139,15 @@ async function runChecks(run, out, results) {
     if (!isAlive(pid)) throw new Error('the program was started again');
   });
 
+  await check('a pin set in one window is there in the other, and goes from there', async () => {
+    const pin = `${row(SESSIONS.long)} .session-pin`;
+    const isPinned = `!!document.querySelector(${JSON.stringify(pin + '.pinned')})`;
+    await page.click(pin, 'the pin');
+    await second.waitFor('the pin in the other window', isPinned);
+    await second.click(pin, 'the pin in the other window');
+    await page.waitFor('the pin to go here', `!(${isPinned})`);
+  });
+
   await check('the quick switcher opens, finds and goes to a session', async () => {
     const open = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
     await open();
@@ -240,15 +252,78 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-readme', 'README.md');
     await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('An invented project.')`);
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
   });
 
+  await check('an open file follows what is written, and only a harmless one is opened outside', async () => {
+    const file = path.join(run.harbor, 'crew.txt');
+    const lines = Array.from({ length: 300 }, (_, i) => `sailor ${i + 1}\n`);
+    fs.writeFileSync(file, lines.join(''));
+    fs.writeFileSync(path.join(run.harbor, 'tide.sh'), 'exit 0\n');
+    await page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)}, { line: 150 })`);
+    const firstLine = `(() => {
+      const view = fpViewerPanel.editorView;
+      return view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).text;
+    })()`;
+    await page.waitFor('line 150 in view', `fpViewerPanel.editorView?.scrollDOM.scrollTop > 0`);
+    await sleep(300);
+    const before = await page.eval(firstLine);
+    fs.writeFileSync(file, 'the captain\n' + lines.join('').replace('sailor 151\n', 'the cook\n'));
+    await page.waitFor('the new line, marked', `[...document.querySelectorAll('.cm-from-disk')].some((el) => el.textContent === 'the cook')`);
+    await sleep(100);
+    if (await page.eval(firstLine) !== before) throw new Error('the reading place moved');
+    await picture();
+    const can = (name) => page.eval(`window.api.canOpenInDefaultProgram(${JSON.stringify(path.join(run.harbor, name))})`);
+    if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
+    if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
+    await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.escape();
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
+    await page.escape();
+    await page.waitFor('the list to close', `!document.querySelector('.recent-file')`);
+    await page.click('.fp-files-btn', 'Files, to close');
+  });
+
+  await check('a session that writes leaves the keyboard in the file, and unsaved text outlives a reload', async () => {
+    const file = path.join(run.harbor, 'unsaved.txt');
+    fs.writeFileSync(file, 'moored\n');
+    const open = () => page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)})`);
+    await open();
+    await page.waitFor('the file', 'fpViewerPanel.getContent() === "moored\\n"');
+    await page.eval('filePanelEl.focus()');
+    await page.eval('window.smokeDrawn = 0; new MutationObserver(() => window.smokeDrawn++).observe(sidebarContent, { childList: true, subtree: true, characterData: true, attributes: true })');
+    const transcripts = path.join(run.home, '.claude', 'projects');
+    const [name] = fs.readdirSync(transcripts, { recursive: true }).filter((f) => f.endsWith(`${SESSIONS.agents.id}.jsonl`));
+    fs.appendFileSync(path.join(transcripts, name), JSON.stringify({
+      type: 'user', sessionId: SESSIONS.agents.id, cwd: run.lighthouse, timestamp: new Date().toISOString(), message: { role: 'user', content: 'And low tide?' },
+    }) + '\n');
+    await page.waitFor('the list to be drawn again', 'window.smokeDrawn > 0');
+    await sleep(300);
+    if (!await page.eval('document.activeElement === filePanelEl')) throw new Error('the keyboard left the file');
+    await page.click('#file-panel-viewer .cm-content', 'the text of the file');
+    await page.send('Input.insertText', { text: 'not saved ' });
+    await picture();
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(short))}) && openSessions.has(activeSessionId)`, 15000);
+    await page.waitFor('the note about it', `document.querySelector('.status-note-text')?.textContent.includes('unsaved.txt')`);
+    await open();
+    await page.waitFor('the text to be back', 'fpViewerPanel.getContent().includes("not saved ") && fpViewerPanel.isDirty()');
+    if (fs.readFileSync(file, 'utf8') !== 'moored\n') throw new Error('it was written to the file');
+    await page.eval('fpViewerPanel._save()');
+    await page.click('#file-panel-viewer .fp-close-btn', 'Close');
+    await page.waitFor('the keyboard in the terminal', 'document.activeElement === openSessions.get(activeSessionId).terminal.textarea');
+  });
+
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
@@ -264,6 +339,8 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
     await page.waitFor('the token view', `(${shown('#stats-tokens-body')}) && document.getElementById('stats-tokens-body').textContent.trim() !== ''`);
+    // The price table is a file beside the program: an installed app was without it.
+    await page.waitFor('the price table', `window.api.getTokenStatsSummary({}).then((s) => /^\\d{4}-/.test(s.weighted?.pricesVersion))`, 15000);
     await tab('sessions');
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
@@ -312,11 +389,66 @@ async function runChecks(run, out, results) {
     }
   });
 
+  /** Another program has the right to write to the database until free() is called. */
+  const holdDatabase = async () => {
+    // Electron as Node: the database module is built for it.
+    const holder = spawn(require('electron'), ['-e', `
+      const db = new (require('better-sqlite3'))(process.argv[1]); db.exec('BEGIN IMMEDIATE'); console.log('held');
+      process.stdin.on('end', () => process.exit(0)).resume();`, path.join(run.data, 'switchboard.db')],
+    { cwd: path.join(__dirname, '..', '..'), env: { ...run.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => holder.once('exit', resolve));
+    await Promise.race([new Promise((resolve) => holder.stdout.once('data', resolve)), ended.then(() => { throw new Error('the database could not be held'); })]);
+    return { free: () => { holder.stdin.end(); return ended; } };
+  };
+
+  await check('a change that the database does not take is said', async () => {
+    const held = await holdDatabase();
+    try {
+      await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
+      await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
+      await picture();
+    } finally { await held.free(); }
+    await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'db-not-saved').map((f) => window.api.clearMainFault(f.id))))`);
+    await page.eval(`window.api.setSetting('smoke', null)`);
+  });
+
   await check('the second quit ends everything too', quit);
+
+  await check('a start while another program has the database waits, and starts anew when it is free', async () => {
+    const held = await holdDatabase();
+    try {
+      const from = fs.statSync(path.join(out, 'app.log')).size;
+      start();
+      page = null; // it has no window
+      await waitFor('the app to wait for the database', () => {
+        app.assertRunning();
+        return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
+      }, 20000);
+      if ((await app.targets()).length) throw new Error('it opened a window without its database');
+    } catch (err) {
+      await app.kill(); // before the database is free: it would start anew by itself
+      throw err;
+    } finally { await held.free(); }
+    // The new one is no child of this program. Chromium writes its port into the folder main.js gives it.
+    const portFile = path.join(run.data, 'electron', 'DevToolsActivePort');
+    const next = await waitFor('the app to start anew with a window', async () => {
+      const [port] = fs.readFileSync(portFile, 'utf8').split('\n');
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+      return app.exit && list.find((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
+    }, 30000);
+    if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    const other = await new Page(next, () => {}).open();
+    try {
+      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+    } finally {
+      other.send('Page.close').catch(() => {});
+      await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);
+    }
+  });
 }
 
 const SETS = {
-  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 100000 },
+  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
   more,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
@@ -326,6 +458,7 @@ const SETS = {
 async function runSet(set, out, results, options) {
   const from = Date.now();
   const run = Object.assign(setUp(set.projects), { endurance: options });
+  const totalMs = set.totalMs * PATIENCE;
   let timer;
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -336,7 +469,7 @@ async function runSet(set, out, results, options) {
     set.fill(run);
     const cutOff = new Promise((_, reject) => {
       const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
-      timer = setTimeout(stop, set.totalMs - (Date.now() - from), `not finished after ${set.totalMs / 1000} s`);
+      timer = setTimeout(stop, totalMs - (Date.now() - from), `not finished after ${totalMs / 1000} s`);
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
@@ -360,8 +493,8 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
-  } else await runSet(SETS.first, out, results);
-  if (process.argv.includes('--all')) await runSet(SETS.more, out, results);
+  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  if (process.argv.includes('--all') || process.argv.includes('--second')) await runSet(SETS.more, out, results);
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';
   console.log(`${count('PASS')} of ${results.length} checks passed${known} in ${Math.round((Date.now() - from) / 1000)} s. Screenshots: ${out}`);
