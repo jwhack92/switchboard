@@ -121,7 +121,9 @@ test('the list stays short', async () => {
   assert.equal(h.now.id, '5');
 });
 
-test('the keys: Alt with an arrow and nothing else', () => {
+test('the keys: Alt with an arrow and nothing else', (t) => {
+  global.AppKeys = require('../public/app-keys').createAppKeys();
+  t.after(() => { delete global.AppKeys; });
   const step = (key, more) => viewHistoryStep({ key, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, ...more });
   assert.deepEqual([step('ArrowLeft'), step('ArrowRight'), step('ArrowUp')], [-1, 1, 0]);
   for (const more of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }]) assert.equal(step('ArrowLeft', more), 0);

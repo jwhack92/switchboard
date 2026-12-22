@@ -1,0 +1,204 @@
+'use strict';
+// The keys the user can change (public/app-keys.js), who else has a key (taken-keys.js),
+// how main keeps them (app-keys-ipc.js), and the table in the settings (keys-settings.js).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { ACTIONS, createAppKeys, chordOf, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
+const { takenKey, fixedKeys } = require('../public/taken-keys');
+const { registerAppKeys } = require('../app-keys-ipc');
+const { keyRowMatches } = require('../public/keys-settings');
+const { keyPage } = require('../test-support/key-page');
+
+const press = (key, code, held = '', target) => ({
+  type: 'keydown', key, code, ctrlKey: held.includes('C'), altKey: held.includes('A'), metaKey: held.includes('M'), shiftKey: held.includes('S'), target,
+});
+const target = (tagName, more = {}) => ({ tagName, classList: { contains: (name) => name === more.cls }, ...more });
+const TERMINAL = target('TEXTAREA', { cls: 'xterm-helper-textarea' });
+
+test('letters and signs go by their place, keys with a name by it, and a modifier alone is none', () => {
+  assert.equal(chordOf(press('з', 'KeyP', 'CS')), 'Ctrl+Shift+KeyP', 'a Cyrillic layout');
+  assert.equal(chordOf(press('{', 'BracketLeft', 'CS')), 'Ctrl+Shift+BracketLeft');
+  assert.equal(chordOf(press('Dead', 'BracketLeft', 'CS')), 'Ctrl+Shift+BracketLeft', 'an accent of a German keyboard');
+  assert.equal(chordOf(press('ArrowLeft', 'Numpad4', 'A')), 'Alt+ArrowLeft', 'the number block without Num Lock');
+  assert.equal(chordOf(press('Control', 'ControlLeft', 'C')), null);
+  assert.equal(chordOf({ ...press('@', 'KeyQ', 'CA'), getModifierState: (name) => name === 'AltGraph' }), null, 'AltGr types');
+});
+
+test('one answer for a key: what the user set, the default for the rest, and no key at two actions', () => {
+  const keys = createAppKeys();
+  assert.equal(keys.actionOf(press('G', 'KeyG', 'CS')), 'grid');
+  keys.use({ grid: 'Ctrl+Shift+KeyX', prompts: '', scratch: 'Ctrl+Shift+KeyG' });
+  assert.equal(keys.actionOf(press('X', 'KeyX', 'CS')), 'grid');
+  assert.equal(keys.actionOf(press('G', 'KeyG', 'CS')), 'scratch');
+  assert.equal(keys.actionOf(press('E', 'KeyE', 'CS')), null);
+  assert.deepEqual([keys.label('grid'), keys.inBrackets('grid'), keys.inBrackets('prompts')], ['Ctrl+Shift+X', ' (Ctrl+Shift+X)', '']);
+  keys.hold(true);
+  assert.equal(keys.actionOf(press('X', 'KeyX', 'CS')), null, 'while a new key is asked for');
+
+  // A later version brings an action whose default the user already uses.
+  assert.equal(resolveKeys({ grid: 'Ctrl+Shift+KeyP' }, false).get('switcher'), '');
+  for (const damaged of [null, 'x', { grid: 5 }, { grid: '<b>' }, { nobody: 'Ctrl+KeyA' }]) assert.equal(resolveKeys(damaged, false).get('grid'), 'Ctrl+Shift+KeyG');
+  assert.equal(resolveKeys({}, true).get('grid'), 'Meta+Shift+KeyG');
+});
+
+test('what has the keyboard keeps the keys it needs, and only as long as they are these', () => {
+  const keys = createAppKeys({ inGrid: () => grid });
+  let grid = false;
+  const left = (held, on) => keys.actionOf(press('ArrowLeft', 'ArrowLeft', held, on));
+  assert.deepEqual([left('A', TERMINAL), left('A', target('INPUT', { type: 'text' })), left('A', target('DIV'))], [null, null, 'back']);
+  assert.equal(left('A', target('INPUT', { type: 'checkbox' })), 'back', 'it has no text');
+  assert.equal(left('C', TERMINAL), null, 'one word back');
+  grid = true;
+  assert.equal(left('C', TERMINAL), 'nav-left', 'from card to card');
+  assert.equal(left('A', TERMINAL), null);
+  assert.equal(keys.actionOf(press('F1', 'F1', '', TERMINAL)), null);
+  const editor = target('DIV', { isContentEditable: true });
+  assert.equal(keys.actionOf(press('{', 'BracketLeft', 'CS', editor)), null, 'it folds');
+  assert.equal(keys.actionOf(press('{', 'BracketLeft', 'CS', TERMINAL)), 'session-prev');
+  assert.equal(left('A', editor), null);
+  assert.equal(keys.actionOf(press('ArrowLeft', 'ArrowLeft', 'A', editor), { anywhere: true }), 'back');
+  keys.use({ back: 'Ctrl+Shift+KeyX', help: 'F2' });
+  assert.equal(keys.actionOf(press('X', 'KeyX', 'CS', TERMINAL)), 'back');
+  assert.equal(keys.actionOf(press('X', 'KeyX', 'CS', editor)), 'back');
+  assert.equal(keys.actionOf(press('F2', 'F2', '', TERMINAL)), 'help');
+});
+
+test('a key in words and back', () => {
+  assert.equal(keyLabel('Ctrl+Alt+Meta+Shift+ArrowUp', true), 'Ctrl+Option+Cmd+Shift+Up');
+  assert.deepEqual(['Digit4', 'Numpad4', 'F12', 'Minus', 'KeyA', ''].map((key) => keyLabel(key, false)), ['4', 'Num 4', 'F12', '-', 'A', '']);
+  for (const [label, key] of [['Ctrl+F', 'Ctrl+KeyF'], ['Ctrl+-', 'Ctrl+Minus'], ['Option+Cmd+[', 'Alt+Meta+BracketLeft'], ['Shift+F10', 'Shift+F10'], ['Ctrl+mouse wheel', null]]) assert.equal(keyFromLabel(label), key);
+  for (const { key } of ACTIONS) for (const mac of [false, true]) { const one = key.replace('Mod', mac ? 'Meta' : 'Ctrl'); assert.equal(keyFromLabel(keyLabel(one, mac)), one); }
+});
+
+const ask = (key, { platform = 'win32', id = 'grid', changes = {} } = {}) => {
+  const keys = createAppKeys({ mac: platform === 'darwin' });
+  keys.use(changes);
+  return takenKey(key, { id, keyOf: keys.keyOf, platform });
+};
+
+test('a key somebody else needs is refused, with who has it', () => {
+  for (const [key, who, how] of [
+    ['Ctrl+Shift+KeyP', /“Quick switcher” has it/], ['Ctrl+KeyF', /“Find” has it/], ['F11', /“Full screen”/], ['Ctrl+Shift+KeyI', /“Developer tools”/], ['Ctrl+Shift+KeyR', /held back/],
+    ['Ctrl+KeyC', /terminal has it/], ['Ctrl+KeyD', /terminal has it/], ['Ctrl+KeyZ', /terminal has it/], ['Ctrl+KeyR', /terminal has it/], ['Ctrl+KeyM', /same as Enter/],
+    ['Alt+F4', /^Windows has it/], ['Meta+KeyE', /^Windows has the keys with Win/], ['Meta+KeyW', /^macOS has it/, { platform: 'darwin' }], ['Meta+KeyF', /“Find”/, { platform: 'darwin' }],
+    ['KeyX', /would type/], ['Shift+KeyX', /would type/], ['ArrowUp', /would type, or move/], ['Shift+Tab', /permission mode/], ['Ctrl+Enter', /answer questions/], ['Ctrl+Shift+BracketLeft', /“Fold, unfold” has it/, { changes: { 'session-prev': '' } }], ['Escape', /answer questions/],
+  ]) {
+    const answer = ask(key, how);
+    assert.equal(answer?.refuse, true, key);
+    assert.match(answer.text, who, key);
+  }
+});
+
+test('a key others can do without is only warned about, and a free one is not', () => {
+  for (const [key, who, how] of [
+    ['Ctrl+KeyT', /Claude Code has it: it shows its to-do list/], ['Alt+KeyP', /chooses the model/], ['Ctrl+Shift+KeyC', /copies the selected/], ['Ctrl+KeyQ', /Programs in a terminal/],
+    ['Ctrl+Shift+KeyK', /deletes the line/], ['F8', /F keys/], ['Ctrl+Alt+KeyE', /AltGr/], ['Ctrl+Shift+ArrowLeft', /Text fields/], ['Alt+KeyZ', /Alt/], ['Alt+KeyZ', /types a sign/, { platform: 'darwin' }],
+  ]) {
+    const answer = ask(key, how);
+    assert.equal(answer?.refuse, false, key);
+    assert.match(answer.text, who, key);
+  }
+  for (const key of ['Ctrl+Shift+KeyX', 'Ctrl+Shift+Digit1', 'Ctrl+Alt+Shift+F5', 'Ctrl+Shift+KeyG']) assert.ok([null, false].includes(ask(key)?.refuse ?? null), key);
+  assert.equal(ask('Ctrl+Shift+KeyX'), null);
+  assert.equal(ask('Meta+Shift+KeyX', { platform: 'darwin' }), null);
+});
+
+test('every action may have its default back, and the keys of the app come from its one list', () => {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const usual = resolveKeys({}, platform === 'darwin');
+    for (const [id, key] of usual) assert.equal(ask(key, { platform, id }), null, `${platform} ${id}`);
+    const fixed = fixedKeys(platform === 'darwin', platform);
+    for (const key of usual.values()) if (!/Bracket/.test(key)) assert.equal(fixed.has(key), false, `${platform} ${key}`);
+  }
+  assert.equal(fixedKeys(false, 'win32').has('Ctrl+KeyQ'), false, 'a key of Linux');
+  assert.equal(fixedKeys(false, 'linux').get('Ctrl+KeyQ').what, 'Quit');
+});
+
+function main(row) {
+  const handlers = {};
+  const told = [];
+  let stored = row;
+  registerAppKeys({
+    ipcMain: { handle: (name, fn) => { handlers[name] = (...args) => fn({}, ...args); } }, mac: false, log: { error() {} },
+    getSetting: () => stored, setSetting: (_key, value) => { stored = value; }, broadcast: (...args) => told.push(args),
+  });
+  return { get: handlers['app-keys-get'], set: handlers['app-keys-set'], told, stored: () => stored };
+}
+
+test('main keeps only what was changed, refuses a key twice, and tells every window', () => {
+  const m = main();
+  assert.deepEqual(m.get(), {});
+  assert.deepEqual(m.set('grid', 'Ctrl+Shift+KeyX'), { ok: true });
+  assert.deepEqual(m.told, [['app-keys-changed', { grid: 'Ctrl+Shift+KeyX' }]]);
+  assert.match(m.set('scratch', 'Ctrl+Shift+KeyX').error, /“Show or leave the grid” has this key/, 'two windows at once');
+  m.set('scratch', 'Ctrl+Shift+KeyG');
+  assert.match(m.set('grid', null).error, /Scratch/, 'its default is taken by now');
+  m.set('scratch', '');
+  assert.deepEqual(m.set('grid', 'Ctrl+Shift+KeyG'), { ok: true });
+  assert.deepEqual(m.stored(), { scratch: '' }, 'the default is no change');
+  for (const bad of [['nobody', 'F2'], ['grid', '<img>'], ['grid', 7], ['grid', undefined]]) assert.ok(m.set(...bad).error);
+  m.set(null, null);
+  assert.deepEqual(m.stored(), {});
+  assert.deepEqual(main({ grid: 'F2', scratch: 3, other: 'F3' }).get(), { grid: 'F2' }, 'a row of another version');
+  assert.equal(isKey('Ctrl+Shift+KeyP'), true);
+});
+
+/** The table in a small page, with main behind it. */
+function table(platform = 'win32') {
+  const page = keyPage();
+  const m = main();
+  const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, keyLabel });
+  const input = page.make('input');
+  const window = Object.assign(page.window, {
+    TakenKeys: { takenKey }, api: { platform, setAppKey: async (...args) => { const reply = m.set(...args); if (reply.ok) AppKeys.use(m.stored()); return reply; } },
+  });
+  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator: {}, confirmDialog: async () => true, console });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
+  window.KeysSettings.attach(input);
+  const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
+  return { page, m, AppKeys, input, row, settle: async () => { for (let i = 0; i < 10; i++) await null; } };
+}
+
+test('a row takes the next key; one that is taken is refused by name, and one with a warning asks', async () => {
+  const { page, m, AppKeys, row, settle } = table();
+  const grid = row('Show or leave the grid');
+  const main = grid.querySelector('.ks-main');
+  main.click();
+  assert.match(grid.textContent, /Press the new key/);
+  page.press('p', { code: 'KeyP', ctrlKey: true, shiftKey: true });
+  assert.match(grid.querySelector('.ks-say').textContent, /Ctrl\+Shift\+P cannot be set. “Quick switcher” has it/);
+  page.press('X', { code: 'KeyX', ctrlKey: true, shiftKey: true });
+  await settle();
+  assert.deepEqual(m.stored(), { grid: 'Ctrl+Shift+KeyX' });
+  assert.equal(grid.querySelector('.ks-key').textContent, 'Ctrl+Shift+X');
+  assert.equal(AppKeys.actionOf(press('X', 'KeyX', 'CS')), 'grid', 'it is let go of');
+
+  main.click();
+  page.press('Escape', { code: 'Escape' });
+  assert.equal(grid.querySelector('.ks-key').textContent, 'Ctrl+Shift+X');
+  main.click();
+  page.press('t', { code: 'KeyT', ctrlKey: true });
+  assert.match(grid.querySelector('.ks-say').textContent, /Claude Code has it/);
+  assert.deepEqual(m.stored(), { grid: 'Ctrl+Shift+KeyX' }, 'not before the answer');
+  grid.querySelector('.ks-say').querySelectorAll('.ks-btn')[0].click();
+  await settle();
+  assert.deepEqual(m.stored(), { grid: 'Ctrl+KeyT' });
+
+  const [usual, none] = [...grid.querySelectorAll('.ks-btn')].filter((one) => /^(Default|None)$/.test(one.textContent));
+  none.click();
+  await settle();
+  assert.equal(grid.querySelector('.ks-key').textContent, 'None');
+  usual.click();
+  await settle();
+  assert.deepEqual(m.stored(), {});
+});
+
+test('the table is searched by the action and by the key', () => {
+  assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
+  assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid F1'), false);
+  assert.equal(keyRowMatches('x', '  '), true);
+});

@@ -41,6 +41,7 @@
     { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'sleep standby suspend battery power energy caffeine', only: 'global' },
     { id: 'sv-project-base', group: 'Folders and shell', label: 'New project folder', words: 'directory path default location browse', only: 'global' },
     { id: 'sv-shell-profile', group: 'Folders and shell', label: 'Shell Profile', words: 'bash zsh powershell pwsh cmd wsl', only: 'global' },
+    { id: 'sv-keys', group: 'Keys', label: 'Keys of the app', words: 'keyboard shortcuts hotkeys bindings change remap', only: 'global' },
     { id: 'sv-keys-btn', group: 'Help and updates', label: 'Keyboard Shortcuts', words: 'keys hotkeys bindings', only: 'global' },
     { id: 'sv-check-updates-btn', group: 'Help and updates', label: 'Version', words: 'upgrade update release about', only: 'global' },
   ];

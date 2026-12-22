@@ -516,6 +516,18 @@
           </div>
         </div>
       </div>
+      <div class="settings-section" data-group="keys">
+        <div class="settings-section-title">Keys</div>
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <span class="settings-label">Keys of the app</span>
+            <div class="settings-description">Click a row and press the new key. It works at once, in every window.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-keys" placeholder="Find an action or a key" spellcheck="false">
+          </div>
+        </div>
+      </div>
       <div class="settings-section" data-group="help">
         <div class="settings-section-title">Help and updates</div>
         <div class="settings-field">
@@ -592,6 +604,7 @@
     });
 
     notifySettings.wire(settingsViewerBody);
+    if (!isProject) window.KeysSettings?.attach(field('sv-keys'));
 
     const saveError = field('sv-save-error');
 

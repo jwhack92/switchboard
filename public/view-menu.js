@@ -4,7 +4,7 @@
 // Depends on: showContextMenu, PICONS (projects-view.js), ICONS (icons.js),
 // startScratchSession, startScratchTerminal (scratch-session.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
-// (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), isMac (terminal-manager.js),
+// (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -21,20 +21,18 @@
   const WINDOW_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V9"/></svg>';
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
 
-  const shortcut = (letter, mac) => `${mac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
-
   /**
    * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
-   * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
+   * keys: { grid, window } as text. scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    */
-  function items(flags, act, { mac = false, scripted = null } = {}) {
+  function items(flags, act, { keys = {}, scripted = null } = {}) {
     return [
       ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
       { sep: true },
-      { label: 'Session overview', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
-      { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
+      { label: 'Session overview', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
+      { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
       { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
     ];
   }
@@ -73,12 +71,7 @@
     return parts.flatMap((part, i) => (i ? [{ sep: true }, ...part] : part));
   }
 
-  /** By code: the letter in e.key follows the keyboard layout and Caps Lock. */
-  function isScratchKey(e, mac) {
-    return e.code === 'KeyT' && !!(mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey;
-  }
-
-  const api = { items, toggle, plusItems, folderItems, isScratchKey };
+  const api = { items, toggle, plusItems, folderItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -124,7 +117,7 @@
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         loadProjects({ resort: true });
       },
-    }, { mac: isMac, scripted: scriptedNow() }), { anchor: viewBtn });
+    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 
@@ -140,7 +133,9 @@
   }
 
   viewBtn.onclick = () => openViewMenu();
-  plusBtn.title = `New Scratch session (${shortcut('T', isMac)})`;
+  const namePlus = () => { plusBtn.title = `New Scratch session${AppKeys.inBrackets('scratch')}`; };
+  AppKeys.onChange(namePlus);
+  namePlus();
   // Not for the second click of a double click: that would start two.
   plusBtn.onclick = (e) => { if (e.detail < 2) startScratchSession(); };
   newBtn.onclick = () => showContextMenu(plusItems({
@@ -151,7 +146,7 @@
 
   /** Answers whether the key was this one. From the page and from every terminal. */
   api.handleScratchKey = (e) => {
-    if (!isScratchKey(e, isMac)) return false;
+    if (AppKeys.actionOf(e) !== 'scratch') return false;
     if (e.type === 'keydown') {
       e._handled = true;
       e.preventDefault();

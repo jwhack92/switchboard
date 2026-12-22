@@ -348,7 +348,7 @@
     });
 
     function onKey(e) {
-      if (e.code === 'KeyS' && e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey)) {
+      if (AppKeys.actionOf(e) === 'away') {
         e.preventDefault();
         if (!e.repeat) panel.close();
       } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {

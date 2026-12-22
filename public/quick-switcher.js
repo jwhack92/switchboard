@@ -88,13 +88,9 @@ function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = 
   });
 }
 
-/** 'open' for Cmd/Ctrl+Shift+P, 'next' for Cmd/Ctrl+Shift+J, else null. */
-function quickSwitchKey(e, mac) {
-  // By code: the letter in e.key follows the keyboard layout and Caps Lock.
-  if (!(mac ? e.metaKey : e.ctrlKey) || !e.shiftKey || e.altKey) return null;
-  if (e.code === 'KeyP') return 'open';
-  if (e.code === 'KeyJ') return 'next';
-  return null;
+/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you, else null. */
+function quickSwitchKey(e) {
+  return { switcher: 'open', 'next-waiting': 'next' }[AppKeys.actionOf(e)] || null;
 }
 
 /** Every session the switcher offers, ranked. An archived one only while it runs, or marked as such with `archived`. */
@@ -273,7 +269,7 @@ function showQuickSwitchNote(text) {
  * it from the shell; it acts on the first key-down only, not on repeats.
  */
 function handleQuickSwitchKey(e) {
-  const action = quickSwitchKey(e, isMac);
+  const action = quickSwitchKey(e);
   if (!action) return false;
   if (e.type === 'keydown') {
     e._handled = true;

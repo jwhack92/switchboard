@@ -989,6 +989,9 @@ require('./saved-prompts').registerSavedPromptsIpc({
   ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
 
+// --- The keys of the app ---
+require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
+
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
 const pastedPictures = sessionPaste.registerSessionPasteIpc({

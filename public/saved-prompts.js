@@ -83,7 +83,7 @@
     };
   }
 
-  const isListKey = (e) => e.code === 'KeyE' && e.shiftKey && !e.altKey && (mac() ? e.metaKey : e.ctrlKey);
+  const isListKey = (e) => AppKeys.actionOf(e) === 'prompts';
 
   // --- Where a text is used ---
 

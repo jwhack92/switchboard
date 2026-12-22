@@ -60,6 +60,7 @@ const HELP_NEWS = [
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
+    { id: 'own-keys', group: 'keyboard', text: 'Give the actions of the app the keys you want, or none.', where: 'Settings: Keys of the app', show: 'setting:sv-keys' },
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
     { id: 'light', group: 'sessions', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },

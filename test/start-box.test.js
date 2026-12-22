@@ -71,7 +71,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   terminal.focus();
   const storage = new Map();
   const ctx = vm.createContext({
-    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
+    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, AppKeys: require('../public/app-keys').createAppKeys(), isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
     localStorage: storage, readPicks: () => new Map(storage), rememberPick: (_s, key, at) => storage.set(key, at),
     ResizeObserver: class { observe() {} },
     switcherProjects: () => entries, filterQuickSwitchItems, ignoreHeldKey() {},

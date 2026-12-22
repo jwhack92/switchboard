@@ -89,6 +89,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   };
   const stored = new Map(Object.entries(storage));
   const context = vm.createContext({
+    AppKeys: require('../public/app-keys').createAppKeys(),
     window,
     document: {
       body: root,

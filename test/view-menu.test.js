@@ -15,7 +15,7 @@ const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.pu
 
 test('View menu: four checkboxes, then Session overview Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
   const calls = [];
-  const items = V.items(OFF, act(calls));
+  const items = V.items(OFF, act(calls), { keys: { grid: 'Ctrl+Shift+G', window: 'Ctrl+Shift+N' } });
   assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session overview', 'New window', 'Re-sort now']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
   for (const item of items) item.onClick?.();
@@ -72,14 +72,4 @@ test('the folder list with one kind of folder has no line around it, and an empt
   assert.deepEqual(labels(V.folderItems([{ name: 'a', open: true, lastUsedMs: NOW }], NOW, () => {})), ['a']);
   const [none] = V.folderItems([], NOW, () => {});
   assert.equal(none.disabled, true);
-});
-
-test('isScratchKey: Ctrl+Shift+T yes; Ctrl+T no; Ctrl+Shift+Alt+T no; Cmd+Shift+T on mac', () => {
-  const key = (more) => ({ code: 'KeyT', key: 'T', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true }), false), true);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true }), false), false);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true, altKey: true }), false), false);
-  assert.equal(V.isScratchKey(key({ metaKey: true, shiftKey: true }), true), true);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true }), true), false);
-  assert.equal(V.isScratchKey(key({ code: 'KeyG', ctrlKey: true, shiftKey: true }), false), false);
 });

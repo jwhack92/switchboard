@@ -90,7 +90,7 @@ function buildCountLine() {
     const el = document.createElement(alarm ? 'button' : 'span');
     el.dataset.part = part.key;
     el.textContent = part.text;
-    if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' ? `. ${isMac ? 'Cmd' : 'Ctrl'}+Shift+J opens it` : '');
+    if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
     line.append(el);
   });
   return line;

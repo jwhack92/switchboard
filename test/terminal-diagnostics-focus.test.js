@@ -94,6 +94,7 @@ function boot({ focusWatch = 'shipped', diagCapture, confirm, alert, session = f
     console: { warn: (...a) => app.warns.push(a.join(' ')), log() {}, error() {} },
     setTimeout: (fn, ms) => { const id = ++seq; timers.push({ id, ms: ms || 0, fn }); return id; },
     clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    AppKeys: require('../public/app-keys').createAppKeys(),
     performance: { now: () => 0 },
     window: win,
     document: {

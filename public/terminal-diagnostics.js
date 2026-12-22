@@ -589,9 +589,7 @@
   }
 
   function isReportHotkey(e) {
-    const mod = (window.api && window.api.platform === 'darwin') ? e.metaKey : e.ctrlKey;
-    // Shift makes e.key 'D' rather than 'd', so match on `code`.
-    return mod && e.shiftKey && !e.altKey && e.code === 'KeyD';
+    return AppKeys.actionOf(e) === 'terminal-report';
   }
 
   // --- Focus watch --------------------------------------------------------

@@ -36,18 +36,14 @@ function helpMatches(text, query) {
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
 }
 
-/** 'news' for F1 outside a terminal, 'keys' for Ctrl+Shift+H, else null: where Help opens. */
-function helpKey(e, mac) {
-  if (e.code === 'KeyH' && e.shiftKey && !e.altKey && (mac ? e.metaKey : e.ctrlKey)) return 'keys';
-  const alone = !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
-  return e.key === 'F1' && alone && !e.target?.classList?.contains('xterm-helper-textarea') ? 'news' : null;
-}
+/** 'news' for the key of Help (F1 in a terminal is the program's), 'keys' for the one at the keys, else null: where Help opens. */
+const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e)] || null);
 
 (function () {
   if (typeof document === 'undefined') return;
 
   const button = document.getElementById('help-btn');
-  const keyGroups = window.KeyboardKeys.keysFor(window.api.platform);
+  let keyGroups = []; // with the keys as they are set when Help opens
   let panel = null; // the one of git-graph-panel.js while Help is in it
   let view = null;  // what is in it
   const isOpen = () => !!panel && historyPanel === panel;
@@ -178,6 +174,7 @@ function helpKey(e, mac) {
   }
 
   function createHelpView(sessionId) {
+    keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
     const root = el('div', 'help');
     const bar = el('div', 'help-bar');
     const input = el('input', 'help-search');
@@ -299,7 +296,7 @@ function helpKey(e, mac) {
   // Capturing: the panels and the quick switcher keep the keys pressed in them to
   // themselves, and a terminal would send them on.
   window.addEventListener('keydown', (e) => {
-    const at = helpKey(e, isMac);
+    const at = helpKey(e);
     if (!at) return;
     e.preventDefault();
     e.stopPropagation();

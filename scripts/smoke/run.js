@@ -45,6 +45,7 @@ const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook } = require('./looks');
 const { checkSettings } = require('./settings');
+const { checkOwnKeys } = require('./own-keys');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -554,6 +555,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('a setting is found with the keyboard, put back to its default, and found by the quick switcher', () => checkSettings({ page, project: run.harbor, picture }));
+
+  await check('a key set in the settings works at once in both windows and in a terminal, and Help shows it', () => checkOwnKeys({ pages: [page, second], session: short, picture }));
 
   await check('in a narrow window every setting and every button of a file is in reach', () => checkNarrow({
     page, session: short, file: path.join(run.harbor, 'README.md'), picture,

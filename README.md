@@ -120,6 +120,8 @@ The gear above the session list opens **Global Settings**. `Ctrl+F` or `/` goes 
 
 ## Keyboard
 
+You can change the keys that work everywhere in the app: **Global Settings**, **Keys**. Click a row and press the new key; **Default** and **None** stand beside it. A key that another action, the terminal or the system needs is refused, with the name of who has it, and one that Claude Code or an editor uses is only taken after a warning. A change works at once in every window, and Help, menus and tooltips show it. The table below has the keys as they are at first.
+
 <!-- The table is written by scripts/readme-keys.js from public/keyboard-keys.js. -->
 
 On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means that the app has no such key there.

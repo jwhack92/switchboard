@@ -53,9 +53,10 @@
     const count = (ids || []).length;
     countButton.hidden = !count;
     countButton.textContent = SessionState.alarmText('attention', count); // the words of the line above the list
-    countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'} (${isMac ? 'Cmd' : 'Ctrl'}+Shift+A)`;
+    countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'}${AppKeys.inBrackets('answers')}`;
   }
   countButton.addEventListener('click', () => open());
+  AppKeys.onChange(() => showCount(idsNeedingYou()));
   showCount(idsNeedingYou()); // signals-client.js, which tells of every change from here on
   const waitingChanged = (ids) => { showCount(ids); refresh(); };
 
@@ -107,7 +108,7 @@
     overlay.addEventListener('keydown', (e) => {
       // Nothing pressed here is a shortcut of the page: the key that closes the list would open it again.
       e.stopPropagation();
-      const isKey = e.code === 'KeyA' && e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey);
+      const isKey = AppKeys.actionOf(e) === 'answers';
       if (e.key === 'Escape' || isKey) {
         e.preventDefault();
         if (!e.repeat) close();

@@ -98,6 +98,10 @@ contextBridge.exposeInMainWorld('api', {
   // The computer is kept awake because a session works (keep-awake.js).
   getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
+  // The keys the user changed (app-keys.js). key: '' for none, null for the default
+  getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
+  setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
+  onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop

@@ -2249,19 +2249,17 @@ startViewHistory();
   // e._handled to prevent the document listener from double-firing the same action.
   document.addEventListener('keydown', (e) => {
     if (e._handled) return;
-    // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
+    // Which keys these are: app-keys.js. The quick switcher and the next session that needs you.
     if (handleQuickSwitchKey(e)) return;
     // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
     if (typeof historyPanel !== 'undefined' && historyPanel) return;
-    // Cmd/Ctrl+Shift+T (view-menu.js)
+    // New Scratch session (view-menu.js)
     if (window.ViewMenu?.handleScratchKey(e)) return;
-    // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
+    // Grid, new window and others (WINDOW_SHORTCUTS in grid-view.js)
     if (handleWindowShortcut(e)) return;
-    // Alt+Left and Alt+Right (view-history.js)
+    // Back and Forward (view-history.js)
     if (handleViewHistoryKey(e)) return;
-    // In a field the arrows move the text cursor, and in the editor the brackets fold code.
-    if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
+    // Session navigation
     handleSessionNavKey(e);
   });
 }
@@ -2276,6 +2274,7 @@ window.api.onSettingsChanged?.(patch => {
   if (window.speech) window.speech.settingsChanged();
   refreshSidebar();
 });
+AppKeys.onChange(() => refreshSidebar()); // its tooltips name keys
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast

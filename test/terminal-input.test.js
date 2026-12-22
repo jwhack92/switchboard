@@ -76,12 +76,12 @@ test('plain Enter, other modifier mixes and other keys are not taken', () => {
 test('the key handler sends it once, on keydown, by what the session is at that moment', () => {
   const sent = [];
   const saved = { window: global.window, isSessionNavKey: global.isSessionNavKey, handleQuickSwitchKey: global.handleQuickSwitchKey,
-    handleWindowShortcut: global.handleWindowShortcut, isWordJumpKey: global.isWordJumpKey };
+    handleWindowShortcut: global.handleWindowShortcut, AppKeys: global.AppKeys };
   global.window = {};
   global.isSessionNavKey = () => false;
   global.handleQuickSwitchKey = () => false;
   global.handleWindowShortcut = () => false;
-  global.isWordJumpKey = () => false;
+  global.AppKeys = require('../public/app-keys').createAppKeys();
   try {
     let handler;
     let plain = false;
@@ -100,7 +100,7 @@ test('the key handler sends it once, on keydown, by what the session is at that 
     global.isSessionNavKey = saved.isSessionNavKey;
     global.handleQuickSwitchKey = saved.handleQuickSwitchKey;
     global.handleWindowShortcut = saved.handleWindowShortcut;
-    global.isWordJumpKey = saved.isWordJumpKey;
+    global.AppKeys = saved.AppKeys;
   }
 });
 
@@ -114,7 +114,7 @@ function keyboard(selection = '') {
     getSelection: () => selection,
     clearSelection: () => { selection = ''; },
   };
-  const names = { handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, isSessionNavKey: () => false,
+  const names = { handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, AppKeys: require('../public/app-keys').createAppKeys(), isSessionNavKey: () => false,
     gridViewActive: false, copyText: (text) => done.push(`copy ${text}`), window: { api: {} } };
   const before = Object.fromEntries(Object.keys(names).map((name) => [name, globalThis[name]]));
   Object.assign(globalThis, names);

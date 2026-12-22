@@ -5,9 +5,10 @@ const path = require('path');
 const vm = require('vm');
 const Module = require('module');
 
+const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const {
-  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey, QUICK_SWITCH_MAX_ROWS,
+  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
 
 // The quick switcher (public/quick-switcher.js): its list, its keys, and where
@@ -49,7 +50,9 @@ test('filter: every word, in any order, in the name, the folder or the project',
   assert.deepEqual(names('loginwork'), [], 'a word does not run from one field into the next');
 });
 
-test('keys: by position, with exactly the platform modifier and Shift', () => {
+test('keys: by position, with exactly the platform modifier and Shift', (t) => {
+  t.after(() => { delete global.AppKeys; });
+  const quickSwitchKey = (e, mac) => { global.AppKeys = createAppKeys({ mac }); return switchKey(e); };
   assert.equal(quickSwitchKey(key('KeyP', { key: 'з' }), false), 'open', 'a Cyrillic layout');
   assert.equal(quickSwitchKey(key('KeyJ'), false), 'next');
   assert.equal(quickSwitchKey(key('KeyK'), false), null);
@@ -135,7 +138,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
-    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { KeyE: did('prompts'), KeyO: did('move'), KeyN: did('new window'), KeyB: did('start field') },
+    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field') },
     launchTargetFor: (p) => ({ projectPath: p.root, projectId: p.id, trackId: null, projectName: p.name }),
     openFirstSession: async (at, { runtime }) => { calls.push(['start', at.projectPath, runtime]); },
     showNewSessionDialog: async (at, { launch }) => { calls.push(['options for', at.projectPath]); ctx.startFromDialog = launch; },
@@ -162,6 +165,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     focusSession: async (id) => { calls.push(['focus window of', id]); if (focusReply instanceof Error) throw focusReply; return focusReply; },
   } };
   vm.createContext(ctx);
+  ctx.AppKeys = require('../public/app-keys').createAppKeys();
   ctx.SessionLookup = require('../public/session-lookup');
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
@@ -594,7 +598,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   const body = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', "  terminal.attachCustomKeyEventHandler((e) => {");
   const seen = [];
   const ctx = {
-    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
+    AppKeys: createAppKeys(), isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
     handleQuickSwitchKey: (e) => { seen.push(e.code); return e.code === 'KeyP' || e.code === 'KeyJ'; },
   };
   vm.createContext(ctx);
@@ -612,10 +616,10 @@ test('the page\'s session keys leave the text cursor of a field and the folding 
   const moved = [];
   let switched = 0;
   const ctx = {
-    isDialogOpen: () => false, closeOpenMenus() {}, handleViewHistoryKey: () => false,
+    AppKeys: createAppKeys(), isDialogOpen: () => false, closeOpenMenus() {}, handleViewHistoryKey: () => false,
     isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
     document: { addEventListener: (_type, fn) => { listener = fn; } },
-    handleSessionNavKey: (e) => { moved.push(e.target.name); },
+    handleSessionNavKey: (e) => { if (ctx.isSessionNavKey(e)) moved.push(e.target.name); },
   };
   const nav = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/], Cmd+Arrow) ---', undefined);
   const go = ctx.handleSessionNavKey;
@@ -656,7 +660,7 @@ test('page, preload and main are wired', () => {
   assert.ok(html.indexOf('src="quick-switcher.js"') > 0);
   assert.ok(html.indexOf('src="quick-switcher.js"') < html.indexOf('src="app.js"'));
   for (const file of ['switcher-actions.js', 'view-history.js']) assert.ok(html.includes(`src="${file}"`), file);
-  const listener = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '    // Session navigation: Cmd+Shift+[/], Cmd+Arrow\n    handleSessionNavKey(e);');
+  const listener = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '    // Session navigation\n    handleSessionNavKey(e);');
   assert.match(listener, /if \(handleQuickSwitchKey\(e\)\) return;/);
   const preload = read('preload.js');
   assert.match(preload, /focusSession: \(sessionId\) => ipcRenderer\.invoke\('focus-session', sessionId\)/);
