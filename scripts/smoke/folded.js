@@ -39,6 +39,7 @@ async function checkFolded({ run, page, tab, picture }) {
   await expect('a row that was folded away stayed as one that is gone', `!document.querySelector('${line} + .sessions-older .held-gone')`);
   await click();
   await expect('no rows after the click on "show all"', `(${shown(row(OLD[0]))}) && (${shown(row(OLD[1]))})`);
+  await expect('rows that were asked for slide in over what is below', `!document.querySelector('${line}').closest('#older-fold').getAnimations({ subtree: true }).some((a) => a.effect.target.matches('.older-rest'))`);
   await redraw();
   await expect('the rows went at the next draw', shown(row(OLD[0])));
   await picture();

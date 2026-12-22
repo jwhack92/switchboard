@@ -726,7 +726,7 @@ function rebindSidebarEvents(projects) {
     moreBtn.onclick = (e) => {
       if (e.target.closest('button')) return;
       moreBtn.classList.toggle('expanded');
-      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) refreshSidebar({ reason: 'sessions' });
+      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) SidebarMotion.drawStill();
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');

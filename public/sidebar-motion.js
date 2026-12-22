@@ -197,6 +197,12 @@
     try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; still = false; }
   }
 
+  /** For rows just asked for: they are there, with no slide. Places stay held. */
+  function drawStill() {
+    still = true;
+    try { refreshSidebar({ reason: 'sessions' }); } finally { still = false; }
+  }
+
   /** For a change asked for from the sidebar itself: nothing is held until the pointer comes back to the list. */
   function letGo() {
     over = false;
@@ -213,7 +219,7 @@
    */
   function places(list) {
     const found = new Map();
-    if (document.hidden) return found;    // nothing slides there
+    if (still || document.hidden) return found;    // nothing slides then
     const origin = list.getBoundingClientRect().top - list.scrollTop;
     const tops = new Map([[null, origin]]);
     for (const el of list.querySelectorAll(BLOCKS)) {
@@ -260,7 +266,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, flush, drawStill, letGo, places, slide };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
