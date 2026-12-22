@@ -172,6 +172,20 @@ test('while a hook runs: staging here is refused, elsewhere it goes on, nothing 
   assert.deepEqual(await stop(repo), { stopped: false });
 });
 
+test('stopped: a hook that has put files aside gets to bring them back', { skip: needsGit.skip || (process.platform === 'win32' && 'Windows has no way to ask') }, async (t) => {
+  const repo = makeRepo(t);
+  // As a tool that checks only what is staged does: what is not staged waits elsewhere, and Ctrl+C brings it back.
+  hook(repo, 'pre-commit', "trap 'sleep 0.5; mv .git/aside b.txt; exit 1' INT\nmv b.txt .git/aside\ntouch .git/started\nsleep 60");
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  write(repo, 'b.txt', 'not staged\n');
+  const running = commit(repo, { message: 'm', seen: await seenIn(repo) });
+  await until(() => fs.existsSync(path.join(repo, '.git', 'started')));
+  await stop(repo);
+  assert.equal((await running).made, null);
+  assert.equal(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'not staged\n');
+});
+
 test('a hook after the commit that hangs, or leaves a program running, does not hide that it is made', needsGit, async (t) => {
   const repo = makeRepo(t);
   hook(repo, 'post-commit', 'sleep 30 &\necho left it');
