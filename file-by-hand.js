@@ -100,6 +100,14 @@ const isFold = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (value) => (isFold ? value.toLowerCase() : value);
 const isBelow = (filePath, folder) => fold(filePath).startsWith(fold(folder + path.sep));
 
+/** Is `dir` the folder with this id, or below it? By the disk: one folder can have two paths (subst, short names). */
+function isInside(dir, id) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (idOf(at) === id) return true;
+    if (path.dirname(at) === at) return false;
+  }
+}
+
 /** Rename and move: the item goes to `name` in the folder `folder`. */
 async function relocate(projectPath, relativePath, { folder, name, id, keepBoth }, { withoutWatches }) {
   const { root, filePath, stat } = entryAt(projectPath, relativePath);
@@ -218,11 +226,12 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
     const { root, dir } = folderAt(projectPath, relativePath);
     let to = null;
     try {
+      if (!name) throw new Refusal('A whole disk is not copied in. Choose the folders in it.', 'name');
       const from = await fs.promises.realpath(source);
       const stat = await fs.promises.stat(from);
       const isFolder = stat.isDirectory();
       if (!isFolder && !stat.isFile()) throw new Refusal(`${quoted(name)} is no file or folder.`, 'name');
-      if (isFolder && (dir === from || isBelow(dir, from))) throw new Refusal(`${quoted(name)}: a folder cannot go into itself.`, 'name');
+      if (isFolder && isInside(dir, idOf(from))) throw new Refusal(`${quoted(name)}: a folder cannot go into itself.`, 'name');
       for (const free of namesLike(name, isFolder)) {
         to = path.join(dir, free);
         try {

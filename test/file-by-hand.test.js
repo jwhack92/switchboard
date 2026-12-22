@@ -288,3 +288,17 @@ test('on Windows an item with a dot or space at the end of its path does not go 
   await p.act('notes.', 'trash', (await p.act('notes.', 'look')).id, { platform: 'linux' });
   assert.deepEqual(p.binned, [p.at('notes.')]);
 });
+
+test('a folder does not go into itself under another spelling of its path, and a whole disk not at all', async (t) => {
+  const p = project({ 'in/x.md': 'x' });
+  // What only lists where it would go: a copy without end stops at once.
+  t.mock.method(fs.promises, 'mkdir', (dir) => { throw Object.assign(new Error(`it began to copy to ${dir}`), { code: 'TEST', path: dir }); });
+  assert.match((await p.act('in', 'copy-in', { sources: [path.parse(p.root).root] })).errors.join(), /whole disk/);
+
+  // A drive letter of its own (subst) or a short name: the system says another path than the project has.
+  const other = link(path.dirname(p.root), path.join(p.outside, 'S'), 'dir');
+  if (!other) return t.skip('no links here');
+  const { realpath } = fs.promises;
+  t.mock.method(fs.promises, 'realpath', async (file) => (file === p.root ? path.join(other, 'project') : realpath(file)));
+  assert.match((await p.act('in', 'copy-in', { sources: [p.root] })).errors.join(), /into itself/);
+});
