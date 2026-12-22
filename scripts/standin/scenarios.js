@@ -771,6 +771,9 @@
         ...[['state', 17, 1, 'above'], ['none', 17, 2, 'above'], ['state', 17, 2, 'below']].map(([group, from, to, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: DRAGS + BY(group) + BY(group, 'hand') }, { action: 'hover', selector: `#si-${sid(from)}` },
             { action: 'drag', selector: `#si-${sid(from)} .session-drag-handle`, to: `#si-${sid(to)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: IS_ABOVE(from, to) }] })),
+        // After a drag the pointer is still on the list, and holds it as before.
+        { ...count(`#list-quiet #si-${sid(4)}[data-state="attention"]`, 1), before: [{ action: 'inject', code: DRAGS + BY('state') + BY('state', 'hand') }, { action: 'hover', selector: `#si-${sid(17)}` },
+          { action: 'drag', selector: `#si-${sid(17)} .session-drag-handle`, to: `#si-${sid(1)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: ASKS_NOW(4) }] },
         // One that is cleared stays where it was, also after a restart, when no signal knows its old id.
         after(BY('none') + BY('none', 'hand') + `const old = '${sid(9)}'; __standin.listeners.onSessionForked.forEach((f) => f(old, 'cleared', 'clear', {}));`
           + say("(() => { const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); return String(ids.indexOf('cleared') > 0 && ids.indexOf('cleared') + 1 === ids.indexOf(old)); })()"), text('#said', 'true')),

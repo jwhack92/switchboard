@@ -105,13 +105,7 @@
   function put(id, overId, after) {
     // Read again: what another window has just moved may not be told here yet, and would be undone.
     save(moved(withShown(take(read()), shownIds(), priorIds), id, overId, after));
-    draw();
-  }
-
-  /** Asked for here, so it does not wait for the pointer to leave. */
-  function draw() {
-    SidebarMotion.letGo();
-    refreshSidebar({ reason: 'sessions' });
+    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
   }
 
   // --- Dragging a row (session-drag.js has the gesture) ---
@@ -170,7 +164,7 @@
       window.ListViews.choose({ order: 'hand' });
       showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
-    draw();
+    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
   }
 
   list.addEventListener('keydown', (e) => {

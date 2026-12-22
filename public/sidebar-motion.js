@@ -152,14 +152,19 @@
     holdBox(live, next);
   }
 
-  /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
-  function flush() {
-    if (!owed) return;
+  /** Draws the list as it is now. The pointer may be on it, and holds it again from then on. */
+  function drawNow() {
     const was = over;
     over = false;
     owed = false;
+    try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; }
+  }
+
+  /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
+  function flush() {
+    if (!owed) return;
     still = true;
-    try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; still = false; }
+    try { drawNow(); } finally { still = false; }
   }
 
   /** For a change asked for from the sidebar itself: nothing is held until the pointer comes back to the list. */
@@ -231,7 +236,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, sameBlocks, slide, outline };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, drawNow, flush, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
