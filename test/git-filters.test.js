@@ -112,6 +112,67 @@ test('Git LFS: a file with a new time is not a changed file', needsLfs, async ()
   assert.equal(ran('extension'), true, 'the check itself sees it run');
 });
 
+/** Every file and folder below this one, with a file's text. */
+function everything(folder) {
+  const names = fs.readdirSync(folder, { recursive: true }).map(String).sort();
+  return new Map(names.map((name) => {
+    const file = path.join(folder, name);
+    return [slashes(name), fs.statSync(file).isFile() ? fs.readFileSync(file).toString('hex') : 'folder'];
+  }));
+}
+
+test('Git LFS leaves nothing behind when the app only looks: no hook', needsLfs, async (t) => {
+  users([['filter.lfs.clean', 'git-lfs clean -- %f'], ['filter.lfs.smudge', 'git-lfs smudge -- %f'], ['filter.lfs.process', 'git-lfs filter-process'], ['filter.lfs.required', 'true']]);
+  // The look has a folder of its own for its temporary files here.
+  const temp = path.join(base, 'temp');
+  fs.mkdirSync(temp);
+  for (const name of ['TEMP', 'TMP', 'TMPDIR']) {
+    const before = process.env[name];
+    process.env[name] = temp;
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  const makeLfs = (folder) => {
+    const repo = makeRepo({}, folder);
+    fs.writeFileSync(path.join(repo, '.gitattributes'), '*.bin filter=lfs diff=lfs merge=lfs -text\n');
+    fs.writeFileSync(path.join(repo, 'a.bin'), 'a large file\n');
+    fs.writeFileSync(path.join(repo, 'b.bin'), 'another one\n');
+    return repo;
+  };
+  const repo = makeLfs();
+  const inner = makeLfs(path.join(repo, 'lib'));
+  for (const folder of [inner, repo]) { gitIn(folder, 'add', '-A'); gitIn(folder, 'commit', '-q', '-m', 'lfs'); }
+  const past = new Date(Date.now() - 100_000);
+  for (const folder of [repo, inner]) {
+    fs.writeFileSync(path.join(folder, 'a.bin'), 'a changed file, and longer\n');
+    fs.utimesSync(path.join(folder, 'b.bin'), past, past);
+    // What the commit above has left there.
+    fs.rmSync(path.join(folder, '.git', 'hooks'), { recursive: true, force: true });
+  }
+  const lookAtAll = async () => {
+    assert.deepEqual((await git.snapshot(repo)).changes.map(change => change.path), ['a.bin', 'lib']);
+    await git.status(repo);
+    const head = gitIn(repo, 'rev-parse', 'HEAD');
+    assert.equal((await service.log(repo)).uncommitted.count, 1);
+    await service.compare(repo, head, null);
+    for (const { diff } of [await git.fileDiff(repo, 'a.bin'), await service.fileDiff(repo, { from: head, to: null, path: 'a.bin' })]) {
+      assert.deepEqual(changed(diff).map(line => line.split(' ')[0]), ['-oid', '-size', '+oid', '+size']);
+    }
+    await git.fileDiff(repo, 'lib');
+  };
+  for (const hooks of [null, '.husky']) {
+    if (hooks) for (const folder of [repo, inner]) gitIn(folder, 'config', 'core.hooksPath', hooks);
+    const before = everything(repo);
+    await lookAtAll();
+    const after = everything(repo);
+    assert.deepEqual([...after.keys()].filter(name => !before.has(name) && !name.includes('.git/lfs/')), []);
+  }
+  assert.deepEqual(fs.readdirSync(temp), []);
+
+  gitIn(repo, 'diff', '--stat');
+  const plain = [...everything(repo).keys()];
+  assert.ok(plain.includes('.husky/pre-push') && plain.filter(name => name.startsWith('.git/lfs/objects/')).length > 6, 'the check itself sees what a plain git leaves');
+});
+
 test('the user\'s values count, also when the repository names the same filter with others', needsGit, async () => {
   users([['filter.z.clean', STRIP]]);
   const repo = makeRepo();

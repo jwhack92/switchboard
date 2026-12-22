@@ -441,8 +441,12 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
 
 // Before the command: nothing in a repository's config may name a program to
 // run (its filters: git-filters.js) or change the shape of what is parsed below.
+// The folder for hooks is one that cannot be made: whenever Git LFS compares a
+// file it also puts its hooks there, and core.hooksPath can name a folder among
+// the project's own files.
+const NOWHERE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const GLOBAL_ARGS = [
-  '--no-pager', '--literal-pathspecs',
+  '--no-pager', '--literal-pathspecs', '-c', `core.hooksPath=${NOWHERE}`,
   '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'log.showSignature=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
 ];
 // 100 bytes a file: some 600,000 files.
@@ -591,8 +595,7 @@ async function fileDiff(dir, filePath) {
   const args = [...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--unified=3'];
   let out;
   if (change.status === 'untracked') {
-    const nullPath = process.platform === 'win32' ? 'NUL' : '/dev/null';
-    out = await read([...args, '--no-index', '--', nullPath, path.join(root, relative)], root, { ...bounded, allowExitCodes: [1] });
+    out = await read([...args, '--no-index', '--', NOWHERE, path.join(root, relative)], root, { ...bounded, allowExitCodes: [1] });
   } else {
     const names = [relative];
     // Without the old name git sees a new file. That the two belong together
