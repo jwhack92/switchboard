@@ -21,7 +21,10 @@ function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+/** On Windows another program can hold one of thousands of small files for long: the folder is in the temp folder then. */
+function rm(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== 'win32') throw err; }
+}
 
 let shared = null;
 test.after(() => { if (shared) rm(shared); });
