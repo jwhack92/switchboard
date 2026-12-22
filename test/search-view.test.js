@@ -241,6 +241,16 @@ test('when all is read the search runs again', async () => {
   assert.deepEqual([asked.length, line()], [3, null]);
 });
 
+test('the Projects tab has no line, and is searched again too', async () => {
+  const { asked, search, state, line } = searchPage({ activeTab: 'projects' });
+  search('a').resolve(['1'], { coverage: 'reading', done: 1, files: 10 });
+  await nextTurn();
+  state({ ready: false, failed: false, done: 5, files: 10 });
+  assert.deepEqual([asked.length, line()], [1, null]);
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.equal(asked.length, 2);
+});
+
 test('the passages are those of the list that is shown', async () => {
   const { page, search, passages } = searchPage();
   const found = { 1: { uuid: 'u', find: 'a', snippet: 'a' } };

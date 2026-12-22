@@ -1005,6 +1005,7 @@ addProjectBtn.addEventListener('click', () => {
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
 let searchVersion = 0;   // an answer that comes after the box changed, or was left, is dropped
+let searchReading = false; // not every conversation was read yet when the last answer came
 const searchClear = document.getElementById('search-clear');
 const searchTitlesToggle = document.getElementById('search-titles-toggle');
 const searchStatus = document.getElementById('search-status');
@@ -1048,6 +1049,7 @@ function forgetSearch() {
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
+  searchReading = false;
   setSearchPassages();
   showSearchStatus('');
 }
@@ -1117,6 +1119,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
   searchMatchIds = new Set(ids);
   searchLimit = shown;
+  searchReading = coverage === 'reading';
   // When title-only, also match project names
   searchMatchProjectPaths = null;
   if (searchTitlesOnly && words.length) {
@@ -1136,9 +1139,9 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
 
 // While the conversations are read for the first time: count on, and search again when all are there.
 window.api.onSearchState(({ ready, failed, done, files }) => {
-  if (searchShown?.coverage !== 'reading') return;
+  if (!searchReading) return;
   if (ready || failed) runSearch();
-  else {
+  else if (searchShown) {
     Object.assign(searchShown, { done, files });
     showSessionsFound();
   }
