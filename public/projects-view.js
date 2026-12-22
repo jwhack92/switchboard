@@ -2190,14 +2190,16 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
   // A click on a preview reads it again: nothing is typed there, and the watch
   // does not see it when only the pictures or styles of an HTML page change.
   const again = allowExternal && ed.panel._mediaMode && !ed.panel.viewingLink();
-  if (!again && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
+  // A line is one of the source, which a preview does not show.
+  const asText = !!target?.length && !ed.panel.showsText();
+  if (!again && !asText && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
     if (allowExternal) ed.panel.backToStart();
     ed.panel.reveal(target);
     return;
   }
   let result;
-  try { result = await window.api.readProjectFile(project.root, rel); } catch (err) { result = { ok: false, error: err.message }; }
+  try { result = await window.api.readProjectFile(project.root, rel, { asText: !!target?.length }); } catch (err) { result = { ok: false, error: err.message }; }
   // The project's own files are not made up front; opening one to write it
   // is the moment it comes into being.
   if (!result?.ok && PROJECT_OWN_FILES.includes(rel)) {
@@ -2349,6 +2351,24 @@ async function renderFileTree(project, list, state) {
   back();
 }
 
+let projectFinder = null; // { projectId, finder }: the field of find-in-files.js, kept like the editor
+
+function finderOfProject(project) {
+  if (projectFinder?.projectId === project.id) return projectFinder.finder;
+  projectFinder?.finder.dispose();
+  const finder = window.FindInFiles.create({
+    open: (path, place) => {
+      const now = findTreeProject(project.id);
+      // The names of the list are as the system writes them.
+      const rel = window.api.platform === 'win32' ? path.replace(/\//g, '\\') : path;
+      if (now) openFileInProjectEditor(now, rel, { target: place ? { ...place, focus: false } : undefined });
+    },
+    leave: () => projectViewer?.querySelector('.ws-file-row')?.focus(),
+  });
+  projectFinder = { projectId: project.id, finder };
+  return finder;
+}
+
 async function renderFilesTab(project, body) {
   body.classList.add('ws-body--files');
   body.innerHTML = `
@@ -2362,6 +2382,10 @@ async function renderFilesTab(project, body) {
     </div>`;
   const state = filesState(project);
   const list = body.querySelector('#ws-files-list');
+  const finder = finderOfProject(project);
+  finder.setFolder(project.root);
+  finder.mount(list.parentElement, list);
+  window.FindInFiles.onFindKey(list, finder.focus);
   body.querySelector('#ws-files-open').onclick = async () => {
     const result = await window.api.openPath(project.root);
     if (result?.error) alert(result.error);

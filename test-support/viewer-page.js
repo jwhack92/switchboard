@@ -145,6 +145,8 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     createEditableViewer: (parent, doc, _name, opts) => fakeEditor(parent, doc, opts),
     document: {
       createElement: (tag) => new El(tag),
+      createTextNode: (text) => Object.assign(new El(), { own: text }),
+      removeEventListener: () => {},
       getElementById: (id) => body.querySelector('#' + id),
       addEventListener: (type, fn) => heard.push([type, fn]),
       hidden: false,

@@ -49,6 +49,7 @@ let diffToggleBtn = null;
 // Project file browser DOM
 let browserToolbar = null;
 let folderList = null;
+let browserListEl = null;
 let filesToggleEl = null;
 
 // One width for all sessions: the last one dragged.
@@ -147,7 +148,7 @@ function initFilePanel() {
   browserToolbar.setTitle('Files');
   browserContainer.appendChild(browserToolbar.el);
 
-  const browserListEl = document.createElement('div');
+  browserListEl = document.createElement('div');
   browserListEl.className = 'file-browser-list';
   browserContainer.appendChild(browserListEl);
   const browserFootEl = document.createElement('div');
@@ -175,6 +176,7 @@ function initFilePanel() {
     openPath: lastShownFile,
   });
   browserToolbar.refreshBtn.addEventListener('click', () => folderList.refresh());
+  window.FindInFiles.onFindKey(browserContainer, () => shownFinder?.focus());
 
   // ── Diff-specific UI ──
   const diffContainer = document.createElement('div');
@@ -414,6 +416,55 @@ function setupFindInput() {
   });
 }
 
+// ── Find in the files of the folder (find-in-files.js) ──────────────
+
+let shownFinder = null;
+
+/** The field of a session, with what it has found. */
+function finderOf(state) {
+  return state.finder ||= window.FindInFiles.create({
+    document,
+    open: (path, place) => openFound(state, path, place),
+    leave: () => folderList.focus(),
+    // Above a file: the file gets the height back, and the keyboard.
+    onClear: () => {
+      const above = !!state.tabs.active?.fromFinder;
+      for (const tab of state.tabs.tabs) tab.fromFinder = false;
+      if (!above) return;
+      renderPanel();
+      focusPanel();
+    },
+  });
+}
+
+/** A file from the list. The list stays above it, and the keyboard in the list. */
+function openFound(state, path, place) {
+  openProjectFile(currentPanelSessionId, state.finder.folder, path, { asText: !!place, target: place ? { ...place, focus: false } : undefined, fromFinder: true });
+}
+
+function dropFinder(state) {
+  if (!state?.finder) return;
+  if (shownFinder === state.finder) shownFinder = null;
+  state.finder.dispose();
+  state.finder = null;
+}
+
+/** Over the folder list, and over a file that was opened from what it found. */
+function showFinder(state, tab) {
+  let next = null;
+  if (tab?.type === 'folder') {
+    next = finderOf(state);
+    next.setFolder(tab.root);
+    next.mount(document.getElementById('file-panel-browser'), browserListEl);
+  } else if (tab?.fromFinder && state.finder) {
+    next = state.finder;
+    next.mount(filePanelContentEl, filePanelContentEl.firstChild);
+  }
+  if (shownFinder !== next) shownFinder?.unmount();
+  shownFinder = next;
+  next?.setVisible(true);
+}
+
 // ── Breadcrumb ──────────────────────────────────────────────────────
 
 /** The launch folder and the other folders main names for the session. */
@@ -631,6 +682,8 @@ function leaveShown() {
  * every closed session would add up while the window lives.
  */
 function releaseFilePanel(sessionId) {
+  const state = filePanelState.get(sessionId);
+  if (state?.finder && state.finder !== shownFinder) dropFinder(state);
   for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
     if (tab.type !== 'file') continue;
     tab.released = true;
@@ -644,6 +697,7 @@ function forgetFilePanel(sessionId) {
     tab.closed = true;
     disposeTab(tab);
   }
+  dropFinder(filePanelState.get(sessionId));
   filePanelState.delete(sessionId);
 }
 
@@ -717,19 +771,21 @@ function openFileTab(sessionId, data) {
 
 /**
  * Show a file's tab, making it if there is none. `read` replaces the plain read
- * by path, `asText` asks that read for the source of a page; the promise is for
- * the read, when one was needed.
+ * by path, `asText` asks that read for the source of a page, `fromFinder` keeps
+ * the list of what was found above it; the promise is for the read, when one was
+ * needed.
  */
-function openFile(sessionId, filePath, { target, read, asText } = {}) {
+function openFile(sessionId, filePath, { target, read, asText, fromFinder = false } = {}) {
   const state = getSessionState(sessionId);
   markShown();
   const tab = state.tabs.openFile(filePath, read ? { read } : undefined);
   // Where to land: { line, column } from a terminal link, for one showing.
   if (target) tab.target = target;
+  tab.fromFinder = fromFinder;
   tab.error = null;
   if (asText && !tab.asText) {
     // What is shown or being read may be the page. Text that is open stays.
-    Object.assign(tab, { asText, read: null, loading: false });
+    Object.assign(tab, { asText, read: read || null, loading: false });
     if (shownTab === tab && !fpViewerPanel.showsText()) leaveShown();
   }
   if (currentPanelSessionId === sessionId) renderPanel();
@@ -892,8 +948,9 @@ const below = (folder, relativePath) => (folder.includes('\\')
 
 // The first read goes through read-project-file, which keeps the path inside
 // the project; its tab is keyed by the absolute path like any other.
-function openProjectFile(sessionId, projectPath, relativePath) {
-  return openFile(sessionId, below(projectPath, relativePath), { read: () => window.api.readProjectFile(projectPath, relativePath) });
+function openProjectFile(sessionId, projectPath, relativePath, { asText = false, ...options } = {}) {
+  return openFile(sessionId, below(projectPath, relativePath), { ...options, asText,
+    read: () => window.api.readProjectFile(projectPath, relativePath, { asText }) });
 }
 
 // The CLI closed these itself, so there is nothing to answer.
@@ -974,6 +1031,7 @@ function renderPanel() {
   const tab = state?.tabs.visible ? state.tabs.active : null;
   // Before anything is hidden: a hidden element forgets where it was scrolled.
   if (shownTab && shownTab !== tab) leaveShown();
+  showFinder(state, tab);
   if (!tab) {
     hidePanel();
     return;
