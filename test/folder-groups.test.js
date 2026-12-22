@@ -162,6 +162,19 @@ test('beside what is not of the group, a worktree with a place of its own or a f
   assert.equal(s.has(), 'Shop: acd');
 });
 
+test('a worktree whose repository is not in the list lands where it is dropped, and goes where its group goes', () => {
+  const [repo, tree] = ['/r', '/r/.claude/worktrees/w'];
+  const s = store([tree, 'a', repo, 'b', 'c']);
+  s.put([tree], { name: 'Shop' }, { path: 'b', after: true });
+  assert.deepEqual(s.groups.get()[0].folders, [repo]);
+  assert.deepEqual(s.projectOrder.get(), ['a', 'b', tree, repo, 'c']);
+  s.change({ type: 'move', id: 'g1', next: { path: 'a', after: false } });
+  assert.deepEqual(s.projectOrder.get(), [tree, repo, 'a', 'b', 'c']);
+  s.put([tree], null, { path: 'c', after: false });
+  assert.deepEqual(s.projectOrder.get(), ['a', 'b', tree, repo, 'c']);
+  assert.deepEqual(s.groups.get(), []);
+});
+
 test('a name is cut between two characters and has something to see, and the same letters are the same name', () => {
   const s = store();
   const name = (text) => s.put(['a'], { name: text }).groups[0]?.name;

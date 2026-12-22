@@ -8,7 +8,7 @@
 // goes with its repository (public/folder-groups.js).
 
 const { randomUUID } = require('crypto');
-const { samePathKey } = require('./public/worktree-groups');
+const { samePathKey, repositoryOf } = require('./public/worktree-groups');
 
 const GROUPS_KEY = 'folderGroups';
 const NAME_MAX = 60;
@@ -102,7 +102,9 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
 
   function place({ folders, group: to, next }) {
     const groups = get();
-    const paths = [...new Set(Array.isArray(folders) ? folders.filter(isPath) : [])];
+    // A worktree that is drawn by itself has its own place in the order, and takes its repository along.
+    const moved = [...new Set(Array.isArray(folders) ? folders.filter(isPath).flatMap((path) => [path, repositoryOf(path)]) : [])];
+    const paths = [...new Set(moved.map(repositoryOf))];
     const name = tidyName(to?.name);
     if (!paths.length || (to && !to.id && !name)) return groups;
     let target = to ? groups.find((group) => (to.id ? group.id === to.id : sameName(group.name, name))) : null;
@@ -111,20 +113,20 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     if (isNew) groups.push(target = { id: newId(), name, folders: [], folded: false });
 
     // One that no window has listed yet has no place in the order.
-    const order = together(projectOrder.merge(paths), groups);
+    const order = together(projectOrder.merge(moved), groups);
     const keys = new Set(paths.map(samePathKey));
     const left = groups.find((group) => group !== target && isIn(group, paths[0]));
     for (const group of groups) if (group !== target) group.folders = group.folders.filter((path) => !keys.has(samePathKey(path)));
     const had = new Set(target?.folders.map(samePathKey));
     target?.folders.push(...paths.filter((path) => !had.has(samePathKey(path))));
 
-    projectOrder.set(moveTogether(order, paths, (rest) => {
+    projectOrder.set(moveTogether(order, moved, (rest) => {
       const beside = next && besides(next, groups, rest, target);
       if (Number.isInteger(beside)) return beside;
       // Never into the middle of the group it left.
       const nearby = membersOf((isNew ? left : target || left) || { folders: [] }, rest);
       if (nearby.length) return rest.indexOf(nearby.at(-1)) + 1;
-      return order.slice(0, order.indexOf(paths[0])).filter((path) => !paths.includes(path)).length;
+      return order.slice(0, order.indexOf(moved[0])).filter((path) => !moved.includes(path)).length;
     }));
     return save(groups);
   }
@@ -143,7 +145,7 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
       return { groups: save(all) };
     }
     if (!group) return { groups };
-    if (action.type === 'move') return { groups: place({ folders: membersOf(group, projectOrder.get()), group: { id: group.id }, next: action.next }) };
+    if (action.type === 'move') return { groups: place({ folders: projectOrder.get().filter((path) => isIn(group, repositoryOf(path))), group: { id: group.id }, next: action.next }) };
     if (action.type === 'dissolve') return { groups: save(groups.filter((one) => one !== group)) };
     if (action.type === 'fold') group.folded = action.folded === true;
     if (action.type === 'rename') {

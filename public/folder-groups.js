@@ -94,7 +94,7 @@ const FolderGroups = (() => {
   }
 
   /** group: { id }, { name } for a new one, or null for none. next: beside what it goes, see there. */
-  const put = (folders, group, next) => change({ type: 'place', folders: folders.map(repositoryOf), group, next });
+  const put = (folders, group, next) => change({ type: 'place', folders, group, next });
 
   async function rename(id, name) {
     const answer = await change({ type: 'rename', id, name });
