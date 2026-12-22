@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 12:07
+Last round: 2026-12-22 12:22
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 12:22 12:23 real Claude Code trial good; preview 3f9cfc96
 - 2026-12-22 12:07 12:09 integ/features = d502d45d is ready for the switch
 - 2026-12-22 12:01 12:01 suite clean on d502d45d (7434 tests, 0 failed); smoke run open
 - 2026-12-22 11:41 11:44 preview d502d45d; deciding smoke run on the second computer
