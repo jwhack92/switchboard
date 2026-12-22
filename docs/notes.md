@@ -12,7 +12,7 @@ A click on a group opens or closes it, and it stays so. A group of more than 30 
 
 **Knowledge folders** in **Global settings** has **Add folder…** and **Remove**. A change applies at once, without **Save**. Removing a folder leaves its files as they are.
 
-- Folders whose name starts with `.` or `_` are left out. So are symbolic links, files over 2 MB, and what comes after the first 5,000 files. The list says what is missing.
+- Folders whose name starts with `.` or `_` are left out. So are symbolic links, files over 2 MB, the folder `node_modules`, and what comes after the first 5,000 files or 100 MB of a folder. A file that is no text is listed, with the reason, and not searched. The list says what is missing.
 - A file that changes on disk is read again by itself, also while it is open.
 - A folder that is not there is skipped, and is back when it is found again.
 - An exported settings file does not have the folders: they belong to this computer.

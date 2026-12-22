@@ -112,6 +112,8 @@
   flex-shrink: 0;
 }
 
+.markdown-preview .preview-cut { font-size: 12px; color: var(--c-waiting-89); }
+
 .markdown-preview a.note-link-dead {
   color: var(--c-failed-80);
   text-decoration: underline dashed;
