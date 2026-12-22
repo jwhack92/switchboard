@@ -1270,9 +1270,11 @@ function stopQuestionName(session, sessionId) {
 // The waiting one never tries again: it is for Archive, and an Archive of a
 // conversation that moved on must not kill the live terminal; the conversation
 // under the old id has none, so it may be archived.
+// The plain one asks main to answer when the session has ended, or after a
+// second: resumed before its end, the session would only show it.
 async function stopSessionPlain(sessionId) {
   const ask = async (id) => {
-    try { return await window.api.stopSession(id); } catch { return null; }
+    try { return await window.api.stopSession(id, { waitMs: 1000 }); } catch { return null; }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
   const stopped = (answer) => !!answer && (answer.ok === true || (answer.error === 'not running' && !movedTo(answer)));

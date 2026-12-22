@@ -800,7 +800,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main answers ${said}`, async () => {
       const plain = bootHelpers([answer]);
       assert.equal(await plain.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(plain.calls, [['sess1']], 'the plain helper sends the id alone, once');
+      assert.deepEqual(plain.calls, [['sess1', { waitMs: 1000 }]], 'the plain helper asks once, and waits a second for the end');
       const waiting = bootHelpers([answer]);
       assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), mayArchive);
       assert.deepEqual(waiting.calls, [['sess1', { wait: true }]], 'the waiting helper asks main to wait, once');
@@ -811,7 +811,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
   await t.test('the stop call rejects: not stopped, not to be archived, and neither helper rejects', async () => {
     const plain = bootHelpers([thrown]);
     assert.equal(await plain.ctx.stopSessionPlain('sess1'), false);
-    assert.deepEqual(plain.calls, [['sess1']], 'no second try after a rejection');
+    assert.deepEqual(plain.calls, [['sess1', { waitMs: 1000 }]], 'no second try after a rejection');
     const waiting = bootHelpers([thrown]);
     assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), false);
     assert.deepEqual(waiting.calls, [['sess1', { wait: true }]]);
@@ -835,7 +835,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main says the id moved and answers the second try with ${said}: the plain helper tries once under the new id and never a third time`, async () => {
       const h = bootHelpers([moved('sess1-new'), second]);
       assert.equal(await h.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(h.calls, [['sess1'], ['sess1-new']]);
+      assert.deepEqual(h.calls, [['sess1', { waitMs: 1000 }], ['sess1-new', { waitMs: 1000 }]]);
     });
   }
 
