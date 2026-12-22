@@ -217,15 +217,14 @@ if (migrations.length > currentDbVersion) {
   // cwd: the directory a session ran in. projectPath is made from it since two
   // projects can share one folder (folder-projects.js). Rows from before that
   // may name the other project, and a dormant one would never be read again, so
-  // the cache is emptied: the next get-projects has the worker read everything.
-  // In one transaction, or a crash in between would keep those rows for good.
-  // cache_meta keeps its folder names, by which reconcile finds a deleted one.
+  // the worker reads everything once more. The rows stay on screen until then:
+  // with a few GB of transcripts that takes a minute. In one transaction, or a
+  // crash in between would keep those rows for good.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
   if (!cols.has('cwd')) {
     db.transaction(() => {
       db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
-      db.exec('DELETE FROM session_cache');
-      db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')").run();
     })();
   }
 }

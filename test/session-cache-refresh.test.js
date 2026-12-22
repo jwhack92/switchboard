@@ -23,7 +23,7 @@ const title = (customTitle) => line({ type: 'custom-title', customTitle });
 function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
+  const cache = new Map(), meta = new Map(), names = new Map(), search = new Map(), settings = new Map([['global', {}]]);
   const searchDeletes = [], nameWrites = [];
   let onBroadcast = () => {}, onSearchRows = () => {};
   sessionCache.init({
@@ -41,13 +41,14 @@ function boot(t) {
       getFolderMeta: (folder) => meta.get(folder) || null,
       getAllFolderMeta: () => meta, getAllCached: () => [...cache.values()],
       getAllMeta: () => new Map([...names].map(([id, name]) => [id, { sessionId: id, name }])),
-      getSetting: () => ({}), getMeta: (id) => (names.has(id) ? { name: names.get(id) } : null),
+      keepSearchEntries(_type, ids) { for (const id of search.keys()) if (!ids.includes(id)) search.delete(id); },
+      getSetting: (key) => settings.get(key) ?? null, setSetting: (key, value) => settings.set(key, value), getMeta: (id) => (names.has(id) ? { name: names.get(id) } : null),
       setName(id, name) { names.set(id, name); nameWrites.push(name); }, getWriteCount: () => performance.now(),
     },
   });
   let tick = 0;
   return {
-    root, cache, meta, names, search, searchDeletes, nameWrites,
+    root, cache, meta, names, search, searchDeletes, nameWrites, settings,
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
       const file = path.join(root, folder, id + '.jsonl');
@@ -457,15 +458,35 @@ test('a full scan written in slices gives every session its row, its search row 
   assert.equal(sessionCache.hasScanned(), true);
 });
 
-test('a full scan over rows that are on screen replaces them in one go', async (t) => {
+test('rows that are on screen stay as they are until a full scan is written, and nobody waits meanwhile', async (t) => {
   const h = bootChecked(t);
+  h.search.set('gone', { id: 'gone' });
+  const before = [...h.cache.keys()];
+  let turns = 0;
   h.slowSearch(() => {
     for (const end = performance.now() + 10; performance.now() < end;);
-    setImmediate(() => assert.ok(h.cache.size > 0, 'an empty list in between'));
+    assert.deepEqual([...h.cache.keys()], before);
+    setImmediate(() => { turns++; });
   });
-  for (let i = 0; i < 12; i++) h.append('F', 'more' + i, user('/p'));
+  for (let i = 0; i < 32; i++) h.append('F', 'more' + i, user('/p'));
   await h.fullScan();
-  assert.equal(h.cache.size, 14);
+  assert.equal(h.cache.size, before.length + 32);
+  assert.ok(turns > 3, `other work came ${turns} times`);
+  assert.equal(h.search.has('gone'), false, 'and the search forgets a session that is not there');
+});
+
+test('a full scan that is cut off is wanted again at the next start', async (t) => {
+  const h = bootChecked(t);
+  const written = new Promise((resolve) => h.slowSearch(resolve));
+  sessionCache.populateCacheViaWorker();
+  await written;
+  sessionCache.close();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.settings.get('sessionScanWanted'), true);
+  const again = boot(t);
+  again.append('F', 's', user('/p'));
+  await again.fullScan();
+  assert.equal(again.settings.get('sessionScanWanted'), false);
 });
 
 test('a full scan that ends during the quit writes nothing, also over rows that are on screen', async (t) => {

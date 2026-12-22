@@ -775,8 +775,8 @@ sessionCache.init({
   log,
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
-    deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
@@ -3626,7 +3626,8 @@ if (!gotSingleInstanceLock) {
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+    // And for one whose rows have to be read again, or whose scan was cut off.
+    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {

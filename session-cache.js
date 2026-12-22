@@ -19,8 +19,8 @@ const { hiddenTest } = require('./public/worktree-groups');
  */
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
-let deleteSearchFolder, deleteSearchSession, upsertSearchEntries;
-let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount;
+let deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries;
+let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount;
 
 /**
  * folder → the newest time up to which every transcript in it is indexed, for folders checked whole
@@ -59,6 +59,7 @@ function init(ctx) {
   deleteSearchFolder = ctx.db.deleteSearchFolder;
   deleteSearchSession = ctx.db.deleteSearchSession;
   upsertSearchEntries = ctx.db.upsertSearchEntries;
+  keepSearchEntries = ctx.db.keepSearchEntries;
   setFolderMeta = ctx.db.setFolderMeta;
   // Without it every refresh reads the project path out of a transcript again.
   getFolderMeta = ctx.db.getFolderMeta || (() => null);
@@ -66,6 +67,7 @@ function init(ctx) {
   getAllMeta = ctx.db.getAllMeta;
   getAllCached = ctx.db.getAllCached;
   getSetting = ctx.db.getSetting;
+  setSetting = ctx.db.setSetting;
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
@@ -506,25 +508,24 @@ let populatingCache = false;
 /** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
 let scanned = false;
 
+const SCAN_WANTED = 'sessionScanWanted'; // db.js sets it too, for rows that have to be read again
 const ROWS_AT_ONCE = 5; // a search row takes half a millisecond to write, a long one more
 
 /**
  * Writes the result of a full scan. The search rows take nearly all of the time and are written
- * bit by bit. The rows of the list come last and in one step: they say that there is an index, so
- * a quit on the way leads to a new scan and not to a list with holes.
+ * bit by bit. The rows of the list come last and in one step: what is on screen from before stays
+ * until then, and a quit on the way leads to a new scan and not to a list with holes.
  * Answers how many sessions there are.
  */
 function* writeScan(results) {
   // Asked before the cached rows go: they say which titles are new.
   const typedTitles = new Map();
-  for (const { folder, sessions } of results) {
+  for (const { sessions } of results) {
     for (const s of sessions) {
       if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
     }
-    deleteCachedFolder(folder);
-    deleteSearchFolder(folder);
+    yield;
   }
-  yield;
 
   for (const { sessions } of results) {
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
@@ -544,6 +545,7 @@ function* writeScan(results) {
   let sessionCount = 0;
   for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
     sessionCount += sessions.length;
+    deleteCachedFolder(folder);
     if (sessions.length > 0) upsertCachedSessions(sessions);
     setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
     checkedTimes.delete(folder);
@@ -558,6 +560,8 @@ function populateCacheViaWorker() {
   if (populatingCache) return;
   populatingCache = true;
   let answered = false; // the worker is done, and ends while its result is still being written
+  // Taken back at the end. A scan that is cut off begins again with the next start (main.js).
+  if (!getSetting(SCAN_WANTED)) setSetting(SCAN_WANTED, true);
   sendStatus('Scanning projects\u2026', 'active');
 
   const worker = new Worker(path.join(__dirname, 'workers', 'scan-projects.js'), {
@@ -584,14 +588,14 @@ function populateCacheViaWorker() {
 
     let sessionCount;
     try {
-      const steps = writeScan(msg.results);
-      // Rows from before are on screen (an update that made the search anew): they are replaced without a gap.
-      sessionCount = getAllCached().length ? atOnce(steps) : await inSlices(steps, { stopped: () => closed });
+      sessionCount = await inSlices(writeScan(msg.results), { stopped: () => closed });
       if (closed) return;
       populatingCache = false;
       scanned = true;
       await inSlices(reconcileSteps(), { stopped: () => closed }); // what changed during the scan
       if (closed) return;
+      keepSearchEntries('session', getAllCached().map((row) => row.sessionId)); // of sessions that are gone
+      setSetting(SCAN_WANTED, false);
     } catch (err) {
       populatingCache = false;
       console.error('Scan could not be stored:', err);
