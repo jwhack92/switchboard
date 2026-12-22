@@ -122,8 +122,9 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       for (const session of [dashed, ends, main]) await open(session);
       await away();
       await menu('Stop all sessions…');
-      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
-      await page.waitFor('the question with both names', `${named} === ${JSON.stringify(both.map((one) => one.title).sort().join())}`);
+      // A session that a schedule started may run there as well.
+      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0])`;
+      await page.waitFor('the question with both names', `${JSON.stringify(both.map((one) => one.title))}.every((title) => ${named}.includes(title)) && !${named}.includes(${JSON.stringify(dashed.title)})`);
       await picture();
       await page.escape();
       await sleep(300);
