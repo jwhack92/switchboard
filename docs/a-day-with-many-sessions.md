@@ -1,0 +1,64 @@
+# A day with many sessions
+
+How to work with 10 to 20 sessions in three windows. All keys are in Help (`Ctrl+Shift+H`). On a Mac, use `Cmd` for `Ctrl`.
+
+## Set up once
+
+- In **Global Settings**, turn on **Notify When a Session Needs You**. It is off at first.
+- Look at **Max Visible Sessions** and **Session Max Age (days)** there. They say how many sessions a folder shows before the rest goes behind “+ N older”. Running and pinned sessions are always shown.
+- Open two more windows with `Ctrl+Shift+N` and give each a purpose, for example one project each. Each running session is in one window. Its handle, at the left of the row, moves it: drag it onto another window, or right-click it for a list of the windows.
+
+A window is named after the session it shows, so the taskbar and the window list tell them apart.
+
+## Start the day
+
+A bar offers to reopen the sessions of the last run, in the windows they were in. Press **Reopen**. To skip the question, set **Reopen last sessions at startup** to **Automatically**.
+
+Pin the sessions you come back to all day with the pin in their row. They stand above the others of their folder, and the pin button above the list shows only them.
+
+## Go to a session
+
+- `Ctrl+Shift+P` opens the quick switcher. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
+- A click in the list is different: it brings the session into the window you are in.
+- `Ctrl+Shift+[` and `Ctrl+Shift+]` go through the sessions open in this window. `Ctrl+Shift+G` shows all of them at once.
+- The side buttons of the mouse go back to what you looked at before, and forward again.
+
+Names help more than anything else here. Double-click a name in the list, or type **Rename this session** in the quick switcher.
+
+## Answer what waits
+
+You do not have to look through the windows for questions:
+
+- The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Waiting for you**: each question with its choices as buttons, the longest wait first.
+- `Ctrl+Shift+J` goes to the next session that needs you.
+- A session that waits has the mark **waiting** in its row until you answer.
+
+If one session is too loud, press **Mute this session** in its row: no voice and no notifications from it.
+
+## Look at what was changed
+
+When a turn has changed files, the terminal header says how many. A click lists them, and **Review** opens their diffs. **Changed files** in the header has everything the session changed or read, and the header says so when another running session changed one of the same files in the last hour.
+
+Before a commit, open the Git tab of the project and choose **By session** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
+
+## Let work start by itself
+
+The clock on a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
+
+## When the computer gets slow
+
+The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **End** stops one. Its conversation stays, and a click on its row resumes it later.
+
+## Close a window, or quit
+
+Closing one of several windows ends nothing: its sessions run on, and **Open the closed window again** in the quick switcher brings them back.
+
+Quitting ends every session. So does closing the last window on Windows and Linux. If something would be lost, one question names it first; **Cancel** goes back. **Ask before quitting** in **Global Settings** turns the question off.
+
+| After a restart | |
+|---|---|
+| Comes back when you reopen it | the Claude sessions with their conversations, in their windows |
+| Is there as before | names, pins, archived and muted sessions, projects, scheduled tasks and their last runs, saved prompts, settings |
+| Is gone | a turn that was under way, plain terminals, running tasks, text that was not saved, the marks of reviewed files, the grid view |
+
+A session in the background service of Claude Code goes on without Switchboard. [What is possible there](keep-running.md)
