@@ -168,3 +168,9 @@ test('attempts that do not stand together any more offer no choice', async () =>
   page.tell([]);
   assert.ok(page.body.querySelectorAll('.at-keep').every((el) => el.hidden));
 });
+
+test('a long answer scrolls in its box and does not push the buttons away', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'attempts.css'), 'utf8');
+  // "flex: 1" has a basis of 0%, which is the height of the text where the column has no height of its own.
+  assert.match(/\.at-said \{([^}]*)\}/.exec(css)[1], /flex: 1 0 132px;/);
+});
