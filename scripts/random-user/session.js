@@ -25,6 +25,7 @@ const STALL_MS = 300;
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
 const VISITS = { 'the quick switcher': 'P', 'the saved prompts': 'E', '"Waiting for you"': 'A', '"Since you were away"': 'S', 'the New session field': 'B', Help: 'H' };
+const OPENS = ['view', 'rowMenu', 'schedule', 'away', 'answer', 'back', 'button'];
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
 
 // The longest time in which main did nothing else. Only its own work counts: with
@@ -328,7 +329,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
       // Not after a move: the session comes on screen there, and who goes to another window looks first.
-      if (step.hurry && !isLast && acted && step.kind !== 'move') { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
+      // Nor before typing when a page was asked for: it takes the keyboard as it opens.
+      const next = steps[steps.indexOf(step) + 1];
+      const asked = step.kind === 'move' || (OPENS.includes(step.kind) && ['type', 'say'].includes(next?.kind));
+      if (step.hurry && !isLast && acted && !asked) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
       if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);
       let { looks, found } = await settle();
