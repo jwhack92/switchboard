@@ -665,10 +665,7 @@ function rebindSidebarEvents(projects) {
     if (wtHideBtn) {
       wtHideBtn.onclick = async (e) => {
         e.stopPropagation();
-        const name = worktreeName(wtProject.projectPath);
-        if (!await confirmDialog(`Hide worktree "${name}"?\n\nSession files are not deleted.`, { confirm: 'Hide' })) return;
-        await window.api.removeProject(wtProject.projectPath);
-        loadProjects();
+        await hideFolder(wtProject.projectPath, worktreeName(wtProject.projectPath), 'worktree'); // hide-undo.js
       };
     }
   });

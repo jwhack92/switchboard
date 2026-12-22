@@ -134,6 +134,7 @@ contextBridge.exposeInMainWorld('api', {
   // Every one of these goes through main's `guarded` wrapper, so a failure
   // arrives as a resolved { error: message } rather than a rejected promise.
   createProject: (spec) => ipcRenderer.invoke('create-project', spec),
+  unhideProject: (projectPath) => ipcRenderer.invoke('unhide-project', projectPath),
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   deleteProject: (id) => ipcRenderer.invoke('delete-project', id),
   attachProjectFolder: (id, spec) => ipcRenderer.invoke('attach-project-folder', id, spec),

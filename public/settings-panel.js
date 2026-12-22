@@ -882,11 +882,9 @@
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');
     if (removeBtn) {
       removeBtn.addEventListener('click', async () => {
-        if (!await confirmDialog(`Hide "${shortName}" from the list?\n\nNothing is deleted. "Add project folder" shows it again.`, { confirm: 'Hide' })) return;
-        await window.api.removeProject(projectPath);
+        if (!await hideFolder(projectPath, shortName)) return; // hide-undo.js
         settingsViewer.style.display = 'none';
         document.getElementById('placeholder').style.display = 'flex';
-        if (typeof loadProjects === 'function') loadProjects();
       });
     }
   }

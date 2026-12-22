@@ -1135,6 +1135,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
 });
 
 // --- IPC: remove-project ---
+const hiddenSettings = new Map(); // folder → the settings it had, for Undo
 ipcMain.handle('remove-project', (_event, projectPath) => {
   try {
     // Add to hidden projects list
@@ -1146,8 +1147,26 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
 
     // The cached rows stay. The list leaves hidden projects out, and the folder
     // can hold another project whose name encodes the same.
+    hiddenSettings.set(projectPath, getSetting('project:' + projectPath));
     deleteSetting('project:' + projectPath);
 
+    notifyRendererProjectsChanged();
+    return { ok: true };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+// Undo of the above, in the same run of the app (public/hide-undo.js).
+ipcMain.handle('unhide-project', (_event, projectPath) => {
+  try {
+    if (!hiddenSettings.has(projectPath)) return { error: 'It is not known here any more.' };
+    const global = getSetting('global') || {};
+    global.hiddenProjects = (global.hiddenProjects || []).filter((folder) => folder !== projectPath);
+    setSetting('global', global);
+    const settings = hiddenSettings.get(projectPath);
+    if (settings) setSetting('project:' + projectPath, settings);
+    hiddenSettings.delete(projectPath);
     notifyRendererProjectsChanged();
     return { ok: true };
   } catch (err) {
