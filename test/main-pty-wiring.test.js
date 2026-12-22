@@ -74,6 +74,7 @@ const BLOCKS = {
 // handler the 3 s running check asks.
 BLOCKS.guard = { file: 'main.js', start: '// The pty guard: the one gate for every terminal write, resize and kill', end: '// Shell profiles \u2192 shell-profiles.js' };
 BLOCKS.stopStates = { file: 'main.js', start: '// --- IPC: get-stop-states ---', end: '// --- IPC: get-session-owners ---' };
+BLOCKS.owners = { file: 'main.js', start: '// --- IPC: get-session-owners ---', end: '// --- IPC: get-active-terminals ---' };
 
 // A block is cut when a test first asks for it, so a marker that no longer
 // fits fails the tests of that block and not the whole file.
@@ -2257,6 +2258,33 @@ test('main-pty-wiring: a title split over two chunks is read whole, and the wind
   assert.deepEqual(got(a, 'cli-busy-state'), [['cli-busy-state', 's1', true]]);
   assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), chunks);
   assert.deepEqual([...session.outputBuffer], chunks);
+});
+
+test('main-pty-wiring: a window that takes over a working session, or has just loaded, is told that it works and since when; nothing is said about one that does not', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open', 'owners'], globals: env.globals });
+  const a = h.window();
+  const b = h.window();
+  h.session('working', { owner: a, _cliBusy: true, _busySince: 1234 });
+  h.session('finished', { owner: a, _cliBusy: false });
+  h.session('new', { owner: a });
+  h.session('unshown', { _cliBusy: true });
+  h.session('ended', { owner: a, _cliBusy: true, exited: true });
+  const busyNews = (win) => got(win, 'cli-busy-state');
+
+  // The page asks once, when it loads. Only its own sessions are named.
+  const owners = await h.invoke('get-session-owners', a);
+  assert.deepEqual({ ...owners }, { working: a.id, finished: a.id, new: a.id, unshown: null });
+  assert.deepEqual(busyNews(a), [['cli-busy-state', 'working', true, 1234]]);
+  await h.invoke('get-session-owners', b);
+  await h.invoke('get-session-owners', NO_WINDOW);
+  assert.deepEqual(busyNews(b), []);
+
+  for (const [id, options] of [['working', { adopt: true, skipReplay: true }], ['finished'], ['new']]) {
+    assert.equal((await h.invoke('open-terminal', b, id, PROJECT, false, options)).reattached, true);
+  }
+  assert.deepEqual(busyNews(b), [['cli-busy-state', 'working', true, 1234]]);
+  assert.equal(busyNews(a).length, 1, 'the window it left hears no more of it');
 });
 
 // --- Pin 10: open-terminal with adopt (a session moved to this window) ---
