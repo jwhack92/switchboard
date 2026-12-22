@@ -3181,8 +3181,8 @@ function newSessionItems(project, track) {
     { sep: true },
     // dialogs.js takes the project alone: this fork has one CLI, so the
     // runtime argument upstream passes here would be a dead parameter.
-    { label: 'Claude, configure…', muted: true, onClick: () => showNewSessionDialog(target) },
-    { label: 'Claude, saved prompt…', muted: true, onClick: () => window.SavedPrompts.startSession(target) },
+    { label: 'Claude with options…', muted: true, onClick: () => showNewSessionDialog(target) },
+    { label: 'Claude with a saved prompt…', muted: true, onClick: () => window.SavedPrompts.startSession(target) },
   ];
 }
 
@@ -3490,7 +3490,7 @@ async function deleteTrackFlow(project, track) {
       <h3 id="delete-track-title">Delete track ${escapeHtml(track.name)}?</h3>
       <div class="add-project-hint">Sessions stay in ${escapeHtml(project.name)} and retain their former track name.</div>
       <label class="new-project-label"><input type="checkbox" class="delete-track-archive"> Also archive all sessions in this track</label>
-      <div class="add-project-hint">If selected, running sessions will stop and raw terminals will close.</div>
+      <div class="add-project-hint">Running sessions stop, and plain terminals close.</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>
         <button class="add-project-add-btn" type="button">Delete track</button>

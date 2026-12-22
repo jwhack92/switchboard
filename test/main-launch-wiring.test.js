@@ -29,7 +29,7 @@ const PROFILES_END = "ipcMain.handle('get-effective-settings', (_event, projectP
 
 const CLAUDE_EXE = 'C:\\bin\\claude.exe';
 const CLAUDE_CMD = 'C:\\bin\\claude.cmd';
-const PATH_ERROR = "claude was not found on PATH (searched the app's PATH; a PATH set only in a shell profile is not read)";
+const PATH_ERROR = "the program claude was not found. Install Claude Code, then restart Switchboard. (It is looked for in the PATH of the app, not in one that only a shell profile sets.)";
 
 function fakeLog() {
   const lines = [];
@@ -177,7 +177,7 @@ test('main-launch-wiring: a run that did not start or did not end well is said',
   const host = { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null };
 
   await t.test('the caller gets the reason: the stop, a missing claude; and nothing when it runs', () => {
-    assert.match(bootScheduler({ host, halted: true }).run(), /stop in force/);
+    assert.match(bootScheduler({ host, halted: true }).run(), /Scheduled tasks are stopped/);
     assert.equal(bootScheduler({ host: { ...host, fs: windowsFs() } }).run(), PATH_ERROR);
     assert.equal(bootScheduler({ host }).run(), null);
   });

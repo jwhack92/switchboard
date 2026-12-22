@@ -25,12 +25,12 @@ function shortProjectPath(projectPath) {
  * remembered to edit.
  */
 const PERMISSION_MODES = [
-  { value: null, label: 'Default', desc: 'Prompt for all actions' },
-  { value: 'auto', label: 'Auto', desc: 'Classifier allows routine work, stops for risky actions' },
-  { value: 'acceptEdits', label: 'Accept Edits', desc: 'Auto-accept file edits, prompt for others' },
-  { value: 'plan', label: 'Plan Mode', desc: 'Read-only exploration, no writes' },
-  { value: 'dontAsk', label: "Don't Ask", desc: 'Auto-deny tools not explicitly allowed' },
-  { value: 'bypassPermissions', label: 'Bypass', desc: 'Auto-accept all tool calls' },
+  { value: null, label: 'Default', desc: 'Asks before every action' },
+  { value: 'auto', label: 'Auto', desc: 'Does routine work, stops before risky actions' },
+  { value: 'acceptEdits', label: 'Accept Edits', desc: 'Changes files without asking, asks for the rest' },
+  { value: 'plan', label: 'Plan Mode', desc: 'Reads and plans, changes nothing' },
+  { value: 'dontAsk', label: "Don't Ask", desc: 'Refuses what is not allowed, never asks' },
+  { value: 'bypassPermissions', label: 'Bypass', desc: 'Does everything without asking' },
 ];
 
 // Mirror Claude CLI's project-folder naming. Must stay in sync with

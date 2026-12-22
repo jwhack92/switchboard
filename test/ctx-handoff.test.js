@@ -6568,7 +6568,7 @@ test('browser: while off the meter says "handoff off" where it said "handoff due
   await h.refresh();
   assert.deepEqual(autoMeterState(h), {
     shown: true, text: 'handoff due', className: 'handoff-meter-state handoff-due',
-    title: 'This session has passed its handoff threshold and has not written one yet',
+    title: 'This session has passed its handoff limit and has not written one yet',
   });
   h.knobs.offFiles.add(SID);
   await h.refresh();

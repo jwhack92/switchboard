@@ -319,5 +319,5 @@ test('a schedule whose folder is gone is refused with its name', () => {
   withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
   const launch = projects.resolveScheduleLaunch('sched');
   assert.equal(launch.name, 'Digest');
-  assert.match(launch.error, /Not a directory/);
+  assert.match(launch.error, /This folder does not exist/);
 });

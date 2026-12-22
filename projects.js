@@ -588,7 +588,7 @@ function normalizeFolderSpec(spec) {
   if (!spec || typeof spec !== 'object') return { error: 'Folder must be an object' };
   const folderPath = typeof spec.path === 'string' ? spec.path.trim() : '';
   if (!folderPath || !path.isAbsolute(folderPath)) return { error: 'Folder path must be absolute' };
-  if (!isDirectory(folderPath)) return { error: `Not a directory: ${folderPath}` };
+  if (!isDirectory(folderPath)) return { error: `This folder does not exist: ${folderPath}` };
   const mode = spec.mode || 'in-place';
   if (!FOLDER_MODES.has(mode)) return { error: `Unknown folder mode: ${mode}` };
   // Only a worktree needs .env copied; an in-place folder already has its own.
@@ -941,7 +941,7 @@ function worktreeBranchFor(project, requested) {
  */
 async function attachWorktree(project, spec, { notify = true } = {}) {
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
-  if (!source || !isDirectory(source)) return { error: `Not a directory: ${source || spec?.path}` };
+  if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}` };
   let top;
   try { top = await git.repoRoot(source); } catch { return { error: `${source} is not inside a git repository` }; }
   if (realOrResolved(top) !== realOrResolved(source)) {
@@ -1087,7 +1087,7 @@ function normalizeCwdWithinProject(project, cwd) {
   if (cwd === undefined || cwd === null || cwd === '') return { cwd: null };
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { error: 'Folder must be an absolute path' };
   const resolved = path.resolve(cwd);
-  if (!isDirectory(resolved)) return { error: `Not a directory: ${resolved}` };
+  if (!isDirectory(resolved)) return { error: `This folder does not exist: ${resolved}` };
   const real = realOrResolved(resolved);
   const allowed = [project.root, ...db.listProjectFolders(project.id).map(f => f.path)];
   if (!allowed.some(p => isInside(real, realOrResolved(p)))) {
@@ -1232,7 +1232,7 @@ function normalizeSchedulePlace(spec) {
   }
   const cwd = typeof spec.cwd === 'string' ? spec.cwd.trim() : '';
   if (!cwd || !path.isAbsolute(cwd)) return { error: 'A folder schedule needs a folder' };
-  if (!isDirectory(cwd)) return { error: `Not a directory: ${cwd}` };
+  if (!isDirectory(cwd)) return { error: `This folder does not exist: ${cwd}` };
   return { projectId: null, trackId: null, cwd: path.resolve(cwd) };
 }
 
@@ -1372,7 +1372,7 @@ function resolveScheduleLaunch(id) {
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
-  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
+  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `This folder does not exist: ${context.target.projectPath}` };
   return { schedule: scheduleNode(row), ...context };
 }
 

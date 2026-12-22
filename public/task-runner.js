@@ -273,7 +273,7 @@ function confirmTaskRun(projectPath, confirmation) {
     if (!steps.length) {
       const empty = document.createElement('div');
       empty.className = 'task-confirm-step';
-      empty.textContent = 'This task spawns no commands of its own.';
+      empty.textContent = 'This task runs no command of its own.';
       list.appendChild(empty);
     }
     for (const step of steps) {

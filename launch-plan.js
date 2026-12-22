@@ -162,7 +162,7 @@ function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunch
   if (!found) {
     return {
       how: 'none', reason: 'not-found', file: null, args: null, shell: null,
-      error: `${binary} was not found on PATH (searched the app's PATH; a PATH set only in a shell profile is not read)`,
+      error: `the program ${binary} was not found. Install Claude Code, then restart Switchboard. (It is looked for in the PATH of the app, not in one that only a shell profile sets.)`,
     };
   }
   const gitBashLogin = (reason) => throughShell(gitBash.bash, [], todayCommand(gitBash.bash), reason);
