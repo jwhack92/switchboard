@@ -15,7 +15,7 @@
   overflow: auto;
   /* Nothing in the drawing can be placed outside. */
   contain: content;
-  padding: 14px 18px;
+  padding: 36px 18px 14px; /* the button is above the drawing, not on it */
   background: #1c1c26;
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 6px;

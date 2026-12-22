@@ -114,7 +114,7 @@ const load = (made) => async () => made;
 /** Every test has its own sources: drawings are kept by their source. */
 let n = 0;
 const src = (word = 'fine') => `flowchart TD\nA[${word} ${++n}]`;
-const drawings = (root) => root.querySelectorAll('.md-diagram-view').map((v) => v.shadowRoot.textContent);
+const drawings = (root) => root.querySelectorAll('.md-diagram-view').map((v) => v.shadowRoot.querySelector('svg').textContent);
 
 // --- Settings ---
 
@@ -161,6 +161,12 @@ test('checkDiagramSource: too long, too many lines or an endless word is refused
   assert.match(checkDiagramSource('flowchart TD\nA[' + 'x<br>'.repeat(400) + ']').reason, /too large/);
   assert.match(checkDiagramSource('flowchart TD\n' + 'A;'.repeat(400)).reason, /too large/);
   assert.match(checkDiagramSource('flowchart TD\nA[' + 'w'.repeat(301) + ']').reason, /too large/);
+});
+
+test('checkDiagramSource: answers quickly whatever the text', () => {
+  const from = process.hrtime.bigint();
+  for (const piece of ['@{ ', '---\n', '<<a ', '&', ' \\', '<br ', 'style ']) checkDiagramSource('flowchart TD\n' + piece.repeat(Math.floor(9900 / piece.length)));
+  assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
 });
 
 test('checkDiagramWork: a graph is counted before it is laid out', () => {

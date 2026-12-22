@@ -37,6 +37,9 @@
   const KINDS = new Set(['flowchart', 'flowchart-v2', 'sequence', 'class', 'classDiagram', 'state', 'stateDiagram',
     'er', 'gantt', 'pie', 'gitGraph', 'timeline', 'mindmap']);
 
+  // For the drawing alone. mermaid starts the label of a round mindmap node in its middle.
+  const VIEW_CSS = 'svg{display:block;margin:0 auto}.mindmap-node>circle~.label text{text-anchor:middle}';
+
   const FAILED = 'Unable to render Mermaid diagram.';
   const TOO_LARGE = 'This diagram is too large to be drawn here.';
   const NOT_LOADED = 'Diagrams are shown as text: public/diagram-bundle.js could not be loaded. "npm run bundle:diagrams" makes it.';
@@ -71,7 +74,8 @@
     if (/\\[xu][0-9a-f]/i.test(text)) return refuse();
     if (/\b(?:style|classDef|linkStyle|todayMarker)\b/i.test(text) && /\\[0-9a-f]/i.test(text)) return refuse();
     // YAML names for a value, which can stand for a key or multiply it.
-    if (/(?:^---|@\{)[\s\S]*(?:^|[\s,:{[])[&*]\w/m.test(text)) return refuse();
+    const yaml = text.search(/^---|@\{/m);
+    if (yaml >= 0 && /(?:^|[\s,:{[])[&*]\w/m.test(text.slice(yaml))) return refuse();
     if (text.includes('$$')) return refuse(); // a formula: another program, with links and HTML of its own
     // It shows the text of an element of this page.
     if (/\bsequenceDiagram\b/i.test(text) && /^\s*details\b/im.test(text)) return refuse();
@@ -103,7 +107,7 @@
     const [, every, unit] = /^(\d+)([a-z]+)$/.exec(db.getTickInterval() || '') || [];
     if (unit && (to - from) / (every * TICK_MS[unit]) > MAX_TICKS) return refuse(TOO_LARGE);
     // Days that are left out are looked at one by one.
-    return /\bexcludes\b/i.test(source) && days > MAX_EXCLUDE_DAYS ? refuse(TOO_LARGE) : { ok: true };
+    return /excludes\s/i.test(source) && days > MAX_EXCLUDE_DAYS ? refuse(TOO_LARGE) : { ok: true };
   }
 
   // --- The cleaning ---
@@ -197,7 +201,7 @@
       const kind = mermaid.detectType(source);
       if (!KINDS.has(kind)) return { reason: 'This kind of diagram is not drawn here.' };
       // Leaving days out can take minutes, and happens while a gantt is read. So it is first read without that.
-      const plain = kind === 'gantt' ? source.replace(/\bexcludes(?=\s)/gi, 'includes') : source;
+      const plain = kind === 'gantt' ? source.replace(/excludes(?=\s)/gi, 'includes') : source;
       const { db } = await mermaid.mermaidAPI.getDiagramFromText(plain);
       const work = checkDiagramWork(kind, db, source);
       if (!work.ok) return work;
@@ -247,7 +251,9 @@
     const view = make(doc, 'div', 'md-diagram-view');
     view.setAttribute('role', 'group');
     view.setAttribute('aria-label', 'Diagram');
-    view.attachShadow({ mode: 'open' }).append(fragment.cloneNode(true));
+    const style = doc.createElement('style');
+    style.textContent = VIEW_CSS;
+    view.attachShadow({ mode: 'open' }).append(style, fragment.cloneNode(true));
     const bar = make(doc, 'div', 'md-diagram-bar');
     const button = make(doc, 'button', 'md-diagram-source', 'Source');
     button.type = 'button';
@@ -309,7 +315,7 @@
       if (whenSeen && checked.ok) {
         const box = putInBox(pre);
         // About the height of the drawing. It is a guess that stays.
-        box.style.height = `${Math.min(420, Math.max(160, 80 + 30 * source.split('\n').length))}px`;
+        box.style.height = `${Math.min(440, Math.max(180, 100 + 30 * source.split('\n').length))}px`;
         box.classList.add('md-diagram-fixed');
         if (result) show(box, result); else drawWhenSeen(box, source, doc, load, sight);
       } else if (result) show(putInBox(pre), result);
