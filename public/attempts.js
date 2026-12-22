@@ -154,7 +154,8 @@ const Attempts = (() => {
     const task = byId(id);
     if (!task) return;
     const text = 'All of them stay as they are, each an ordinary session in its worktree. They cannot be compared here any more.';
-    if (!await confirmDialog(text, { title: `Take “${task.name}” apart?`, confirm: 'Take apart' })) return;
+    const title = `Take “${task.name}” apart?`;
+    if (!await confirmDialog(text, { title, confirm: 'Take apart' })) return;
     SidebarMotion.letGo(); // asked for just now: it does not wait for the pointer to leave the list
     const done = await ask('forget', id);
     if (!done.ok) await alertDialog(done.error, { title: 'Take the group apart' });
@@ -177,7 +178,8 @@ const Attempts = (() => {
       `Attempt ${n} goes on as an ordinary session, on the branch “${task.attempts.find((attempt) => attempt.n === n).branch}”. Nothing is merged or pushed.`,
       rest.length ? 'Next you can choose which worktrees of the others are removed.' : '',
     ].filter(Boolean).join('\n\n');
-    if (!await confirmDialog(text, { title: `Keep attempt ${n} of “${task.name}”?`, confirm: 'Keep this one', danger: now.length > 0 })) return false;
+    const title = `Keep attempt ${n} of “${task.name}”?`;
+    if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;
 
     // Asked again: one can have started, or have another id, while the question was open.
     const failed = [];

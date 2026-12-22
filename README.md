@@ -252,11 +252,12 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
 | `Alt+Enter` | `Option+Enter` | Start the session with the text at its prompt, not sent | New session field |

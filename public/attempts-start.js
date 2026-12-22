@@ -13,7 +13,7 @@
 // Attempts (attempts.js), SessionConfig (session-config.js), SavedPrompts (saved-prompts.js),
 // switcherProjects, launchInView (switcher-actions.js), resolveDefaultSessionOptions,
 // alertDialog (dialogs.js), launchNewSession (app.js), showStatusNote (status-note.js),
-// samePathKey (worktree-groups.js).
+// samePathKey (worktree-groups.js), isMac (terminal-manager.js).
 (function () {
   'use strict';
 
@@ -119,6 +119,7 @@
     function paintGo() {
       go.textContent = busy ? 'Making the worktrees…' : `Start ${draft.count} sessions`;
       go.disabled = busy || !ready;
+      go.title = `${isMac ? 'Cmd' : 'Ctrl'}+Enter`;
       cancel.textContent = busy ? 'Close' : 'Cancel';
     }
 
@@ -217,9 +218,8 @@
     }
     document.addEventListener('keydown', onKey);
     dialog.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
-      // In the text Enter is a new line, and on a button or a list it is theirs.
-      if (e.target === text ? !(e.ctrlKey || e.metaKey) : !e.target.matches('input')) return;
+      // Enter alone is a new line in the text, and takes a model from the list: it must not start several sessions.
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.repeat || e.isComposing) return;
       e.preventDefault();
       submit();
     });

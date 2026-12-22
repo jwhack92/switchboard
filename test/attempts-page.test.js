@@ -36,7 +36,7 @@ test('the task is named after the first line that says something, cut at a word'
   assert.equal(nameFrom('\n  ## Fix   the login\nIt is broken.'), 'Fix the login');
   assert.equal(nameFrom(' \n\t'), '');
   const long = nameFrom('Make the list of sessions draw only what can be seen of it, also in a narrow window');
-  assert.equal(long, 'Make the list of sessions draw only what can be seen of it,…');
+  assert.equal(long, 'Make the list of sessions draw only what can be seen of…');
   assert.equal(Array.from(nameFrom('x'.repeat(200))).length, 60);
 });
 
