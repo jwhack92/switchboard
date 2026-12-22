@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { makeSteps, shortest, parseKey, KEYS, KINDS } = require('../scripts/random-user/steps');
 const { judge, judgeTyped, typedIn } = require('../scripts/random-user/rules');
-const { takeMessages, judgePrograms, judgeStarts, createWatch } = require('../scripts/random-user/watch');
+const { takeMessages, judgePrograms, judgeStarts, judgeNexts, createWatch } = require('../scripts/random-user/watch');
 
 test('a seed always gives the same steps, another one others, and more steps begin the same', () => {
   assert.deepEqual(makeSteps(7, 50), makeSteps(7, 50));
@@ -127,6 +127,32 @@ test('a message comes once, whole, and only to those it was sent to', () => {
   assert.deepEqual(take('a', '\x1b[200~other\x1b[201~'), ['\x1b[200~other\x1b[201~'], 'some other paste');
 });
 
+test('a model that is chosen twice may be typed twice, and what waits at a prompt is no key of the user', () => {
+  const messages = new Map([['/model opus', { to: ['a', 'a'], got: new Map(), most: new Map([['a', 2]]) }]]);
+  const due = new Set();
+  const paste = (text) => `\x1b[200~${text}\x1b[201~`;
+  const take = (id, data) => { const { rest, found } = takeMessages(id, data, messages, due, ['The check "']); return [rest, ...found.map(({ rule }) => rule)]; };
+  assert.deepEqual(take('a', `${paste('/model opus')}\r`), ['']);
+  assert.deepEqual(take('a', `${paste('/model opus')}\r`), ['']);
+  assert.deepEqual(take('a', `${paste('/model opus')}\r`), ['', 'message comes twice']);
+  assert.deepEqual(take('b', `${paste('/model opus')}\r`), ['', 'message to another session']);
+  assert.deepEqual(take('b', paste('The check "lint" failed')), ['']);
+});
+
+test('a next message is in its list until its session has got it', () => {
+  const messages = new Map([['one', { to: ['a'], got: new Map(), most: new Map() }]]);
+  const next = { text: 'one', id: 'a', added: true };
+  const found = (texts, more, sending) => judgeNexts([{ ...next, ...more }], { a: { texts, sending } }, messages).map(({ rule }) => rule);
+  assert.deepEqual([found(['one']), found([]), found([], { deleted: true }), found([], { added: false })], [[], ['next message is lost'], [], []]);
+  assert.deepEqual(judgeNexts([next], null, messages), []);
+  messages.get('one').got.set('a', 1);
+  assert.deepEqual(found([]), [], 'it came');
+  found(['one'], {}, 'one');
+  assert.equal(messages.get('one').most.size, 0, 'its Enter is on the way');
+  found(['one']);
+  assert.equal(messages.get('one').most.get('a'), 2, 'typed without Enter: the user can send it again');
+});
+
 test('a program that runs is known to every window, and a first message starts one', () => {
   const look = (running, sessions, begins = []) => ({ window: 1, running, sessions, begins });
   const found = (...looks) => judgePrograms([{ pid: 7, sessionId: 'a' }], looks).length;
@@ -136,6 +162,19 @@ test('a program that runs is known to every window, and a first message starts o
   assert.equal(found(look(['a'], {})), 1);
   const starts = (prompts, now) => judgeStarts([{ text: 'mend', at: 0 }], prompts, now).map(({ rule }) => rule);
   assert.deepEqual([starts([], 1000), starts(['mend'], 60000), starts([], 60000), starts(['mend', 'mend'], 1)], [[], [], ['first message is lost'], ['started twice']]);
+});
+
+test('several programs can be started with one text, and a kind of step can come more often', () => {
+  const of = (n, now) => judgeStarts([{ text: 'mend', at: 0, count: 2 }], Array(n).fill('mend'), now).map(({ rule }) => rule);
+  assert.deepEqual([of(2, 60000), of(1, 1000), of(1, 60000), of(3, 1)], [[], [], ['first message is lost'], ['started twice']]);
+  const merges = (often) => makeSteps(1, 400, often).filter(({ kind }) => kind === 'merge').length;
+  assert.ok(merges(['merge']) > 3 * merges([]));
+});
+
+test('two dialogs are not open together, but a question can stand over one', () => {
+  assert.deepEqual(rules(good({ dialogs: ['.gl-dialog', '.app-dialog'] })), []);
+  assert.deepEqual(rules(good({ dialogs: ['.gl-dialog', '.start-sets'] })), ['two dialogs']);
+  assert.deepEqual(rules(good({ dialogs: ['.app-dialog', '.app-dialog'] })), ['two dialogs']);
 });
 
 test('a file is somewhere in the projects or in the bin, also under another name', (t) => {
