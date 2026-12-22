@@ -168,6 +168,7 @@ const historyFind = (() => {
       button.className = `terminal-search-${name}`;
       button.textContent = sign;
       button.title = title;
+      button.setAttribute('aria-label', title.split(' ')[0]);    // the text is only a sign
       button.addEventListener('click', run);
       bar.appendChild(button);
     }

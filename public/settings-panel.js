@@ -684,6 +684,8 @@
     nameFields(settingsViewerBody);
     // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
     settingsViewerBody.tabIndex = -1;
+    settingsViewerBody.role = 'region';
+    settingsViewerBody.ariaLabel = 'Settings';
     settingsViewerBody.focus();
     if (other) settingsViewerBody.scrollTop = 0;
 

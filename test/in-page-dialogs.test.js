@@ -632,7 +632,8 @@ test('a confirm is an add-project dialog with the message as text, Cancel then t
   assert.equal(box.dialog.className, 'add-project-dialog app-dialog');
   assert.equal(box.dialog.attrs.role, 'alertdialog');
   assert.equal(box.dialog.attrs['aria-modal'], 'true');
-  assert.equal(box.dialog.attrs['aria-describedby'], box.message.id);
+  assert.equal(box.dialog.attrs['aria-labelledby'], box.message.id, 'without a heading the message is its name');
+  assert.equal(box.dialog.attrs['aria-describedby'], undefined, 'and is not read a second time');
   assert.equal(box.message.text, message, 'the message, line breaks and markup included, as text');
   assert.equal(app.dom.htmlWrites, 0, 'nothing in the box is built from markup');
   assert.equal(box.heading, null, 'no heading unless a title is given');

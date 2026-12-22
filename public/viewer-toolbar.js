@@ -25,6 +25,14 @@
  * For icon buttons: flashes green. For text buttons: replaces text temporarily.
  */
 function flashButtonText(btn, text, duration = 1200) {
+  // A screen reader says the new name of the button that has the keyboard. "✓" and a color it does not.
+  const before = btn._flashedFrom ??= { name: btn.ariaLabel ?? null };
+  clearTimeout(before.timer);
+  btn.ariaLabel = text === '✓' ? 'Copied' : text;
+  before.timer = setTimeout(() => {
+    delete btn._flashedFrom;
+    btn.ariaLabel = before.name;
+  }, duration);
   if (btn.classList.contains('fp-icon-btn')) {
     // Icon button — flash color instead of replacing content
     btn.style.color = 'var(--c-running-75b)';
@@ -439,6 +447,7 @@ function createViewerToolbar(opts = {}) {
     setWrapMode(active) {
       if (!wrapBtn) return;
       wrapBtn.classList.toggle('active', active);
+      wrapBtn.ariaPressed = String(!!active);
     },
 
     flashSave() {

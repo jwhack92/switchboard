@@ -105,7 +105,7 @@
     by.setAttribute('aria-label', 'Replace with');
     by.setAttribute('aria-autocomplete', 'none');
     by.setAttribute('aria-expanded', 'true');
-    by.setAttribute('aria-controls', input.attributes?.['aria-controls'] ?? input.getAttribute('aria-controls'));
+    by.setAttribute('aria-controls', input.getAttribute?.('aria-controls') ?? input.attributes['aria-controls']);
     const allBtn = button('ff-text-btn ff-all', el, `Replace all, after a question (${mac ? 'Cmd' : 'Ctrl'}+Enter)`, 'Replace all');
     const stopBtn = button('ff-text-btn ff-stop', el, 'Stop (Esc)', 'Stop');
     const undoBtn = button('ff-text-btn ff-undo', el, 'Take the last replace back', 'Undo');

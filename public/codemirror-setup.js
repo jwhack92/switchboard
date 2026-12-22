@@ -510,11 +510,12 @@ function createMergeViewer(parent, originalContent, modifiedContent, filename) {
         ...sharedExts,
         EditorView.editable.of(false),
         EditorState.readOnly.of(true),
+        EditorView.contentAttributes.of({ 'aria-label': 'Before the change' }),
       ],
     },
     b: {
       doc: modifiedContent,
-      extensions: [...sharedExts],
+      extensions: [...sharedExts, EditorView.contentAttributes.of({ 'aria-label': 'The file as Claude wants it' })],
     },
     gutter: true,
     highlightChanges: true,

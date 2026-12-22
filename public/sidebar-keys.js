@@ -54,6 +54,8 @@
     for (const stop of SidebarMotion.outline(root, STOPS)) {
       const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
+      stop.querySelector('.arrow')?.setAttribute('aria-hidden', 'true');    // aria-expanded says it
+      if (stop.matches('.session-item.active')) stop.setAttribute('aria-current', 'true');
       if (key === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
@@ -65,6 +67,13 @@
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
   };
+
+  // Which row is the session on screen is a class that many places set, and a color: said here for all of them.
+  new MutationObserver(() => {
+    const shown = list.querySelector('.session-item.active');
+    for (const old of list.querySelectorAll('[aria-current]')) if (old !== shown) old.removeAttribute('aria-current');
+    if (shown) set(shown, 'aria-current', 'true');
+  }).observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */
   api.sync = () => {

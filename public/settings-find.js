@@ -68,6 +68,8 @@ function settingsKey(e, { mac, typing }) {
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;
+      title.setAttribute('role', 'heading');
+      title.setAttribute('aria-level', '3');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'settings-group-btn';

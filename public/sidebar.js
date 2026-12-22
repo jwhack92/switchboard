@@ -983,6 +983,7 @@ function buildMark(className, title, html) {
   const mark = document.createElement('span');
   mark.className = className;
   mark.title = title;
+  if (title) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', title); }
   mark.innerHTML = html;
   return mark;
 }
@@ -1134,6 +1135,8 @@ function buildSessionItem(session) {
     if (bolt) {
       boltEl.innerHTML = bolt.html;
       boltEl.title = bolt.title;
+      boltEl.setAttribute('role', 'img');
+      boltEl.setAttribute('aria-label', bolt.title);
     }
     marksEl.append(boltEl);
   } catch {}

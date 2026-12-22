@@ -77,7 +77,10 @@ function drawStatusNote() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = label;
-    if (title) btn.title = title;
+    if (title) {
+      btn.title = title;
+      btn.setAttribute('aria-label', title); // the text is only a sign
+    }
     btn.addEventListener('click', () => {
       // The button goes, and the keyboard would be nowhere.
       if (statusNoteUi.before?.isConnected && el.contains(document.activeElement)) statusNoteUi.before.focus({ preventScroll: true });

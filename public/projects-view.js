@@ -3280,6 +3280,7 @@ function buildMenu(items, depth = 0) {
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
     if (item.title) row.title = item.title;
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    row.setAttribute('role', 'menuitem');
     if (item.checked !== undefined) { row.setAttribute('role', item.role || 'menuitemcheckbox'); row.setAttribute('aria-checked', String(item.checked)); }
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');
@@ -3291,6 +3292,7 @@ function buildMenu(items, depth = 0) {
         menu.querySelectorAll('.ctx-item.open').forEach(o => { if (o !== row) { o.classList.remove('open'); o._closeSub?.(); } });
         sub = buildMenu(item.submenu, depth + 1);
         sub.classList.add('ctx-submenu');
+        sub.setAttribute('aria-label', item.label);
         document.body.appendChild(sub);
         sub.onmouseenter = () => clearTimeout(submenuTimer);
         const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
@@ -3321,6 +3323,8 @@ function showContextMenu(items, position) {
   if (typeof closeProjectPopover === 'function') closeProjectPopover();
   if (typeof closeTaskPopover === 'function') closeTaskPopover();
   const menu = buildMenu(items);
+  const { anchor } = position || {};
+  menu.setAttribute('aria-label', items.find(Boolean)?.head || anchor?.getAttribute('aria-label') || (anchor?.matches('button') && (anchor.title || anchor.textContent.trim())) || 'Actions');
   menu._subs = [];
   const remove = menu.remove.bind(menu);
   menu.remove = () => { for (const s of menu._subs) s.remove(); remove(); };
@@ -4145,6 +4149,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
       remove.className = 'np-x';
       remove.title = 'Remove';
       remove.innerHTML = '&times;';
+      remove.setAttribute('aria-label', `Remove ${pathBasename(folder.path)}`);
       remove.onclick = () => { folders.splice(folders.indexOf(folder), 1); renderFolders(); renderPreview(); };
       row.appendChild(remove);
       if (asking) {

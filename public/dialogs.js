@@ -679,7 +679,9 @@ function openAppDialog(request, done) {
   dialog.className = 'add-project-dialog app-dialog';
   dialog.setAttribute('role', 'alertdialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-describedby', 'app-dialog-message');
+  // The heading is its name and the text what it says; without one the text is both, and said once.
+  dialog.setAttribute('aria-labelledby', request.title ? 'app-dialog-title' : 'app-dialog-message');
+  if (request.title) dialog.setAttribute('aria-describedby', 'app-dialog-message');
 
   // Text, never markup: messages carry session, project and file names.
   if (request.title) {
@@ -698,6 +700,7 @@ function openAppDialog(request, done) {
   const makeButton = (className, label) => {
     const btn = document.createElement('button');
     btn.type = 'button';
+    heading.id = 'app-dialog-title';
     btn.className = className;
     btn.textContent = String(label);
     actions.appendChild(btn);
