@@ -13,6 +13,9 @@ const outside = (page, selector) => page.eval(`[...document.querySelectorAll(${J
 async function checkNarrow({ page, session, file, picture }) {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 2, mobile: false });
   try {
+    const cut = await page.eval(`JSON.stringify([...document.querySelectorAll('#status-bar .stop-btn')].filter((el) => el.checkVisibility())
+      .filter((el) => { const box = el.getBoundingClientRect(); return box.bottom > innerHeight || box.right > innerWidth; }).map((el) => el.id))`);
+    if (cut !== '[]') throw new Error(`buttons of the status bar out of the window: ${cut}`);
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the settings', '!!document.getElementById("sv-save-btn")');
     const fields = await outside(page, '#settings-viewer-body :is(input:not([type="checkbox"]), select, button)');
@@ -57,4 +60,31 @@ async function checkLook({ pages, picture }) {
   await isLook('rgb(17, 17, 24)', '#1a1a1a');
 }
 
-module.exports = { checkNarrow, checkLook };
+/** Every button of the list and of the status bar can be pressed on 24 by 24, and with "reduce motion" nothing moves. */
+async function checkPressable({ page, picture }) {
+  // Measured a little inside: an edge can fall between two pixels.
+  const small = await page.waitFor('buttons of the list and the status bar', `(() => {
+    const all = [...document.querySelectorAll('#search-bar button, #session-filters button, .project-header button, #status-bar .stop-btn')].filter((el) => el.checkVisibility());
+    const meets = (el, x, y) => el.contains(document.elementFromPoint(x, y));
+    return all.length > 8 && JSON.stringify(all.filter((el) => {
+      const box = el.getBoundingClientRect();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      return meets(el, x, y) && ![[-10.5, 0], [10.5, 0], [0, -10.5], [0, 10.5]].every(([dx, dy]) => meets(el, x + dx, y + dy));
+    }).map((el) => el.id || el.className));
+  })()`);
+  if (small !== '[]') throw new Error(`smaller than 24 pixels: ${small}`);
+  await picture();
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  try {
+    const moves = await page.eval(`JSON.stringify([...document.querySelectorAll('body *')].filter((el) => {
+      const { transitionDuration, animationName, animationDuration } = getComputedStyle(el);
+      const longest = (list) => Math.max(...list.split(',').map(parseFloat));
+      return longest(transitionDuration) > 0.001 || (animationName !== 'none' && longest(animationDuration) > 0.001);
+    }).map((el) => el.id || el.className).slice(0, 5))`);
+    if (moves !== '[]') throw new Error(`these still move: ${moves}`);
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
+  }
+}
+
+module.exports = { checkNarrow, checkLook, checkPressable };

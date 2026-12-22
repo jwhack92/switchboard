@@ -44,6 +44,23 @@
 }
 .sa-foot .sa-btn, .new-session-start-btn.start-box-start { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
 
+/* ---- Where the pointer can press: at least 24 by 24 ----
+   Around what looks smaller, so that nothing moves. */
+@media (min-width: 641px) { #status-bar { height: 25px; min-height: 25px; } }
+@media (max-width: 640px) { #status-bar { row-gap: 6px; padding-block: 3px; } }    /* it has two lines there (narrow.css) */
+#search-titles-toggle, #search-clear { min-width: 24px; justify-content: center; }
+#search-clear { right: 28px; }
+#search-bar.has-query #search-input { padding-right: 54px; }
+#session-filters #new-menu-btn { width: 25px; margin-left: -4px; border-left: 0; }
+.ws-ghost--sm, #ws-add-folder { height: 24px; }
+.pane-row-archive, .tcard-more { min-width: 24px; min-height: 24px; }
+.ws-tab { min-width: 24px; text-align: center; }
+.np-link, .ws-link-danger { min-height: 24px; }
+.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn { position: relative; }
+:is(.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn)::before {
+  content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 24px); height: 24px; translate: -50% -50%;
+}
+
 /* ---- Where the keyboard is: one ring ----
    Around what stands by itself; inside the edge where something is cut off there (lists, menus, bars of a diff). */
 :is(.ao-btn, .sp-btn, .gg-btn, .token-btn, .first-start-btn, .process-view-end, .process-view-close,
