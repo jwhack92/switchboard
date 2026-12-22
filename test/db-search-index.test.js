@@ -75,6 +75,14 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.counts, [1, 1]);
 });
 
+test('getSearchTitles: the titles of one type, a rename included', () => {
+  const out = inDb(`
+    db.upsertSearchEntries([{ id: 'a', type: 'session', title: 'one', body: 'x' }, { id: 'b', type: 'session', title: 'two', body: 'x' }, { id: 'p', type: 'plan', title: 'plan', body: 'x' }]);
+    db.updateSearchTitle('b', 'session', 'new name');
+    return db.getSearchTitles('session').sort((a, b) => a.id.localeCompare(b.id));`);
+  assert.deepEqual(out, [{ id: 'a', title: 'one' }, { id: 'b', title: 'new name' }]);
+});
+
 test('searchByType: every word, anywhere, in any order', () => {
   const out = inDb(`
     const add = (type, id, title, body) => db.upsertSearchEntries([{ id, type, title, body }]);

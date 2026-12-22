@@ -22,6 +22,7 @@ function inDb(body) {
       const { wordsOf } = require('./search-text');
       const ids = (type, q, titleOnly) => db.searchByType(type, wordsOf(q), { titleOnly });
       const page = (all) => require('./conversation-search').createConversationSearch({
+        index: { query: async () => null, state: () => ({}) }, titles: () => [],
         sessions: () => all.map((sessionId) => ({ sessionId, folder: 'f', listed: true })), searchStart: (words, o) => db.searchByType('session', words, o) });
       (async () => { ${body} })().then((out) => {
         db.closeDb();

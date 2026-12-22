@@ -1771,12 +1771,24 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
 // --- IPC: search ---
 const { wordsOf } = require('./search-text');
 const { hiddenTest } = require('./public/worktree-groups');
+// Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
+const searchStore = require('./search-store').createSearchStore({
+  workerPath: path.join(__dirname, 'workers', 'search.js'),
+  workerData: {
+    dbPath: path.join(process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard'), 'search.db'),
+    projectsDir: PROJECTS_DIR,
+  },
+  log,
+  onState: (state) => registry.broadcast('search-state', state),
+});
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest((getSetting('global') || {}).hiddenProjects);
     return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
       { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
   },
+  index: searchStore,
+  titles: () => dbModule.getSearchTitles('session'),
   searchStart: (words, options) => searchByType('session', words, options),
 });
 
@@ -2945,12 +2957,14 @@ function startProjectsWatcher() {
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
     noteTranscript: (filename) => tokenUsage.noteChanged(filename),
     refresh: (folder, sessionIds) => {
+      searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
       return refreshFolder(folder, sessionIds);
     },
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
     recover: () => {
+      searchStore.check();
       tokenUsage.catchUp();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
@@ -3243,6 +3257,9 @@ if (!gotSingleInstanceLock) {
     // search until someone opened the Memory tab. This pass reads every file, so
     // it waits until the first window is there.
     firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
+    // The first time it reads every conversation, some gigabytes: after the windows, the resumed
+    // sessions and the token store have started.
+    setTimeout(searchStore.start, 15000);
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string
@@ -3421,6 +3438,7 @@ app.on('before-quit', () => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot

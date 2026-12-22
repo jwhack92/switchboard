@@ -1853,7 +1853,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'searchStore.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -1878,6 +1878,7 @@ function quitFakes({ failing = [] } = {}) {
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
     memoryIndex: { close: step('memoryIndex.close') },
+    searchStore: { close: step('searchStore.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },

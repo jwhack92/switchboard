@@ -612,6 +612,7 @@ const stmts = {
   searchInsertMap: db.prepare('INSERT OR REPLACE INTO search_map(id, type, folder) VALUES (?, ?, ?)'),
   searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
   searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
+  searchTitles: db.prepare('SELECT search_map.id, search_fts.title FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -876,6 +877,11 @@ function searchByType(type, words, { titleOnly = false } = {}) {
     WHERE ${where.join(' AND ')}
     ${match && type !== 'session' ? 'ORDER BY rank' : ''}
   `).pluck().all(type, ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);
+}
+
+/** The titles of the entries of a type, as they are searched: [{ id, title }]. */
+function getSearchTitles(type) {
+  return stmts.searchTitles.all(type);
 }
 
 function isSearchIndexPopulated() {
@@ -1201,7 +1207,7 @@ module.exports = {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
-  searchByType, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
