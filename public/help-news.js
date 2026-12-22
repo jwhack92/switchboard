@@ -1,0 +1,62 @@
+// What is new, as Help shows it (help-view.js). Newest first: a new batch goes on
+// top of the list, and the dot at the Help button comes back for whoever has not
+// seen its entries. The dot goes by `id`, so an entry keeps its id for good.
+//
+//   text   one plain sentence: what one can do now, no praise
+//   where  where to find it
+//   key    the id of its key in keyboard-keys.js, if it has one
+//   show   what "Show me" opens, if it can: a place of help-view.js (SHOW),
+//          'action:<id>' of the quick switcher (switcher-actions.js), or
+//          'setting:<element>' of the global settings
+//
+// 15 to 25 entries to a batch, the useful ones first, and nothing that was only
+// repaired. test/help-news.test.js checks the form, and that every key and place
+// is there.
+
+const HELP_NEWS_GROUPS = [
+  { id: 'sessions', title: 'Sessions' },
+  { id: 'files', title: 'Files' },
+  { id: 'git', title: 'Git' },
+  { id: 'search', title: 'Search' },
+  { id: 'alerts', title: 'Alerts' },
+  { id: 'keyboard', title: 'Keyboard' },
+  { id: 'safety', title: 'Speed and safety' },
+];
+
+const HELP_NEWS = [
+  { title: '22 December 2026', entries: [
+    { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher', key: 'switcher', show: 'switcher' },
+    { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
+    { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
+    { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, with blanks for the branch, the date or a word it asks for, and put one into a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
+    { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run in the windows they were in.', where: 'A bar at the top after the start. Settings: Reopen last sessions at startup', show: 'setting:sv-restore-startup' },
+    { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'View messages on a session', key: 'my-messages', show: 'action:messages' },
+    { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and end one there.', where: 'Processes in the status bar', show: 'action:processes' },
+
+    { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
+    { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, also with the keyboard only.', where: 'Files in the terminal header', show: 'folder' },
+    { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
+    { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
+
+    { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
+    { id: 'changed-by', group: 'git', text: 'See which session changed each file, and group the changes by session.', where: 'Git tab of a project, Changes', show: 'git-changes' },
+    { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes' },
+    { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'History in the terminal header, or in the Git tab of a project', show: 'action:git' },
+
+    { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search' },
+    { id: 'search-id', group: 'search', text: 'Find a session by the start of its ID, or by a pull request it names, such as #123.', where: 'The same search box, and the quick switcher', show: 'search' },
+
+    { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify When a Session Needs You. It is off at first', show: 'setting:sv-notifyNeedsYou' },
+    { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },
+
+    { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
+    { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
+    { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
+
+    { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
+    { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row' },
+    { id: 'many', group: 'safety', text: 'Keep many sessions running at once: those out of sight no longer slow the one you type in.', where: 'Happens by itself' },
+  ] },
+];
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { HELP_NEWS, HELP_NEWS_GROUPS };

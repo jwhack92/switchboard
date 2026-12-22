@@ -931,6 +931,58 @@ async function runChecks(run, out, results) {
     await waitFor('the program to end', () => !isAlive(program.pid));
   });
 
+  await check('Help opens with F1 but not in a terminal, finds a key, and shows a place', async () => {
+    const f1 = () => page.key('F1', { keyCode: 112 });
+    const isOpen = '!!document.querySelector(".gg-panel .help")';
+    const { dashed } = SESSIONS;
+    await open(dashed);
+    await page.waitFor('the dot at the button', 'document.querySelector("#help-btn").matches(".has-news")');
+    await f1();
+    if (await page.eval(isOpen)) throw new Error('F1 in a terminal opened Help');
+    await page.enter(); // the program got the key as text: a later check types into this line
+    await page.click('#help-btn', 'the Help button');
+    await page.waitFor('the search box to have the keyboard', 'document.activeElement.matches(".help-search")');
+    if (await page.eval('document.querySelector("#help-btn").matches(".has-news")')) throw new Error('the dot stayed');
+    const needs = await page.eval('[...document.querySelectorAll(".help-needs")].map((el) => el.textContent).filter((text) => /session/.test(text)).length');
+    if (needs) throw new Error('a session is open, and Help asks for one');
+    await picture();
+    await page.send('Input.insertText', { text: 'quick switcher' });
+    await page.waitFor('the key', `[...document.querySelectorAll('.help-key-row')].some((el) => el.offsetParent && el.textContent.includes('Ctrl+Shift+P'))`);
+    if (await page.eval(`[...document.querySelectorAll('.help-row')].some((el) => el.offsetParent && el.textContent.includes('Reload the window'))`)) throw new Error('the search left out nothing');
+    await page.escape();
+    await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after Help');
+
+    /** "Show me" of the entry with this text. */
+    const showMe = async (text) => {
+      if (!await page.eval(isOpen)) await page.click('#help-btn', 'the Help button');
+      await page.waitFor('Help', isOpen);
+      await page.eval(`[...document.querySelectorAll('.help-show')].find((el) => el.getAttribute('aria-label').includes(${JSON.stringify(text)})).focus()`);
+      await page.enter();
+    };
+    await showMe('changed or read');
+    await page.waitFor('the changed files', `!!document.querySelector('.sf-view') && !(${isOpen})`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after the changed files');
+    await showMe('Look through the folder');
+    await page.waitFor('the folder with the keyboard', `!(${isOpen}) && !!document.activeElement.closest('#file-panel')`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after the folder');
+    await page.click('.fp-files-btn', 'Files, to close the panel');
+    await showMe('Quit without losing work');
+    await page.waitFor('the setting', 'document.activeElement.id === "sv-ask-quit"');
+    await f1();
+    await page.waitFor('Help over the settings', isOpen);
+    await f1();
+    await page.waitFor('it to close', `!(${isOpen})`);
+    await page.click('#sv-cancel-btn', 'Cancel');
+    await hasKeyboard(page, dashed.id, 'after the settings');
+    await showMe('Read a conversation');
+    await page.waitFor('the message history', shown('#jsonl-viewer'));
+    await tab('sessions');
+  });
+
   await check('back and forward go through sessions and pages', async () => {
     const { id } = SESSIONS.special;
     const alt = (key, keyCode) => page.key(key, { keyCode, modifiers: 1 });
@@ -1167,6 +1219,8 @@ async function runChecks(run, out, results) {
     const said = await page.eval(`document.querySelector('.quit-question-list').textContent`);
     if (!/Terminal in my-app runs (node|MainThread)|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
     await picture();
+    await page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
+    if (await page.eval('!!document.querySelector(".help")')) throw new Error('Help opened under the question');
     await page.escape();
     await page.waitFor('it to close', gone);
     await hasKeyboard(page, terminal, 'after Cancel');

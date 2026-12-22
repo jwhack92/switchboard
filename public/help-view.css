@@ -1,0 +1,96 @@
+/* Help (help-view.js), in the panel of git-graph.css. */
+#help-btn { position: relative; }
+#help-btn:hover { color: #8ccbff; border-color: rgba(140,203,255,0.55); }
+#help-btn.has-news::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4fc3f7;
+  box-shadow: 0 0 0 2px #0e0e14;
+}
+
+.help { flex: 1; min-width: 0; display: flex; flex-direction: column; color: #d0d0e0; font-size: 13px; }
+.help-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 4px 16px 12px;
+}
+.help-search {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 7px 10px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+.help-search::placeholder { color: #8888a0; }
+.help-jump, .help-show {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  background: none;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 4px;
+  color: #bdbdc8;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.help-jump:hover, .help-show:hover { color: #8ccbff; border-color: rgba(140,203,255,0.55); }
+.help-found { min-width: 56px; color: #9a9aac; font-size: 11.5px; text-align: right; }
+.help :is(button, input, .help-page):focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+.help-page:focus-visible { outline-offset: -2px; }
+
+.help-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 max(16px, calc((100% - 888px) / 2)) 24px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
+}
+.help-title { margin: 0; padding: 14px 0 2px; color: #e8e8f4; font-size: 17px; font-weight: 650; outline: none; }
+.help-part + .help-part { margin-top: 18px; border-top: 1px solid rgba(255,255,255,0.1); }
+.help-date { margin: 0; color: #9a9aac; font-size: 12px; font-weight: 500; }
+.help-group-title { margin: 18px 0 4px; color: #8ccbff; font-size: 12.5px; font-weight: 600; }
+.help-list { margin: 0; padding: 0; list-style: none; }
+.help-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(255,255,255,0.055);
+}
+.help [hidden] { display: none; }
+.help-text { flex: 1; min-width: 0; line-height: 1.4; }
+.help-where { color: #9a9aac; font-size: 11.5px; }
+.help-side { flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.help-needs, .help-also { color: #9a9aac; font-size: 11.5px; }
+.help-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.help-key-row .help-keys { flex: 0 0 240px; }
+.help kbd {
+  padding: 1px 6px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 4px;
+  color: #d0d0e0;
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.help-nothing { padding: 32px 0; color: #9a9aac; text-align: center; }
+
+/* The setting that "Show me" went to. */
+.settings-field.help-shown { animation: help-shown 2.4s ease-out; }
+@keyframes help-shown { 0%, 50% { background: rgba(79,195,247,0.16); } 100% { background: transparent; } }

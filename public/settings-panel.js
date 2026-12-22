@@ -495,7 +495,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Keyboard Shortcuts</span>
-            <div class="settings-description">Every key of the app, by place, with a filter</div>
+            <div class="settings-description">Every key of the app, by place, with a search</div>
           </div>
           <div class="settings-field-control">
             <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
@@ -747,7 +747,7 @@
       closeSettingsViewer();
     });
 
-    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.KeyboardHelp.open());
+    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
