@@ -379,7 +379,8 @@
     }
     const { copied, taken, errors, leftOut } = answer;
     if (copied.length) goTo(project, copied[0]);
-    say(`Copied ${copied.length === 1 ? quoted(nameOf(copied[0])) : count(copied.length, 'item')} to ${inFolder(folder)}.${leftOut ? ` ${count(leftOut, 'link')} left out.` : ''}`);
+    if (!copied.length) clearStatusNote(NOTE);   // the boxes below say why
+    else say(`Copied ${copied.length === 1 ? quoted(nameOf(copied[0])) : count(copied.length, 'item')} to ${inFolder(folder)}.${leftOut ? ` ${count(leftOut, 'link')} left out.` : ''}`);
     if (errors.length) await refuse('Not copied', errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\nand ${errors.length - 10} more` : ''));
     if (!taken.length) return;
     const names = taken.map((source) => quoted(source.split(separator).pop()));

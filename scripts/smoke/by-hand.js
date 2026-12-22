@@ -206,6 +206,7 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await box('“nowhere.txt” is not there any more.');
   await answer();
   await box('Already in “to”');
+  if (await page.eval('document.getElementById("status-bar-note")?.textContent.includes("Copied 0")')) throw new Error('it says that 0 items were copied');
   await sleep(700);
   await page.escape();
   await page.waitFor('the question to close', '!document.querySelector(".app-dialog")');
