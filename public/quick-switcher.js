@@ -1,7 +1,7 @@
 // --- Quick switcher ----------------------------------------------------------
 //
 // Cmd/Ctrl+Shift+P opens a list of every session over the page: type to filter
-// by session name, folder or project, arrows to choose, Enter to go there.
+// by session name, folder, group of folders or project, arrows to choose, Enter to go there.
 // Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
 //
 // The beginning of a session's id finds it too, an archived one as well, and
@@ -75,7 +75,7 @@ function rankQuickSwitchItems(items, timeOf = (item) => item.time) {
   return [...items].sort((a, b) => rank(a) - rank(b) || timeOf(b) - timeOf(a));
 }
 
-/** Every word of the query has to be in the name, the folder or the project, or it is the beginning of the id. */
+/** Every word of the query has to be in the name, the folder, its group or the project, or it is the beginning of the id. */
 function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = {}) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
@@ -83,7 +83,7 @@ function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = 
     const sessionId = item.session?.sessionId;
     if (also.has(sessionId) || (id && sessionId?.startsWith(id))) return true;
     if (item.archived) return false; // only what was asked for by its id or number
-    const text = `${item.name}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
+    const text = `${item.name}\n${item.folder}\n${item.project}\n${item.group || ''}`.toLowerCase().replace(/\\/g, '/');
     return words.every(word => text.includes(word.replace(/\\/g, '/')));
   });
 }
@@ -118,6 +118,7 @@ function quickSwitchItems({ archived = false } = {}) {
     name: cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session',
     folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
     project: projectNames.get(session.sessionId) || '',
+    group: FolderGroups.nameOf(session.projectPath),
     running: isQuickSwitchRunning(session.sessionId),
     archived: !!session.archived && !isQuickSwitchRunning(session.sessionId),
     status: quickSwitchStatus(session.sessionId),
@@ -391,7 +392,7 @@ function openQuickSwitcher() {
       if (item.type) {
         fillRow(row, {
           name: item.type === 'project' ? `New session in ${item.name}` : item.name,
-          where: item.where === item.name ? '' : item.where,
+          where: [item.group, item.where === item.name ? '' : item.where].filter(Boolean).join(' · '),
           state: item.shortcut || '',
         });
       } else {
@@ -399,7 +400,7 @@ function openQuickSwitcher() {
         const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
         fillRow(row, {
           name: item.name,
-          where: [item.project, item.folder].filter(Boolean).join(' · '),
+          where: [item.group, item.project, item.folder].filter(Boolean).join(' · '),
           state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
             : !item.running && runsElsewhere(id) ? `${state} · other program`
             : item.archived ? `${state} · archived` : state,
