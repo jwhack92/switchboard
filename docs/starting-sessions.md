@@ -64,6 +64,8 @@ After a restart a bar offers to reopen the Claude sessions of the last run, in t
 
 ## Keep or delete old ones
 
-Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Global settings**, **Sessions**, says what is set and how much space the copies may use: 2 GB at first. When it is full no newer copies are made, and 0 turns them off.
+Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Global settings**, **Sessions**, says what is set and how much space the copies may use.
+
+All copies together may use 2 GB at first; the setting takes 0.5 to 50 GB. Over that the copies of the sessions used longest ago are deleted until it is enough, and a line in the status bar says how many and how much, at most once an hour. The sessions themselves stay. Never deleted for this are the copies of pinned sessions, of open ones, and the last copy of a session that Claude Code has deleted. When only those are left, nothing goes, and a new copy that does not fit is not made: the status bar, the settings and the card beside the row say so. 0 makes no new copies and leaves the ones there are.
 
 **Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay. To delete many, use [Tidy up sessions](finding-sessions.md#tidy-up-many-old-sessions).
