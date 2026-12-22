@@ -59,6 +59,13 @@ Switchboard monitors all your sessions in the background and shows status indica
 | `Cmd+F` / `Ctrl+F` | Find in file (also works in terminal) |
 | `Cmd+G` / `Ctrl+G` | Go to line |
 
+## Claude sessions
+
+| Shortcut | Action |
+|----------|--------|
+| `Shift+Enter` | New line |
+| `Ctrl+Enter` (Windows, Linux) | Send now, without waiting for the current turn |
+
 ## Download
 
 Grab the latest release for your platform:

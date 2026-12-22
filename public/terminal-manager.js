@@ -9,7 +9,7 @@
 // Depends on: shellEscape (utils.js)
 
 // --- Terminal key bindings ---
-// Shift+Enter → kitty protocol (CSI 13;2u) so Claude Code treats it as newline, not submit.
+// Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
 // Two layers needed:
 //   1. attachCustomKeyEventHandler returning false — blocks xterm's key pipeline (onKey/onData)
 //   2. preventDefault on capture-phase keydown — prevents browser inserting \n into textarea
@@ -53,7 +53,18 @@ function decodeOsc52Payload(payload) {
   return new TextDecoder().decode(bytes);
 }
 
-function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } = {}) {
+// What Enter with a modifier types, or null when it is not ours to take.
+// Shift+Enter is a newline to Claude Code (kitty CSI 13;2u), Ctrl+Enter its
+// "send now" (CSI 13;5u). A plain terminal has no "send now", so there
+// Ctrl+Enter stays the newline it has always been.
+function modifiedEnterSequence(e, { mac, plainTerminal }) {
+  if (e.key !== 'Enter' || e.altKey || e.metaKey || e.ctrlKey === e.shiftKey) return null;
+  if (e.shiftKey) return '\x1b[13;2u';
+  if (mac) return null;
+  return plainTerminal ? '\x1b[13;2u' : '\x1b[13;5u';
+}
+
+function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, isPlainTerminal = () => false } = {}) {
   const handleKey = (e) => {
     // Cmd/Ctrl+F → open terminal search bar
     if (e.key === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
@@ -73,19 +84,10 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
       return false;
     }
 
-    // Shift+Enter → newline (kitty protocol CSI 13;2u) so Claude Code treats it as newline, not submit.
-    if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const enterSequence = modifiedEnterSequence(e, { mac: isMac, plainTerminal: isPlainTerminal() });
+    if (enterSequence) {
       if (e.type === 'keydown') {
-        window.api.sendInput(getSessionId(), '\x1b[13;2u');
-      }
-      return false;
-    }
-
-    // Ctrl+Enter → newline on Windows/Linux (matches PowerShell convention).
-    // Send the same Shift+Enter kitty sequence that Claude Code recognizes as newline.
-    if (!isMac && e.key === 'Enter' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-      if (e.type === 'keydown') {
-        window.api.sendInput(getSessionId(), '\x1b[13;2u');
+        window.api.sendInput(getSessionId(), enterSequence);
       }
       return false;
     }
@@ -758,7 +760,9 @@ function createTerminalEntry(session) {
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
     window.api.sendInput(entry.session.sessionId, data);
   });
-  setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, { onFind: openSearchBar });
+  setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, {
+    onFind: openSearchBar, isPlainTerminal: () => entry.session.type === 'terminal',
+  });
   setupDragAndDrop(container, () => entry.session.sessionId);
   terminal.onResize(({ cols, rows }) => {
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
@@ -969,7 +973,7 @@ function setupDragAndDrop(container, getSessionId) {
 // browser, where this file is loaded as a plain <script> and `module` is undefined.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { wasIntentionalExit,
-    isImeComposing, shouldSendSpaceDirectly, decodeOsc52Payload,
+    isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
     safeFit, rowsThatActuallyFit, visibleEscapes,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
     applySyncMarkers, ESC_SYNC_START, ESC_SYNC_END };

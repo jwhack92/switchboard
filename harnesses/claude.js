@@ -316,20 +316,60 @@ function parseTitleState(title) {
   return null;
 }
 
+// A notification used to be one of a few fixed sentences ("Claude needs your
+// permission"). In logs since 2026-12-18 it is "Claude Code ·
+// <session title>: <text>", the text being the question itself or the last reply.
+const TITLED_NOTIFICATION = 'Claude Code \u00B7 ';
+
+// The new form words a question and a finished reply alike, so the time since the
+// title went idle decides: the CLI announces a question about 6 s after it and
+// reminds of a finished turn about 60 s after it. In ten days of logs (321 first
+// notices, checked against the transcripts) no question came later than 22.1 s
+// and no reminder sooner than 30.9 s.
+const QUESTION_WITHIN_MS = 30000;
+
+/** The words of a notification without the prefix that names the session. */
+function notificationText(message, title) {
+  if (!message.startsWith(TITLED_NOTIFICATION)) return message;
+  const rest = message.slice(TITLED_NOTIFICATION.length);
+  // The title is the user's text and may hold ": " itself, so the known one is cut off whole.
+  if (title && rest.startsWith(title + ': ')) return rest.slice(title.length + 2);
+  const colon = rest.indexOf(': ');
+  return colon < 0 ? rest : rest.slice(colon + 2);
+}
+
 /**
- * What an OSC 9 notification means.
+ * What an OSC 9 notification means: { kind, text }.
  *
- * 'attention' — the session is blocked on the user
- * 'idle'      — the turn finished and a response is waiting to be read
+ * kind  'attention' — the session is blocked on the user
+ *       'idle'      — a reminder that a finished turn is waiting to be read
+ *       null        — neither
+ * text  the message without its "Claude Code · <title>: " prefix
+ *
+ * title, titleBusy and idleMs describe the session's OSC 0 title: its words, whether
+ * it says working (undefined: it never said), and how long ago it went idle.
+ * asked is the set of texts that were 'attention' since the session last worked: an
+ * open question is announced again minutes later, in the same words.
  */
-function classifyNotification(message) {
-  const text = String(message || '');
-  // "Claude Code needs your attention", "…needs your approval for the plan",
-  // "Claude needs your permission to use {tool}", "…wants to enter plan mode"
-  if (/attention|approval|permission|needs your|wants to enter/i.test(text)) return 'attention';
-  // "Claude is waiting for your input" — a delayed idle notification
-  if (/waiting for your input/i.test(text)) return 'idle';
-  return null;
+function classifyNotification(message, { title, titleBusy, idleMs, asked } = {}) {
+  const whole = String(message || '');
+  const text = notificationText(whole, title);
+  if (text === whole) {
+    // "Claude Code needs your attention", "…needs your approval for the plan",
+    // "Claude needs your permission to use {tool}", "…wants to enter plan mode"
+    if (/attention|approval|permission|needs your|wants to enter/i.test(text)) return { kind: 'attention', text };
+    if (/waiting for your input/i.test(text)) return { kind: 'idle', text };
+    return { kind: null, text };
+  }
+  // In the new form only a whole known sentence counts: the text is prose.
+  if (/^Claude needs your permission(?:$|:| to use )/.test(text)
+    || /^Claude Code (?:needs your attention|needs your approval|wants to enter plan mode)/.test(text)) return { kind: 'attention', text };
+  if (/^Claude is waiting for your input\.?$/.test(text)) return { kind: 'idle', text };
+  if (/^Claude Code login successful/.test(text)) return { kind: null, text };
+  // The reminder has only been seen under an idle title; a question can arrive just ahead of it.
+  if (titleBusy === true || asked?.has(text)) return { kind: 'attention', text };
+  if (titleBusy === false && Number.isFinite(idleMs)) return { kind: idleMs < QUESTION_WITHIN_MS ? 'attention' : 'idle', text };
+  return { kind: null, text };
 }
 
 // --- Launch ---

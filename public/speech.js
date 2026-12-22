@@ -37,6 +37,7 @@
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
+  let replyOf = null;              // the session whose reply was handed to the voice last
 
   // Voice and rate are needed on the synchronous alert path, which cannot await
   // an IPC, so the last known settings are kept here and refreshed on the async
@@ -92,22 +93,24 @@
   /**
    * Turn a CLI notification into a few spoken words.
    *
-   * The four messages the CLI actually emits are enumerated in app.js above the
-   * OSC 9 handler. Read verbatim they are long and all start the same way, so
-   * they collapse to the part that differs — what it wants from you.
+   * The message comes without its "Claude Code · <title>: " prefix (harnesses/claude.js
+   * classifyNotification). The CLI's own sentences are long and all start the same
+   * way, so they collapse to the part that differs — what it wants from you. They
+   * are matched from the start: any other text is a question's own words.
    */
   function stateFromMessage(message) {
     const m = typeof message === 'string' ? message : '';
-    if (/approval for the plan/i.test(m)) return 'needs plan approval';
-    if (/wants to enter plan mode/i.test(m)) return 'wants to enter plan mode';
-    if (/permission to use/i.test(m)) return 'needs permission';
-    if (/waiting for your input/i.test(m)) return 'is waiting for you';
-    if (/needs your attention/i.test(m)) return 'needs your attention';
+    if (/^Claude Code needs your approval for the plan/i.test(m)) return 'needs plan approval';
+    if (/^Claude Code wants to enter plan mode/i.test(m)) return 'wants to enter plan mode';
+    if (/^Claude needs your permission/i.test(m)) return 'needs permission';
+    if (/^Claude is waiting for your input/i.test(m)) return 'is waiting for you';
+    if (/^Claude Code needs your attention/i.test(m)) return 'needs your attention';
     return 'needs your input';
   }
 
   function say(text) {
     if (!window.tts) return false;
+    replyOf = null;
     return window.tts.speak(text, speakOpts(cachedSettings));
   }
 
@@ -128,6 +131,7 @@
   /** Barge-in. Called when you start talking, press Escape, or switch sessions. */
   function cancel() {
     if (window.tts) window.tts.cancel();
+    replyOf = null;
     // Any summary still in flight belongs to a turn you are no longer listening
     // to. Bumping the token makes its result arrive stale and be dropped.
     for (const id of turnToken.keys()) turnToken.set(id, (turnToken.get(id) || 0) + 1);
@@ -152,18 +156,29 @@
     return { rate: Number(settings.speechRate) || 1, voice: settings.speechVoice || '' };
   }
 
+  function sayReply(sessionId, text, settings) {
+    if (window.tts.speak(text, speakOpts(settings))) replyOf = sessionId;
+  }
+
+  /** True while the reply of this very session is being read aloud. */
+  function isReadingReply(sessionId) {
+    return replyOf === sessionId && window.tts.isSpeaking();
+  }
+
   /**
    * Called when the FOCUSED session finishes a turn.
    *
    * Measured on real transcripts: the median reply is ~88 seconds of speech and
    * 26 of 28 turns exceed 30, so the summarizer is the normal path rather than
    * an exception. A reply that already fits is spoken verbatim.
+   *
+   * whenOff, if given, is called when the settings say replies are not read.
    */
-  async function speakReply(sessionId) {
+  async function speakReply(sessionId, whenOff) {
     if (!shouldSpeakFor(sessionId)) return;
 
     const settings = await currentSettings();
-    if (settings.speakReplies !== 'focused') return;
+    if (settings.speakReplies !== 'focused') { if (whenOff) whenOff(); return; }
 
     const token = (turnToken.get(sessionId) || 0) + 1;
     turnToken.set(sessionId, token);
@@ -183,7 +198,7 @@
     const fit = window.speechText.fitOrSummarize(res.text, maxWords);
 
     if (!fit.needsSummary) {
-      if (fit.speak) window.tts.speak(fit.speak, speakOpts(settings));
+      if (fit.speak) sayReply(sessionId, fit.speak, settings);
       return;
     }
 
@@ -198,7 +213,7 @@
     if (!spokenText) spokenText = window.speechText.extractiveSummary(fit.clean, maxWords);
 
     if (stale() || !spokenText) return;
-    window.tts.speak(spokenText, speakOpts(settings));
+    sayReply(sessionId, spokenText, settings);
   }
 
   /**
@@ -230,6 +245,7 @@
 
   window.speech = {
     speakReply,
+    isReadingReply,
     warmUp,
     forget,
     isEnabled,

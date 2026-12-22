@@ -46,3 +46,50 @@ test('Space combined with a modifier is not the push-to-talk path', () => {
 test('non-Space keys are never on the direct-send path', () => {
   assert.equal(shouldSendSpaceDirectly(kd({ key: 'a', keyCode: 65 })), false);
 });
+
+// ── Enter with a modifier ─────────────────────────────────────────────
+const { modifiedEnterSequence, setupTerminalKeyBindings } = require('../public/terminal-manager');
+const enter = (overrides) => kd({ key: 'Enter', keyCode: 13, ...overrides });
+
+test('Ctrl+Enter is "send now" (CSI 13;5u) in a Claude session', () => {
+  assert.equal(modifiedEnterSequence(enter({ ctrlKey: true }), { mac: false, plainTerminal: false }), '\x1b[13;5u');
+});
+
+test('Ctrl+Enter keeps the newline in a plain terminal, and is left alone on macOS', () => {
+  assert.equal(modifiedEnterSequence(enter({ ctrlKey: true }), { mac: false, plainTerminal: true }), '\x1b[13;2u');
+  assert.equal(modifiedEnterSequence(enter({ ctrlKey: true }), { mac: true, plainTerminal: false }), null);
+});
+
+test('Shift+Enter stays a newline everywhere', () => {
+  for (const plainTerminal of [false, true]) {
+    assert.equal(modifiedEnterSequence(enter({ shiftKey: true }), { mac: false, plainTerminal }), '\x1b[13;2u');
+  }
+});
+
+test('plain Enter, other modifier mixes and other keys are not taken', () => {
+  for (const e of [enter({}), enter({ ctrlKey: true, shiftKey: true }), enter({ ctrlKey: true, altKey: true }),
+    enter({ shiftKey: true, metaKey: true }), kd({ key: 'a', ctrlKey: true })]) {
+    assert.equal(modifiedEnterSequence(e, { mac: false, plainTerminal: false }), null);
+  }
+});
+
+test('the key handler sends it once, on keydown, by what the session is at that moment', () => {
+  const sent = [];
+  const saved = { window: global.window, isSessionNavKey: global.isSessionNavKey };
+  global.window = { api: { sendInput: (id, data) => sent.push([id, data]) } };
+  global.isSessionNavKey = () => false;
+  try {
+    let handler;
+    let plain = false;
+    setupTerminalKeyBindings({ attachCustomKeyEventHandler: (fn) => { handler = fn; } },
+      { querySelector: () => null }, () => 's1', { isPlainTerminal: () => plain });
+    assert.equal(handler(enter({ ctrlKey: true })), false);
+    assert.equal(handler(enter({ ctrlKey: true, type: 'keyup' })), false);
+    plain = true;
+    handler(enter({ ctrlKey: true }));
+    assert.deepEqual(sent, [['s1', '\x1b[13;5u'], ['s1', '\x1b[13;2u']]);
+  } finally {
+    global.window = saved.window;
+    global.isSessionNavKey = saved.isSessionNavKey;
+  }
+});
