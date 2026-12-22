@@ -301,7 +301,8 @@ function createTaskManager(options = {}) {
       throw error;
     }
     run.exitPromise = new Promise(resolve => { run.resolveExit = resolve; });
-    run.process.onData(data => appendOutput(run, data));
+    run.hasOutput = false;
+    run.process.onData(data => { run.hasOutput = true; appendOutput(run, data); });
     run.process.onExit(({ exitCode, signal }) => finishRun(run, exitCode, signal));
     return run;
   }
@@ -484,6 +485,15 @@ function createTaskManager(options = {}) {
   // killSent is the Tasks runner's own copy of the "kill once" rule of
   // pty-guard.js: a run whose kill went through is not killed again, and takes
   // no input and no resize, until it is started again (resetRun).
+  function endProcess(target) {
+    if (!options.endQuiet || target.hasOutput) { target.process.kill(); return; }
+    options.endQuiet(target.process.pid, (error) => {
+      if (!error || target.state !== 'running') return;
+      logger.warn(`[task] stop ${target.label}: ${error.message}`);
+      target.killSent = false; // a second Stop may try again
+    });
+  }
+
   function stopTask(projectPath, label) {
     const run = runs.get(taskKey(projectPath, label));
     if (!run || run.state !== 'running') return { ok: false, error: 'Task is not running' };
@@ -494,7 +504,7 @@ function createTaskManager(options = {}) {
       target.stopRequested = true;
       if (target.killSent === true) continue;
       try {
-        target.process?.kill();
+        if (target.process) endProcess(target);
         if (target.process) target.killSent = true;
       } catch (error) { logger.warn(`[task] stop ${target.label}: ${error.message}`); }
     }

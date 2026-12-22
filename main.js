@@ -2098,6 +2098,7 @@ function effectiveShellProfileId(projectPath) {
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
   pty,
+  endQuiet: process.platform === 'win32' ? require('./end-tree').endTree : null,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.
