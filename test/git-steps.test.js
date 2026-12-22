@@ -302,6 +302,14 @@ test('a user who includes a config for some folders only: each worktree is asked
   assert.deepEqual(started.filter(({ args }) => args.includes('config')).map(({ cwd }) => cwd).sort(), [repo, tree].sort());
 });
 
+test('on Windows the note of a virus scanner is no new index', () => {
+  const { stampText } = require('../git-place');
+  const file = (ctimeNs, mtimeNs = 1n) => ({ dev: 1n, ino: 2n, birthtimeNs: 3n, mtimeNs, ctimeNs, size: 5n, isDirectory: () => false });
+  assert.equal(stampText(file(1n), 'win32'), stampText(file(2n), 'win32'));
+  assert.notEqual(stampText(file(1n), 'win32'), stampText(file(1n, 2n), 'win32'));
+  assert.notEqual(stampText(file(1n), 'linux'), stampText(file(2n), 'linux'));
+});
+
 test('the bench reads what git wrote of itself', () => {
   const trace = (sid, from, to, ...argv) => [{ event: 'version' }, { event: 'start', sid, time: `2026-12-22T10:00:00.${from}Z`, argv: ['git', ...argv] }, ...(to ? [{ event: 'atexit', sid, time: `2026-12-22T10:00:00.${to}Z` }] : [])].map((line) => JSON.stringify(line)).join('\n');
   const one = readTrace(trace('a', '000000', '000400', '--no-pager', '-c', 'a=b', 'status', '-z'));

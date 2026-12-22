@@ -37,11 +37,20 @@ const CLOCK_STEP_MS = 10; // the times of files can be that far behind
 const kept = new Map();   // dir → { place, guard }
 const asking = new Map(); // dir → the answer that is on its way
 
-/** One text for "this file was not written since". time: false for a folder, whose time says that something in it is new. */
-async function written(file, time = true) {
+/**
+ * What a file is known by until it is written. Of a folder not the times: they say that something in it is
+ * new. On Windows not the ctime: virus scanners write a note of theirs on a file, seconds after it was
+ * made (git-stamps.js), and a commit would take that for another git at work.
+ */
+function stampText(stat, platform = process.platform) {
+  const times = stat.isDirectory() ? [] : [stat.mtimeNs, stat.size, ...(platform === 'win32' ? [] : [stat.ctimeNs])];
+  return [stat.dev, stat.ino, stat.birthtimeNs, ...times].join('-');
+}
+
+/** One text for "this file was not written since". */
+async function written(file) {
   try {
-    const stat = await fsp.lstat(file, { bigint: true });
-    return [stat.dev, stat.ino, stat.birthtimeNs, ...(time && !stat.isDirectory() ? [stat.mtimeNs, stat.ctimeNs, stat.size] : [])].join('-');
+    return stampText(await fsp.lstat(file, { bigint: true }));
   } catch (err) {
     return err.code === 'ENOENT' || err.code === 'ENOTDIR' ? '' : `? ${Math.random()}`; // cannot be told: never the same
   }
@@ -155,4 +164,4 @@ function userConfigFiles() {
 /** One text for the config of the repository, and for what the user sets up for all of theirs. */
 const configStamp = async (place) => (await Promise.all([...configFiles(place), ...userConfigFiles()].map(file => written(file)))).join('|');
 
-module.exports = { placeOf, worktreePlace, forget, indexFile, indexStamp, stateStamp, configStamp };
+module.exports = { placeOf, worktreePlace, forget, stampText, indexFile, indexStamp, stateStamp, configStamp };
