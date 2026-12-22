@@ -96,6 +96,20 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await toggleFilter(page, ONE_ROW);
   for (const where of [page, second]) await where.waitFor('one row again', rows(THIRD));
 
+  // An earlier part with a pin of its own keeps its row, and stays when the newest is archived.
+  const pin = (yes) => page.eval(`(async () => { const s = sessionMap.get(${JSON.stringify(FIRST.id)}); if (!!s.starred !== ${yes}) await toggleSessionStar(s); })()`);
+  await pointerAway();
+  await pin(true);
+  for (const where of [page, second]) await where.waitFor('the pinned part beside the newest', rows(FIRST, THIRD));
+  await page.click(`${row(THIRD)} .session-more-btn`, 'the menu of the row');
+  await choose(page, 'Archive');
+  await pointerAway();
+  for (const where of [page, second]) await where.waitFor('the pinned part alone', rows(FIRST));
+  await page.eval(`undoArchive([{ sessionId: ${JSON.stringify(THIRD.id)} }], null)`);
+  await page.waitFor('both again', rows(FIRST, THIRD));
+  await pin(false);
+  await page.waitFor('one row again', rows(THIRD));
+
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));
   await page.waitFor('them to be gone', rows());
