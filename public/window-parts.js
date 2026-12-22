@@ -6,8 +6,8 @@
 // session to the list or to the status bar. Each part is asked for the place that is
 // most wanted there: the row the keyboard was on, the terminal, the first button.
 //
-// Depends on globals when a key is pressed: openSessions, activeSessionId (app.js),
-// focusSessionView (open-failure.js), isTerminalShown (terminal-manager.js).
+// Depends on globals when a key is pressed: openSessions, activeSessionId,
+// isTerminalShown (app.js), focusSessionView (open-failure.js).
 (function () {
   'use strict';
 
