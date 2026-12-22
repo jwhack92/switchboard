@@ -94,3 +94,20 @@ test('nothing more is started once one is kept or the group is gone', async () =
   await turns(30);
   assert.deepEqual(page.started, [['/w/fix-1', 'Fix']]);
 });
+
+test('a dialog that is opened again while the worktrees are made does not offer the same task once more', async () => {
+  let answer;
+  const page = openPage({ plan: () => ({ ok: true, refs: ['refs/heads/main'], from: 'refs/heads/main', open: 0 }), make: () => new Promise((resolve) => { answer = resolve; }) });
+  const open = async () => { page.window.AttemptsStart.open({ projectPath: '/r' }); await turns(); return page.body.querySelector('.attempts-text'); };
+  Object.assign(await open(), { value: 'Fix' }).oninput();
+  page.body.querySelector('.add-project-add-btn').onclick();
+  await turns();
+  page.escape();
+  assert.equal((await open()).value, '');
+  page.escape();
+  // It failed: the text is there again.
+  answer({ ok: false, error: 'no' });
+  await turns();
+  assert.match(page.told[0], /still in/);
+  assert.equal((await open()).value, 'Fix');
+});

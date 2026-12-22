@@ -192,17 +192,20 @@
       } catch (err) { problem.textContent = err.message; return; }
       busy = true;
       paintGo();
+      // Not when they are made: the dialog can be closed and opened again before that, and would start them twice.
+      if (draft.text === words) draft.text = '';
       note.textContent = 'In a large repository this takes a while. It goes on when you close this.';
       const made = await Attempts.ask('make', place.projectPath, { name: nameFrom(words), from: from.value, attempts });
       busy = false;
       if (!made.ok) {
+        if (!closed) draft.text = text.value;
+        else draft.text = draft.text.trim() ? `${words}\n\n${draft.text}` : words;
         if (closed) { await alertDialog(`${made.error}\n\nYour text is still in “Several attempts…”.`, { title: 'The worktrees were not made' }); return; }
         note.textContent = '';
         problem.textContent = made.error;
         paintGo();
         return;
       }
-      if (draft.text === words) draft.text = '';
       close();
       await start(made.task, place, words);
     }
