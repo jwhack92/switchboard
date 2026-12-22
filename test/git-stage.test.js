@@ -11,7 +11,7 @@ const { spawnSync } = require('child_process');
 require('../test-support/patient-git'); // before git.js
 const { setStaged } = require('../git-stage');
 const projects = require('../projects');
-const { gitRaw, gitIn, repoWith } = require('../test-support/git-repo');
+const { gitRaw, gitIn, repoWith, configure } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 const needsAnyName = { skip: needsGit.skip || (process.platform === 'win32' && 'not a file name on Windows') };
@@ -97,6 +97,70 @@ test('what git does not list, a conflict and a repository inside are left alone'
   assert.deepEqual(codes(repo), before);
   await assert.rejects(setStaged(repo, 'a.txt', true), /not a list/);
   await assert.rejects(setStaged(repo, [null], true), /not a list/);
+});
+
+test('a folder where a file was: its files are not staged with the file, nor taken out with it', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'a.txt': 'a\n', 'd/one': '1\n', 'd/two': '2\n' });
+  fs.rmSync(path.join(repo, 'a.txt'));
+  write(repo, 'a.txt/seen', 's\n');
+  write(repo, 'a.txt/unseen', 'u\n');
+  assert.deepEqual(codesOf(await setStaged(repo, ['a.txt'], true)), { 'a.txt': 'D ', 'a.txt/seen': '??', 'a.txt/unseen': '??' });
+  await setStaged(repo, ['a.txt'], false);
+  // The other way round: a file where a folder was.
+  fs.rmSync(path.join(repo, 'd'), { recursive: true });
+  write(repo, 'd', 'file\n');
+  gitIn(repo, 'add', '-A', 'd');
+  await setStaged(repo, ['d'], false);
+  assert.deepEqual(codes(repo), { 'a.txt': ' D', 'a.txt/seen': '??', 'a.txt/unseen': '??', d: '??', 'd/one': 'D ', 'd/two': 'D ' });
+});
+
+test('a file that became a repository is left alone, as any repository inside', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const inner = makeRepo(t);
+  fs.rmSync(path.join(repo, 'a.txt'));
+  fs.cpSync(inner, path.join(repo, 'a.txt'), { recursive: true });
+  const before = codes(repo);
+  assert.deepEqual(codesOf(await setStaged(repo, ['a.txt'], true)), before);
+  assert.deepEqual(codes(repo), before);
+});
+
+test('a folder that became a link: its files can be staged as deleted', needsAnyName, async (t) => {
+  const repo = makeRepo(t, { 'd/one': '1\n', 'e/one': '1\n' });
+  fs.rmSync(path.join(repo, 'd'), { recursive: true });
+  fs.symlinkSync('e', path.join(repo, 'd'));
+  assert.deepEqual(codesOf(await setStaged(repo, ['d/one', 'd'], true)), { d: 'A ', 'd/one': 'D ' });
+});
+
+/** The index, without the times. */
+const indexOf = (repo) => gitRaw(repo, 'ls-files', '--stage', '-z');
+
+test('the index is the one that git add and git reset make', needsAnyName, async (t) => {
+  const text = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+  const repo = makeRepo(t, { mode: 'm\n', crlf: 'c\n', type: 't\n', gone: 'g\n', old: text, 'dir/x': 'x\n', half: 'h\n' });
+  configure(repo, { 'core.autocrlf': 'true' });
+  fs.chmodSync(path.join(repo, 'mode'), 0o755);
+  write(repo, 'crlf', 'c\r\nd\r\n');
+  fs.rmSync(path.join(repo, 'type'));
+  fs.symlinkSync('gone', path.join(repo, 'type'));
+  fs.rmSync(path.join(repo, 'gone'));
+  gitIn(repo, 'mv', 'old', 'new');
+  write(repo, 'new', text + 'more\n');
+  write(repo, 'half', 'one\n');
+  gitIn(repo, 'add', 'half');
+  write(repo, 'half', 'two\n');
+  write(repo, 'meant', 'n\n');
+  gitIn(repo, 'add', '-N', 'meant');
+  write(repo, '-dash *\n[x]', 'odd\n');
+  const plain = `${repo}-plain`;
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  fs.cpSync(repo, plain, { recursive: true, verbatimSymlinks: true });
+  const names = ['mode', 'crlf', 'type', 'gone', 'old', 'new', 'half', 'meant', '-dash *\n[x]'];
+  await setStaged(repo, names, true);
+  gitIn(plain, 'add', '-A');
+  assert.equal(indexOf(repo), indexOf(plain));
+  await setStaged(repo, names, false);
+  gitIn(plain, 'reset', '-q');
+  assert.equal(indexOf(repo), indexOf(plain));
 });
 
 test('while another git has the index nothing is done, the file stays, and the reason is said', needsGit, async (t) => {

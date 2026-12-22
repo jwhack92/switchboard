@@ -1,7 +1,7 @@
 'use strict';
-// git-stage.js: "Stage" and "Unstage" in the Git tab: git's own `add` and
-// `reset`, for the files somebody has seen in the list. No commit, no push, and
-// no file on disk is ever written.
+// git-stage.js: "Stage" and "Unstage" in the Git tab: what `git add` and `git
+// reset` do to the index, for the files somebody has seen in the list. No
+// commit, no push, and no file on disk is ever written.
 //
 //   setStaged(dir, paths, on) → { changes }   the list as it is afterwards
 //
@@ -10,6 +10,14 @@
 // nothing is fetched. The filters the user has set up (Git LFS) do run, and with
 // their own store. A file that needs one of the repository's own is not staged:
 // without the filter something else than the file would go in. A terminal does it.
+//
+// It is `git update-index` that does it. To add and reset a name is a pattern
+// even when it is taken literally: a deleted file "a" is also all that lies in a
+// folder "a" now, which nobody has asked for. They also compare each name with
+// each file (20,000 files: nine seconds, here one). update-index takes a name
+// for one file, and when it cannot do one of them it does none.
+// One difference stays: a file outside of a sparse checkout, which is listed only
+// when it is on disk, is staged as "git add --sparse" does.
 //
 // The index belongs to one git at a time, which says so with the file index.lock.
 // While a session's git has it, this one waits a little and then says why it did
@@ -24,6 +32,7 @@ const LOCK_WAIT_MS = 2_000;
 const LOCK_LOOK_MS = 100;
 // A large file takes its time, and a git that is ended half way leaves its lock.
 const STAGE_TIMEOUT_MS = 10 * 60_000;
+const MAX_LIST_BYTES = 64 * 1024 * 1024; // some 300,000 files
 
 const isConflict = (change) => change.status === 'conflicted';
 /** Something of it is not staged yet. Not a conflict: to stage it says that it is solved. */
@@ -48,12 +57,40 @@ async function indexFree(file, { waitMs = LOCK_WAIT_MS, lookMs = LOCK_LOOK_MS } 
   }
 }
 
+const list = (names) => names.map(name => name + '\0').join('');
+
+/** Gives these names what the last commit has for them. */
+async function unstage(root, names, index) {
+  const read = (args, more) => git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, ...more });
+  const { stdout: head } = await read(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] });
+  if (!head.trim()) { await index(['--force-remove', '-z', '--stdin'], list(names)); return; } // no commit yet
+  const { stdout, truncated } = await read(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', head.trim()], { maxBytes: MAX_LIST_BYTES });
+  if (truncated) throw new Error('Too many files are staged to take them out here. “git reset” in a terminal does.');
+  const wanted = new Set(names);
+  const parts = stdout.split('\0'); // ":mode mode id id letter", name, and so on
+  const lines = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [mode, , id] = parts[i].slice(1).split(' ');
+    // Mode 0 takes a name out: the commit does not have it.
+    if (wanted.has(parts[i + 1])) lines.push(`${Number(mode) ? mode : 0} ${id}\t${parts[i + 1]}\0`);
+  }
+  if (lines.length) await index(['-z', '--index-info'], lines.join(''));
+}
+
+/** A file that has become a repository: as with one that git lists as "path/", only its commit would go in. */
+const isFolder = (root, name) => fsp.lstat(path.join(root, name)).then(stat => stat.isDirectory(), () => false);
+
 async function apply(dir, paths, on, options) {
   if (!Array.isArray(paths) || !paths.every(one => typeof one === 'string')) throw new Error('This is not a list of files');
   const { root, changes, off, ownFilters } = await git.changedFiles(dir);
   // What git lists now: a file that was committed or undone meanwhile is left out.
   const asked = new Set(paths);
-  const wanted = changes.filter(change => asked.has(change.path) && (on ? canStage(change) : canUnstage(change)));
+  let wanted = changes.filter(change => asked.has(change.path) && (on ? canStage(change) : canUnstage(change)));
+  if (on) {
+    const folders = new Set();
+    for (const change of wanted) if (change.worktreeStatus === 'T' && await isFolder(root, change.path)) folders.add(change);
+    wanted = wanted.filter(change => !folders.has(change));
+  }
   if (!wanted.length) return { changes };
   // Both names of a file that is renamed on the side this is about, or half of it would stay.
   const names = wanted.flatMap(change => (change.oldPath && change.code[on ? 1 : 0] === 'R' ? [change.oldPath, change.path] : [change.path]));
@@ -64,11 +101,18 @@ async function apply(dir, paths, on, options) {
   }
   const lock = await lockFile(root);
   await indexFree(lock, options);
-  // By stdin: a command line has no room for thousands of names. Literal: a name can look like a pattern.
-  const verb = on ? ['add', '-A'] : ['reset', '-q'];
+  const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
+    { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
   try {
-    await git.runBounded([...git.GLOBAL_ARGS, ...off, ...verb, '--pathspec-from-file=-', '--pathspec-file-nul'], root,
-      { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input: names.map(name => name + '\0').join('') });
+    // By stdin: a command line has no room for thousands of names.
+    // What is gone from the disk has a call of its own, after the rest: git looks for the others there, and finds
+    // no file "a/b" when "a" is a link now.
+    if (on) {
+      const gone = new Set(wanted.flatMap(change => [change.worktreeStatus === 'D' && change.path, change.worktreeStatus === 'R' && change.oldPath]).filter(Boolean));
+      const there = names.filter(name => !gone.has(name));
+      if (there.length) await index(['--add', '--remove', '-z', '--stdin'], list(there));
+      if (gone.size) await index(['--force-remove', '-z', '--stdin'], list([...gone]));
+    } else await unstage(root, names, index);
   } catch (err) {
     // One started between the look and this.
     if (/index\.lock/.test(err.message)) throw lockedError(lock);
