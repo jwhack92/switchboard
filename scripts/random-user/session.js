@@ -282,7 +282,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     let countAt = COUNT_EVERY;
     await settle();
     await errors(); // what the start took is not the user's
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       const there = app.pages.filter((p) => !p.leaving);
       const page = there[step.w % there.length];
       const before = app.pages.length;
@@ -297,7 +297,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
       // Not after a move: the session comes on screen there, and who goes to another window looks first.
-      const moves = step.kind === 'move' || (step.kind === 'key' && step.key === 'Ctrl+Shift+O');
+      // Nor before typing, after something that opens: what comes on screen takes the keyboard, as it was asked to.
+      const moves = step.kind === 'move' || (step.kind === 'key' && step.key === 'Ctrl+Shift+O') || (['view', 'key'].includes(step.kind) && ['type', 'say'].includes(steps[i + 1]?.kind));
       if (step.hurry && !isLast && acted && !moves) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
       if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);

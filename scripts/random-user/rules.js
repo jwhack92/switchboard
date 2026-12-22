@@ -183,6 +183,8 @@ const BY_ITSELF = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\|\x1b\[[
 /** What was typed, out of all that a program got. An Enter from before the program took over its terminal comes as a line end. */
 const typedIn = (raw) => raw.replace(BY_ITSELF, '').replace(/\n/g, '\r');
 
+const inOrder = (text, lines) => { let at = 0; return lines.every((line) => { const found = text.indexOf(line, at); at = found + line.length; return found >= 0; }); };
+
 /**
  * Whether the programs got what they should.
  *   got       { sessionId: what each has got since the last look }
@@ -195,7 +197,8 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   const say = JSON.stringify;
   for (const [id, raw] of Object.entries(got)) {
     const typed = typedIn(raw);
-    if (anything.includes(id) && (!(id in expected) || typed.includes(expected[id]))) continue;
+    // A key pressed there can stand between two lines, not in one.
+    if (anything.includes(id) && inOrder(typed, (expected[id] || '').split(/(?<=\r)/))) continue;
     if (id in expected) {
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });

@@ -87,6 +87,8 @@ test('what is typed has to reach its session whole, and no other', () => {
   assert.deepEqual(found({ a: 'word\r', b: 'x' }, { a: 'word\r' }), ['typed into another session']);
   assert.deepEqual(found({ b: '\x1b' }), ['typed into another session'], 'an Escape that closed something is not for the session');
   assert.deepEqual(found({ b: '\x1b' }, {}, ['b']), []);
+  assert.deepEqual(found({ a: 'one\r\x1b[Atwo\r' }, { a: 'one\rtwo\r' }, ['a']), [], 'a key between two lines');
+  assert.deepEqual(found({ a: 'one\rt\x1b[Awo\r' }, { a: 'one\rtwo\r' }, ['a']), ['typed text is wrong']);
   // Typed while it started: the end of it, or all of it with the next word.
   assert.deepEqual(found({ a: 'rd\n' }, {}, [], { a: 'word\r' }), []);
   assert.deepEqual(found({ a: 'word\rmore\r' }, { a: 'more\r' }, [], { a: 'word\r' }), []);
