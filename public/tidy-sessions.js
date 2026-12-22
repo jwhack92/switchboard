@@ -278,6 +278,15 @@
       drawFoot();
     }
 
+    /** change() may move rows: the keyboard, and where Shift starts, stay at their sessions. */
+    function keepPlace(change) {
+      const [at, from] = [cursor, anchor].map((i) => model.shown[i]?.id);
+      change();
+      if (model.placeOf(at) !== -1) cursor = model.placeOf(at);
+      cursor = Math.max(0, Math.min(cursor, model.shown.length - 1));
+      anchor = model.placeOf(from) === -1 ? cursor : model.placeOf(from);
+    }
+
     function backToTop() {
       list.scrollTop = 0;
       cursor = anchor = 0;
@@ -315,11 +324,16 @@
     }
 
     list.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); }); // it would select text
+    // By its place: a row that was built anew between press and release is no target of the click.
+    const placeAt = (e) => Math.floor((e.clientY - space.getBoundingClientRect().top) / ROW);
+    let pressed = null; // the session under the button when it went down: the rows can move before it comes up
+    list.addEventListener('mousedown', (e) => { pressed = model.shown[placeAt(e)]?.id ?? null; });
     list.addEventListener('click', (e) => {
-      // By its place: a row that was built anew between press and release is no target of the click.
-      const at = Math.floor((e.clientY - space.getBoundingClientRect().top) / ROW);
+      const at = placeAt(e);
+      const other = pressed !== null && model.shown[at]?.id !== pressed;
+      pressed = null;
       list.focus({ preventScroll: true });
-      if (e.target !== list) choose(at, { range: e.shiftKey });
+      if (e.target !== list && !other) choose(at, { range: e.shiftKey });
     });
 
     function moveTo(i, range) {
@@ -379,7 +393,7 @@
         for (const id of ids) readIds.add(id);
         model.addSizes(ids.map((id) => got.get(id) || { id, bytes: null, usedMs: null, points: [] }));
         // By size the rows find their places at the end: until then they would run away under the pointer.
-        if (model.reading().isDone && model.sort.by === 'size') { const at = model.shown[cursor]?.id; model.refresh(); cursor = anchor = Math.max(0, model.placeOf(at)); }
+        if (model.reading().isDone && model.sort.by === 'size') keepPlace(model.refresh);
         draw();
       }
       reading = false;
@@ -407,7 +421,7 @@
       const folders = [...new Set(answer.sessions.map((one) => one.folder).filter(Boolean))];
       const found = await window.api.goneFolders(folders).catch(() => null);
       if (gone || !found?.gone) return;
-      model.setGone(found.gone);
+      keepPlace(() => model.setGone(found.gone));
       draw();
     }
 
@@ -461,7 +475,7 @@
         noteResult(end.text, undo);
         return;
       }
-      model.refresh();
+      keepPlace(model.refresh);
       progress.hidden = true;
       showResult(end.text, end.left, !!undo);
       say('');

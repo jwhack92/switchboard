@@ -74,3 +74,23 @@ test('an Undo that is stopped, or closed over, can be gone on with', async () =>
   assert.equal(inTheArchive(), 0);
 });
 
+test('a click counts for the session the button went down on, and Shift starts at the session that was chosen', async () => {
+  const page = await openPage(['a', 'b', 'c', 'd'], { archived: false });
+  const click = (row, more = {}) => { const at = { clientY: row * 32 + 5, target: page.list.children[0], ...more }; page.list.emit('mousedown', at); page.list.emit('click', at); };
+  page.list.emit('mousedown', { clientY: 5, target: page.list.children[0] });
+  page.root.all('.ts-sort')[0].click(); // by name, then turned round: another row is under the pointer
+  page.root.all('.ts-sort')[0].click();
+  page.list.emit('click', { clientY: 5, target: page.list.children[0] });
+  assert.equal(page.chosen(), 'Nothing chosen');
+  // d c b a. c is archived and leaves the filter; Shift then starts beside it and not at another session.
+  const state = page.root.all('.gg-ref')[0];
+  state.value = 'listed';
+  state.emit('change');
+  click(1);
+  assert.match(page.chosen(), /^1 session chosen/);
+  await page.press('Archive');
+  click(1);
+  assert.match(page.chosen(), /^1 session chosen/);
+  click(2, { shiftKey: true });
+  assert.match(page.chosen(), /^2 sessions chosen/);
+});
