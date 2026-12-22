@@ -1099,7 +1099,7 @@ sessionCache.init({
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
 const { refreshFolder, reconcileCacheFromFilesystem,
-        notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
+        notifyRendererProjectsChanged, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer((_root, { known }) => notifyRendererProjectsChanged(known ? 'sessions' : 'project'));
 
 // --- Projects (a piece of work with a folder on disk) ---

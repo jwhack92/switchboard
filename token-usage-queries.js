@@ -93,7 +93,6 @@ const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const SAME_HANDOFF_MS = 5000;
 
 const COUNTER_KEYS = ['input', 'output', 'cache_write', 'cache_write_5m', 'cache_write_1h', 'cache_read'];
-const KINDS = ['main', 'subagent', 'workflow'];
 
 const SUMS = `
   COALESCE(SUM(input), 0)          AS input,

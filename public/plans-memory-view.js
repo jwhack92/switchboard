@@ -10,7 +10,6 @@ let currentPlanFilePath = "";
 let currentPlanFilename = "";
 let cachedMemoryData = { global: { files: [] }, projects: [] };
 let currentMemoryFilePath = null;
-let currentMemoryContent = "";
 const memoryCollapsedState = new Map();
 
 // --- Plans ---
@@ -288,7 +287,6 @@ async function openMemory(file) {
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
   if (error) { await alertDialog(error, { title: file.filename }); return; }
   currentMemoryFilePath = file.filePath;
-  currentMemoryContent = content;
 
   // Show memory viewer in main area
   hideAllViewers();
