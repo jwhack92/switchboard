@@ -9,12 +9,16 @@ const { inSearchIndex } = require('../test-support/in-search-index');
 
 const damage = () => Object.assign(new Error('malformed'), { code: 'SQLITE_CORRUPT' });
 
+const NONE = { places: [], passages: [] };
+/** What search() of the fake index returns: it gives way so many times, then answers. */
+function* inSlices(slices, answer = NONE) { for (let i = 0; i < slices; i++) yield; return answer; }
+
 /** A worker on a fake index. over: functions that replace the fake's. pause(n) runs in the n-th pause. */
 function boot(over = {}, pause = () => {}) {
   const calls = [], posted = [];
   let complete = false, pauses = 0, clock = 0;
   const index = {
-    changed: () => ({ files: 0, changed: [] }), changedIn: () => [], readSome: () => true, query: () => ({ places: [], passages: [] }),
+    changed: () => ({ files: 0, changed: [] }), changedIn: () => [], readSome: () => true, search: () => inSlices(0),
     open() {}, close() {}, remove() { complete = false; }, finish() { complete = true; }, counts: () => ({ files: 1, messages: 2, bytes: 3e6 }), complete: () => complete,
     ...over,
   };
@@ -47,7 +51,7 @@ test('a search is answered between two steps', async () => {
   const answered = calls.findIndex((c) => c[0] === 'post' && c[1] === 'answer');
   assert.ok(answered > 0 && answered < names().lastIndexOf('readSome'));
   assert.deepEqual(posted.find((m) => m.type === 'answer'), { type: 'answer', id: 7, places: [], passages: [] });
-  assert.equal(calls.find((c) => c[0] === 'query')[1], request);
+  assert.equal(calls.find((c) => c[0] === 'search')[1], request);
 });
 
 test('the newest first, and a reported change before the rest, each once', async () => {
@@ -106,7 +110,7 @@ test('a file that cannot be opened is made anew too', async () => {
 
 test('a wrong request ends nothing', async () => {
   let bad = 1;
-  const { worker, posted } = boot({ query: () => { if (bad-- > 0) throw new Error('no such thing'); return { places: [1], passages: [] }; } });
+  const { worker, posted } = boot({ search: function* () { if (bad-- > 0) throw new Error('no such thing'); return { places: [1], passages: [] }; } });
   await worker.start();
   await worker.handle({ type: 'query', id: 1, request: {} });
   await worker.handle({ type: 'query', id: 2, request: {} });
@@ -115,13 +119,80 @@ test('a wrong request ends nothing', async () => {
 
 test('a damage found by a search is repaired too', async () => {
   let bad = 1;
-  const { worker, posted, names } = boot({ query: () => { if (bad-- > 0) throw damage(); return { places: [], passages: [] }; } });
+  const { worker, posted, names } = boot({ search: function* () { if (bad-- > 0) throw damage(); return NONE; } });
   await worker.start();
   await worker.handle({ type: 'query', id: 1, request: {} });
   assert.equal(posted.find((m) => m.type === 'answer').error, 'malformed');
   assert.equal(names().filter((n) => n === 'remove').length, 1);
   assert.equal(names().filter((n) => n === 'changed').length, 2);
   assert.ok(!posted.some((m) => m.type === 'failed'));
+});
+
+test('a long search gives way: to one that asks for little, to a change, and to reading', async () => {
+  const { worker, calls } = boot({
+    changed: () => files('f/a', 'f/b'), changedIn: () => [{ path: 'f/new' }],
+    search: function* ({ slices }) { yield* inSlices(slices); return NONE; },
+  }, (n, w) => {
+    if (n === 1) w.handle({ type: 'query', id: 1, request: { slices: 6 } });
+    if (n === 3) { w.handle({ type: 'query', id: 2, request: { slices: 0 } }); w.handle({ type: 'changed', folder: 'f', ids: ['new'] }); }
+  });
+  const answered = [];
+  await worker.start();
+  for (const [name, what] of calls) if (name === 'readSome' || (name === 'post' && what === 'answer')) answered.push(name === 'post' ? 'answer' : what);
+  assert.deepEqual(answered, ['f/a', 'f/b', 'answer', 'f/new', 'answer']);
+});
+
+test('while a search is on, a step of reading is short', async () => {
+  const lengths = [];
+  let clock = 0;
+  const index = { open() {}, complete: () => false, changed: () => files('f/a', 'f/b', 'f/c', 'f/d'), finish() {}, counts: () => ({}), search: () => inSlices(1),
+    readSome: (name, until) => { lengths.push(until - clock); return true; } };
+  let pauses = 0;
+  const worker = createSearchWorker({ index, now: () => clock, post() {}, pause: async () => { if (++pauses === 2) worker.handle({ type: 'query', id: 1, request: {} }); } });
+  await worker.start();
+  assert.deepEqual(lengths, [100, 20, 100, 100]);
+});
+
+test('a search nobody waits for ends where it is, without an answer', async () => {
+  let left = 0, slices = 0;
+  const { worker, posted } = boot({ search: function* ({ n }) { try { for (;;) { slices++; yield; if (n === 2) return NONE; } } finally { if (n === 1) left++; } } }, (n, w) => {
+    if (n === 3) { w.handle({ type: 'cancel', id: 1 }); w.handle({ type: 'cancel', id: 99 }); }
+  });
+  await worker.start();
+  worker.handle({ type: 'query', id: 3, request: {} });
+  worker.handle({ type: 'cancel', id: 3 });
+  worker.handle({ type: 'query', id: 1, request: { n: 1 } });
+  await worker.handle({ type: 'query', id: 2, request: { n: 2 } });
+  await new Promise(setImmediate);
+  assert.equal(left, 1);
+  assert.ok(slices < 10, slices + ' slices');
+  assert.deepEqual(posted.filter((m) => m.type === 'answer').map((m) => m.id), [2]);
+});
+
+test('a search that is on while the index is made anew begins again', async () => {
+  let bad = 1, begun = 0, ended = 0;
+  const order = [];
+  const { worker, posted } = boot({
+    changedIn: () => { if (bad-- > 0) throw damage(); return []; },
+    remove() { order.push('remove'); },
+    search: function* () { begun++; try { yield; yield; yield; return NONE; } finally { ended++; order.push('left'); } },
+  }, (n, w) => { if (n === 2) w.handle({ type: 'changed', folder: 'f', ids: ['a'] }); });
+  await worker.start();
+  await worker.handle({ type: 'query', id: 5, request: {} });
+  await new Promise(setImmediate);
+  assert.deepEqual([begun, ended, order], [2, 2, ['left', 'remove', 'left']]);
+  assert.deepEqual(posted.filter((m) => m.type === 'answer'), [{ type: 'answer', id: 5, ...NONE }]);
+});
+
+test('when nothing works any more, no other search is begun', async () => {
+  let begun = 0;
+  const { worker, posted } = boot({ search: function* () { begun++; yield; throw damage(); }, remove() { throw new Error('locked'); } });
+  await worker.start();
+  worker.handle({ type: 'query', id: 1, request: {} });
+  await worker.handle({ type: 'query', id: 2, request: {} });
+  await new Promise(setImmediate);
+  assert.equal(begun, 1);
+  assert.deepEqual(posted.slice(-3).map((m) => m.type), ['answer', 'log', 'failed']);
 });
 
 test('the thread, the file and the store together', () => {

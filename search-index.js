@@ -53,6 +53,7 @@ const MOST_TRIGRAMS = 64;   // of a very long word; the check in the text sees t
 const MANY = 1e6;           // a short word with more places than this is in the newest messages of nearly every session
 const LOOK_AT_NEWEST = 30;  // messages of a session, for such a word
 const TEXT_COST = 100;      // to read one message costs about as much as this many places in the index
+const FIRST_LOOK = 2;       // messages of a session that are read to find all words in one
 
 const trigrams = (word) => {
   const chars = [...word];
@@ -81,9 +82,6 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       return;
     }
     if (!tables.length) db.transaction(() => db.exec(SCHEMA))();
-    // The trigrams with the messages that hold them, and how many those are. In no file: views of `words`.
-    db.exec(`CREATE VIRTUAL TABLE temp.held USING fts5vocab('main', 'words', 'instance');
-      CREATE VIRTUAL TABLE temp.trigrams USING fts5vocab('main', 'words', 'row');`);
     stmts = {
       files: db.prepare('SELECT id, path, size, mtimeMs, messages FROM files'),
       // '0' is the character after '/': every path that starts with "folder/".
@@ -96,12 +94,6 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       addWords: db.prepare('INSERT INTO words (rowid, text) VALUES (?, ?)'),
       dropMessages: db.prepare('DELETE FROM messages WHERE id BETWEEN ? AND ?'),
       dropWords: db.prepare('DELETE FROM words WHERE rowid BETWEEN ? AND ?'),
-      message: db.prepare('SELECT uuid, text FROM messages WHERE id = ?'),
-      holding: db.prepare('SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC').pluck(),
-      // A short word is the beginning of a trigram; no character comes after U+10FFFF.
-      countShort: db.prepare("SELECT total(doc) FROM trigrams WHERE term >= ? AND term < ? || char(1114111)").pluck(),
-      newestShort: db.prepare(`SELECT max(doc) FROM held WHERE term >= ? AND term < ? || char(1114111) GROUP BY doc / ${PER_FILE}`).pluck(),
-      holdingShort: db.prepare("SELECT DISTINCT doc FROM held WHERE term >= ? AND term < ? || char(1114111)").pluck(),
       setComplete: db.prepare('UPDATE info SET complete = 1'),
     };
     isComplete = db.prepare('SELECT complete FROM info').pluck().get() === 1;
@@ -254,63 +246,27 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
 
   // --- Searching ---
 
-  function messageAt(id) {
-    const row = stmts.message.get(id);
-    if (!row) throw Object.assign(new Error('the index names a message that is not there'), { code: 'SQLITE_CORRUPT' });
-    return { uuid: row.uuid, text: inflate(row.text) };
-  }
-
-  /** Every message of these sessions, the newest first. */
-  function* everyMessage(places, fileAt) {
-    for (const place of places) {
-      const file = fileAt.get(place);
-      for (let n = (file ? file.messages : 0) - 1; n >= 0; n--) yield file.id * PER_FILE + n;
+  /**
+   * A connection for one search. It sees the file as it was when the search began: what is read or
+   * dropped while the search gives way changes nothing in it.
+   */
+  function openReader() {
+    const own = new Database(dbPath, { readonly: true });
+    try {
+      // The trigrams, and how many messages hold each. In no file: a view of `words`.
+      own.exec("CREATE VIRTUAL TABLE temp.trigrams USING fts5vocab('main', 'words', 'row'); BEGIN");
+      return {
+        files: own.prepare('SELECT id, path, messages FROM files'),
+        message: own.prepare('SELECT uuid, text FROM messages WHERE id = ?'),
+        holding: own.prepare('SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC').pluck(),
+        // A short word is the beginning of a trigram; no character comes after U+10FFFF.
+        beginning: own.prepare('SELECT term, doc FROM trigrams WHERE term >= ? AND term < ? || char(1114111)'),
+        close: () => own.close(),
+      };
+    } catch (err) {
+      own.close();
+      throw err;
     }
-  }
-
-  /** The newest message of each of these sessions that holds a word of one or two characters: place → id. */
-  function newestShort(word, places, { fileAt, placeAt }) {
-    const newest = new Map();
-    const lookAt = (place, from, to) => {
-      const { id } = fileAt.get(place);
-      for (let n = from; n >= to; n--) {
-        if (fold(messageAt(id * PER_FILE + n).text).includes(word)) { newest.set(place, id * PER_FILE + n); return; }
-      }
-    };
-    let left = [...places].filter((place) => fileAt.has(place));
-    const inIndex = stmts.countShort.get(word, word);
-    if (inIndex > many) {
-      let more = 0;
-      left = left.filter((place) => {
-        const { messages } = fileAt.get(place);
-        lookAt(place, messages - 1, Math.max(0, messages - LOOK_AT_NEWEST));
-        if (newest.has(place) || messages <= LOOK_AT_NEWEST) return false;
-        more += messages - LOOK_AT_NEWEST;
-        return true;
-      });
-      if (more * textCost < inIndex) {
-        for (const place of left) lookAt(place, fileAt.get(place).messages - LOOK_AT_NEWEST - 1, 0);
-        return newest;
-      }
-    }
-    const wanted = new Set(left);
-    for (const id of wanted.size ? stmts.newestShort.all(word, word) : []) {
-      const place = placeAt.get(Math.floor(id / PER_FILE));
-      if (wanted.has(place)) newest.set(place, id);
-    }
-    return newest;
-  }
-
-  /** The messages that may hold all of these words, a session's newest first. */
-  function candidates(words, places, fileAt) {
-    const long = words.filter((w) => !isShort(w));
-    let ids = long.length ? stmts.holding.all(mayHold(long)) : null;
-    for (const word of words) {
-      if (!isShort(word) || stmts.countShort.get(word, word) > many) continue;
-      const holding = stmts.holdingShort.all(word, word);
-      if (ids) { const has = new Set(holding); ids = ids.filter((id) => has.has(id)); } else ids = holding.sort((a, b) => b - a);
-    }
-    return ids || everyMessage(places, fileAt);
   }
 
   /**
@@ -318,63 +274,179 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
    *   paths     the sessions to look at, "folder/id"; a place is a position in this list
    *   inTitle   for each word the places whose title holds it
    *   passages  for how many of the matches, from the front, to say where the match is
-   * Answers { places, passages }. places: every session that holds all the words, each word in the
+   * Returns { places, passages }. places: every session that holds all the words, each word in the
    * title or in any message, in the order of `paths`. passages: for the first of them { uuid, find,
    * snippet }: a message, what to look for in it, a line of it. Null when only the title matches.
+   *
+   * It yields when isOver() says that its turn is over; one question to SQLite cannot be
+   * interrupted. Whoever stops asking calls return(), which closes its connection.
    */
-  function query({ words, paths, inTitle, passages = 0 }) {
+  function* search(request, isOver = () => false) {
+    const reader = openReader();
+    try {
+      return yield* searchIn(reader, request, isOver);
+    } finally {
+      reader.close();
+    }
+  }
+
+  function* searchIn(reader, { words, paths, inTitle, passages = 0 }, isOver) {
     const placeOf = new Map(paths.map((name, place) => [name, place]));
-    const placeAt = new Map();   // files.id → place
-    const fileAt = new Map();    // place → its row of files
-    for (const file of stmts.files.all()) {
+    const placeOfFile = new Map();   // files.id → place
+    const fileAt = new Map();        // place → its row of files
+    for (const file of reader.files.all()) {
       const place = placeOf.get(file.path);
       if (place === undefined) continue;
-      placeAt.set(file.id, place);
+      placeOfFile.set(file.id, place);
       fileAt.set(place, file);
     }
-    let left = new Set(paths.keys());
-    const hit = new Map();       // place → the newest message with the longest word that is in the text
-    const longestFirst = words.map((_, i) => i).sort((a, b) => words[b].length - words[a].length);
-    for (const i of longestFirst) {
-      const inText = new Set();
-      if (isShort(words[i])) {
-        for (const [place, id] of newestShort(words[i], left, { fileAt, placeAt })) {
-          inText.add(place);
-          if (!hit.has(place)) hit.set(place, id);
-        }
-      } else for (const id of stmts.holding.all(mayHold([words[i]]))) {
-        const place = placeAt.get(Math.floor(id / PER_FILE));
-        if (place === undefined || inText.has(place) || !left.has(place)) continue;
-        if (!fold(messageAt(id).text).includes(words[i])) continue;
-        inText.add(place);
-        if (!hit.has(place)) hit.set(place, id);
+    const placeAt = (id) => placeOfFile.get(Math.floor(id / PER_FILE));
+
+    function messageAt(id) {
+      const row = reader.message.get(id);
+      if (!row) throw Object.assign(new Error('the index names a message that is not there'), { code: 'SQLITE_CORRUPT' });
+      return { uuid: row.uuid, text: inflate(row.text) };
+    }
+    const foldedAt = (id) => fold(messageAt(id).text);
+
+    /** The trigrams that begin with a short word, and in how many places those are. It stops counting after `most`. */
+    function* beginning(word, most) {
+      const terms = [];
+      let inIndex = 0;
+      for (const { term, doc } of reader.beginning.iterate(word, word)) {
+        terms.push(term);
+        inIndex += doc;
+        if (inIndex > most) break;
+        if (isOver()) yield;
       }
-      const titled = new Set(inTitle[i]);
-      left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
+      return { terms, inIndex };
+    }
+    const shorts = new Map();
+    for (const word of words) if (isShort(word)) shorts.set(word, yield* beginning(word, many));
+
+    /** The newest message of each of these sessions that holds a word of one or two characters: place → id. */
+    function* newestShort(word, places) {
+      const newest = new Map();
+      function* lookAt(place, from, to) {
+        const { id } = fileAt.get(place);
+        for (let n = from; n >= to; n--) {
+          if (isOver()) yield;
+          if (foldedAt(id * PER_FILE + n).includes(word)) { newest.set(place, id * PER_FILE + n); return; }
+        }
+      }
+      let left = [...places].filter((place) => fileAt.has(place));
+      let { terms, inIndex } = shorts.get(word);
+      if (inIndex > many) {
+        let more = 0;
+        const deeper = [];
+        for (const place of left) {
+          const { messages } = fileAt.get(place);
+          yield* lookAt(place, messages - 1, Math.max(0, messages - LOOK_AT_NEWEST));
+          if (newest.has(place) || messages <= LOOK_AT_NEWEST) continue;
+          more += messages - LOOK_AT_NEWEST;
+          deeper.push(place);
+        }
+        if (!deeper.length) return newest;
+        left = deeper;
+        ({ terms, inIndex } = yield* beginning(word, Infinity));
+        if (more * textCost < inIndex) {
+          for (const place of left) yield* lookAt(place, fileAt.get(place).messages - LOOK_AT_NEWEST - 1, 0);
+          return newest;
+        }
+      }
+      const wanted = new Set(left);
+      for (const term of wanted.size ? terms : []) {
+        for (const id of reader.holding.all(quoted(term))) {
+          const place = placeAt(id);
+          if (wanted.has(place) && !(newest.get(place) >= id)) newest.set(place, id);
+        }
+        if (isOver()) yield;
+      }
+      return newest;
     }
 
-    const places = [...left].sort((a, b) => a - b);
-    const shown = new Set(places.slice(0, passages));
+    /** The messages that may hold all of the words, a session's newest first: something to go through again and again. */
+    function* candidates() {
+      const long = words.filter((w) => !isShort(w));
+      const ids = long.length ? reader.holding.all(mayHold(long)) : null;
+      const startOf = new Map();   // files.id → where its messages begin in `held`
+      let messages = 0;
+      for (const file of fileAt.values()) { startOf.set(file.id, messages); messages += file.messages; }
+      const slot = (id) => startOf.get(Math.floor(id / PER_FILE)) + id % PER_FILE;
+      const held = new Uint8Array(messages);   // how many of the short words asked for so far a message holds
+      let asked = 0;
+      for (const { terms, inIndex } of shorts.values()) {
+        if (inIndex > many || (ids && ids.length * textCost < inIndex)) continue;   // the text says it
+        for (const term of terms) {
+          if (isOver()) yield;
+          for (const id of reader.holding.all(quoted(term))) if (held[slot(id)] === asked) held[slot(id)]++;
+        }
+        asked++;
+      }
+      if (ids) return asked ? ids.filter((id) => held[slot(id)] === asked) : ids;
+      return { *[Symbol.iterator]() {
+        for (const { id, messages: n } of fileAt.values()) {
+          for (let at = id * PER_FILE + n - 1; at >= id * PER_FILE; at--) if (held[slot(at)] === asked) yield at;
+        }
+      } };
+    }
+
     const together = new Map();  // place → the newest message that holds every word
-    if (words.length > 1 && shown.size) {
-      for (const id of candidates(words, shown, fileAt)) {
-        const place = placeAt.get(Math.floor(id / PER_FILE));
-        if (place === undefined || together.has(place) || !shown.has(place)) continue;
-        const text = fold(messageAt(id).text);
+    const mayBeTogether = words.length > 1 ? yield* candidates() : [];
+    /** Looks for `together` in these sessions, in at most so many messages of each. */
+    function* lookTogether(places, most) {
+      const looked = new Map();
+      for (const id of mayBeTogether) {
+        const place = placeAt(id);
+        if (!places.has(place) || together.has(place)) continue;
+        const before = looked.get(place) || 0;
+        if (before === most) continue;
+        looked.set(place, before + 1);
+        if (isOver()) yield;
+        const text = foldedAt(id);
         if (words.every((w) => text.includes(w))) together.set(place, id);
       }
     }
-    const passageOf = (place) => {
+
+    // Words that are nearly everywhere are often in one message: then one text says it for all of them.
+    const all = new Set(paths.keys());
+    yield* lookTogether(all, FIRST_LOOK);
+    let left = new Set([...all].filter((place) => !together.has(place)));
+    const hit = new Map();       // place → the newest message with the longest word that is in the text
+    for (const word of [...words].sort((a, b) => b.length - a.length)) {
+      if (!left.size) break;
+      if (isOver()) yield;
+      const inText = isShort(word) ? yield* newestShort(word, left) : new Map();
+      if (!isShort(word)) {
+        for (const id of reader.holding.all(mayHold([word]))) {
+          const place = placeAt(id);
+          if (!left.has(place) || inText.has(place)) continue;
+          if (isOver()) yield;
+          if (foldedAt(id).includes(word)) inText.set(place, id);
+        }
+      }
+      for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
+      const titled = new Set(inTitle[words.indexOf(word)]);
+      left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
+    }
+
+    const places = [...left, ...together.keys()].sort((a, b) => a - b);
+    const shown = places.slice(0, passages);
+    const apart = new Set(shown.filter((place) => !together.has(place)));
+    if (apart.size) yield* lookTogether(apart, Infinity);
+    const said = [];
+    for (const place of shown) {
+      if (isOver()) yield;
       const id = together.get(place) ?? hit.get(place);
-      if (id === undefined) return null;
+      if (id === undefined) { said.push(null); continue; }
       const { uuid, text } = messageAt(id);
       const { find, at } = bestMatch(text, words);
-      return { uuid, find, snippet: snippetAt(text, at) };
-    };
-    return { places, passages: [...shown].map(passageOf) };
+      said.push({ uuid, find, snippet: snippetAt(text, at) });
+    }
+    return { places, passages: said };
   }
 
-  return { open, close, remove, changed, changedIn, readSome, finish, counts, query, complete: () => isComplete };
+  return { open, close, remove, changed, changedIn, readSome, finish, counts, search, complete: () => isComplete };
 }
 
 module.exports = { createSearchIndex, isDamage };

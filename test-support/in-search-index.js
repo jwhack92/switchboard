@@ -17,7 +17,8 @@ const own = (file) => JSON.stringify(path.join(ROOT, file));
  *   put(name, ...lines)         appends to the transcript "folder/id"; fileOf(name) is its path
  *   say(role, text, uuid)       one line of a transcript
  *   readAll(index)              brings it up to date, answers the paths that were read
- *   find(index, query, paths, more)   from task 3: query() with no title matching
+ *   run(steps)                  what search() returns in the end
+ *   find(index, query, paths, more)   a search with no title matching, to its end
  *   projects, dbPath, fs, path, zlib, isDamage, wordsOf
  */
 function inSearchIndex(body) {
@@ -34,7 +35,8 @@ function inSearchIndex(body) {
       const put = (name, ...lines) => { fs.mkdirSync(path.dirname(fileOf(name)), { recursive: true }); fs.appendFileSync(fileOf(name), lines.join('')); };
       const say = (role, text, uuid) => JSON.stringify({ type: role, uuid, message: { role, content: role === 'user' ? text : [{ type: 'text', text }] } }) + '\\n';
       const readAll = (i) => { const { changed } = i.changed(); for (const { path: p } of changed) while (!i.readSome(p, Infinity)); i.finish(); return changed.map((c) => c.path); };
-      const find = (i, q, paths, more) => { const words = wordsOf(q); return i.query({ words, paths, inTitle: words.map(() => []), ...more }); };
+      const run = (steps) => { for (;;) { const { done, value } = steps.next(); if (done) return value; } };
+      const find = (i, q, paths, more) => { const words = wordsOf(q); return run(i.search({ words, paths, inTitle: words.map(() => []), ...more })); };
       const index = make();
       (async () => { ${body} })().then(
         (out) => { fs.writeSync(1, '\\nRESULT ' + JSON.stringify(out)); process.exit(0); },

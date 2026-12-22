@@ -1,0 +1,110 @@
+'use strict';
+// search-index.js on the real better-sqlite3: the short ways it takes find exactly what a look at
+// every message finds, and what happens to the file while a search gives way does not matter to it.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { inSearchIndex } = require('../test-support/in-search-index');
+
+test('any words in any conversations: the same sessions and the same passages as a look at every message', () => {
+  const out = inSearchIndex(`
+    const { plainSearch } = require('./test-support/plain-search');
+    let seed = 7;
+    const below = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
+    const some = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+    const pick = (list) => list[below(list.length)];
+    // Few pieces, so that all the trigrams of a word are often there without the word.
+    const PIECES = ['a', 'ab', 'ba', 'abc', 'bcd', 'cab', 'CAB', 'x7', '%', '"', "'", 'c++', '\\u00e9', 'e\\u0301', '\\u00c9', '\\u03c3', '\\u03c2', '\\u03a3', '\\u706f', '\\u5854', '\\ud83d\\ude00', '-', '*'];
+    const word = (most) => some(1 + below(most), () => pick(PIECES)).join('');
+    const seen = { questions: 0, yields: 0, found: 0, nothing: 0, titleOnly: 0, short: 0 };
+    for (let round = 0; round < 25; round++) {
+      const said = new Map();
+      const vocabulary = some(6 + below(30), () => word(4));
+      const names = some(3 + below(12), (i) => 'f' + round + '-' + i % 3 + '/s' + i);
+      for (const name of names) {
+        const own = some(1 + below(8), () => pick(vocabulary));
+        said.set(name, some(below(4) ? below(12) : 25 + below(50), (n) => ({ uuid: name + n, text: some(1 + below(12), () => pick(below(3) ? own : vocabulary)).join(pick([' ', ' ', '\\n', ''])).normalize('NFC') })));
+        put(name, ...said.get(name).map((m) => say(pick(['user', 'assistant']), m.text, m.uuid)));
+      }
+      const i = make({ many: pick([1, 40, 1e6]), textCost: pick([0.1, 1, 100]) });
+      readAll(i);
+      const paths = names.concat('f/not read').filter(() => below(8)).sort(() => below(3) - 1);
+      for (let n = 0; n < 60; n++) {
+        const phrase = () => { const text = [...(pick([...said.values()].flat()) || { text: 'a' }).text]; const at = below(text.length); return '"' + text.slice(at, at + 1 + below(9)).join('').replace(/"/g, '') + '"'; };
+        const words = wordsOf(some(1 + below(4), () => pick([() => pick(vocabulary), () => word(2), () => [...pick(vocabulary)].slice(0, 2).join(''), phrase])()).join(' '));
+        if (!words.length || !paths.length) continue;
+        const request = { words, paths, inTitle: words.map(() => (below(3) ? [] : [...paths.keys()].filter(() => !below(4)))), passages: pick([0, 2, 100]) };
+        const often = pick([0, 0.2, 1]);
+        const steps = i.search(request, () => often > 0 && below(1000) < often * 1000);
+        let step;
+        while (!(step = steps.next()).done) seen.yields++;
+        const right = plainSearch(request, (name) => said.get(name) || []);
+        if (JSON.stringify(step.value) !== JSON.stringify(right)) return { round, request, got: step.value, right };
+        seen.questions++;
+        if (right.places.length) seen.found++; else seen.nothing++;
+        if (right.passages.includes(null)) seen.titleOnly++;
+        if (words.some((w) => [...w].length < 3)) seen.short++;
+      }
+      i.close();
+      for (const name of names) fs.rmSync(fileOf(name));
+    }
+    return seen;`);
+  assert.ok(out.questions > 1000, JSON.stringify(out));
+  for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
+});
+
+test('what is read or dropped while a search gives way changes nothing in it', () => {
+  const out = inSearchIndex(`
+    const paths = ['f/dropped', 'f/grows', 'f/rewritten', 'f/stays', 'f/comes'];
+    put('f/dropped', say('user', 'needle in the dropped one', 'd'), say('user', 'thread', 'd2'));
+    put('f/grows', say('user', 'needle', 'g1'), say('user', 'needle and thread', 'g2'));
+    put('f/rewritten', say('user', 'needle', 'r'), say('user', 'thread', 'r2'));
+    put('f/stays', say('user', 'thread', 's1'), say('user', 'needle', 's2'));
+    readAll(index);
+    const ask = (q) => { const words = wordsOf(q); return { words, paths, inTitle: words.map(() => []), passages: 9 }; };
+    const said = ({ places, passages }) => places.join('') + ' ' + passages.map((p) => p.uuid).join(' ');
+    const queries = ['needle thread', 'needle', 'ne', 'n th'];
+    const before = queries.map((q) => said(run(index.search(ask(q)))));
+    const change = () => {
+      fs.rmSync(fileOf('f/dropped')); readAll(index);
+      put('f/comes', say('user', 'needle and thread', 'c')); readAll(index);   // it gets the number of the dropped one
+      put('f/grows', say('user', 'needle and thread', 'g3'));
+      fs.writeFileSync(fileOf('f/rewritten'), say('user', 'zzz', 'x'));
+      readAll(index);
+    };
+    // A search that is on its way in each of its steps while everything changes.
+    const during = [];
+    const under = queries.flatMap((q) => Array.from({ length: 12 }, (_, stop) => {
+      const steps = index.search(ask(q), () => true);
+      let step = steps.next();
+      for (let n = 0; n < stop && !step.done; n++) step = steps.next();
+      return { q, steps, step };
+    }));
+    change();
+    for (const { q, steps, step } of under) during.push([q, said(step.done ? step.value : run(steps))]);
+    const wrong = during.filter(([q, answer]) => answer !== before[queries.indexOf(q)]);
+    return { wrong, before, after: queries.map((q) => said(run(index.search(ask(q))))) };`);
+  assert.deepEqual(out, {
+    wrong: [],
+    before: ['0123 d g2 r s2', '0123 d g2 r s2', '0123 d g2 r s2', '0123 d g2 r2 s1'],
+    after: ['134 g3 s2 c', '134 g3 s2 c', '134 g3 s2 c', '134 g3 s1 c'],
+  });
+});
+
+test('a search that is left closes its connection, and the file can be deleted', () => {
+  const out = inSearchIndex(`
+    put('f/s', ...Array.from({ length: 20 }, () => say('user', 'needle')));
+    readAll(index);
+    let open = 0;
+    const Database = class extends require('better-sqlite3') { constructor(...args) { super(...args); open++; } close() { open--; return super.close(); } };
+    const i = make({ Database });
+    const request = { words: ['needle', 'ne'], paths: ['f/s'], inTitle: [[], []] };
+    const stopped = Array.from({ length: 3 }, (_, n) => { const steps = i.search(request, () => true); for (let k = 0; k <= n; k++) steps.next(); return steps; });
+    const during = open;
+    for (const steps of stopped) steps.return();
+    const after = open;
+    index.close();
+    i.remove();
+    return { during, after, there: fs.existsSync(dbPath) };`);
+  assert.deepEqual(out, { during: 4, after: 1, there: false });
+});
