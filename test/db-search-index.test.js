@@ -46,7 +46,7 @@ test('upsertSearchEntries: an unchanged row is not written; a changed title, bod
     const same = writes(() => db.upsertSearchEntries([{ ...e }, { ...empty }]));
     const changes = [{ title: 'green pear' }, { body: 'other text' }, { folder: 'G' }].map((c) => writes(() => db.upsertSearchEntries([Object.assign(e, c)])));
     return { same, changes, counts: counts(), row: rows().find((r) => r.id === 's1'),
-      old: db.searchByType('session', 'apple').length, now: db.searchByType('session', 'pear').length };`);
+      old: db.searchByType('session', ['apple']).length, now: db.searchByType('session', ['pear']).length };`);
   assert.equal(out.same, false, 'nothing written for the same text');
   assert.deepEqual(out.changes, [true, true, true]);
   assert.deepEqual(out.counts, [2, 2], 'one row each, no orphan');
@@ -73,4 +73,25 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.equal(out.after[0].rowid, out.before[0].rowid, 'the unchanged row is the same row');
   assert.deepEqual(out.end, ['plan']);
   assert.deepEqual(out.counts, [1, 1]);
+});
+
+test('getSearchTitles: the titles of one type, a rename included', () => {
+  const out = inDb(`
+    db.upsertSearchEntries([{ id: 'a', type: 'session', title: 'one', body: 'x' }, { id: 'b', type: 'session', title: 'two', body: 'x' }, { id: 'p', type: 'plan', title: 'plan', body: 'x' }]);
+    db.updateSearchTitle('b', 'session', 'new name');
+    return db.getSearchTitles('session').sort((a, b) => a.id.localeCompare(b.id));`);
+  assert.deepEqual(out, [{ id: 'a', title: 'one' }, { id: 'b', title: 'new name' }]);
+});
+
+test('searchByType: every word, anywhere, in any order', () => {
+  const out = inDb(`
+    const add = (type, id, title, body) => db.upsertSearchEntries([{ id, type, title, body }]);
+    add('plan', 'a', 'Context plan', 'the handoff goes in PO 12');
+    add('plan', 'b', 'Handoff', 'no such thing');
+    add('plan', 'c', 'handoff context', 'x');
+    add('memory', 'm', 'context handoff', '');
+    const find = (words, titleOnly) => db.searchByType('plan', words, { titleOnly }).sort().join('');
+    return [find(['handoff', 'context']), find(['po']), find(['handoff', 'po']), find(['context', 'handoff'], true), find(['po'], true),
+      find(['ntex']), find([]), find(['he"x']), find(['xt', 'context plan'], true), db.searchByType('memory', ['context']).join('')];`);
+  assert.deepEqual(out, ['ac', 'a', 'a', 'c', '', 'ac', '', '', 'a', 'm']);
 });

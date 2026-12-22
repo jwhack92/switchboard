@@ -8,7 +8,7 @@
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody (app.js), isMac
 // (terminal-manager.js), historyPage (jsonl-viewer.js), historyLayOut,
-// historyFirstInView (history-page.js).
+// historyFirstInView, historyGoTo (history-page.js).
 
 const HISTORY_BLOCK_GAP = '\u0000'; // between two blocks; nothing that can be typed matches it
 const HISTORY_MARKED = 1000;        // how many matches are marked on each side of the reader
@@ -67,6 +67,15 @@ function historyMatchAt(matches, offset) {
   return Math.min(next, matches.starts.length - 1);
 }
 
+/** The part of the index's text that belongs to the nodes for which isIn is true: { from, to }, or null. They follow one another. */
+function historySpan(index, isIn) {
+  const a = index.nodes.findIndex(isIn);
+  if (a < 0) return null;
+  let b = a + 1;
+  while (b < index.nodes.length && isIn(index.nodes[b])) b++;
+  return { from: index.starts[a], to: b < index.nodes.length ? index.starts[b] : index.text.length };
+}
+
 /** A match as the fields of a StaticRange, but with the nodes named for reading. */
 function historyNodesOf(index, start, end) {
   const a = historyLastAtOrBelow(index.starts, start);
@@ -109,6 +118,7 @@ const historyFind = (() => {
   let index = null, matches = { starts: [], ends: [] }, now = -1;
   let typing = null, scrolling = null;
   let waitsFor = null; // the page a search waits for
+  let askedFor = null; // the uuid of the message a search from elsewhere was about
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
 
   const isOpen = () => !!bar && !bar.hidden;
@@ -166,6 +176,17 @@ const historyFind = (() => {
     if (input.value) search();
   }
 
+  /** Opens the bar on something that was found elsewhere: `find`, first of all in the message with this uuid. */
+  function openAt({ find, uuid = null }) {
+    if (!bar) build();
+    bar.hidden = false;
+    input.value = find;
+    askedFor = uuid;
+    input.focus();
+    input.select();
+    search();
+  }
+
   function close({ focus = true } = {}) {
     if (!isOpen()) return;
     bar.hidden = true;
@@ -191,6 +212,7 @@ const historyFind = (() => {
     matches = { starts: [], ends: [] };
     now = -1;
     picked = null;
+    askedFor = null;
     count.textContent = '';
     CSS.highlights.delete('history-find');
     CSS.highlights.delete('history-find-now');
@@ -210,10 +232,16 @@ const historyFind = (() => {
       return;
     }
     if (!index) index = historyIndexOf(jsonlViewerBody);
+    const asked = askedFor && jsonlViewerBody.querySelector(`[data-uuid="${CSS.escape(askedFor)}"]`);
+    const span = asked && historySpan(index, (node) => asked.contains(node));
+    askedFor = null;
     // While the word grows, stay at the match it was found at.
-    const from = now >= 0 ? matches.starts[now] : offsetPicked() ?? offsetInView();
+    const from = span ? span.from : now >= 0 ? matches.starts[now] : offsetPicked() ?? offsetInView();
     matches = historyMatches(index, input.value);
     go(historyMatchAt(matches, from));
+    // The page shows a message without its Markdown signs, so what was found may not stand there in one
+    // piece. The message is what was asked for: it is shown in any case.
+    if (span && !(now >= 0 && matches.starts[now] >= span.from && matches.starts[now] < span.to)) historyGoTo({ entry: asked, from: 48 });
   }
 
   function step(by) {
@@ -318,9 +346,9 @@ const historyFind = (() => {
   if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
-  return { open, close, reset, needs };
+  return { open, openAt, close, reset, needs };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf };
+  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan };
 }

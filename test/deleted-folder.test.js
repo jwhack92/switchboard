@@ -105,7 +105,7 @@ test('db.js: forgetting a folder takes its search entries with it, as the projec
       db.upsertSearchEntries([{ id, type: 'session', folder, title: 'findable', body: '' }]);
     }
     db.deleteCachedFolder('w-gone');
-    console.log(JSON.stringify([db.getAllCached().map(r => r.sessionId), db.searchByType('session', 'findable').map(r => r.id)]));
+    console.log(JSON.stringify([db.getAllCached().map(r => r.sessionId), db.searchByType('session', ['findable'])]));
   `], { cwd: path.join(__dirname, '..'), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir }, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout.trim().split('\n').pop()), [['s2'], ['s2']]);

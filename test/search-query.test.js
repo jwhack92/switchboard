@@ -1,8 +1,7 @@
 'use strict';
-// The search behind the sidebar and the project page: search-query.js, and the
-// SQL in db.js that uses it. db.js loads only under Electron's ABI, so its tests
-// run in the Electron binary run as Node, on a data folder of their own (the
-// pattern of test/db-schema-projects.test.js).
+// The search behind the sidebar and the project page, on the start of each
+// conversation: conversation-search.js over the real SQL of db.js, which loads only under Electron's ABI, so its tests run in the Electron binary run as Node, on a
+// data folder of their own (the pattern of test/db-schema-projects.test.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,8 +9,6 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-
-const { tooShortForIndex, matchText, likePattern } = require('../search-query');
 
 const APP_DIR = path.join(__dirname, '..');
 const electronBin = require('electron');
@@ -22,9 +19,15 @@ function inDb(body) {
   try {
     const code = `const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
       const add = (id, title, body, type = 'session') => db.upsertSearchEntries([{ id, type, folder: 'f', title, body }]);
-      const out = (() => { ${body} })();
-      db.closeDb();
-      console.log(JSON.stringify(out));`;
+      const { wordsOf } = require('./search-text');
+      const ids = (type, q, titleOnly) => db.searchByType(type, wordsOf(q), { titleOnly });
+      const page = (all) => require('./conversation-search').createConversationSearch({
+        index: { query: async () => null, state: () => ({}) }, titles: () => [],
+        sessions: () => all.map((sessionId) => ({ sessionId, folder: 'f', listed: true })), searchStart: (words, o) => db.searchByType('session', words, o) });
+      (async () => { ${body} })().then((out) => {
+        db.closeDb();
+        console.log(JSON.stringify(out));
+      }, (err) => { console.error(err); process.exit(1); });`;
     const r = spawnSync(electronBin, ['-e', code], {
       cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, encoding: 'utf8',
     });
@@ -35,18 +38,6 @@ function inDb(body) {
   }
 }
 
-test('search query: one and two characters are too short for the index, counted as characters', () => {
-  for (const q of ['a', 'UI', '中文', '\u{1F600}\u{1F600}']) assert.equal(tooShortForIndex(q), true, q);
-  for (const q of ['fix', '中文字', '\u{1F600}ab']) assert.equal(tooShortForIndex(q), false, q);
-});
-
-test('search query: LIKE wildcards and quotes in the typed text are literal', () => {
-  assert.equal(likePattern('a%'), '%a\\%%');
-  assert.equal(likePattern('_\\'), '%\\_\\\\%');
-  assert.equal(matchText('say "hi"', false), '"say ""hi"""');
-  assert.equal(matchText('spec.md', true), 'title:"spec.md"');
-});
-
 test('search: one or two characters find the sessions that contain them, on the sidebar and on the project page', () => {
   const out = inDb(`
     add('body', 'first title', 'fix the UI of the db \\u4e2d\\u6587 at 5% in a_b');
@@ -54,14 +45,14 @@ test('search: one or two characters find the sessions that contain them, on the 
     add('other', 'zzz', 'xyxyx');
     add('plan.md', 'UI plan', 'text', 'plan');
     const all = ['body', 'title', 'other'];
-    const both = (q) => [db.searchByType('session', q).map(r => r.id).sort(), db.searchSessionIds(q, all).sort()];
+    const both = async (q) => [ids('session', q).sort(), (await page(all).within(q, all)).sort()];
     return {
-      UI: both('UI'), ui: both('ui'), db: both('db'), han: both('\\u4e2d\\u6587'), ci: both('ci'),
-      percent: both('5%'), percentAlone: both('%'), underscore: both('a_'), underscoreAlone: both('_'),
-      none: both('qq'), empty: both(''), three: both('the'), upper: both('PIPE'),
-      scoped: db.searchSessionIds('ui', ['title', 'other']),
-      titles: ['ui', 'ci'].map(q => db.searchByType('session', q, true).map(r => r.id)),
-      plan: db.searchByType('plan', 'ui').map(r => r.id),
+      UI: await both('UI'), ui: await both('ui'), db: await both('db'), han: await both('\\u4e2d\\u6587'), ci: await both('ci'),
+      percent: await both('5%'), percentAlone: await both('%'), underscore: await both('a_'), underscoreAlone: await both('_'),
+      none: await both('qq'), empty: await both(''), three: await both('the'), upper: await both('PIPE'),
+      scoped: await page(all).within('ui', ['title', 'other']),
+      titles: ['ui', 'ci'].map(q => ids('session', q, true)),
+      plan: ids('plan', 'ui'),
     };
   `);
   const twice = (...ids) => [ids, ids];
@@ -77,10 +68,9 @@ test('search: every hit comes back, also a long text among many short ones', () 
   const out = inDb(`
     for (let i = 0; i < 60; i++) { add('s' + i, 'deploy ' + i, 'deploy'); add('p' + i, 'x', 'deploy', 'plan'); }
     add('live', 'long one', 'words '.repeat(1000) + 'deploy');
-    const ids = (type, q) => db.searchByType(type, q).map(r => r.id);
     return { hits: ids('session', 'deploy').length, live: ids('session', 'deploy').includes('live'),
       short: ids('session', 'de').length, plans: ids('plan', 'deploy').length,
-      titles: db.searchByType('session', 'deploy', true).length };
+      titles: ids('session', 'deploy', true).length };
   `);
   assert.deepEqual(out, { hits: 61, live: true, short: 61, plans: 60, titles: 60 });
 });

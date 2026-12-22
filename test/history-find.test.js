@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf } = require('../public/history-find');
+const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan } = require('../public/history-find');
 
 /** Text nodes; a string with '|' in front starts a new block. */
 const index = (...parts) => {
@@ -100,4 +100,21 @@ test('20 MB of text is searched in well under a second', () => {
   const t = process.hrtime.bigint();
   assert.equal(historyMatches(ix, 'errors follow').starts.length, 320000);
   assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 5000, 'no runaway pattern');
+});
+
+/** A test for the nodes with one of these texts. */
+const oneOf = (...texts) => (node) => texts.includes(node.data);
+
+test('historySpan: the text of one message', () => {
+  const ix = index('one ', 'two', '|three', '|four');
+  assert.deepEqual(historySpan(ix, oneOf('one ', 'two')), { from: 0, to: ix.starts[2] });
+  assert.equal(ix.starts[2], 8);
+  assert.deepEqual(historySpan(ix, oneOf('four')), { from: ix.starts[3], to: ix.text.length });
+  assert.equal(historySpan(ix, () => false), null);
+});
+
+test('a match before the message a search result names is not taken', () => {
+  const ix = index('an x', '|nothing', '|the x again', '|x');
+  const span = historySpan(ix, oneOf('the x again'));
+  assert.equal(historyMatchAt(historyMatches(ix, 'x'), span.from), 1);
 });
