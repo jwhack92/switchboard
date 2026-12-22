@@ -16,7 +16,7 @@ const BOX = (text) => ({ rows: ['\u25cf done', '', RULE, `\u276f ${text}`, RULE,
 const PAGES = ['prompt-typing.js', 'plan-use.js'].map((name) => path.join(__dirname, '..', 'public', name));
 
 function setup() {
-  const h = { sent: [], answers: [], notes: [], on: {}, openSessions: new Map(), onInput() {}, onDraw() {} };
+  const h = { sent: [], answers: [], notes: [], on: {}, clock: { now: Date.now }, openSessions: new Map(), onInput() {}, onDraw() {} };
   h.open = (id) => {
     const entry = { closed: false, screen: BOX(''), session: { sessionId: id }, terminal: { write: (_text, done) => setImmediate(() => { h.onDraw(id); done(); }) } };
     h.openSessions.set(id, entry);
@@ -32,7 +32,7 @@ function setup() {
     },
   };
   const ctx = {
-    console, Date, Map, Set, Promise, window, makeEl() {}, document: { getElementById: () => null },
+    console, Date: class extends Date { static now() { return h.clock.now(); } }, Map, Set, Promise, window, makeEl() {}, document: { getElementById: () => null },
     setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2),
     openSessions: h.openSessions, sessionOnScreen: () => null, isOwnedElsewhere: () => false, catchUpTerminal: () => true, typingGate,
     handoffInputs: (id) => ({ running: true, busy: false, screen: PromptScreen.promptScreen(h.openSessions.get(id).screen), request: { phase: 'idle', atMs: 0 } }),
@@ -97,4 +97,15 @@ test('the note says for how many', () => {
   h.on.notSent('Fix it', 'Why.', 0);
   h.on.notSent('Fix it', 'Why.', 2);
   assert.deepEqual(h.notes, ['“Fix it” did not get the message to go on. Why.', '“Fix it” and 2 more did not get the message to go on. Why.']);
+});
+
+test('typed in time, and main gives up before the Enter: it is not sent any more', async () => {
+  const h = setup();
+  let now = Date.now();
+  h.clock.now = () => now;
+  h.onInput = () => { now += 60 * 60 * 1000; }; // the computer slept
+  const [, ok, why] = await h.goOn(now + 60000);
+  assert.equal(ok, false);
+  assert.match(why, /^It was typed, but not sent\..*too late/);
+  assert.equal(h.enters(), 0);
 });

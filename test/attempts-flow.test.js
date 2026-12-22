@@ -51,6 +51,7 @@ function openPage(answers = {}, more = {}) {
     confirmDialog: (...args) => page.confirm(...args), alertDialog: async (text) => { page.told.push(text); },
     holdDialogKeys: () => ({ release() {} }), isTopLayer: () => true, isMac: false, shortProjectPath: (at) => at, switcherProjects: () => [],
     SessionConfig: { fieldsFor: () => [{ key: 'model', suggestions: [] }, { key: 'effort', choices: [{ value: '', label: '' }] }], normalizeOverrides: (_cli, how) => how },
+    CompletePaths: { attach() {} }, FieldFiles: { attach: () => ({ isBusy: () => false, detach() {}, close() {}, keep() {} }) },
     SavedPrompts: { addButton() {}, putFirstMessage: (options, text) => { options.initialPrompt = text; return ''; } },
     resolveDefaultSessionOptions: async () => ({}), showStatusNote: ({ text }) => { page.note = text; },
     launchNewSession: async (at, options) => { page.started.push([at.projectPath, options.initialPrompt]); page.heldAt.push(page.held); page.held = true; await page.whileStarting?.(); return 'id'; },

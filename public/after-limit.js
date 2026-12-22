@@ -69,9 +69,9 @@
   region.hidden = true;
   document.body.append(region);
 
-  // Where the keyboard was before a button here took it.
+  // Where the keyboard was before a button here took it. Back from another window it came from nowhere.
   let before = null;
-  region.addEventListener('focusin', (e) => { if (!region.contains(e.relatedTarget)) before = e.relatedTarget; });
+  region.addEventListener('focusin', (e) => { if (e.relatedTarget && !region.contains(e.relatedTarget)) before = e.relatedTarget; });
 
   const button = (label, className, onClick) => {
     const one = el('button', className, label);
