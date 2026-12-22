@@ -71,7 +71,7 @@
     }
     if (statusUnknown) notes.push('Uncommitted changes are not shown: git could not list them.');
     if (refsUnknown) notes.push('The names of the branches and tags are missing: git could not list them.');
-    if (refsTruncated) notes.push(`Only ${refs.length.toLocaleString()} of the names of branches and tags are shown: this repository has more.`);
+    if (refsTruncated) notes.push(`Only ${refs.length.toLocaleString('en-US')} of the names of branches and tags are shown: this repository has more.`);
     return notes;
   }
 
