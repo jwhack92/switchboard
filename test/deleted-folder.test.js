@@ -71,6 +71,27 @@ test('a folder that is a link stays in the list while the link is there', (t) =>
   assert.ok(!p.db.folders.has('w-gone'));
 });
 
+/** Whether this disk takes two spellings of a name for one: Windows, and macOS as it comes. */
+const ignoresCase = (dir) => {
+  fs.mkdirSync(path.join(dir, 'case-probe'));
+  try { return fs.existsSync(path.join(dir, 'CASE-PROBE')); } finally { fs.rmdirSync(path.join(dir, 'case-probe')); }
+};
+
+test('macOS: a project added again in other capitals keeps its sessions', (t) => {
+  const p = projectsFolder(t);
+  if (!ignoresCase(p.root)) return t.skip('this disk tells capitals apart');
+  const { platform } = process;
+  t.after(() => Object.defineProperty(process, 'platform', { value: platform }));
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  p.session('-w-App', 's1', '/w/App');
+  p.list();
+  p.cache.refreshFolder('-w-app');   // add-project, with the path as it was typed
+  assert.deepEqual(p.list(), { '/w/App': ['s1'] });
+  assert.deepEqual([...p.db.folders.keys()], ['-w-App'], 'and is not kept under two names');
+  p.append('-w-App', 's1', { type: 'assistant', message: { content: 'more' } });
+  assert.deepEqual(p.list(), { '/w/App': ['s1'] });
+});
+
 test('db.js: forgetting a folder takes its search entries with it, as the projects watcher needs', (t) => {
   // main.js calls this one function when a folder is deleted while the app runs.
   const { spawnSync } = require('child_process');

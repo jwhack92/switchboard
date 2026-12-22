@@ -57,13 +57,14 @@ function readFolderFromFilesystem(folder) {
 
 /**
  * The folder's name as it is on disk. add-project makes it out of a typed path,
- * and on Windows C--app and c--app are one folder that must not be cached twice.
+ * and where the disk ignores case (Windows, most Macs) C--app and c--app are one
+ * folder that must not be cached twice.
  */
 function nameOnDisk(folder) {
-  if (process.platform !== 'win32') return folder;
   try {
-    const name = path.basename(fs.realpathSync.native(path.join(PROJECTS_DIR, folder)));
-    return name.toLowerCase() === folder.toLowerCase() ? name : folder;
+    const names = fs.readdirSync(PROJECTS_DIR);
+    if (names.includes(folder) || !fs.existsSync(path.join(PROJECTS_DIR, folder))) return folder;
+    return names.find((name) => name.toLowerCase() === folder.toLowerCase()) || folder;
   } catch { return folder; }
 }
 
