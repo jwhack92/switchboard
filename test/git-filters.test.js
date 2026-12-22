@@ -145,6 +145,9 @@ test('a filter only the repository\'s own config names does not run, and is name
     const { paths, off } = await look(repo);
     assert.deepEqual([paths, off], [['a.nb', 'new.nb', 'plain.txt'], ['z']], kind);
     assert.deepEqual(changed((await git.fileDiff(repo, 'a.nb')).diff), ['-out 1', '+out 2']);
+    // The same from a folder below the top, and where the folder is written in another way.
+    fs.mkdirSync(path.join(repo, 'sub'), { recursive: true });
+    for (const dir of [path.join(repo, 'sub'), ...(process.platform === 'win32' ? [repo.toUpperCase()] : [])]) assert.deepEqual((await git.snapshot(dir)).filtersOff, ['z'], dir);
     assert.equal(ran(kind), false, kind);
     gitIn(repo, 'status');
     assert.equal(ran(kind), true, `${kind}, plain git`);

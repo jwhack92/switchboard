@@ -280,7 +280,7 @@ async function currentBranch(dir) {
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
   const branch = await currentBranch(dir);
-  const porcelain = whole('status', await readStatus(dir, await checkoutArgs(await topOf(dir)), '--porcelain'));
+  const porcelain = whole('status', await readStatus(dir, (await openCheckout(dir)).checkout, '--porcelain'));
   let ahead = null;
   let behind = null;
   try {
@@ -396,8 +396,7 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   });
   if (!inside) return { git: false };
 
-  const root = await topOf(dir);
-  const checkout = await checkoutArgs(root);
+  const { root, checkout } = await openCheckout(dir);
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
     readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     readOr(['rev-parse', '--short', 'HEAD'], dir),
@@ -524,8 +523,9 @@ async function checkoutArgs(root) {
 async function filtersOff(root, checkout, changes) {
   const used = await Promise.all(checkout.leftOff.map(async ({ folder, names }) => {
     let files = changes;
-    if (folder !== root) {
-      const inside = path.relative(root, folder).split(path.sep).join('/') + '/';
+    const below = path.relative(root, folder);
+    if (below) {
+      const inside = below.split(path.sep).join('/') + '/';
       if (!changes.some(change => inside.startsWith(change.path + '/'))) return [];
       files = await listChanges(folder, checkout);
     }
@@ -568,11 +568,21 @@ async function topOf(dir) {
   return path.resolve(stdout.replace(/\r?\n$/, ''));
 }
 
+/**
+ * topOf, and checkoutArgs for it. Both at once: a folder is mostly the top
+ * itself, and only then is what was read for the folder the answer.
+ */
+async function openCheckout(dir) {
+  const early = checkoutArgs(dir);
+  early.catch(() => {}); // it is awaited below, or not needed
+  const root = await topOf(dir);
+  return { root, checkout: await (path.relative(root, dir) ? checkoutArgs(root) : early) };
+}
+
 /** Return a read-only unified diff for one currently changed file. */
 async function fileDiff(dir, filePath) {
-  const root = await topOf(dir);
+  const { root, checkout } = await openCheckout(dir);
   const relative = safeRelative(root, filePath);
-  const checkout = await checkoutArgs(root);
   const change = (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
   if (!change) throw new Error('File is not currently changed');
 
@@ -641,7 +651,7 @@ async function rulingLine(root, name) {
 }
 
 async function appendIgnoreLine(dir, filePath) {
-  const root = await topOf(dir);
+  const { root, checkout } = await openCheckout(dir);
   const name = safeRelative(root, filePath);
   const line = ignoreLine(name);
   const file = path.join(root, '.gitignore');
@@ -657,7 +667,6 @@ async function appendIgnoreLine(dir, filePath) {
   const text = bytes.toString('utf8').replace(/^\ufeff/, '');
   const present = text.split(/\r?\n/).includes(line);
   // The name as git lists it: a repository inside this one ends in "/".
-  const checkout = await checkoutArgs(root);
   const isListed = async () => (await listChanges(root, checkout, name))
     .some(change => change.status === 'untracked' && change.path === filePath);
   const listed = await isListed();
