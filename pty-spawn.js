@@ -304,6 +304,9 @@ function createPtySpawner({
   /** How many programs Windows is creating at this moment. Nothing can break that off, not even the exit of the app. */
   const creatingCount = () => workers.filter((w) => w.job).length;
 
+  /** How many consoles Windows is closing at this moment, on threads the exit of the app waits for. */
+  const closingCount = () => [...jobs.values()].filter((job) => job.close === 'under way').length;
+
   /** Calls tell(true) once the terminal has its program, tell(false) when it gets none: at once when that is known. */
   function onStarted(term, tell) {
     const job = jobOf.get(term);
@@ -333,7 +336,7 @@ function createPtySpawner({
   function endLeft() {
     for (const { ended: over, term: { _pid: pid } } of jobs.values()) {
       if (over || !(pid > 0)) continue;
-      log.warn(`[quit] pid ${pid} did not end when its terminal was closed, so it was ended.`);
+      log.warn(`[quit] pid ${pid} has not ended since its terminal was closed, so it was ended.`);
       try { processKill(pid); } catch {}
     }
   }
@@ -348,7 +351,7 @@ function createPtySpawner({
     });
   }
 
-  return { spawn, onStarted, liveCount, creatingCount, endStarting, endLeft, whenAllEnded };
+  return { spawn, onStarted, liveCount, creatingCount, closingCount, endStarting, endLeft, whenAllEnded };
 }
 
 module.exports = { createPtySpawner, SLOW_START_MS };

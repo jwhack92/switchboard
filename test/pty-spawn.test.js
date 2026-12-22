@@ -217,6 +217,9 @@ test('pty-spawn: endLeft ends by pid what still runs, not one that has ended and
   s.spawner.endLeft();
   assert.deepEqual(killed, [12]);
   assert.match(s.log.at(-1), /^warn \[quit\] pid 12 /);
+  assert.equal(s.spawner.closingCount(), 1);
+  s.workers.at(-1).emit('exit', 0);
+  assert.equal(s.spawner.closingCount(), 0);
 });
 
 for (const [name, breakIt] of [

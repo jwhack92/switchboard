@@ -14,6 +14,7 @@ const { Worker } = require('worker_threads');
 const { createPtySpawner } = require('../pty-spawn');
 const { createPtyKeeper } = require('../pty-quit');
 const { closePty, releasePty } = require('../pty-close');
+const { holdQuitForTerminals } = require('../quit-wait');
 
 const onWindows = { skip: process.platform !== 'win32' && 'Windows only', timeout: 90000 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -130,6 +131,27 @@ test('a deaf program next to it in the console does not cost a program its notic
   await run.over;
   assert.equal(fs.existsSync(told), true);
   assert.deepEqual(run.exits, [5]);
+});
+
+test('a quit: a program that has its notice only after two deaf ones in its console is not cut short', onWindows, async (t) => {
+  const s = setUp(t);
+  const file = path.join(s.dir, 'told.txt');
+  const deaf = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(DEAF)}], { stdio: 'inherit' });`;
+  const run = await s.start(`process.on('SIGHUP', () => { const note = (text) => require('fs').appendFileSync(${JSON.stringify(file)}, text);
+    note('told '); setTimeout(() => { note('done'); process.exit(5); }, 1500); });
+    ${deaf} ${deaf} setInterval(() => {}, 1000);`);
+  while (run.text.split('ready').length < 3) await sleep(10);
+  let willQuit;
+  const over = new Promise((resolve) => {
+    const log = { info() {}, warn: (text) => s.warnings.push(text), error: (text) => s.errors.push(text) };
+    holdQuitForTerminals({ app: { on: (_name, fn) => { willQuit = fn; }, quit: resolve }, launches: s.spawner, log });
+  });
+  s.keeper.closeAll();
+  willQuit({ preventDefault() {} });
+  await over;
+  await run.over;
+  assert.equal(fs.readFileSync(file, 'utf8'), 'told done');
+  assert.deepEqual([run.exits, s.warnings, s.errors, s.spawner.liveCount()], [[5], [], [], 0]);
 });
 
 test('fourteen at once: each is told at the same time, and the app survives that they end at the same time', onWindows, async (t) => {
