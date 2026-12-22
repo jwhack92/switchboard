@@ -155,6 +155,7 @@ function switcherActions(here) {
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
+  add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
   add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.start, { also: 'new field', shortcut: AppKeys.label('start') });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });

@@ -33,9 +33,9 @@ test('every state, strongest first', () => {
 
 test('the answer has one shape in every state: a word only for error, minutes only for a long turn', () => {
   assert.deepEqual(S.sessionStateOf({ signals: null, alive: false, responseReady: false, nowMs: NOW }),
-    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', agents: 0, behind: false, work: null });
+    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', limitText: '', agents: 0, behind: false, work: null });
   assert.deepEqual(S.sessionStateOf({ signals: { busy: true, busySinceMs: NOW - 40 * MIN, needsYou: true }, alive: true, responseReady: false, nowMs: NOW }),
-    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', agents: 0, behind: false, work: null });
+    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', limitText: '', agents: 0, behind: false, work: null });
 });
 
 test('a busy session with no busy-since is working, never a long turn', () => {

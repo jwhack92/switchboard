@@ -210,7 +210,7 @@ mainStall.nameMethods(custody, { reap: 'custody.reap' });
 // guarded require and a stand-in with the same method names. On this side of
 // the reloader line for the same reason as the block above.
 const TOKEN_USAGE_METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
-  'status', 'summary', 'models', 'daily', 'sessions', 'context'];
+  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent'];
 let tokenUsage;
 let tokenUsageInitTimer = null;
 try {
@@ -392,6 +392,7 @@ let sessionFiles = null;
 let sessionWork = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
+let planUse = null;      // too
 let sessionAside = null; // too
 const sessionSignals = createSessionSignals({
   activeSessions,
@@ -414,6 +415,7 @@ const sessionSignals = createSessionSignals({
     if (sessionFiles) sessionFiles.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
+    if (planUse) planUse.signals(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -547,6 +549,24 @@ whileAway = require('./while-away').createWhileAway({
   readAway: (id, since) => sessionFiles.away(id, since),
 });
 whileAway.registerIpc(ipcMain);
+
+// --- "Plan usage": how long the limits last, who used them, and who goes on after one ---
+planUse = require('./plan-use').createPlanUse({
+  activeSessions, registry, log, findSession: resolveLiveSession,
+  load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
+  noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
+  readLimit: (id) => sessionFiles.limit(id),
+  lastUsage: () => usageSource.lastKnown(),
+  recent: (q) => tokenUsage.recent(q),
+  titleOf: (id) => {
+    const cached = getCachedSession(id);
+    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
+  },
+  noticeOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).planNotice === true,
+  halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
+});
+planUse.registerIpc(ipcMain);
+app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -1992,6 +2012,7 @@ ipcMain.handle('get-usage', async () => {
     // existing readers — public/app.js's gauge and public/stats-view.js's
     // error branch — keep working unchanged.
     const v = await usageSource.read();
+    planUse.noteUsage(v);
     const legacy = v.raw ? transformUsageResponse(v.raw) : {};
 
     if (v.kind === 'unknown') {
@@ -2318,6 +2339,8 @@ const SETTING_DEFAULTS = {
   // From other programs (from-anywhere.js): a key that works everywhere, '' for none, and the icon in the notification area.
   everywhereKey: '',
   trayIcon: false,
+  // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
+  planNotice: true,
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,
@@ -3801,6 +3824,7 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
+    require('electron').powerMonitor.on('resume', planUse.wake);
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.

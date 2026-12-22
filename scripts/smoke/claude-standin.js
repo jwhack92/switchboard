@@ -22,6 +22,7 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -213,6 +214,8 @@ function drawBox(done) {
           waits = draft === 'permit';
           if (waits) tellStatus('waiting', 'permission prompt');
         } else if (draft === 'suggest') answer = suggestion();
+        else if (draft === 'limit') meetLimit();
+        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
@@ -233,6 +236,18 @@ function remember(text, id = sessionId) {
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${id}.jsonl`),
     line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+}
+
+/** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
+function meetLimit() {
+  tellStatus('busy');
+  remember('limit');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  fs.appendFileSync(file, JSON.stringify({
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) - 50}` }] },
+  }) + '\n');
+  setTimeout(() => tellStatus('idle'), 300);
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */

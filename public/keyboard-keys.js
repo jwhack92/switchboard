@@ -134,6 +134,7 @@
       { id: 'session-context', key: '`Enter`, `Space`', mac: 'same', what: 'Show the context of a session', where: 'Session table on the Tokens page', from: ['token-stats-view: Enter Space'] },
       { id: 'answer-row', key: '`Up`, `Down`', mac: 'same', what: 'Previous, next session. `Tab` goes to its buttons', where: 'Waiting for you, Since you were away', from: ['answer-outside: ArrowUp ArrowDown', 'while-away: ArrowUp ArrowDown'] },
       { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Waiting for you', from: ['answer-outside: 1 2 3 4 5 6 7 8 9'] },
+      { id: 'plan-line', key: '`Left`, `Right`, `Home`, `End`', mac: 'same', what: 'Previous, next, first, last value of the line', where: 'Plan usage', from: ['plan-use: ArrowLeft ArrowRight Home End'] },
       { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['keys-settings: Tab', 'dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
       { id: 'clear-search', key: '`Esc`', mac: 'same', what: 'Clear the search. In the empty box: go to the terminal', where: 'Search box of the lists', from: ['app: Escape'] },
       { id: 'search-in', key: '`Backspace`', mac: 'same', what: 'Search all sessions again, not one project', where: 'The empty search box over the Sessions list', from: ['search-in: Backspace'] },

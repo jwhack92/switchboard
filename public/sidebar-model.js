@@ -162,6 +162,7 @@
     error: TRIANGLE,
     attention: DIAMOND,
     long: HOURGLASS,
+    limit: HOURGLASS,
     agents: svg('<circle cx="6" cy="3.4" r="2.4" fill="currentColor"/><path d="M1.5 11.5c0-6 9-6 9 0z" fill="currentColor"/>'),
     workflow: svg('<path d="M2.5 6h2.5l2.5-3.5h2M5 6l2.5 3.5h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>'),
   };

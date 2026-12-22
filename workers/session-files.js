@@ -10,6 +10,7 @@
 //                   { type: 'changed-by', ask, root, roots, files, paths, sessions, again }  see changedBy()
 //                   { type: 'turn', ask, id, dir }  see turnOf()
 //                   { type: 'away', ask, id, dir, since }  see awayOf()
+//                   { type: 'limit', ask, id, dir }   whether it stopped at a limit of the plan (session-limit.js)
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
 //   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
 //                   { type: 'touched', ids }       sessions with more calls than before
@@ -28,6 +29,7 @@ const { classifyPath } = require('../token-usage-parse');
 const { sessionsNear, changedByOf, listedOf } = require('../session-changed-by');
 const { lastTurn } = require('../session-turn-read');
 const { lastWords } = require('../session-away-read');
+const { limitAtEnd } = require('../session-limit');
 
 /** Another session's change counts for this long. */
 const RECENT_MS = 60 * 60 * 1000;
@@ -283,7 +285,8 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
   }
 
   const answers = { list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir),
-    away: (msg) => awayOf(msg.id, msg.dir, msg.since) };
+    away: (msg) => awayOf(msg.id, msg.dir, msg.since),
+    limit: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? limitAtEnd(msg.dir + '.jsonl') : null) };
 
   async function run(msg) {
     keys = new Map();

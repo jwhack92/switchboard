@@ -100,6 +100,7 @@
   <link rel="stylesheet" href="schedules-page.css">
   <link rel="stylesheet" href="find-in-files.css">
   <link rel="stylesheet" href="while-away.css">
+  <link rel="stylesheet" href="plan-use.css">
   <link rel="stylesheet" href="set-aside.css">
   <link rel="stylesheet" href="session-labels.css">
   <link rel="stylesheet" href="history-marks.css">
@@ -236,7 +237,7 @@
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
   </div>
-  <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
+  <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><button id="status-bar-quota" type="button" title="Plan usage: how long it lasts, and which sessions use it" style="display:none;"></button><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
   <!-- Every script has `defer`: they still run one after the other in this order,
        but are fetched together and run in one go. Without it the first row of the
        list came 200 ms later. One tag without it would run before all the others;
@@ -503,6 +504,7 @@
   <script defer src="speech.js"></script>
   <script defer src="session-alerts.js"></script>
   <script defer src="while-away.js"></script>
+  <script defer src="plan-use.js"></script>
   <script defer src="set-aside.js"></script>
   <script defer src="session-labels.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to

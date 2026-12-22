@@ -10,6 +10,7 @@ const PILL_TITLES = {
   attention: 'Asked you something and has no answer yet',
   long: 'Long turn: how long it has been working on one request',
   aside: 'Set aside: it calls for you again then',
+  limit: 'Stopped at a limit of your plan. Plan usage has more: click the usage in the status bar',
   agents: 'Agents that work in the background',
   workflow: 'Agents finished / started in its running workflows',
 };

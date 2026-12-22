@@ -128,6 +128,7 @@ const HARMLESS = {
   'main-stall.js text': 'made of the names of requests',
   'message-all.js text': 'how long the message is',
   'message-all.js screen': 'one word for what the prompt box was',
+  'plan-use.js answer': 'whether a session went on, and why not: words of the app',
   'session-keep.js answer': 'the ID of a session, and why a file was not copied',
 };
 

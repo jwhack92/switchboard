@@ -23,6 +23,7 @@ const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
+const { checkPlanUse } = require('./plan-use');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
@@ -967,6 +968,10 @@ async function runChecks(run, out, results) {
 
   await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
     run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
+  }));
+
+  await check('a session that stopped at a limit goes on by itself, and one with text at its prompt does not', () => checkPlanUse({
+    page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
   }));
 
   await check('a page that crashes comes back with its sessions', async () => {
