@@ -18,7 +18,7 @@
 .sf-folder { flex: 1 1 0; min-width: 0; color: var(--c-quiet-66b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-doings { color: var(--c-quiet-74); }
 .sf-time { min-width: 58px; color: var(--c-quiet-66b); text-align: right; }
-.sf-more { border: 1px solid rgb(var(--c-veil) / 0.1); border-radius: 5px; padding: 3px 9px; background: rgb(var(--c-veil) / 0.035); color: var(--c-text-82b); font: inherit; font-size: 11.5px; cursor: pointer; }
+.sf-more { border: 1px solid rgb(var(--c-veil) / 0.1); background: rgb(var(--c-veil) / 0.035); color: var(--c-text-82b); font: inherit; font-size: 11.5px; cursor: pointer; }
 .sf-more:hover { background: rgb(var(--c-veil) / 0.08); }
 .sf-more[aria-expanded="true"] { background: rgb(var(--c-accent-tint) / 0.16); }
 .sf-others { padding: 0 8px 4px; color: var(--c-waiting-78); }

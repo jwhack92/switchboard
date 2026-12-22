@@ -40,19 +40,19 @@ const LOOK = `(() => {
     sessions: Object.fromEntries([...sessionMap].filter(([id]) => !pendingSessions.has(id)).map(([id, s]) => [id, { name: cleanDisplayName(s.name || s.aiTitle || s.summary) || '', archived: !!s.archived, pinned: !!s.starred, labels: (s.labels || []).join(', ') }])),
     rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => el.closest('.project-group, #older-fold') && !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold') }])),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
-    row: summary ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
+    row: summary && projectReload.isOnScreen() ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),
     paneRows: panes ? [...projectPanes.querySelectorAll('.pane-session.here')].map((el) => el.dataset.sessionId) : [],
     cards: [...gridCards.keys()], focusedCards: [...document.querySelectorAll('.grid-card.focused')].map((el) => el.dataset.sessionId),
     begins: [...pendingSessions.keys()], // no transcript yet: only its own window has it
     owners: Object.fromEntries(sessionOwners), running: [...activePtyIds], open,
     // What each place says of a session. Read, or not, is this window's own.
-    // A row whose name is being typed is drawn again when that is over (sidebar.js), and a
-    // list behind another tab when it is shown (sidebar-motion.js).
+    // A row whose name is being typed is drawn again when that is over (sidebar.js), and a list
+    // behind another tab when it is seen again (sidebar-motion.js).
     states: Object.fromEntries([...sessionSignals].map(([id, signals]) => {
       const st = stateForId(id);
       const row = sidebarContent.querySelector('.session-item[data-session-id="' + CSS.escape(id) + '"]');
-      return [id, { state: st.state, row: row && seen(sidebarContent) && !row.querySelector('.session-rename-input') ? row.dataset.state : null, asks: SessionState.callsUser(signals), switcher: quickSwitchStatus(id), live: !!signals.live && isQuickSwitchRunning(id) }];
+      return [id, { state: st.state, row: row && projectReload.isOnScreen() && !row.querySelector('.session-rename-input') ? row.dataset.state : null, asks: SessionState.callsUser(signals), switcher: quickSwitchStatus(id), live: !!signals.live && isQuickSwitchRunning(id) }];
     })),
     count: seen(document.getElementById('waiting-count-btn')) ? parseInt(document.getElementById('waiting-count-btn').textContent, 10) : 0,
     overflow: document.documentElement.scrollLeft || document.body.scrollLeft || document.documentElement.scrollTop || 0,
@@ -184,6 +184,8 @@ const BY_ITSELF = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\|\x1b\[[
 /** What was typed, out of all that a program got. An Enter from before the program took over its terminal comes as a line end. */
 const typedIn = (raw) => raw.replace(BY_ITSELF, '').replace(/\n/g, '\r');
 
+const inOrder = (text, lines) => { let at = 0; return lines.every((line) => { const found = text.indexOf(line, at); at = found + line.length; return found >= 0; }); };
+
 /**
  * Whether the programs got what they should.
  *   got       { sessionId: what each has got since the last look }
@@ -196,7 +198,8 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   const say = JSON.stringify;
   for (const [id, raw] of Object.entries(got)) {
     const typed = typedIn(raw);
-    if (anything.includes(id) && (!(id in expected) || typed.includes(expected[id]))) continue;
+    // A key pressed there can stand between two lines, not in one.
+    if (anything.includes(id) && inOrder(typed, (expected[id] || '').split(/(?<=\r)/))) continue;
     if (id in expected) {
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });

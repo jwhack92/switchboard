@@ -1309,7 +1309,7 @@ function spawnWorker() {
       w = ctx.createWorker(ctx.workerPath, data);
     } else {
       const { Worker } = require('worker_threads');
-      w = new Worker(ctx.workerPath, { workerData: data });
+      w = new Worker(ctx.workerPath, { workerData: data, ...require('./reading-thread').READING_THREAD });
     }
     if (!w || typeof w.on !== 'function' || typeof w.postMessage !== 'function') throw new Error('no worker was created');
     worker = w;

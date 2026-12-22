@@ -1552,7 +1552,7 @@ function buildTrackCard(project, track) {
   const colors = trackColors(project, track);
   head.innerHTML = stateDot(state) +
     `<span class="tcard-name" style="color:${colors.fg}">${escapeHtml(track ? track.name : 'General')}${track?.status === 'done' ? '<span class="project-done-chip">done</span>' : ''}</span>` +
-    `<span class="tcard-meta mono">${track ? escapeHtml(cwdLabel) : 'sessions not in a track'}</span>` +
+    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'sessions not in a track'}</span>` +
     `<span class="ws-flex"></span>` +
     (track?.cli ? `<span class="ws-chip ws-chip--cli ${escapeHtml(track.cli)}" title="Claude">${ICONS.claude(12)}</span>` : '') +
     `<button type="button" class="ws-ghost ws-ghost--sm tcard-new">${PICONS.plus(11)}<span>New session</span></button>` +

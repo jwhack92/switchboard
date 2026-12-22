@@ -103,8 +103,9 @@ function keyPage() {
     scrollIntoView() {}
     focus() {
       if (this.disabled || (this.tabIndex < 0 && this.attrs.tabindex === undefined) || !this.isConnected || document.activeElement === this) return;
+      const relatedTarget = document.activeElement === document.body ? null : document.activeElement;
       document.activeElement = this;
-      dispatch(this, { type: 'focusin' });
+      dispatch(this, { type: 'focusin', relatedTarget });
     }
     click() { if (!this.disabled) dispatch(this, { type: 'click' }); }
   }

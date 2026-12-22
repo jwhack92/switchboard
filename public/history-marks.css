@@ -1,16 +1,5 @@
 /* Bookmarks in the message history (history-marks.js). */
-#history-marks-btn {
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 4px;
-  background: none;
-  color: var(--c-quiet-79);
-  font-size: 11px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-#history-marks-btn:hover, #history-marks-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
+#history-marks-btn[aria-expanded="true"] { background: var(--plain-bg-hover); }
 
 .jsonl-mark {
   position: absolute;

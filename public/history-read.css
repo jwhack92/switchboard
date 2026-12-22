@@ -3,7 +3,7 @@
 /* --- The header: the title gives way first, the buttons never do --- */
 #jsonl-viewer-title { flex: 0 1 auto; min-width: 60px; }
 #jsonl-viewer-session-id { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#history-find-btn, #history-mine-btn, #history-save-btn { flex-shrink: 0; white-space: nowrap; }
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
 #history-mine-btn, #history-save-btn {
   padding: 3px 10px;
   font-size: 11px;

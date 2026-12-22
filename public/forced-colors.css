@@ -20,13 +20,15 @@
   :is(.permission-option.selected, .proj-row.selected, .pane-session.here, .git-file-row.selected, .quick-switch-row.selected, .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus, .sp-row.selected) :not(svg, svg *, button, button *, [class*="dot"]) {
     color: HighlightText !important;
   }
+  .gd .git-file-line .git-file-row.selected { background: Highlight; }
+  mark { forced-color-adjust: none; background: Mark; color: MarkText !important; }
   /* These are buttons themselves, which the rule above leaves out. */
   :is(.permission-option.selected, .git-file-row.selected, .history-mine-list button:focus) * { color: HighlightText !important; }
   .ws-tab:not(.active), .sidebar-tab:not(.active) { border-bottom-color: Canvas; }
 
   /* Charts, bars and dots keep their colors: they are the numbers. */
   .heatmap-cell, .heatmap-legend-cell, .daily-chart-bar, .daily-chart-bar-msgs, .daily-chart-legend-dot, .token-seg,
-  .usage-fill, .ws-progress-fill, .token-progress-fill, .quota-fill, [class*="-dot"], .header-icon-btn::before { forced-color-adjust: none; }
+  .usage-fill, .ws-progress-fill, .token-progress-fill, .quota-fill, [class*="-dot"], .header-icon-btn::before, #help-btn::after { forced-color-adjust: none; }
   .heatmap-cell, .heatmap-legend-cell, .usage-track, .ws-progress, .quota-track { outline: 1px solid GrayText; }
   .header-icon-btn::before { background: ButtonText; }
 
@@ -47,4 +49,5 @@
 
   /* The ring of these was a shadow. */
   input:focus-visible, select:focus-visible, textarea:focus-visible, .gg-list:focus-visible { outline: 2px solid Highlight; }
+  .quick-switch-input:focus-visible { outline-offset: -2px; }
 }

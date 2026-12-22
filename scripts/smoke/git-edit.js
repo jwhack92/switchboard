@@ -83,8 +83,12 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await sleep(300);
     await pictures('diff');
     const was = await place();
-    await letter('e');
+    // Who types on at once means the editor, which is not there yet: T would take the change back.
+    const asItWas = read('src/boats.js');
+    await page.eval(`for (const key of ['e', 't', 's']) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); 1`);
     await inEditor('the editor at the change', 'const berth80 = "eighty";');
+    await sleep(300);
+    if (read('src/boats.js') !== asItWas || git('diff', '--cached', '--name-only')) throw new Error('a key pressed after E changed the file or staged it');
     await picture();
     await pictures('editor');
     await page.key('End', { keyCode: 35 });

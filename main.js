@@ -447,8 +447,11 @@ const titleOf = (id) => {
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
   signalsOf: (id) => sessionSignals.entry(id),
-  turnEnd: async (id, session) => (session?.projectFolder
-    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+  turnEnd: async (id, session) => {
+    if (!session?.projectFolder) return null;
+    const { lastTurnEnd, transcriptOf } = require('./next-messages-turn');
+    return lastTurnEnd(await transcriptOf(PROJECTS_DIR, session.projectFolder, session.realSessionId || id));
+  },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
@@ -1239,9 +1242,8 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     if (!path.isAbsolute(typedPath)) return { error: 'Enter the full path of the folder.' };
     const projectPath = path.resolve(typedPath);
 
-    const wrong = folderAccess.whatIsWrong(projectPath);
-    // "No longer exists" is for a folder the app knew. This one was typed.
-    if (wrong) return { error: wrong.startsWith('This folder no longer exists: ') ? 'There is no folder at this path.' : wrong };
+    const wrong = folderAccess.whatIsWrong(projectPath, { typed: true });
+    if (wrong) return { error: wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
@@ -1421,7 +1423,8 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
-ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
+const readGitInfo = require('./shared-read').createSharedRead((id) => projects.projectGitInfo(id));
+ipcMain.handle('get-project-git-info', guarded(readGitInfo));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
@@ -3596,10 +3599,10 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
-  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   messageAll.typed(session, data);

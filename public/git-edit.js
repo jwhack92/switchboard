@@ -87,6 +87,11 @@ async function takeBackGitChange({ project, repo, file, change }) {
     await gitNotTaken(fresh && gitOldText(fresh, now) === null ? 'Git shows this file otherwise than it is on disk, because of a filter or because it is being written. Change it in the editor instead.' : again);
     return false;
   }
+  // Undo is a save too, and that takes the line ends from the file.
+  if (read.content.includes('\r') && !taken.text.includes('\n')) {
+    await gitNotTaken('Without this change the file has no line end left, and Undo could not give it back its Windows line ends. Change it in the editor instead.');
+    return false;
+  }
   const result = await gitWrite(read.filePath, taken.text, now);
   gitFileWritten(project);
   if (!result.ok) { await gitNotTaken(result.disk === undefined ? result.error : again); return false; }
@@ -113,20 +118,23 @@ function sayGitTaken() {
 async function undoGitTaken() {
   const last = gitTaken.pop();
   if (!last) return;
-  const failed = async (why) => {
+  // again: the text was not looked at or not written, so the next try can work.
+  const failed = async (why, again = false) => {
+    if (again) gitTaken.push(last);
     const lines = last.back.taken.join('');
     if (!lines) { await alertDialog(why, { title: 'Not undone' }); return; }
     if (await confirmDialog(`${why}\n\nYou can copy the lines that were taken back and put them in by hand.`, { title: 'Not undone', confirm: 'Copy the lines' })) await copyText(lines);
   };
   let read;
   try { read = await window.api.readFileForPanel(last.filePath, { asText: true }); } catch (err) { read = { error: err.message }; }
-  if (!read?.ok || typeof read.content !== 'string' || read.notUtf8 || read.tail) await failed(`${last.name} could not be read. ${read?.error || ''}`.trim());
+  if (!read?.ok || typeof read.content !== 'string' || read.notUtf8 || read.tail) await failed(`${last.name} could not be read. ${read?.error || ''}`.trim(), !read?.ok && read?.code !== 'ENOENT');
   else {
     const now = window.TextBase.plainText(read.content);
     const text = gitPutBlock(last.back, now);
     const result = text === null ? { ok: false } : await gitWrite(last.filePath, text, now);
     gitFileWritten(last.project);
-    if (!result.ok) await failed(result.error && result.disk === undefined ? result.error : `${last.name} was changed at this place since then, so nothing was overwritten.`);
+    const unwritten = !!result.error && result.disk === undefined;
+    if (!result.ok) await failed(unwritten ? result.error : `${last.name} was changed at this place since then, so nothing was overwritten.`, unwritten);
   }
   sayGitTaken(); // the one before it can be undone too
 }

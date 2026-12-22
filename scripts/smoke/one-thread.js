@@ -114,7 +114,10 @@ async function checkOneThread({ run, page, second, picture, project }) {
 
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));
-  await page.waitFor('them to be gone', rows());
+  // The first was pinned, so the app has a copy of it (session-keep.js).
+  await page.waitFor('the copy of the first alone', `(${rows(FIRST)}) && sessionMap.get(${JSON.stringify(FIRST.id)}).onlyCopy`, 15000);
+  await page.eval(`window.api.deleteSessionCopy(${JSON.stringify(FIRST.id)})`);
+  await page.waitFor('them to be gone', rows(), 15000);
 }
 
 module.exports = { checkOneThread };

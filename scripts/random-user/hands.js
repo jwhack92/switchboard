@@ -135,7 +135,8 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     await page.key(key, more);
     // A redraw of the list can give a terminal the keyboard just before the key. Not for the keys
     // that open something: what they open must not get them.
-    if (!terminal && !layer && !/Enter|Space/.test(name)) { const now = (await keyboard(page)).terminal; if (now) typing.anything.set(now, Date.now()); }
+    // And one session can take the place of another between the look and the key.
+    if (!layer && !/Enter|Space/.test(name)) { const now = (await keyboard(page)).terminal; if (now) typing.anything.set(now, Date.now()); }
     return true;
   }
 

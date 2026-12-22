@@ -72,10 +72,14 @@
   /**
    * Not in a new file: nothing was there before. And not where line ends or a byte
    * order mark are a part of it: a save keeps those of the file, so they would stay.
+   * A file that has no line end left would get "\n" for the "\r\n" it had.
    */
   function gitBlockPossible(change, model, { dels, adds, hunk }) {
     if (!gitTextPossible(change, model) || change.status === 'untracked' || change.status === 'added') return false;
-    if (hunk.lines.some((line) => line.cr !== hunk.lines[0].cr && !line.noEnd)) return false;
+    // Asked for each change of the hunk, and there can be thousands in one.
+    if (hunk.mixedEnds === undefined) hunk.mixedEnds = hunk.lines.some((line) => line.cr !== hunk.lines[0].cr && !line.noEnd);
+    if (hunk.mixedEnds) return false;
+    if (dels.some((line) => line.cr) && !hunk.lines.some((line) => isNew(line) && !line.noEnd)) return false;
     const marked = (lines) => lines.some((line) => isFirst(line) && line.text.startsWith(BOM));
     return marked(dels) === marked(adds);
   }

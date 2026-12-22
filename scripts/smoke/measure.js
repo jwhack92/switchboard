@@ -67,6 +67,15 @@ async function collectGarbage(target) {
   for (let i = 0; i < 2; i++) await target.send('HeapProfiler.collectGarbage', {}, 60000);
 }
 
+async function heapSnapshot(target, file) {
+  await collectGarbage(target);
+  const out = fs.createWriteStream(file);
+  target.onEvent = (method, params) => { if (method === 'HeapProfiler.addHeapSnapshotChunk') out.write(params.chunk); };
+  await target.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 300000);
+  target.onEvent = null;
+  await new Promise((resolve) => out.end(resolve));
+}
+
 async function measurePage(page) {
   await collectGarbage(page);
   const metrics = Object.fromEntries((await page.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
@@ -173,4 +182,4 @@ function trend(values) {
   return { perRound, steady, grows: steady > 0.4 && total > Math.abs(middle(values)) / 100 };
 }
 
-module.exports = { preparePage, measurePage, measureMain, collectGarbage, alive, trend, middle };
+module.exports = { preparePage, measurePage, measureMain, collectGarbage, heapSnapshot, alive, entriesOf, trend, middle };

@@ -148,7 +148,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   await page.waitFor('the page to close', '!document.querySelector(".ts-view")');
 
   // Each file is in the bin, and put back by hand it is a session again, in the archive as it was.
-  const inBin = (name) => { const found = fs.readdirSync(binDir).filter((one) => one.endsWith(`-${name}`)); if (found.length !== 1) throw new Error(`${found.length} of ${name} in the bin`); return path.join(binDir, found[0]); };
+  const inBin = (name) => { const found = fs.readdirSync(binDir).filter((one) => one === name || one.endsWith(`-${name}`)); if (found.length !== 1) throw new Error(`${found.length} of ${name} in the bin`); return path.join(binDir, found[0]); };
   for (let n = 0; n < COUNT; n++) if (!there.includes(n)) inBin(`${idOf(n)}.jsonl`);
   if (!fs.existsSync(path.join(inBin(idOf(5)), 'subagents', 'agent-1.jsonl'))) throw new Error('its agent is not in the bin');
   await page.waitFor('it to be out of the lists', `!sessionMap.has('${idOf(5)}')`, 15000);

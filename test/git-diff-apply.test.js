@@ -116,6 +116,13 @@ test('line ends: a CRLF file has the same places; a change of the ends is not on
   assert.ok(apply.gitBlockPossible(MODIFIED, whole.model, whole.blocks[0]));
   const { model, blocks } = await diffOf(t, TEXT, TEXT.replace('line 3\n', 'line 3\r\n'));
   assert.equal(apply.gitBlockPossible(MODIFIED, model, blocks[0]), false);
+  // A save writes the line ends the file has, and here it has none left to go by.
+  for (const now of ['', 'one']) {
+    const emptied = await diffOf(t, 'a\r\nb\r\n', now);
+    assert.equal(apply.gitBlockPossible(MODIFIED, emptied.model, emptied.blocks[0]), false, JSON.stringify(now));
+    const plain = await diffOf(t, 'a\nb\n', now);
+    assert.ok(apply.gitBlockPossible(MODIFIED, plain.model, plain.blocks[0]), `with "\\n": ${JSON.stringify(now)}`);
+  }
   const last = await diffOf(t, 'a\r\nb', 'a\r\nc');
   assert.ok(apply.gitBlockPossible(MODIFIED, last.model, last.blocks[0]), 'a last line without an end has none to compare');
 });
@@ -156,4 +163,19 @@ test('where a diff cannot be put onto a text there is no button', () => {
   const block = apply.gitBlockOf(rows, changes[0]);
   for (const status of ['untracked', 'added']) assert.equal(apply.gitBlockPossible({ ...MODIFIED, status }, good, block), false);
   assert.equal(apply.gitBlockPossible(MODIFIED, good, block), true);
+});
+
+test('a hunk of many changes is looked through once, not once for each of them', () => {
+  const pairs = 400;
+  const body = Array.from({ length: pairs }, (_, i) => ` same ${i}\n-old ${i}\n+new ${i}\n`).join('');
+  const model = parseGitDiff(`diff --git a/a.txt b/a.txt\nindex 1111111..2222222 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,${2 * pairs} +1,${2 * pairs} @@\n${body}`);
+  const { rows, changes } = gitDiffRows(model, false);
+  assert.equal(changes.length, pairs);
+  let reads = 0;
+  for (const line of model.hunks[0].lines) {
+    const { cr } = line;
+    Object.defineProperty(line, 'cr', { get() { reads += 1; return cr; } });
+  }
+  for (const change of changes) assert.ok(apply.gitBlockPossible(MODIFIED, model, apply.gitBlockOf(rows, change)));
+  assert.ok(reads < 10 * model.lines, `${reads} looks at ${model.lines} lines`);
 });
