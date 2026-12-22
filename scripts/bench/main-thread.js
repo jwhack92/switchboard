@@ -73,9 +73,19 @@ async function measureMain({ run, options, data, start, phase }) {
       fs.writeFileSync(path.join(options.profile, `${part.replace(/\W+/g, '-')}.cpuprofile`), JSON.stringify(profile));
     }
   }
+  /**
+   * With 2000 sessions a page drops some hundred thousand elements at every change of the list, and three pages at
+   * work do not come to collect them: the computer runs out of memory before the end.
+   */
+  async function tidyPages() {
+    await app.windows((await app.targets()).length); // connects to the new ones
+    for (const each of app.pages) await each.send('HeapProfiler.collectGarbage', {}, 60000);
+  }
+
   /** One thing the user does, `times` times. A part that fails is said, and the run goes on. */
   async function part(name, times, body) {
     phase(run, name);
+    await tidyPages();
     const from = Date.now();
     await beginProfile();
     let done = 0;
@@ -131,6 +141,7 @@ async function measureMain({ run, options, data, start, phase }) {
   await part('open a session', sessions.length, async (i) => {
     await page.click(`.session-item[data-session-id="${sessions[i].id}"] .session-time`);
     await page.waitFor('its text', `__bench.showsText(${quoted(sessions[i].id)})`, 15000);
+    if (i % 4 === 3) await tidyPages();
   });
   await part('the sessions work', 1, () => sleep(options.workSeconds * 1000));
   const big = byRole('big');
