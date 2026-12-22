@@ -611,6 +611,7 @@ async function runChecks(run, out, results) {
     await page.typeLine('exit 0');
     await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
   });
+
   await check('notifications, the switcher, changed files, prompts, dialogs and menus do not get in each other\'s way', () => checkTogether({
     page, run, SESSIONS, open, waitFor, sleep, headerOf, picture,
     outsideShown: () => JSON.stringify(outside().filter((entry) => entry.what === 'shown')),
