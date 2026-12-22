@@ -1090,14 +1090,17 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 }
 
 /**
- * True while the user is typing a todo on the page, or in the Files tab's
- * editor. None of them carries an id, so the focus restore above cannot bring
- * them back; nothing may rebuild the page under them.
+ * True while the user is typing a todo on the page, a name on the Settings tab,
+ * or in the Files tab's editor. Nothing may rebuild the page under them: the
+ * focus restore above brings back a field, not what was typed in it. And a
+ * settings field saves when it loses the focus, which it does when it is taken
+ * off the page: half a name would be stored as the name.
  */
 function editingInPage() {
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
   return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
+    || (!!active.closest('.ws-settings') && active.type === 'text' && active.value !== active.defaultValue)
     || !!active.closest('.viewer-panel-editor');
 }
 
@@ -2030,8 +2033,10 @@ window.api.onProjectPlanChanged?.((projectId) => {
     if (projectsUi.working) { renderPanes(project); return; }
     if (projectViewer && projectViewer.style.display !== 'none') {
       if (editingInPage()) return;
-      if (projectTab(project) === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
-      else renderOverview();
+      const tab = projectTab(project);
+      if (tab === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
+      else if (tab === 'overview') renderOverview();
+      else renderPlanMeta(project); // the other tabs show nothing else of the plan
     }
   });
 });
