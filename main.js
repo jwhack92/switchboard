@@ -2593,7 +2593,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
+    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,

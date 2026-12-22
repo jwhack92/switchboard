@@ -360,13 +360,12 @@ function detectSessionTransitions(folder) {
   } catch { return; }
 
   const noteOf = clearNoteMemo();
-  const idOf = (file) => path.basename(file, '.jsonl');
-  const look = {
-    signals: (file) => readNewSessionSignals(path.join(folderPath, file), idOf(file)),
-    clearedIn: (file) => (validClearNote(noteOf(idOf(file)), idOf(file)) ? noteOf(idOf(file)).host_token : null),
+  const clearedIn = (file) => {
+    const id = path.basename(file, '.jsonl');
+    return validClearNote(noteOf(id), id) ? noteOf(id).host_token : null;
   };
   for (const [sessionId, session] of activeSessions) {
-    if (!writesHere(session, sessionId, folder, currentFiles, look)) continue;
+    if (!writesHere(session, sessionId, folder, currentFiles, clearedIn)) continue;
     log.info(`[worktree] session=${sessionId} writes to ${folder}, not ${session.projectFolder}`);
     session.projectFolder = folder;
     session.worktreeLaunch = false;

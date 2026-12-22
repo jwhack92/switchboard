@@ -40,6 +40,12 @@ test('forkFrom wins over both, and forks the source not the new id', () => {
   );
 });
 
+test('a fork in a new worktree is given its id: nothing else tells which folder is its own', () => {
+  const args = (isNew) => claude.buildLaunchArgs({ sessionId: 'new', isNew, options: { forkFrom: 'src', worktree: true } });
+  assert.deepEqual(args(true), ['--worktree', '--resume', 'src', '--fork-session', '--session-id', 'new']);
+  assert.deepEqual(args(false), ['--resume', 'src', '--fork-session']);
+});
+
 test('dangerouslySkipPermissions suppresses permissionMode', () => {
   // Both set is a real state — the dialog can carry a stale mode alongside the
   // skip toggle — and passing both to claude is an error.

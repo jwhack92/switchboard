@@ -3300,4 +3300,7 @@ test('main-pty-wiring: open-terminal notes a launch with --worktree on the recor
   assert.equal(resumed.session.worktreeLaunch, false);
   assert.equal((await start(h, env, a, 's3')).session.worktreeLaunch, false);
   assert.equal(asked.length, 1);
+  // A fork in a worktree has its own id from the start and does not wait for another.
+  assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, null);
+  assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, 's0');
 });

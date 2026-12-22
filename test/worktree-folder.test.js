@@ -36,7 +36,7 @@ function boot(t) {
       fs.mkdirSync(path.join(root, folder), { recursive: true });
       fs.appendFileSync(path.join(root, folder, id + '.jsonl'), records.map((r) => JSON.stringify(r) + '\n').join(''));
     },
-    /** The record open-terminal in main.js makes for a launch with --worktree. */
+    /** The record open-terminal in main.js makes for a launch with --worktree, a fork's too. */
     launch(id, fields = {}) {
       const session = {
         pty: {}, exited: false, isPlainTerminal: false, projectFolder: PROJECT, sessionSlug: null, forkFrom: null,
@@ -49,20 +49,27 @@ function boot(t) {
   };
 }
 
-test('a fork started in a worktree gets the id of the transcript in the worktree\'s folder', (t) => {
-  for (const [what, head] of [['copied', user(SOURCE)], ['named', user(NEW, { forkedFrom: { sessionId: SOURCE } })]]) {
-    const h = boot(t);
-    h.write(PROJECT, SOURCE, user(SOURCE));
-    h.write(OTHER_TREE, OTHER, user(SOURCE));   // a fork of the same conversation from last week
-    const session = h.launch(ID, { forkFrom: SOURCE });
-    h.pass(OTHER_TREE);
-    assert.deepEqual([...h.sessions.keys()], [ID], what);
-    h.write(TREE, NEW, head);
-    h.pass(TREE);
-    assert.equal(h.sessions.get(NEW), session, what);
-    assert.equal(session.projectFolder, TREE);
-    assert.deepEqual(session.priorIds, [ID]);
-  }
+// Claude is told the id of such a fork (buildLaunchArgs), so its transcript has
+// that name. What is in it: every copied message carries the new id, and nothing
+// says which conversation it came from.
+const forkOf = (id) => [{ type: 'mode', mode: 'normal', sessionId: id }, { type: 'file-history-snapshot' }, user(id)];
+
+test('forks waiting in worktrees each find their own folder and keep their id', (t) => {
+  const h = boot(t);
+  h.write(PROJECT, SOURCE, user(SOURCE));
+  const [first, second] = [h.launch(ID), h.launch(OTHER, { hostToken: OTHER_TAG })];
+  h.write(OTHER_TREE, OTHER, ...forkOf(OTHER));   // the one started last writes first
+  h.pass(OTHER_TREE);
+  assert.deepEqual([first.projectFolder, second.projectFolder], [PROJECT, OTHER_TREE]);
+  h.write(TREE, ID, ...forkOf(ID));
+  h.pass(TREE);
+  assert.deepEqual([first.projectFolder, second.projectFolder], [TREE, OTHER_TREE]);
+  assert.deepEqual([...h.sessions], [[ID, first], [OTHER, second]]);
+  // From here on a fork is followed like any other session.
+  h.write(TREE, NEW, user(NEW));
+  h.clearNote(NEW, TAG, ID);
+  h.pass(TREE);
+  assert.equal(h.sessions.get(NEW), first);
 });
 
 test('a /clear in a worktree is followed', (t) => {
@@ -97,11 +104,12 @@ test('the worktree may be anywhere: the transcript under the terminal\'s own id 
 
 test('an unrelated session in another worktree moves nobody', (t) => {
   const h = boot(t);
-  const waiting = h.launch(ID, { forkFrom: SOURCE });
+  const waiting = h.launch(ID);
   const plain = h.launch(uuid('5'), { hostToken: OTHER_TAG });
   const normal = h.launch(uuid('6'), { worktreeLaunch: false, forkFrom: SOURCE });
   h.write(OTHER_TREE, OTHER, { type: 'file-history-snapshot' }, user(OTHER));
   h.write(OTHER_TREE, uuid('7'), { type: 'file-history-snapshot' });
+  h.write(OTHER_TREE, uuid('9'), user(uuid('9'), { forkedFrom: { sessionId: SOURCE } }));   // a /branch in the source
   h.write(OTHER_TREE, uuid('8'), user(uuid('8')));
   h.clearNote(uuid('8'), uuid('c'), OTHER);
   h.write('C--work-other--claude-worktrees-x', NEW, user(SOURCE));

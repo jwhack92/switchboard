@@ -34,25 +34,19 @@ function worktreeTranscripts(projectsDir, projectFolder) {
 /**
  * Whether `folder` is where this terminal's session writes. Asked only until the
  * folder is known. The transcript under the terminal's own id tells it in any
- * folder. Without one, in a worktree of its project, a transcript that is new
- * since the launch does: the fork it was started as, or the conversation after
- * a /clear in this very terminal.
+ * folder; a fork has that id from the start too (buildLaunchArgs). Without one,
+ * in a worktree of its project, the conversation after a /clear in this very
+ * terminal does. Nothing else will do: two forks of one session can wait at the
+ * same time, and a transcript does not say whose it is.
  *   id        the id the terminal has now
  *   files     the transcripts in the folder
- *   signals   file -> { forkedFrom, parentSessionId } of its first records
  *   clearedIn file -> the tag of the terminal in which a /clear started it, or null
  */
-function writesHere(session, id, folder, files, { signals, clearedIn }) {
+function writesHere(session, id, folder, files, clearedIn) {
   if (!session.worktreeLaunch || session.exited || session.projectFolder === folder) return false;
   if (files.includes(id + '.jsonl')) return true;
-  if (!isWorktreeFolderOf(folder, session.projectFolder)) return false;
-  return files.some((file) => {
-    if (session.knownJsonlFiles.has(file)) return false;
-    if (session.hostToken && clearedIn(file) === session.hostToken) return true;
-    if (!session.forkFrom || file === session.forkFrom + '.jsonl') return false;
-    const { forkedFrom, parentSessionId } = signals(file);
-    return forkedFrom === session.forkFrom || parentSessionId === session.forkFrom;
-  });
+  if (!session.hostToken || !isWorktreeFolderOf(folder, session.projectFolder)) return false;
+  return files.some((file) => !session.knownJsonlFiles.has(file) && clearedIn(file) === session.hostToken);
 }
 
 module.exports = { isWorktreeFolderOf, worktreeTranscripts, writesHere };
