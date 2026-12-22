@@ -36,7 +36,7 @@ const memoryContent = document.getElementById('memory-content');
 const statsViewer = document.getElementById('stats-viewer');
 const statsViewerBody = document.getElementById('stats-viewer-body');
 const memoryViewer = document.getElementById('memory-viewer');
-const memoryPanel = new ViewerPanel(memoryViewer, {
+const memoryPanel = new NotePanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
@@ -1079,9 +1079,7 @@ searchInput.addEventListener('input', () => {
         const matchIds = new Set(results.map(r => r.id));
         renderPlans(cachedPlans.filter(p => matchIds.has(p.filename)));
       } else if (activeTab === 'memory') {
-        const results = await window.api.search('memory', query, searchTitlesOnly);
-        const matchIds = new Set(results.map(r => r.id));
-        renderMemories(matchIds);
+        await searchMemories(query, searchTitlesOnly);
       }
     } catch {
       if (activeTab === 'sessions' || activeTab === 'projects') {

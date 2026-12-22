@@ -292,6 +292,8 @@
           </div>
         </div>
 
+        <div class="settings-field settings-field-wide" id="sv-knowledge"></div>
+
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Text size</span>
@@ -593,6 +595,9 @@
       saveBtn.style.color = '#fff';
       setTimeout(() => closeSettingsViewer(), 600);
     });
+
+    // Knowledge folders: applied at once, not by Save Settings (knowledge-settings.js).
+    if (!isProject && typeof showKnowledgeFolders === 'function') showKnowledgeFolders(settingsViewerBody.querySelector('#sv-knowledge'));
 
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
     // (read-ctx-limits / write-ctx-limits, ctx-limits.js). Not part of Save

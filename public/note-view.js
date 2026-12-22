@@ -1,0 +1,458 @@
+// note-view.js: reading notes in the Memory tab: links that can be clicked, what
+// links here, back and forward, and the view of a file that is read only.
+//
+// Three kinds of page show a note. A memory note is in memoryPanel, an editor
+// (NotePanel below: a ViewerPanel whose preview knows the links). A file of a
+// knowledge folder or a handoff is in noteReader, which has no editor at all: a
+// ViewerPanel reads a changed file through read-file-for-panel, and what main
+// reads there may be saved from then on. A plan opens in planPanel.
+//
+// openNote() is the way to all three. Which file a link leads to is main's
+// answer each time (note-links); the page only ever names what main gave it.
+//
+// Depends on: note-markup.js, note-trail.js, note-list.js, viewer-panel.js,
+//   viewer-toolbar.js, markdown-sanitize.js
+// Depends on globals, when called: memoryPanel, planPanel, memoryViewer,
+//   planViewer and the other viewers (app.js), openMemory, openPlan,
+//   markOpenNote (plans-memory-view.js)
+
+const BACK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+const FORWARD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>';
+
+const noteTrail = window.NoteTrail.createNoteTrail();
+const noteNavs = []; // the two buttons of each toolbar: { el, back, forward, isUsed }
+
+const noteEl = (tag, className, text) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+
+/** isUsed(): whether what the toolbar belongs to is part of the trail now. */
+function addNoteNav(toolbar, isUsed = () => true) {
+  const button = (icon, label, keys, run) => {
+    const el = noteEl('button', 'fp-toolbar-btn fp-icon-btn');
+    el.type = 'button';
+    el.innerHTML = icon;
+    el.title = `${label} (${keys})`;
+    el.setAttribute('aria-label', label);
+    el.addEventListener('click', run);
+    return el;
+  };
+  const nav = {
+    isUsed,
+    el: noteEl('span', 'note-nav'),
+    back: button(BACK_ICON, 'Back to the note before', 'Alt+Left', () => stepNote('back')),
+    forward: button(FORWARD_ICON, 'Forward', 'Alt+Right', () => stepNote('forward')),
+  };
+  nav.el.append(nav.back, nav.forward);
+  toolbar.el.insertBefore(nav.el, toolbar.el.firstChild);
+  noteNavs.push(nav);
+}
+
+function updateNoteNav() {
+  for (const nav of noteNavs) {
+    nav.back.disabled = !noteTrail.canBack();
+    nav.forward.disabled = !noteTrail.canForward();
+    nav.el.style.display = nav.isUsed() && (noteTrail.canBack() || noteTrail.canForward()) ? '' : 'none';
+  }
+}
+
+// ── The links of one open note ──────────────────────────────────────
+
+/**
+ * What is under a note, and its links once main has said where they lead.
+ *   previewEl   where the rendered note is
+ *   note()      { path, text } of what is open, or null
+ */
+class NoteLinks {
+  constructor(previewEl, note) {
+    this.previewEl = previewEl;
+    this.note = note;
+    this.asked = 0;
+    this.shown = '';
+    this.el = noteEl('div', 'note-foot');
+    this.list = noteEl('div', 'note-foot-list');
+    this.said = noteEl('div', 'note-foot-said');
+    this.said.setAttribute('role', 'status');
+    this.el.append(this.list, this.said);
+    this.el.style.display = 'none';
+    previewEl.tabIndex = 0; // so that the arrow keys scroll it
+    previewEl.addEventListener('click', (e) => this.onClick(e));
+    // The middle button would open the address in a window of its own.
+    previewEl.addEventListener('auxclick', (e) => { if (this.linkAt(e)) e.preventDefault(); });
+  }
+
+  linkAt(e) {
+    const anchor = e.target.closest?.('a[href]');
+    const href = anchor && anchor.getAttribute('href');
+    if (!href || href[0] !== '#') return null;
+    const link = window.NoteMarkup.parseHref(href);
+    if (link) return { anchor, ...link };
+    let heading = href.slice(1);
+    try { heading = decodeURIComponent(heading); } catch { /* as it is written */ }
+    return { anchor, key: '', heading };
+  }
+
+  async onClick(e) {
+    const link = this.linkAt(e);
+    if (!link) return;
+    e.preventDefault();
+    this.say('');
+    const { anchor, key, heading } = link;
+    if (!key) {
+      if (!showHeading(this.previewEl, heading)) this.say(`This note has no heading “${heading}”.`);
+      return;
+    }
+    const open = this.note();
+    let targets;
+    try { targets = (await window.api.getNoteLinks(open.path, [key])).links[0][1]; } catch { targets = null; }
+    if (this.note()?.path !== open.path) return;
+    if (!targets) this.say('Where this link leads could not be read.');
+    else if (!targets.length) this.say(`“${key.slice(2)}” leads nowhere: no such note is known.`);
+    else if (targets.length === 1) openNote(targets[0], { heading, focus: true });
+    else chooseNote(anchor, targets, (target) => openNote(target, { heading, focus: true }));
+  }
+
+  say(text) {
+    this.said.textContent = text;
+    this.showFoot();
+  }
+
+  showFoot() { this.el.style.display = this.said.textContent || this.shown ? '' : 'none'; }
+
+  /** Asks main where the links of the open note lead, marks them, and lists what links here. */
+  async refresh() {
+    const asked = ++this.asked;
+    const open = this.note();
+    if (!open) { this.clear(); return; }
+    const links = window.NoteMarkup.findLinks(open.text).filter((l) => l.key);
+    let answer;
+    try { answer = await window.api.getNoteLinks(open.path, [...new Set(links.map((l) => l.key))]); } catch { return; }
+    if (asked !== this.asked || this.note()?.path !== open.path) return;
+    const targets = new Map(answer.links);
+    // Before everything was read once, a link without a target may still get one.
+    const isSure = answer.known && !answer.reading;
+    for (const anchor of this.previewEl.querySelectorAll('a[href]')) {
+      const link = window.NoteMarkup.parseHref(anchor.getAttribute('href'));
+      const found = link && link.key ? targets.get(link.key) : null;
+      if (!found) continue;
+      const isDead = !found.length && isSure;
+      anchor.classList.add('note-link');
+      anchor.classList.toggle('note-link-dead', isDead);
+      if (isDead) anchor.title = 'Leads nowhere: no such note is known.';
+      else if (found.length > 1) anchor.title = `${found.length} notes match. Choose one.`;
+      else anchor.title = found.length ? `${found[0].title} (${found[0].where})` : '';
+    }
+    const dead = isSure ? links.filter((l) => !targets.get(l.key)?.length) : [];
+    this.showLists(answer, [...new Map(dead.map((l) => [l.key, l.key.slice(2)])).values()]);
+  }
+
+  showLists({ backlinks, backlinkCount }, dead) {
+    const shown = JSON.stringify([backlinks, dead]);
+    if (shown === this.shown) return; // a repaint would take the keyboard off a button
+    this.shown = shown;
+    const row = (title, className) => {
+      const el = noteEl('div', 'note-foot-row');
+      const value = noteEl('span', className);
+      el.append(noteEl('span', 'note-foot-title', title), value);
+      this.list.append(el);
+      return value;
+    };
+    this.list.replaceChildren();
+    const from = row(`Linked from ${backlinkCount || 'no other note'}`, 'note-foot-links');
+    for (const note of backlinks) {
+      const button = noteEl('button', 'note-foot-link', note.title);
+      button.type = 'button';
+      button.title = `${note.title} (${note.where})`;
+      button.addEventListener('click', () => openNote(note, { focus: true }));
+      from.append(button);
+    }
+    if (backlinkCount > backlinks.length) from.append(noteEl('span', '', `and ${backlinkCount - backlinks.length} more`));
+    if (dead.length) {
+      row(`${window.NoteList.plural(dead.length, 'link leads', 'links lead')} nowhere`, 'note-foot-dead')
+        .textContent = dead.slice(0, 50).join(', ') + (dead.length > 50 ? ` and ${dead.length - 50} more` : '');
+    }
+    this.showFoot();
+  }
+
+  clear() {
+    this.asked++;
+    this.shown = '';
+    this.list.replaceChildren();
+    this.said.textContent = '';
+    this.showFoot();
+  }
+}
+
+/** Scrolls a rendered note to a heading. False: it has no such one. */
+function showHeading(previewEl, heading) {
+  const slug = window.NoteMarkup.headingSlug(heading);
+  const found = slug && [...previewEl.querySelectorAll('h1, h2, h3, h4, h5, h6')].find((h) => window.NoteMarkup.headingSlug(h.textContent) === slug);
+  if (found) found.scrollIntoView({ block: 'start' });
+  return !!found;
+}
+
+/** A list under a link that several notes match. Escape, or a click elsewhere, closes it. */
+function chooseNote(anchor, notes, choose) {
+  document.querySelector('.note-choice')?.remove();
+  const menu = noteEl('div', 'note-choice');
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Several notes match this link');
+  const buttons = notes.map((note) => {
+    const button = noteEl('button', 'note-choice-item', note.title);
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.append(noteEl('span', 'note-choice-where', note.where));
+    button.addEventListener('click', () => { menu.remove(); choose(note); });
+    return button;
+  });
+  menu.append(...buttons);
+  menu.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus();
+    else if (e.key === 'Escape') { menu.remove(); anchor.focus(); } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  menu.addEventListener('focusout', (e) => { if (!menu.contains(e.relatedTarget)) menu.remove(); });
+  document.body.append(menu);
+  const box = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${box.bottom + 4 + menu.offsetHeight > window.innerHeight ? Math.max(8, box.top - menu.offsetHeight - 4) : box.bottom + 4}px`;
+  buttons[0].focus();
+}
+
+// ── The memory notes: an editor with a preview ──────────────────────
+
+/** The ViewerPanel of the memory notes. Its preview has the links between notes, and what links here is under it. */
+class NotePanel extends window.ViewerPanel {
+  constructor(container, opts) {
+    super(container, opts);
+    this.links = new NoteLinks(this.previewEl, () => (this.filePath ? { path: this.filePath, text: this.getContent() } : null));
+    container.appendChild(this.links.el);
+    addNoteNav(this.toolbar);
+    updateNoteNav();
+  }
+
+  open(title, filePath, ...rest) {
+    if (filePath !== this.filePath) this.links.clear();
+    super.open(title, filePath, ...rest);
+    this.links.refresh();
+  }
+
+  _togglePreview() {
+    super._togglePreview();
+    this._drawLinks();
+  }
+
+  _loadDisk(text) {
+    super._loadDisk(text);
+    this._drawLinks();
+  }
+
+  /** The preview once more, now with the links as links. */
+  _drawLinks() {
+    if (this.previewMode && this._isMarkdown(this.filePath)) {
+      this.previewEl.innerHTML = renderMarkdownSafe(window.NoteMarkup.rewriteLinks(this.getContent()));
+    }
+    this.links.refresh();
+  }
+}
+
+// ── The read-only notes ─────────────────────────────────────────────
+
+/** Knowledge files and handoffs, in the place of the memory notes. Made when the first one is opened. */
+let noteReader = null;
+
+function createNoteReader(container) {
+  const el = noteEl('div', 'note-reader');
+  const toolbar = createViewerToolbar({ copyPath: true, copyContent: true });
+  const chip = noteEl('span', 'note-readonly', 'Read only');
+  chip.title = 'Switchboard shows this file and never writes it.';
+  toolbar.titleEl.after(chip);
+  addNoteNav(toolbar);
+  const words = noteEl('div', 'note-words');
+  words.setAttribute('role', 'status');
+  const previewEl = noteEl('div', 'markdown-preview');
+  let open = null; // { path, text } on screen
+  const links = new NoteLinks(previewEl, () => open);
+  el.append(toolbar.el, words, previewEl, links.el);
+  container.append(el);
+  toolbar.copyPathBtn.addEventListener('click', () => {
+    if (!open) return;
+    navigator.clipboard.writeText(open.path);
+    toolbar.flashCopyPath();
+  });
+  toolbar.copyContentBtn.addEventListener('click', () => {
+    if (!open) return;
+    navigator.clipboard.writeText(open.text);
+    toolbar.flashCopyContent();
+  });
+
+  const say = (text) => { words.textContent = text; words.style.display = text ? '' : 'none'; };
+
+  /** Reads the file and shows it, or says why not. A file that is on screen keeps its place. */
+  async function load(path, title) {
+    const again = open?.path === path;
+    if (!again) {
+      open = { path, text: '' };
+      previewEl.replaceChildren();
+      links.clear();
+      toolbar.setTitle(title);
+      toolbar.setPath(path);
+      say('This note is being read.');
+    }
+    let note;
+    try { note = await window.api.readNote(path); } catch (err) { note = { ok: false, error: err.message }; }
+    if (open?.path !== path) return;
+    if (!note.ok) {
+      open.text = '';
+      previewEl.replaceChildren();
+      links.clear();
+      say(note.error);
+      return;
+    }
+    toolbar.setTitle(note.title);
+    say(note.notUtf8 ? 'This file is not UTF-8 text. Letters that could not be read are shown as \uFFFD.' : '');
+    if (!again || note.content !== open.text || !previewEl.firstChild) {
+      const { scrollTop } = previewEl;
+      open.text = note.content;
+      previewEl.innerHTML = renderMarkdownSafe(window.NoteMarkup.rewriteLinks(note.content));
+      previewEl.scrollTop = again ? scrollTop : 0;
+    }
+    if (!note.content.trim()) say('This file is empty.');
+    links.refresh();
+  }
+
+  return {
+    el, previewEl, load,
+    show() { container.classList.add('shows-reader'); },
+    hide() { container.classList.remove('shows-reader'); },
+    isShown: () => container.classList.contains('shows-reader'),
+    path: () => open?.path,
+    refresh: () => (open ? load(open.path) : undefined),
+  };
+}
+
+// ── Opening, back and forward ───────────────────────────────────────
+
+const isOnScreen = (el) => el.style.display !== 'none' && el.offsetParent !== null;
+
+/** The note of the trail if it is on screen now: { note, previewEl, panel }, else null. */
+function noteOnScreen() {
+  const note = noteTrail.current();
+  if (!note) return null;
+  if (note.kind === 'plan') {
+    return isOnScreen(planViewer) && planPanel.filePath === note.panelPath ? { note, panel: planPanel, previewEl: planPanel.previewEl } : null;
+  }
+  if (!isOnScreen(memoryViewer)) return null;
+  if (noteReader?.isShown()) return noteReader.path() === note.path ? { note, panel: null, previewEl: noteReader.previewEl } : null;
+  return memoryPanel.filePath === note.path ? { note, panel: memoryPanel, previewEl: memoryPanel.previewEl } : null;
+}
+
+/** Where the reader is: the link that has the keyboard, and how far down, or the first line in the editor. */
+function placeInNote() {
+  const open = noteOnScreen();
+  if (!open) return undefined;
+  const { panel, previewEl } = open;
+  if (panel && !panel.previewMode) {
+    const view = panel.editorView;
+    return view ? { line: view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).number } : undefined;
+  }
+  return { top: previewEl.scrollTop, link: [...previewEl.querySelectorAll('a[href]')].indexOf(document.activeElement) };
+}
+
+function goToPlace(place, focus) {
+  const open = noteOnScreen();
+  if (!open) return;
+  const { panel, previewEl } = open;
+  if (panel && !panel.previewMode) {
+    const view = panel.editorView;
+    if (view && place?.line) {
+      const at = view.state.doc.line(Math.min(place.line, view.state.doc.lines)).from;
+      view.dispatch({ effects: window.CMEditorView.scrollIntoView(at, { y: 'start' }) });
+    }
+    if (focus) view?.focus();
+    return;
+  }
+  if (place?.top !== undefined) previewEl.scrollTop = place.top;
+  if (focus) (previewEl.querySelectorAll('a[href]')[place?.link] || previewEl).focus({ preventScroll: true });
+}
+
+function goToHeading(heading) {
+  const open = noteOnScreen();
+  if (!open) return;
+  if (!open.panel || open.panel.previewMode) { showHeading(open.previewEl, heading); return; }
+  const slug = window.NoteMarkup.headingSlug(heading);
+  const line = open.panel.getContent().split('\n').findIndex((l) => /^#{1,6}\s/.test(l) && window.NoteMarkup.headingSlug(l) === slug);
+  if (line >= 0) open.panel.goTo(line + 1);
+}
+
+let noteOpenings = 0;
+let planHasNav = false;
+let noteOpening = Promise.resolve();
+
+/**
+ * Shows a note: { kind, path, title }, as main or the list gave it.
+ *   heading   go there
+ *   place     go there: a step back or forward
+ *   focus     the keyboard goes into the note; without it, it stays in the list
+ * One at a time, and of several asked for meanwhile only the last.
+ */
+function openNote(note, { heading = '', focus = false, step = null } = {}) {
+  const own = ++noteOpenings;
+  if (!step) noteTrail.visit(note, placeInNote());
+  updateNoteNav();
+  const run = async () => {
+    if (own !== noteOpenings) return;
+    if (note.kind === 'memory') {
+      noteReader?.hide();
+      await openMemory({ filePath: note.path, filename: note.path.split(/[\\/]/).pop() });
+    } else if (note.kind === 'plan') {
+      // A plan opened from its own tab has no way back to a note.
+      if (!planHasNav) addNoteNav(planPanel.toolbar, () => noteOnScreen()?.panel === planPanel);
+      planHasNav = true;
+      await openPlan({ filename: note.path.split(/[\\/]/).pop(), title: note.title });
+      note.panelPath = planPanel.filePath;
+    } else {
+      noteReader = noteReader || createNoteReader(memoryViewer);
+      showMemoryViewer();
+      noteReader.show();
+      markOpenNote();
+      await noteReader.load(note.path, note.title);
+    }
+    updateNoteNav();
+    if (own !== noteOpenings) return;
+    markOpenNote();
+    if (step) goToPlace(step.place, focus);
+    else {
+      if (focus) goToPlace(undefined, true);
+      if (heading) goToHeading(heading);
+    }
+  };
+  noteOpening = noteOpening.then(run).catch((err) => console.error('[notes] could not open a note:', err));
+  return noteOpening;
+}
+
+function stepNote(way) {
+  const step = noteTrail[way](placeInNote());
+  if (step) openNote(step.note, { step, focus: true });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  if (!noteOnScreen() || e.target.closest?.('[class*="overlay"]')) return;
+  // On a Mac this is how one moves by words in a text.
+  if (window.api.platform === 'darwin' && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) return;
+  e.preventDefault();
+  e.stopPropagation(); // the editor would move its cursor
+  stepNote(e.key === 'ArrowLeft' ? 'back' : 'forward');
+}, true);
+
+/** Main says that notes have changed: what is open is read again, or its links are. */
+function refreshOpenNote() {
+  if (noteReader?.isShown()) noteReader.refresh();
+  else if (memoryPanel.filePath) memoryPanel.links.refresh();
+}

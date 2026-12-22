@@ -1,0 +1,114 @@
+'use strict';
+// Reading notes (public/note-view.js) on the small page of test-support/viewer-page.js: the panel of the
+// memory notes keeps all that viewer-unsaved.test.js asks of a ViewerPanel, its preview has the links,
+// and a read-only note never goes near the channels that make a file savable. Its DOM does not parse
+// HTML: clicks, focus and layout are checked in the real app (scripts/smoke).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { viewerPage, type, notice } = require('../test-support/viewer-page');
+
+const A = '/m/a.md';
+
+function setup() {
+  const page = viewerPage({ disk: new Map([[A, '# A\n[[b]]']]) });
+  const { El } = page;
+  El.prototype.after = function after(other) { this.parentElement.insertBefore(other, this.parentElement.children[this.parentElement.children.indexOf(this) + 1]); };
+  Object.assign(page.api, {
+    asked: [], notes: new Map([['/kb/k.md', '# K\n[[a]]'], ['/kb/l.md', 'L']]), openedPlans: [],
+    getNoteLinks: async (file, keys) => { page.api.asked.push([file, [...keys]]); return { known: true, reading: false, links: keys.map((k) => [k, []]), backlinks: [], backlinkCount: 0 }; },
+    readNote: async (file) => (page.api.notes.has(file)
+      ? { ok: true, path: file, title: 'Title of ' + file, where: 'kb', content: page.api.notes.get(file) } : { ok: false, error: 'This file is no longer there.' }),
+    readMemory: async (file) => ({ content: page.disk.get(file) }),
+  });
+  page.run('note-markup.js', 'note-trail.js', 'note-list.js', 'note-view.js');
+  page.window.placeInNote = () => undefined; // it measures lines
+  const container = page.body.appendChild(new El());
+  Object.assign(page.window, { memoryViewer: container, planViewer: page.body.appendChild(new El()), planPanel: page.panel(), markOpenNote() {}, showMemoryViewer() { container.style.display = 'flex'; } });
+  page.window.memoryPanel = page.eval('(c) => new NotePanel(c, { language: "markdown", storageKey: "p", onSave: (...a) => window.api.saveFileForPanel(...a) })')(container);
+  page.window.openMemory = async ({ filePath, filename }) => {
+    const { content } = await page.api.readMemory(filePath);
+    page.window.memoryPanel.open(filename, filePath, content);
+  };
+  return { page, panel: page.window.memoryPanel, container, open: (note, options) => page.eval('openNote')(note, options) };
+}
+const memory = (file) => ({ kind: 'memory', path: file, title: path.basename(file) });
+const kb = (file) => ({ kind: 'kb', path: file, title: path.basename(file) });
+const reader = (container) => container.querySelector('.note-reader');
+
+test('the preview of a memory note has the links as links, also after a change on disk', async () => {
+  const { page, panel } = setup();
+  panel.open('a.md', A, page.disk.get(A));
+  panel._setPreview(true);
+  assert.equal(panel.previewEl.innerHTML, 'rendered:# A\n[b](#note:n%3Ab)');
+  await page.write(A, '[[c]]');
+  assert.equal(panel.previewEl.innerHTML, 'rendered:[c](#note:n%3Ac)');
+  assert.deepEqual(page.api.asked.at(-1), [A, ['n:c']]);
+  assert.equal(panel.getContent(), '[[c]]', 'the text itself is never rewritten');
+  assert.match(panel.links.el.textContent, /1 link leads nowhere.*c/);
+});
+
+test('typed text outlives a visit to a read-only note', async () => {
+  const { page, panel, container, open } = setup();
+  await open(memory(A));
+  type(panel, ' MINE');
+  await open(kb('/kb/k.md'));
+  assert.ok(container.classList.contains('shows-reader'));
+  assert.equal(panel.getContent(), '# A\n[[b]] MINE', 'the editor stays as it is behind it');
+  await page.eval('stepNote("back")');
+  await page.settle();
+  assert.ok(!container.classList.contains('shows-reader'));
+  assert.equal(panel.getContent(), '# A\n[[b]] MINE');
+  assert.equal(notice(panel), null);
+  assert.deepEqual(page.saves, []);
+});
+
+test('a read-only note is read by its own channel only, is not watched as a panel file, and has no way to save', async () => {
+  const { page, container, open } = setup();
+  const watched = [];
+  page.api.watchFile = async (file) => { watched.push(file); return { ok: true }; };
+  await open(kb('/kb/k.md'));
+  const el = reader(container);
+  assert.match(el.textContent, /Title of \/kb\/k\.md.*Read only/);
+  assert.equal(el.querySelector('.markdown-preview').innerHTML, 'rendered:# K\n[a](#note:n%3Aa)');
+  assert.equal(el.querySelector('.fp-save-btn'), null);
+  page.api.notes.set('/kb/k.md', 'new');
+  page.eval('refreshOpenNote()');
+  await page.settle();
+  assert.equal(el.querySelector('.markdown-preview').innerHTML, 'rendered:new');
+  page.api.notes.delete('/kb/k.md');
+  page.eval('refreshOpenNote()');
+  await page.settle();
+  assert.match(el.querySelector('.note-words').textContent, /no longer there/);
+  assert.equal(el.querySelector('.markdown-preview').children.length, 0);
+  assert.deepEqual([page.reads, page.saves, watched], [[], [], []]);
+});
+
+test('of several notes asked for at once the last one is shown', async () => {
+  const { page, container, open } = setup();
+  let answer;
+  const real = page.api.readNote;
+  page.api.readNote = () => { page.api.readNote = real; return new Promise((r) => { answer = r; }); };
+  open(kb('/kb/k.md'));
+  await page.settle();
+  open(memory(A));
+  const last = open(kb('/kb/l.md'));
+  answer({ ok: true, title: 'late', content: 'late' });
+  await last;
+  assert.match(reader(container).textContent, /Title of \/kb\/l\.md/);
+  assert.equal(page.window.memoryPanel.filePath, '', 'the one in between was never opened');
+});
+
+test('the page loads what the notes need, in order, and the memory panel is the one with links', () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+  const html = read('index.html');
+  const at = ['viewer-panel.js', 'note-markup.js', 'note-trail.js', 'note-list.js', 'note-view.js', 'plans-memory-view.js', 'app.js'].map((f) => html.indexOf(`<script src="${f}"></script>`));
+  assert.ok(at.every((n) => n > 0));
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  assert.match(html, /href="notes\.css"/);
+  assert.match(read('app.js'), /const memoryPanel = new NotePanel\(memoryViewer/);
+  // read-file-for-panel makes what it reads savable (main.js, panelPaths).
+  assert.doesNotMatch(read('note-view.js'), /readFileForPanel\(|watchFile\(|saveMemory/);
+});

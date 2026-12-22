@@ -87,7 +87,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
       const error = refusal(dir);
       if (error) return { ...foldersNow(), ok: false, error };
       setSetting(KNOWLEDGE_FOLDERS, [...folders(), dir]);
-      await knowledge.foldersChanged();
+      knowledge.foldersChanged(); // not waited for: a large folder takes a while
       return foldersNow();
     } catch (err) {
       log.warn('[knowledge] a folder could not be added: ' + err.message);

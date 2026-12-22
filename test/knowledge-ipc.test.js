@@ -44,7 +44,9 @@ test('a folder is added with the picker of main, once, and removed again', async
   const added = await h.ask('add-knowledge-folder');
   assert.equal(h.dialog[0], 'window');
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [h.at('notes')]);
-  assert.deepEqual(added.folders.map((f) => [f.path, f.count]), [[h.at('notes'), 2]], 'it has been looked at when the answer comes');
+  assert.deepEqual(added.folders.map((f) => [f.path, f.state]), [[h.at('notes'), 'loading']]);
+  await h.knowledge.settled();
+  assert.deepEqual((await h.ask('get-knowledge-folders')).folders.map((f) => [f.state, f.count]), [['ok', 2]]);
   assert.ok(h.sent.some(([channel]) => channel === 'notes-changed'));
   assert.match((await h.ask('add-knowledge-folder')).error, /already/);
   h.pick = h.at('.claude', 'projects');
@@ -68,6 +70,7 @@ test('note-links: targets for the links asked for, and what links here', async (
   const h = setup(t);
   h.pick = h.at('notes');
   await h.ask('add-knowledge-folder');
+  await h.knowledge.settled();
   const [a, b] = [h.at('notes', 'a.md'), h.at('notes', 'b.md')];
   const of = await h.ask('note-links', a, ['n:b', 'n:none', 7]);
   assert.deepEqual(of.links.map(([key, targets]) => [key, targets.map((n) => n.path)]), [['n:b', [b]], ['n:none', []]]);
