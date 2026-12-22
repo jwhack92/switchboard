@@ -9,7 +9,7 @@
 //   page.press('Tab', { shiftKey: true })   answers the event
 //   page.globals                            for source-cut's load() or a vm context
 
-/** One of "tag", ".class", "#id", "[name]", "[name=value]", or several of them in a row. */
+/** One of "tag", ".class", "#id", "[name]", "[name=value]", "[class*=part]", or several of them in a row. */
 function meets(el, simple) {
   const parts = simple.match(/^[\w-]+|[.#][\w-]+|\[[^\]]+\]/g) || [];
   return parts.length > 0 && parts.every((part) => {
@@ -17,6 +17,7 @@ function meets(el, simple) {
     if (part[0] === '#') return el.id === part.slice(1);
     if (part[0] !== '[') return el.tagName === part.toUpperCase();
     const [name, value] = part.slice(1, -1).split('=');
+    if (name === 'class*') return el.className.includes(value.replace(/"/g, ''));
     const has = el.getAttribute(name);
     return value === undefined ? has !== null : has === value.replace(/"/g, '');
   });

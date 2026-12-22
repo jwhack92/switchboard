@@ -18,8 +18,8 @@
 // Depends on globals, when a dialog closes: ignoreHeldKey (quick-switcher.js),
 // restoreFocusAfterAppDialog (dialogs.js).
 
-/** What can lie over the page. The last one on the page is the one on top. */
-const KEY_LAYERS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay, .gg-overlay, .ctx-menu';
+/** What can lie over the page. The last one on the page is the one on top. The switcher opens over the history. */
+const KEY_LAYERS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay, .gg-overlay, .quick-switch-overlay, .ctx-menu';
 
 const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 

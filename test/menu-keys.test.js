@@ -148,3 +148,38 @@ test('a screen reader hears a menu with its items', () => {
   assert.deepEqual(menu.children.map((el) => el.getAttribute('role')), ['menuitem', 'separator', 'menuitem', 'menuitem', 'menuitem']);
   assert.equal(menu.children[2].getAttribute('aria-disabled'), 'true');
 });
+
+test('a list or dialog that opens over the menu gets the keys, and the menu is gone', () => {
+  const { button, open, press, make, document, calls } = boot();
+  button.focus();
+  open();
+  const input = make('input', { parent: make('div', { className: 'quick-switch-overlay' }) });
+  input.focus();
+  assert.equal(document.querySelector('.ctx-menu'), null);
+  assert.equal(document.activeElement, input);
+  assert.equal(press('Enter').defaultPrevented, false);
+  assert.deepEqual(calls, []);
+});
+
+test('a menu of a dialog stays when the dialog behind it takes the focus', () => {
+  const { app, make, document } = boot();
+  const inDialog = make('button', { parent: make('div', { className: 'add-project-overlay' }) });
+  inDialog.focus();
+  app.showContextMenu([{ label: 'One', onClick: () => {} }], { anchor: inDialog });
+  inDialog.focus();
+  assert.notEqual(document.querySelector('.ctx-menu'), null);
+});
+
+test('going to another session closes the menu, and that session keeps the keyboard', () => {
+  const { app, button, open, make, document } = boot();
+  const terminal = make('textarea', { parent: make('div', { id: 'terminals' }) });
+  app.activeSessionId = 'one';
+  button.focus();
+  open();
+  terminal.focus();
+  assert.notEqual(document.querySelector('.ctx-menu'), null, 'a repaint gives the focus to the same one');
+  app.activeSessionId = 'two';
+  terminal.focus();
+  assert.equal(document.querySelector('.ctx-menu'), null);
+  assert.equal(document.activeElement, terminal);
+});
