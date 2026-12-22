@@ -199,7 +199,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     mainFaults,
     sessionTransitions,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
-    cliStatus: { watch() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
+    cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
     ...globals,

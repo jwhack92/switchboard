@@ -2813,6 +2813,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    cliStatus.ended(session);
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;

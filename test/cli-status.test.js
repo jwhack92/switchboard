@@ -51,6 +51,52 @@ test('busy, waiting and idle are told as they change, by the session id in the f
   assert.equal(s.said.length, n, 'the same status again is no change');
 });
 
+test('a menu the user opened is no question', async (t) => {
+  const s = setup(t);
+  s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'waiting', { waitingFor: 'dialog open' }); await s.says('A idle dialog open');
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' }); await s.says('A waiting permission prompt');
+});
+
+test('a turn that leaves a command running in the background is over', async (t) => {
+  const s = setup(t);
+  s.open('A', { _titleBusy: false });
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'shell'); await s.says('A idle');
+});
+
+test('a terminal that has ended is let go, though its file stays', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  a.exited = true; s.sessions.delete('A'); s.status.ended(a);
+  assert.equal(a._cli, null);
+  await new Promise((r) => setTimeout(r, 150));
+  const again = s.open('A');
+  s.status.titleSaid(again, 'busy'); await quiet();
+  assert.equal(s.status.knows(again), false, 'the file of the one before');
+  s.put(701, 'A', 'waiting'); await s.says('A waiting');
+});
+
+test('the folder is taken away and made again', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  fs.rmSync(s.dir, { recursive: true });
+  await quiet();
+  const cpu = process.cpuUsage(); await quiet();
+  assert.ok(process.cpuUsage(cpu).user < 150000, 'the watcher does not spin');
+  s.status.titleSaid(a, 'idle'); await until(() => !s.status.knows(a), 'file gone');
+  fs.mkdirSync(s.dir);
+  s.put(700, 'A', 'waiting'); s.status.titleSaid(a, 'idle'); await s.says('A waiting');
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+});
+
 test('/clear and a fork change the id in the file, and the terminal is still followed', async (t) => {
   const s = setup(t);
   const a = s.open('A');
@@ -95,7 +141,12 @@ test('without a file, or with a status that is not known, the terminal decides',
   const a = s.open('A');
   s.status.watch();
   s.put(700, 'A', 'busy'); await s.says('A busy');
-  s.put(700, 'A', 'something new'); await until(() => !s.status.knows(a), 'unknown');
+  s.put(700, 'A', 'something new'); await s.says('A idle');
+  assert.equal(s.status.knows(a), false);
+  s.put(700, 'A', 'waiting'); await s.says('A waiting');
+  a._titleBusy = true;
+  s.put(700, 'A', 'something new'); await s.says('A busy');
+  a._titleBusy = false;
   s.put(700, 'A', undefined); await quiet();
   assert.equal(s.status.knows(a), false);
   s.put(700, 'A', 'idle'); await s.says('A idle');
@@ -183,7 +234,8 @@ test('a text of the terminal is no second question while the file decides', () =
   const status = createCliStatus({ dir: 'none', sessions: new Map(), log: LOG });
   const asks = { kind: 'attention', text: 'x' }, reminds = { kind: 'idle', text: 'y' };
   assert.equal(status.weigh({ _cli: { status: 'idle' } }, asks).kind, null);
-  assert.equal(status.weigh({ _cli: { status: 'busy' } }, reminds).kind, 'idle');
+  assert.equal(status.weigh({ _cli: { status: 'idle' } }, reminds).kind, 'idle');
+  assert.equal(status.weigh({ _cli: { status: 'busy' } }, reminds).kind, null, 'a late reminder does not end the next turn');
   assert.equal(status.weigh({ _cli: { status: null } }, asks).kind, 'attention');
   assert.equal(status.weigh({}, asks).kind, 'attention');
 });

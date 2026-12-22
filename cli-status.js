@@ -19,8 +19,11 @@
 const path = require('path');
 
 const FILE = /^(\d+)\.json$/;
-const KNOWN = new Set(['busy', 'waiting', 'idle']);
-const START_SLACK_MS = 2000; // the two times of one launch are read by two programs
+// 'shell': the turn is over, a command it started in the background still runs.
+const KNOWN = new Map([['busy', 'busy'], ['waiting', 'waiting'], ['idle', 'idle'], ['shell', 'idle']]);
+// A menu the user has opened, /model for one, while no turn runs. That is no question.
+const OWN_MENU = 'dialog open';
+const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
 
 /**
@@ -36,6 +39,16 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
 
   const isLive = (record) => !!record && !record.exited && !record.isPlainTerminal;
 
+  /** The file no longer decides: what the title said last holds, for it was not acted on. */
+  function handOver(record) {
+    const id = isLive(record) && idOf(record);
+    if (id) apply(id, record, record._titleBusy ? 'busy' : 'idle');
+  }
+
+  function apply(id, record, status, waitingFor) {
+    try { onStatus(id, record, status, waitingFor); } catch (err) { log.error('[cli-status]', err); }
+  }
+
   function stop() {
     if (watcher) watcher.close();
     watcher = null;
@@ -46,6 +59,9 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
     if (watcher) return;
     try {
       watcher = fs.watch(dir, (_event, name) => {
+        // The folder itself is gone. Windows says so without end, and nobody
+        // watches the one that is made in its place. The next title does.
+        if (name && (path.isAbsolute(name) || name === path.basename(dir))) { stop(); return; }
         const pid = name && FILE.exec(name)?.[1];
         if (pid) read(Number(pid));
       });
@@ -76,8 +92,11 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
 
   function release(pid) {
     const record = owners.get(pid);
-    if (record && record._cli?.pid === pid) record._cli = null;
     owners.delete(pid);
+    if (record?._cli?.pid !== pid) return;
+    const decided = record._cli.status;
+    record._cli = null;
+    if (decided) handOver(record);
   }
 
   function accept(pid, data) {
@@ -106,15 +125,16 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
   }
 
   function tell(record, { status, statusUpdatedAt, waitingFor }) {
-    const known = KNOWN.has(status) ? status : null;
+    const known = status === 'waiting' && waitingFor === OWN_MENU ? 'idle' : KNOWN.get(status) || null;
     const { status: before, at } = record._cli;
     if (known === before && statusUpdatedAt === at) return;
     record._cli.status = known;
     record._cli.at = statusUpdatedAt;
-    const id = known && idOf(record);
+    if (!known) { if (before) handOver(record); return; }
+    const id = idOf(record);
     if (!id) return;
     log.debug(`[cli-status] session=${id} pid=${record._cli.pid} ${before || 'none'} → ${known}${waitingFor ? ` (${waitingFor})` : ''}`);
-    try { onStatus(id, record, known, waitingFor); } catch (err) { log.error('[cli-status]', err); }
+    apply(id, record, known, waitingFor);
   }
 
   /** Whether the file decides for this terminal, and not its output. */
@@ -122,6 +142,8 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
 
   return {
     watch, stop, knows,
+    /** The terminal has ended. Its file can stay behind, its record should not. */
+    ended(record) { if (record._cli) release(record._cli.pid); },
     /**
      * The title of a terminal said 'busy' or 'idle'. The file decides, but a title
      * that says something else is a reason to look: an event of the watcher may
@@ -134,8 +156,11 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
         for (const [pid, data] of files) if (!owners.has(pid) && recordOf(pid, data) === record) { read(pid); return; }
       } else if ((record._cli.status === 'busy') !== (state === 'busy')) read(record._cli.pid);
     },
-    /** A notification of the terminal is no question while the file decides: it has said so itself, earlier. */
-    weigh: (record, notice) => (knows(record) && notice.kind === 'attention' ? { ...notice, kind: null } : notice),
+    /**
+     * A notification of the terminal is no question while the file decides: it has
+     * said so itself, earlier. Nor does a late reminder end the work of a new turn.
+     */
+    weigh: (record, notice) => (knows(record) && (notice.kind === 'attention' || record._cli.status !== 'idle') ? { ...notice, kind: null } : notice),
   };
 }
 
