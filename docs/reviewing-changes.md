@@ -65,6 +65,7 @@ Looking changes nothing in the repository. Staging, committing, discarding and m
 - **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch or tag, is in the middle of a merge, a rebase or a series of cherry-picks, has submodules, or has another repository, another worktree, a mounted disk or a link that leads out of it. A scheduled task that starts in it has to be turned off first. The row or the answer to **Remove…** says which it is.
 - Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them, those that nobody can make again first.
 - Commits that only the history of that folder still has, such as one made on no branch before you changed to another, go with it too. The question names them.
+- **Remove worktree…** in the menu of a worktree in the list of sessions does the same, also for a folder in no project. A session that rests in it at an empty prompt is stopped first; its conversation stays.
 - **Clean up…** lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
 - **New worktree…** makes a new branch and its folder, and starts a session in it.
 
@@ -91,7 +92,7 @@ The sessions stand at the top of the list under the name of the task, with what 
 - When a merge fails, for example because a hook refuses, the folder is put back as it was. If a hook had written into the files, its text is in the stash. Of several branches, those merged before stay merged.
 - **Ask a session**, at a branch that does not fit, opens the session of its worktree, or a new one, and puts a message at the prompt: which branch to merge, and the files to solve. You read it and send it.
 - **Undo** moves the target back. It is there until the target has another commit, a remote branch has the merge, or Switchboard ends.
-- Afterwards the Worktrees view offers to remove the worktree, with the same checks as **Remove…**.
+- Afterwards you are offered to remove the worktree, with the same checks as **Remove…**.
 
 A merge never pushes, pulls or fetches, and touches no branch but the one you merge into.
 

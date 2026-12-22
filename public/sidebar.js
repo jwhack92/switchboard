@@ -953,7 +953,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     star: ProjectStars.item(project.projectPath),
     color: window.PinColors?.folderItem(project.projectPath),
     // The branch that is checked out there: git-land.js.
-    merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
+    removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }

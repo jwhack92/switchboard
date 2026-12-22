@@ -385,5 +385,5 @@
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 
-  root.GitWorktrees = { render, changed };
+  root.GitWorktrees = { render, changed, questionFor };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -227,7 +227,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const toldOf = (lost) => ({ lost: lost.length, lostNames: lost.slice(0, NAMED) });
   const knows = (folder, target) => (lists.get(folder) || []).some((entry) => entry.path === target && !entry.foreign);
   function entryIn(entries, target) {
-    const entry = entries.find((one) => one.path === target);
+    // The folder of a session can be spelled in another way than git spells it.
+    const entry = entries.find((one) => one.path === target) || (typeof target === 'string' && path.isAbsolute(target) && entries.find((one) => folderKey(one.path) === folderKey(target)));
     if (!entry) throw new Error('This worktree is not in the list any more');
     return entry;
   }
@@ -408,11 +409,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return { ...rest, question: lastQuestion };
   }
 
-  /** { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go. */
-  async function check(folder, target, by = null) {
+  /**
+   * { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go.
+   * atRest: how many of the sessions in it the user is asked about, and which are stopped before remove(). That counts them again.
+   */
+  async function check(folder, target, by = null, { atRest = 0 } = {}) {
     const goOn = untilStopped(by);
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
+    if (Number.isInteger(atRest) && atRest > 0 && entry.sessions) entry.sessions = { ...entry.sessions, running: Math.max(0, entry.sessions.running - atRest) };
     return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by, goOn)) };
   }
 
