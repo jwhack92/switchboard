@@ -49,6 +49,37 @@ test('a deleted file keeps its text on screen and says so, until it is back', as
   assert.equal(notice(panel), null);
 });
 
+test('the end of a long file: said, not edited, and followed', async () => {
+  const { page, panel } = opened();
+  const read = page.api.readFileForPanel;
+  let size = 3e6;
+  page.api.readFileForPanel = async (filePath) => ({ ...await read(filePath), tail: { size } });
+  await page.write(A, 'the end\n');
+  assert.equal(panel.getContent(), 'the end\n');
+  assert.equal(notice(panel), 'tail');
+  type(panel, 'MINE');
+  assert.equal(panel.isDirty(), false);
+  await panel._save();
+  assert.deepEqual(page.saves, []);
+  panel.reveal({ line: 12 });
+  assert.match(panel.notice.el.textContent, /Line 12 is not looked for/);
+  size = 4e6;
+  await page.write(A, 'the end\nmore\n');
+  assert.equal(panel.getContent(), 'the end\nmore\n');
+  assert.match(panel.notice.el.textContent, /4000000|3\.8 MB/);
+});
+
+test('typed text is not compared with the end of a file that grew too long', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  const read = page.api.readFileForPanel;
+  page.api.readFileForPanel = async (filePath) => ({ ...await read(filePath), tail: { size: 3e6 } });
+  await page.write(A, 'the end\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(panel._doc.base, 'one\n', 'a save is still refused by main');
+  assert.match(panel.notice.el.textContent, /too long/);
+});
+
 test('a hidden window reads a changed file once, when it is looked at again', async () => {
   const { page, panel } = opened();
   await page.hide(true);

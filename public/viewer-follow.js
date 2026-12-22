@@ -8,7 +8,8 @@
 // Uses, when it runs: TextChanges, and cmSetDiskMarks of the CodeMirror bundle.
 (function (root) {
   const MARK_MS = 3000;
-  const AT_END_PX = 4;
+  // Two lines: a notice above the text can take that much of it.
+  const AT_END_PX = 40;
 
   const timers = new WeakMap(); // editor view or preview element -> what takes its marks off
 
@@ -19,6 +20,13 @@
 
   const isAtEnd = el => !!el && el.scrollHeight > el.clientHeight + AT_END_PX
     && el.scrollTop + el.clientHeight >= el.scrollHeight - AT_END_PX;
+
+  function scrollToEnd(view) {
+    const toEnd = () => { if (view.dom.isConnected) view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight; };
+    toEnd();
+    // Once more when the editor has measured the lines there.
+    root.requestAnimationFrame?.(toEnd);
+  }
 
   /** Put `text` in the editor as one edit, so that one undo takes it back. */
   function followInEditor(view, text) {
@@ -37,12 +45,7 @@
       root.cmSetDiskMarks(view, root.TextChanges.placesAfter(changes));
       later(view, () => { if (view.dom.isConnected) root.cmSetDiskMarks(view, []); });
     }
-    if (stayAtEnd) {
-      const toEnd = () => { if (view.dom.isConnected) view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight; };
-      toEnd();
-      // Once more when the editor has measured the new lines.
-      root.requestAnimationFrame?.(toEnd);
-    }
+    if (stayAtEnd) scrollToEnd(view);
   }
 
   /** The place in the new list of what was at `index` in the old one. */
@@ -77,7 +80,7 @@
     } else el.scrollTop = scrollTop;
   }
 
-  const api = { followInEditor, followInPreview, placeOf };
+  const api = { followInEditor, scrollToEnd, followInPreview, placeOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ViewerFollow = api;
 })(typeof window !== 'undefined' ? window : globalThis);

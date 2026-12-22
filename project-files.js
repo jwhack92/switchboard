@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createPreviewAssetUrl } = require('./preview-assets');
-const { readTextFile } = require('./text-file');
+const { readTextFile, readTextEnd } = require('./text-file');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 32 * 1024 * 1024;
@@ -81,7 +81,10 @@ function resolveProjectEntry(projectPath, relativePath = '') {
 
 function isViewableFile(filePath, stat) {
   if (!stat.isFile() || stat.size > previewLimit(filePath)) return false;
-  if (['image', 'pdf', 'pptx'].includes(previewType(filePath))) return true;
+  return ['image', 'pdf', 'pptx'].includes(previewType(filePath)) || looksLikeText(filePath, stat);
+}
+
+function looksLikeText(filePath, stat) {
   if (BINARY_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return false;
   if (!stat.size) return true;
 
@@ -130,8 +133,21 @@ function readProjectFile(projectPath, relativePath) {
   return readPreviewFile(resolved, root);
 }
 
+/** Text over the limit, a log most of all. Not HTML: half a page is none. */
+function isLongText(filePath, stat) {
+  return stat.size > MAX_PREVIEW_BYTES && previewType(filePath) === 'text' && looksLikeText(filePath, stat);
+}
+
+/**
+ * What a viewer shows of a file. Of text over the limit only the end:
+ * `tail` is then { size }, the size of the whole file.
+ */
 function readPreviewFile(filePath, projectRoot) {
   const stat = fs.statSync(filePath);
+  if (stat.isFile() && isLongText(filePath, stat)) {
+    return { filePath, previewType: 'text', fileUrl: pathToFileURL(filePath).href, tail: { size: stat.size },
+      ...readTextEnd(filePath, stat.size, MAX_PREVIEW_BYTES) };
+  }
   if (!isViewableFile(filePath, stat)) {
     const error = new Error(stat.size > previewLimit(filePath)
       ? 'File is too large to preview'

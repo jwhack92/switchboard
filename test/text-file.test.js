@@ -112,6 +112,24 @@ test('reading says when a file is not UTF-8, and only then', () => {
   assert.equal(decodeText(Buffer.from('\uFEFFa')).content, '\uFEFFa');
 });
 
+test('of a long text only the end is read, from the start of a line on', () => {
+  const lines = Array.from({ length: 300000 }, (_, i) => `line ${i + 1} \u00fc\n`).join('');
+  const answer = readPreviewFile(file(lines));
+  assert.deepEqual(answer.tail, { size: Buffer.byteLength(lines) });
+  assert.equal('notUtf8' in answer, false);
+  assert.match(answer.content, /^line \d+ \u00fc\n/);
+  assert.ok(lines.endsWith(answer.content));
+  assert.ok(answer.content.length > 1.5 * 1024 * 1024 && Buffer.byteLength(answer.content) <= 2 * 1024 * 1024);
+  // One line without an end is cut between two letters.
+  const long = '\u20ac'.repeat(1024 * 1024);
+  const end = readPreviewFile(file(long));
+  assert.equal('notUtf8' in end, false);
+  assert.ok(long.endsWith(end.content));
+  assert.equal('tail' in readPreviewFile(file('short\n')), false);
+  // What is no text has no end to read.
+  assert.throws(() => readPreviewFile(file(Buffer.alloc(3e6))), { code: 'PREVIEW_UNAVAILABLE' });
+});
+
 test('every save from an editor goes through saveTextFile', () => {
   for (const [start, end] of [
     ["ipcMain.handle('save-file-for-panel'", '// ── File Watching'],

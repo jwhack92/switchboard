@@ -16,3 +16,6 @@
   .cm-editor .cm-line.cm-from-disk,
   .markdown-preview .from-disk { outline: 1px solid Highlight; }
 }
+
+/* Only the end of a long file: its first line is not line 1. */
+.viewer-panel-editor.only-tail .cm-lineNumbers { display: none !important; }

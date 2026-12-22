@@ -1383,7 +1383,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
   try {
     const result = readProjectFile(projectPath, relativePath);
     // Main read it and is about to show it, so the panel may write it back.
-    panelPaths.surface(result.filePath);
+    if (!result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     // err.code carries PREVIEW_UNAVAILABLE, which means "a real file, just not
@@ -1399,7 +1399,8 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
     const result = readPreviewFile(filePath);
     // A view is read-only in the window, so it does not make the path savable.
-    if (options?.view !== true) panelPaths.surface(result.filePath);
+    // The end of a long text must not either: it would replace the whole.
+    if (options?.view !== true && !result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };

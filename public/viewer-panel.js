@@ -37,7 +37,7 @@ const viewerPlaces = new Map();
 
 /** The text of a snapshot that is not saved, or null. */
 function unsavedIn({ doc, state, options }) {
-  if (!doc || !state || options.readOnly || options.notUtf8) return null;
+  if (!doc || !state || options.readOnly || options.notUtf8 || options.tail) return null;
   // The length first: a tab strip asks for each of its tabs.
   if (state.doc.length === doc.base.length && state.doc.toString() === doc.base) return null;
   return state.doc.toString();
@@ -269,6 +269,8 @@ class ViewerPanel {
    *                                       { anchor } for a heading of the preview,
    *                                       or { text, endText } to select
    * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
+   * @param {Object} [options.tail]        { size }: the text is only the end of a file of
+   *                                       that size, so it is not edited either
    * @param {boolean} [options.readOnly]   the same, for a file that is only looked at
    * @param {boolean} [options.preview]    overrides the stored preview preference
    */
@@ -292,7 +294,7 @@ class ViewerPanel {
     this._unwatchFile();
     this._closeText();
     this._clearMedia();
-    this._readOnly = !!(options.readOnly || options.notUtf8);
+    this._readOnly = !!(options.readOnly || options.notUtf8 || options.tail);
     const { target: _target, ...kept } = options;
     this._options = kept;
     this.title = title;
@@ -339,7 +341,9 @@ class ViewerPanel {
       if ((draft.aside || !again) && !this.notice.kind && this.isDirty()) this.notice.show('restored');
       this._sayFailed();
     }
-    if (options.notUtf8) this.notice.show('readOnly');
+    if (this._readOnly) this._standingNotice();
+    this.editorEl.classList.toggle('only-tail', !!options.tail);
+    if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
 
     // Set wrap default based on file type
     this.wrapMode = isMd;
@@ -359,6 +363,8 @@ class ViewerPanel {
 
     // Where this file was last time, unless the caller names a place.
     this._scrollTo(options.target ? undefined : viewerPlaces.get(filePath));
+    // Of the end of a log the end is wanted.
+    if (options.tail && !snapshot && !viewerPlaces.has(filePath)) window.ViewerFollow.scrollToEnd(this.editorView);
 
     // A location to land on — a terminal link clicked as `main.js:523`, or a
     // JSON reader row jumped to. Applied after the preview decision, because
@@ -417,9 +423,19 @@ class ViewerPanel {
     if (this.editorView?.scrollDOM) this.editorView.scrollDOM.scrollTop = place?.editor || 0;
   }
 
+  /** What is always said about this file, or nothing. */
+  _standingNotice() {
+    const { notUtf8, tail } = this._options;
+    if (tail) this.notice.show('tail', `${window.FileBrowser?.formatBytes(tail.size) || `${tail.size} B`}.`);
+    else if (notUtf8) this.notice.show('readOnly');
+    else this.notice.hide();
+  }
+
   /** Go to the line, the heading or the text a reference names. */
   reveal(target) {
-    if (target?.line) {
+    if (target?.line && this._options.tail) {
+      this.notice.say(`Line ${target.line} is not looked for in a file this long.`);
+    } else if (target?.line) {
       if (this.previewMode) this._setPreview(false);
       this.goTo(target.line, target.column, target.endLine);
     } else if (target?.anchor && this._isMarkdown(this.filePath)) {
@@ -1080,10 +1096,10 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce) this.notice.say(`Could not read this file again: ${result.error}`);
+      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`Could not read this file again: ${result.error}`);
       return;
     }
-    if (this.notice.kind === 'gone') this.notice.hide();
+    if (this.notice.kind === 'gone') this._standingNotice();
     if (this._mediaMode) {
       const { ok: _ok, content, filePath: _filePath, ...preview } = result;
       const { readOnly, base64, previewUrl } = this._options;
@@ -1100,12 +1116,26 @@ class ViewerPanel {
     if (typeof result.content !== 'string') return;
     // It became UTF-8, or stopped being it. Typed text is not taken away for
     // that; main refuses to save it over such a file.
-    if (!!result.notUtf8 !== !!this._options.notUtf8 && !this.isDirty()) {
+    // The same for text that became too long to show whole, or short again.
+    const { notUtf8, tail } = this._options;
+    const otherTail = !!result.tail !== !!tail;
+    if ((!!result.notUtf8 !== !!notUtf8 || otherTail) && !this.isDirty()) {
       this._show(this.title, filePath, result.content,
-        { ...this._options, notUtf8: result.notUtf8, preview: this.previewMode }, { again: true });
+        { ...this._options, notUtf8: result.notUtf8, tail: result.tail, preview: this.previewMode }, { again: true });
       return;
     }
+    // The typed text cannot be compared with the end of the file alone.
+    if (otherTail) {
+      this.notice.say('This file has grown too long to be shown whole. Your unsaved text is still here.');
+      return;
+    }
+    if (result.tail) this._tailGrew(result.tail);
     this._diskHolds(result.content);
+  }
+
+  _tailGrew(tail) {
+    this._options = { ...this._options, tail };
+    this._standingNotice();
   }
 
   /** The file holds `text` now. Show it if nothing was typed, else ask.
@@ -1136,7 +1166,7 @@ class ViewerPanel {
   /** Put the file's text in the editor. An edit like any other, so undo brings the old text back. */
   _loadDisk(text) {
     this._doc.base = window.TextBase.plainText(text);
-    if (!this._options.notUtf8) this.notice.hide();
+    this._standingNotice();
     if (this.editorView) {
       window.ViewerFollow.followInEditor(this.editorView, this._doc.base);
     }
