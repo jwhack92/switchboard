@@ -164,7 +164,7 @@ Grab the latest release for your platform:
 
 ```bash
 npm install        # also builds the native modules for Electron
-npm start          # bundles CodeMirror and starts the app
+npm start          # bundles CodeMirror and Mermaid and starts the app
 npm test           # unit tests
 npm run smoke      # starts the real app and checks the main things
 ```
@@ -176,7 +176,7 @@ npm run smoke      # starts the real app and checks the main things
 
 ## Building
 
-All build commands bundle CodeMirror first, then invoke electron-builder.
+All build commands bundle CodeMirror and Mermaid first, then invoke electron-builder.
 
 ```bash
 # Current platform

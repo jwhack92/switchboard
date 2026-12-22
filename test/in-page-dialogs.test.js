@@ -118,11 +118,11 @@ function codeOnly(src, file) {
   return out;
 }
 
-/** Every renderer file we wrote, as [name, code only]. The bundle is a build
- *  product of somebody else's code and is not ours to scan. */
+/** Every renderer file we wrote, as [name, code only]. The bundles are build
+ *  products of somebody else's code and are not ours to scan. */
 function rendererCode() {
   return fs.readdirSync(PUBLIC)
-    .filter((f) => f.endsWith('.js') && f !== 'codemirror-bundle.js')
+    .filter((f) => f.endsWith('.js') && !f.endsWith('-bundle.js'))
     .map((f) => [f, codeOnly(fs.readFileSync(path.join(PUBLIC, f), 'utf8'), f)]);
 }
 

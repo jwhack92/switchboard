@@ -99,11 +99,11 @@ function historyBlockOf(node) {
 }
 
 function historyIndexOf(root) {
-  // Neither the times nor the words on a button are part of what was said.
+  // Neither the times, the words on a button nor the bar of a diagram are part of what was said.
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
     const { classList } = node;
-    return classList.contains('jsonl-ts-msg') || classList.contains('jsonl-earlier') || classList.contains('jsonl-fold-btn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -289,6 +289,8 @@ const historyFind = (() => {
     historyUnfold(inside);
     const folded = inside.closest('.jsonl-tool-body');
     if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
+    const drawn = inside.closest('.md-diagram');
+    if (drawn) window.showDiagramSource(drawn, true);
     for (let box = inside; box && box !== jsonlViewer; box = box.parentElement) {
       const tall = box.scrollHeight > box.clientHeight, wide = box.scrollWidth > box.clientWidth;
       if ((!tall && !wide) || !/auto|scroll/.test(getComputedStyle(box).overflow)) continue;

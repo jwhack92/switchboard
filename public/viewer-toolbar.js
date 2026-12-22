@@ -60,6 +60,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     // user clicked, including a README from a repository they merely cloned.
     // renderMarkdownDocument (front-matter.js) sanitises it the same way.
     previewEl.innerHTML = renderMarkdownDocument(content);
+    window.renderDiagrams?.(previewEl);
     editorEl.style.display = 'none';
     previewEl.style.display = 'block';
     toggleBtn.classList.add('active');

@@ -769,6 +769,7 @@ class ViewerPanel {
         // event, so it re-renders whatever was just written to disk without
         // anyone clicking anything. renderMarkdownDocument: front-matter.js.
         this.previewEl.innerHTML = renderMarkdownDocument(text);
+        window.renderDiagrams?.(this.previewEl);
       }
     }
   }
