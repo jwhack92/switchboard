@@ -604,13 +604,14 @@ const stmts = {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `),
   settingsDelete: db.prepare('DELETE FROM settings WHERE key = ?'),
+  // Every hit, in no order: the lists use the ids as a filter and sort by
+  // themselves. ORDER BY rank would score each hit first, which for a common
+  // word takes many times as long as finding them.
   searchQuery: db.prepare(`
-    SELECT search_map.id, snippet(search_fts, 1, '<mark>', '</mark>', '...', 40) as snippet
+    SELECT search_map.id
     FROM search_fts
     JOIN search_map ON search_fts.rowid = search_map.rowid
     WHERE search_map.type = ? AND search_fts MATCH ?
-    ORDER BY rank
-    LIMIT ?
   `),
   // Scope a session search to a known id set. Kept separate from searchQuery
   // rather than bolted onto it, so the existing unscoped path is byte-for-byte
@@ -845,14 +846,15 @@ function updateSearchTitle(id, type, title) {
   } catch {}
 }
 
-function searchByType(type, query, limit = 50, titleOnly = false) {
+/** { id } of every entry of this type that contains `query`. */
+function searchByType(type, query, titleOnly = false) {
   if (!query) return [];
   try {
     if (tooShortForIndex(query)) {
       const text = likePattern(query);
       return stmts.searchShort.all({ type, title: text, body: titleOnly ? null : text });
     }
-    return stmts.searchQuery.all(type, matchText(query, titleOnly), limit);
+    return stmts.searchQuery.all(type, matchText(query, titleOnly));
   } catch {
     return [];
   }

@@ -1979,7 +1979,7 @@ ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
-  return searchByType(type, query, 50, !!titleOnly);
+  return searchByType(type, query, !!titleOnly);
 });
 
 // --- IPC: settings ---

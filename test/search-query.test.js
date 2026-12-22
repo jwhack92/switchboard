@@ -60,7 +60,7 @@ test('search: one or two characters find the sessions that contain them, on the 
       percent: both('5%'), percentAlone: both('%'), underscore: both('a_'), underscoreAlone: both('_'),
       none: both('qq'), empty: both(''), three: both('the'), upper: both('PIPE'),
       scoped: db.searchSessionIds('ui', ['title', 'other']),
-      titles: ['ui', 'ci'].map(q => db.searchByType('session', q, 50, true).map(r => r.id)),
+      titles: ['ui', 'ci'].map(q => db.searchByType('session', q, true).map(r => r.id)),
       plan: db.searchByType('plan', 'ui').map(r => r.id),
     };
   `);
@@ -71,4 +71,16 @@ test('search: one or two characters find the sessions that contain them, on the 
     none: twice(), empty: twice(), three: twice('body'), upper: twice('title'),
     scoped: [], titles: [[], ['title']], plan: ['plan.md'],
   });
+});
+
+test('search: every hit comes back, also a long text among many short ones', () => {
+  const out = inDb(`
+    for (let i = 0; i < 60; i++) { add('s' + i, 'deploy ' + i, 'deploy'); add('p' + i, 'x', 'deploy', 'plan'); }
+    add('live', 'long one', 'words '.repeat(1000) + 'deploy');
+    const ids = (type, q) => db.searchByType(type, q).map(r => r.id);
+    return { hits: ids('session', 'deploy').length, live: ids('session', 'deploy').includes('live'),
+      short: ids('session', 'de').length, plans: ids('plan', 'deploy').length,
+      titles: db.searchByType('session', 'deploy', true).length };
+  `);
+  assert.deepEqual(out, { hits: 61, live: true, short: 61, plans: 60, titles: 60 });
 });

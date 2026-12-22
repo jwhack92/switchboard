@@ -949,20 +949,26 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
+  let searchNote = '';
   if (searchMatchIds !== null) {
+    // A filter button narrows the list further on, so it must get every hit.
+    const filtered = showStarredOnly || showRunningOnly || showTodayOnly;
+    const { ids, note } = window.SearchHits.pick(projects, searchMatchIds,
+      { limit: filtered ? Infinity : window.SearchHits.LIST_LIMIT, isRunning: isSessionRunning });
+    searchNote = note;
     projects = projects.map(p => {
-      const hasMatchingSessions = p.sessions.some(s => searchMatchIds.has(s.sessionId));
+      const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
       if (!hasMatchingSessions && !projectMatched) return null;
       return {
         ...p,
-        sessions: hasMatchingSessions ? p.sessions.filter(s => searchMatchIds.has(s.sessionId)) : [],
+        sessions: hasMatchingSessions ? p.sessions.filter(s => ids.has(s.sessionId)) : [],
         _projectMatchedOnly: projectMatched && !hasMatchingSessions,
       };
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort);
+  renderProjects(projects, resort, searchNote);
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
