@@ -34,6 +34,7 @@ const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000; // a list with nothing left to se
 
 const INDEX = 'nextMessages';
 const keyOf = (id) => `nextMessages:${id}`;
+const PASTE = '\x1b[200~';
 const STOP_KEYS = { '\x1b': 'Esc', '\x03': 'Ctrl+C' };
 
 /** An error whose text the user may read as it is. */
@@ -48,7 +49,13 @@ const WHY = {
   handoff: 'The list came along from the session before.',
   stopped: 'The last turn was stopped.',
   open: 'The last turn ended without an answer.',
+  unknown: 'It is not known how the last turn ended. Look at the terminal.',
+  reloaded: 'The window was closed or loaded again while the message was typed. Look at the terminal.',
+  held: 'The message stands at the prompt, but Enter was not pressed: you stopped it.',
+  refused: 'The session ended or moved while the message was typed. Look at the terminal.',
+  entered: 'Enter was pressed while the message was typed. It may have been sent: look at the terminal, and delete it here if so.',
   noTurn: 'No turn began after the last message. Look at the terminal.',
+  late: 'The first message was sent, but late. Look at the terminal.',
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
 
@@ -95,7 +102,9 @@ function createNextMessages({
   const freshList = (kept) => ({
     items: [], sent: [], paused: false, why: '', ...kept,
     fromMs: 0,        // when the user last let it run: how an older turn ended is no news
-    job: null,        // { no, itemId, owner, resolve }: a window types it now
+    job: null,        // { no, itemId, text, owner, resolve, pasted, entered, held }: a window types it now
+                      // pasted, entered: what of it has reached the terminal; held: the user stopped it
+    lost: null,       // a job whose window has not answered in time; it still may
     turn: null,       // { atMs, began, command }: the turn of the message sent last
     stop: null,       // { key, atMs }: Esc, pressed while a turn ran
     waits: '',        // why the window could not type
@@ -204,9 +213,13 @@ function createNextMessages({
     // Esc can also close a menu, and before the first word of an answer the transcript has no line of it.
     if (list.stop && !(turn?.end === 'done' && turn.atMs > list.stop.atMs)) { pause(id, list, `The last turn was stopped with ${list.stop.key}.`); return; }
     list.stop = null;
-    if (turn && turn.atMs > list.fromMs && turn.end !== 'done') {
+    // A turn ran, and the transcript has none since: after /resume the session writes another one.
+    // Without any transcript (one in WSL, for example) nothing can be told, and the keys alone stop the list.
+    const isUnknown = !!turn && !!list.turn?.began && !list.turn.command && turn.atMs < list.turn.atMs;
+    if (isUnknown || (turn && turn.atMs > list.fromMs && turn.end !== 'done')) {
       // The program may be writing its answer still: one more look.
-      if (turn.end === 'open' && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }
+      if ((isUnknown || turn.end === 'open') && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }
+      if (isUnknown) { pause(id, list, WHY.unknown); return; }
       const said = turn.text ? `: “${hideSecrets(turn.text)}”` : '.';
       pause(id, list, { limit: `The last turn ended at a usage limit${said}`, error: `The last turn ended with an error${said}` }[turn.end] || WHY[turn.end]);
       return;
@@ -220,7 +233,7 @@ function createNextMessages({
   /** resolve: for Send now, which wants to know what came of it. */
   function hand(id, list, item, resolve = null) {
     rest(list);
-    const job = { no: ++jobs, itemId: item.id, owner: registry.ownerId(id), before: list.turn, resolve };
+    const job = { no: ++jobs, itemId: item.id, text: item.text, owner: registry.ownerId(id), before: list.turn, resolve };
     list.job = job;
     list.waits = '';
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
@@ -231,23 +244,34 @@ function createNextMessages({
     list.jobTimer = setTimer(() => {
       if (list.job !== job) return;
       list.job = null;
+      list.lost = job;
       pause(idOf(list), list, WHY.lost);
       resolve?.({ sent: false, why: WHY.lost });
     }, JOB_MS);
     tell(id, list);
   }
 
+  /** What came of it, by what main saw of it itself: the window does not hear that a key was not taken. */
+  function outcomeOf(id, job, { outcome, why = '' }) {
+    if (job.held && !job.entered && outcome !== 'not') return job.pasted ? { outcome: 'typed', why: WHY.held } : { outcome: 'not', why: 'You paused the list.' };
+    if (outcome === 'typed' && job.entered) return { outcome, why: WHY.entered };
+    // The rule of terminal-input in main.js.
+    const owner = registry.ownerId(id);
+    if (outcome === 'sent' && !job.entered && (!isLive(findSession(id).session) || (owner !== null && owner !== job.owner))) return { outcome: 'typed', why: WHY.refused };
+    return { outcome, why };
+  }
+
   /** outcome: 'sent'; 'typed', it stands at the prompt; 'not', nothing was typed. */
-  function done(no, windowId, { outcome, why = '' }) {
+  function done(no, windowId, said) {
     const [id, list] = [...lists].find(([, one]) => one.job?.no === no) || [];
-    if (!list || list.job.owner !== windowId) return;
+    if (!list) { doneLate(no, windowId, said.outcome); return; }
+    if (list.job.owner !== windowId) return;
     const { job } = list;
+    const { outcome, why } = outcomeOf(id, job, said);
     list.job = null;
     clearTimer(list.jobTimer);
     if (outcome === 'sent') {
-      const { text } = list.items.find((one) => one.id === job.itemId);
-      list.items = list.items.filter((one) => one.id !== job.itemId);
-      list.sent = [{ text, atMs: now() }, ...list.sent].slice(0, SENT_KEPT);
+      noteSent(list, job);
       list.retries = 0;
       list.stop = null;
       if (list.turn && !list.turn.began) watchTurn(list);
@@ -265,6 +289,33 @@ function createNextMessages({
       tell(id, list);
     }
     job.resolve?.({ sent: outcome === 'sent', why });
+  }
+
+  /** The page that was to type is gone, and will not answer. What reached the terminal is known (typed below). */
+  function pageGone(windowId) {
+    for (const { job } of [...lists.values()]) {
+      if (job?.owner !== windowId) continue;
+      done(job.no, windowId, job.entered ? { outcome: 'sent' }
+        : job.pasted ? { outcome: 'typed', why: WHY.reloaded } : { outcome: 'not', why: 'Its window was closed or loaded again.' });
+    }
+  }
+
+  function noteSent(list, { itemId, text }) {
+    list.items = list.items.filter((one) => one.id !== itemId);
+    list.sent = [{ text, atMs: now() }, ...list.sent].slice(0, SENT_KEPT);
+  }
+
+  /** The computer slept, or the window stood still: it was given up, and is sent all the same. */
+  function doneLate(no, windowId, outcome) {
+    const [id, list] = [...lists].find(([, one]) => one.lost?.no === no) || [];
+    if (!list || list.lost.owner !== windowId) return;
+    const { lost } = list;
+    list.lost = null;
+    if (outcome !== 'sent') return;
+    noteSent(list, lost);
+    if (list.paused) { pause(id, list, list.why === WHY.lost ? WHY.late : list.why); return; }
+    keep(id, list);
+    tell(id, list);
   }
 
   /** A command like /model begins no turn. For anything else that is odd, unless the turn was too short to be seen. */
@@ -353,12 +404,18 @@ function createNextMessages({
     /** With nothing in it too: then a list can be written before it begins. */
     pause(anyId) {
       const { id, list } = listFor(anyId);
-      commit(id, list, { paused: true, why: WHY.user });
+      if (list.job) list.job.held = true;
+      // Known already: it holds also when it cannot be saved. At the next start of the app every list is paused.
+      if (!lists.has(id)) { commit(id, list, { paused: true, why: WHY.user }); return; }
+      rest(list);
+      Object.assign(list, { paused: true, why: WHY.user });
+      keep(id, list);
+      tell(id, list);
     },
     goOn(anyId) {
       const { id, session, list } = listFor(anyId);
       if (list.items.length && !isLive(session)) throw new Refusal('The session is not running. Open it first.');
-      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: false });
+      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: false, turn: list.turn?.began ? null : list.turn });
       commit(id, list, { paused: false, why: '' });
     },
     /** One message at once, also out of a list that is paused, which it stays. */
@@ -375,8 +432,9 @@ function createNextMessages({
     },
   };
 
-  ipcMain.handle('next-messages', async (_event, action, ...args) => {
+  ipcMain.handle('next-messages', async (event, action, ...args) => {
     try {
+      if (action === 'all') pageGone(registry.windowIdOf(event)); // a page asks for all once, when it loads
       if (!Object.hasOwn(actions, action)) throw new Error(`unknown action ${action}`);
       return (await actions[action](...args)) ?? {};
     } catch (err) {
@@ -430,14 +488,31 @@ function createNextMessages({
   }
 
   // A session that moved to another window, or is shown by one again.
-  registry.onOwnersChanged(() => { for (const [id, list] of lists) look(id, list); });
+  registry.onOwnersChanged(() => {
+    for (const { job } of [...lists.values()]) if (job && !registry.windowById(job.owner)) pageGone(job.owner);
+    for (const [id, list] of lists) look(id, list);
+  });
 
   return {
     changed, rekey,
-    /** What the user typed into a session: a key that stops its turn stops the list. */
+    /**
+     * What goes into a session, from the user and from the window that types a
+     * message. A key that stops its turn stops the list. False: it must not reach
+     * the terminal, for the user has stopped the message it belongs to.
+     */
     typed(id, data) {
       const list = lists.get(id);
+      const job = list?.job;
+      if (job && !job.entered) {
+        if (job.pasted && STOP_KEYS[data]) job.held = true;
+        const isPaste = data.startsWith(PASTE);
+        const isEnter = data === '\r' && job.pasted;
+        if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
+        if (isPaste) job.pasted = true;
+        if (isEnter) job.entered = true;
+      }
       if (list?.items.length && !list.paused && STOP_KEYS[data] && turnOf(signalsOf(id)).running) list.stop = { key: STOP_KEYS[data], atMs: now() };
+      return true;
     },
   };
 }

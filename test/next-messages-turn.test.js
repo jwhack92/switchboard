@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { lastTurnEnd } = require('../next-messages-turn');
+const { lastTurnEnd, transcriptOf } = require('../next-messages-turn');
 
 const AT = '2026-12-22T10:00:00.000Z';
 const user = (content, more) => ({ type: 'user', timestamp: AT, message: { role: 'user', content }, ...more });
@@ -32,6 +32,7 @@ const CASES = [
   ['words about a limit are no limit', 'done', [user('go'), answer('The usage limit reached 50.')]],
   ['no answer', 'open', [answer('before'), user('go')]],
   ['the result of a tool', 'open', [user('go'), user([{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }])]],
+  ['a tool that has no result yet', 'open', [user('go'), answer('I look.'), { type: 'assistant', timestamp: AT, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: {} }] } }]],
   ['a command of the program', 'done', [answer('before'), user('<command-name>/model</command-name>'), user('<local-command-stdout>Set</local-command-stdout>')]],
   ['agents, notes and half a line behind it', 'done', [answer('Done.'), user('x', { isSidechain: true }), user('note', { isMeta: true }), { type: 'system', subtype: 'user' }, '{"type":"user","mess']],
 ];
@@ -50,4 +51,17 @@ test('the text of an error is one short line', async (t) => {
 test('no transcript yet, or an empty one: nothing is known', async (t) => {
   assert.equal(await lastTurnEnd(path.join(os.tmpdir(), 'there-is-none.jsonl')), null);
   assert.equal(await endOf(t), null);
+});
+
+test('the transcript of a session that went into a worktree is under another project, and is found there', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-end-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const folder of ['-work-app', '-work-app--claude-worktrees-x']) fs.mkdirSync(path.join(dir, folder));
+  const moved = path.join(dir, '-work-app--claude-worktrees-x', 'a.jsonl');
+  fs.writeFileSync(moved, '');
+  assert.equal(await transcriptOf(dir, '-work-app', 'a'), moved);
+  const own = path.join(dir, '-work-app', 'a.jsonl');
+  fs.writeFileSync(own, '');
+  assert.equal(await transcriptOf(dir, '-work-app', 'a'), own);
+  assert.equal(await transcriptOf(dir, '-work-app', 'new'), path.join(dir, '-work-app', 'new.jsonl'), 'none yet: where it will be');
 });

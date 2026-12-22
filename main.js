@@ -447,8 +447,11 @@ const titleOf = (id) => {
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
   signalsOf: (id) => sessionSignals.entry(id),
-  turnEnd: async (id, session) => (session?.projectFolder
-    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+  turnEnd: async (id, session) => {
+    if (!session?.projectFolder) return null;
+    const { lastTurnEnd, transcriptOf } = require('./next-messages-turn');
+    return lastTurnEnd(await transcriptOf(PROJECTS_DIR, session.projectFolder, session.realSessionId || id));
+  },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
@@ -3568,10 +3571,10 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
-  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   messageAll.typed(session, data);
