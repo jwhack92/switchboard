@@ -45,7 +45,7 @@ test('page: the sidebar is drawn again, once, when sessions come to or leave ano
         window: { api: { onSessionOwnerChanged: (fn) => { owner = fn; } } },
         setTimeout: (fn) => { timers.set(++ids, fn); return ids; },
         clearTimeout: (id) => { timers.delete(id); },
-        projectsLoadedOnce: true, updateRunningIndicators() {}, sessionRestore: { check() {} },
+        projectsLoadedOnce: true, updateRunningIndicators() {}, clearNotifications() {}, sessionRestore: { check() {} },
         refreshSidebar: (how) => { draws.push({ ...how }); },
       },
     });

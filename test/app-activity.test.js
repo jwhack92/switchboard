@@ -26,10 +26,12 @@ const ACTIVITY = cut(APP, '// --- Activity tracking ---', '// Terminal themes, u
 const SPOKEN_NAME = cut(APP, 'const SPOKEN_NAME_MAX = 48;', "const speechEl = document.getElementById('status-bar-speech');");
 const NOTIFICATION = cut(APP, 'window.api.onTerminalNotification((sessionId, message, notice) => {', '// --- CLI busy state');
 const RELEASE = cut(APP, 'window.api.onReleaseSession((sessionId) => {', 'window.api.onSessionOwnerChanged(');
+const OWNERS = cut(APP, 'let myWindowId = null;', '// Bridge functions for settings-panel.js');
+const OWNER_LISTENER = cut(APP, 'window.api.onSessionOwnerChanged(', 'window.api.onWindowsChanged(');
 const REKEY = cut(APP, 'function rekeySessionMaps(oldId, newId) {', 'window.api.onSessionDetected(');
 const BUSY_LISTENER = cut(APP, 'window.api.onCliBusyState((sessionId, busy) => {', '// --- Single entry point for all sidebar renders ---');
 const CLEAN_NAME = cut('public/utils.js', 'function cleanDisplayName(name) {', 'function formatDate(date) {');
-const PAGE = [ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, REKEY].join('\n');
+const PAGE = [OWNERS, ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, OWNER_LISTENER, REKEY].join('\n');
 // The whole speech module, from its first line.
 const SPEECH_FILE = cut(SPEECH, '// Decides what gets said, and for which session.');
 
@@ -102,6 +104,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     onTerminalNotification: (cb) => { listeners.notify = cb; },
     onCliBusyState: (cb) => { listeners.busy = cb; },
     onReleaseSession: (cb) => { listeners.release = cb; },
+    onSessionOwnerChanged: (cb) => { listeners.owner = cb; },
   };
   const page = { focused, covered };
   const held = new Map();   // the timers of the page: id → callback
@@ -151,7 +154,8 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       sessionMap,
       activeSessionId: onScreen,
       // Named by the release and re-key code only.
-      gridCards: new Map(), terminalWriteBuffers: new Map(), sessionOwners: new Map(), gridFocusedSessionId: null,
+      gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,
+      projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
       releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
       gridViewActive: true,
@@ -169,6 +173,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     notify: (id, message, about) => { listeners.notify(id, message, claude.classifyNotification(message, about)); if (!hold) passHold(); },
     passHold,
     release: (id) => listeners.release(id),
+    owner: (sessionId, windowId) => listeners.owner({ sessionId, windowId }),
     cover: () => { page.covered = true; listeners.resized(); },
     uncover: () => { page.covered = false; listeners.resized(); },
     page,
@@ -517,6 +522,33 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     page.ctx.openSessions.set('back', {});
     page.notify('back', ASKS, JUST_IDLE);
     page.release('back');
+    assert.deepEqual(page.classes('back'), []);
+    assert.equal(page.needsYou.size, 0);
+  });
+
+  await t.test('another window opens a session this one does not show: the marks left here go, for it is read there', () => {
+    const page = bootPage();
+    const byHand = peek(page.ctx, 'unreadByHand');
+    peek(page.ctx, 'myWindowId = 1');
+    page.ctx.markUnread('back');
+    page.owner('back', null);
+    page.owner('back', 1);
+    assert.deepEqual(page.classes('back'), ['response-ready'], 'no other window has it');
+    page.owner('back', 2);
+    assert.deepEqual(page.classes('back'), []);
+    assert.deepEqual([page.ready.size, byHand.size], [0, 0]);
+
+    // It ended there, which main does not say, and is opened there once more.
+    page.ctx.markUnread('back');
+    page.owner('back', 2);
+    assert.deepEqual(page.classes('back'), []);
+
+    // A question from before this window closed its view of the session.
+    page.owner('back', 1);
+    page.notify('back', ASKS, JUST_IDLE);
+    page.owner('back', null);
+    assert.deepEqual(page.classes('back'), ['needs-attention']);
+    page.owner('back', 2);
     assert.deepEqual(page.classes('back'), []);
     assert.equal(page.needsYou.size, 0);
   });
