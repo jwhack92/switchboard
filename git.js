@@ -97,6 +97,7 @@ const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
 const { picturesOf } = require('./git-pictures');
+const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 1024 * 1024;
@@ -124,6 +125,11 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
   };
 }
 
+// Without it git for Windows fails on a file or an object past 260 characters,
+// also below a folder that is much shorter. Not for "worktree": it would make a
+// checkout that the user's own git cannot read.
+const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 // Looked for once (git-program.js says where), and again after a failed start:
 // git may have moved.
 let program = null;
@@ -135,7 +141,8 @@ function spawnGit(args, cwd, timeout, done, options) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
     return;
   }
-  runGit(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  const argv = verbOf(args) === 'worktree' ? args : [...LONG_PATHS, ...args];
+  runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
@@ -378,7 +385,7 @@ async function countUntrackedInsertions(dir, changes) {
     if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
     try {
       const stat = await fsp.stat(absolute);
-      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES) continue;
+      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES || isOnlineOnly(stat)) continue;
       const content = await fsp.readFile(absolute);
       if (content.includes(0)) continue;
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);

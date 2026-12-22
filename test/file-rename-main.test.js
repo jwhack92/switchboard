@@ -43,7 +43,7 @@ function boot(t) {
     file: 'main.js',
     globals: {
       ipcMain: { handle: (_name, fn) => { handler = fn; } },
-      manageProjectEntry, fileWatchers, panelPaths, memoryPaths, path, process,
+      manageProjectEntry, folderAccess: { mustAnswer: async () => {} }, fileWatchers, panelPaths, memoryPaths, path, process,
       moveDiffFiles: (...args) => diffs.push(args),
       log: { error() {}, info() {} },
       shell: { trashItem: async (p) => fs.renameSync(p, path.join(dir, `trash-${path.basename(root)}`)) },

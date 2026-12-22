@@ -35,8 +35,6 @@ function noteNoWorktree(projectPath) {
 
 function openFailureReason(error) {
   const text = String(error || '').replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
-  const gone = /^the folder of this session does not exist any more: ([\s\S]*)$/.exec(text);
-  if (gone) return `The folder ${gone[1]} does not exist any more.`;
   if (/^session ended before it could be adopted$/.test(text)) return 'It ended while this window was loading.';
   const spawn = /^Error spawning PTY: ([\s\S]*)$/.exec(text);
   if (spawn) return `The terminal could not be started: ${spawn[1]}`;

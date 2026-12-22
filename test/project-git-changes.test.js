@@ -324,6 +324,35 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });
 });
 
+test('a folder that is not there is a problem, not "no repository"; one on a silent share starts no git', async (t) => {
+  const gone = path.join(os.tmpdir(), 'switchboard-gone');
+  let folder = gone;
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: folder }] }, log: {} });
+  const info = async () => (await projects.projectGitInfo('p1')).repositories[0];
+  assert.deepEqual([(await info()).git, (await info()).problem], [false, `This folder no longer exists: ${gone}`]);
+
+  folder = '\\\\server\\share\\work';
+  t.mock.method(require('../folder-access'), 'mustAnswer', async () => { throw new Error('cannot be reached'); });
+  const asked = t.mock.method(git, 'snapshot');
+  assert.equal((await info()).problem, 'cannot be reached');
+  assert.equal(asked.mock.callCount(), 0);
+  await assert.rejects(projects.projectGitDiff('p1', folder, 'a.txt'), /cannot be reached/);
+});
+
+test('a folder "app." does not show the repository of "app" beside it', { skip: needsGit.skip || process.platform !== 'win32' }, async (t) => {
+  const repo = makeRepo(t);
+  const odd = repo + '.';
+  fs.mkdirSync('\\\\?\\' + odd);
+  t.after(() => fs.rmSync('\\\\?\\' + odd, { recursive: true, force: true }));
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: odd }] }, log: {} });
+  const [info] = (await projects.projectGitInfo('p1')).repositories;
+  assert.equal(info.git, false);
+  assert.match(info.problem, /ends with a dot or a space/);
+  assert.deepEqual(await projects.folderGitInfo(odd), { git: false });
+  const history = await require('../git-graph-service').createGitGraphService().log(odd);
+  assert.match(history.problem, /ends with a dot or a space/);
+});
+
 test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
   const good = makeRepo(t);
   const bad = makeRepo(t);

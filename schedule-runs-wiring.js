@@ -9,8 +9,11 @@ const { encodeProjectPath } = require('./encode-project-path');
 
 const UUID = /^[\da-f-]{36}$/i;
 
-/** guarded(fn): an ipcMain handler that answers { error } when fn throws. */
-function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, projectsDir, guarded, report, log, ...timers }) {
+/**
+ * guarded(fn): an ipcMain handler that answers { error } when fn throws.
+ * mustAnswer(path): throws when the share of a folder does not answer (folder-access.js).
+ */
+function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, projectsDir, guarded, mustAnswer, report, log, ...timers }) {
   const core = createScheduleRuns({
     db, sessions, idOf, log, ...timers,
     pausedReason: (schedule) => projects.schedulePausedReason(schedule),
@@ -52,8 +55,9 @@ function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, pro
   };
 
   ipcMain.handle('list-schedule-runs', guarded(() => core.list()));
-  ipcMain.handle('start-schedule-run', guarded((scheduleId, makesUp) => {
+  ipcMain.handle('start-schedule-run', guarded(async (scheduleId, makesUp) => {
     if (!db.getSchedule(scheduleId)) return { error: 'Schedule not found' };
+    await mustAnswer(projects.scheduleFolder(scheduleId));
     return runs.launch(scheduleId, { makesUp: typeof makesUp === 'string' ? makesUp : null });
   }));
   return runs;

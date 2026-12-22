@@ -117,13 +117,14 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
     globals: {
       app: { on: (_name, fn) => { willQuit = fn; } }, quitWait: { holding: () => held },
       closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
+      folderAccess: { end: () => closed.push('looks at folders') },
     },
   });
   willQuit();
   assert.deepEqual(closed, []);
   held = false;
   willQuit();
-  assert.deepEqual(closed, ['db', 'tokens']);
+  assert.deepEqual(closed, ['db', 'tokens', 'looks at folders']);
 });
 
 test('main.js: a second launch asks the wait first, before it makes a window', () => {

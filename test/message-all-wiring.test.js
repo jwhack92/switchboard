@@ -54,7 +54,7 @@ function queue(t) {
   const calls = [];
   const guard = { state: 'none' };
   const note = (name, answer) => (...args) => { calls.push([name, ...args.filter((arg) => arg !== session)]); return answer; };
-  const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// --- The files of a session, and those two sessions changed'), {
+  const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// The list of tasks each of them keeps for itself'), {
     file: 'main.js',
     globals: {
       log: { info() {} },

@@ -148,7 +148,7 @@ test('main stall: what of a memory pass holds the thread has a name in the line'
   load(cut('main.js', 'const inMemoryIndex = ', '// --- IPC: read-memory ---'), {
     file: 'main.js',
     globals: {
-      mainStall: h.stall, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
+      mainStall: h.stall, folderAccess: {}, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
       CLAUDE_DIR: '/c', PROJECTS_DIR: '/p', getSetting: () => null, log: {}, ipcMain: { handle() {} }, dbModule: {}, upsertSearchEntries() {},
       getAllFolderMeta: () => { h.now += 300; return 'meta'; },
       deriveProjectPath: (dir) => { h.now += 200; return dir; },

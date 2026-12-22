@@ -74,7 +74,8 @@ function fill(run) {
   const fence = (source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`;
   fs.writeFileSync(path.join(run.harbor, 'diagrams.md'), ['# Diagrams\n',
     ...Object.entries({ ...KINDS, wide: WIDE, broken: 'flowchart TD\nA[' }).map(([name, source]) => `## ${name}\n\n${fence(source)}`)].join('\n'));
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
+  // core.longpaths for these calls only: git for Windows stops at 260 characters, and the app has to cope without it.
+  const git = (...args) => execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
     { cwd: run.harbor, env: run.env, stdio: 'pipe' });
   git('init', '-q');
   git('add', '.');

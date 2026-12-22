@@ -1620,12 +1620,10 @@ async function loadProjectFiles(project, { force = false } = {}) {
     const key = fileKey(project, name);
     const cached = projectsUi.files.get(key);
     if (!force && cached && Date.now() - cached.at < 5000) return;
-    let content = '';
-    try {
-      const res = await window.api.readProjectSideFile(project.id, name);
-      content = res && res.ok ? res.content : '';
-    } catch {}
-    projectsUi.files.set(key, { content: typeof content === 'string' ? content : '', at: Date.now() });
+    let res = null;
+    try { res = await window.api.readProjectSideFile(project.id, name); } catch {}
+    // Refused: the folder does not answer. What was there last stays, and the next render asks again.
+    projectsUi.files.set(key, res?.ok ? { content: res.content, at: Date.now() } : { content: cached?.content || '', at: 0 });
   }));
 }
 
@@ -2506,8 +2504,8 @@ function loadRecentFiles(project) {
   if (entry && Date.now() - entry.at < FILES_LIST_TTL_MS) return Promise.resolve(entry);
   const pending = Promise.resolve()
     .then(() => window.api.listRecentProjectFiles(project.id))
-    .then(result => ({ at: Date.now(), files: result?.ok ? result.files : [], error: result?.ok ? null : (result?.error || 'Could not list the files.') }))
-    .catch(err => ({ at: Date.now(), files: [], error: err.message }))
+    .then(result => (result?.ok ? { at: Date.now(), files: result.files, error: null } : { at: 0, files: [], error: result?.error || 'Could not list the files.' }))
+    .catch(err => ({ at: 0, files: [], error: err.message }))
     .then(next => { recentFilesByProject.set(project.id, next); return next; });
   recentFilesByProject.set(project.id, { at: 0, files: entry?.files ?? null, error: null, pending });
   return pending;

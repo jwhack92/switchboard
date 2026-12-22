@@ -54,7 +54,7 @@
     goneFolder,
     /** reason: what the panel says. button(className, label, onClick) adds one to it. */
     async offer(reason, button) {
-      const path = /^The folder ([\s\S]+) does not exist any more\.$/.exec(reason)?.[1];
+      const path = /^This folder no longer exists: ([\s\S]+)$/.exec(reason)?.[1];
       const from = path && await goneFolder(path);
       if (!from) return;
       let working = false;

@@ -164,6 +164,18 @@ test('a folder keeps the project path it has while that directory exists, and is
   assert.equal(h.meta.get('F').projectPath, '/from-the-transcript');
 });
 
+test('a project on a share that does not answer keeps its path, and main does not look there', (t) => {
+  const h = boot(t);
+  const share = '\\\\server\\share\\work';
+  t.mock.method(require('../folder-access'), 'mayLook', (p) => p !== share);
+  const looked = t.mock.method(fs, 'existsSync');
+  h.append('F', 's1', user('/from-the-transcript'));
+  h.meta.set('F', { folder: 'F', projectPath: share, indexMtimeMs: 0 });
+  h.refresh('F');
+  assert.equal(h.cache.get('s1').projectPath, share);
+  assert.equal(looked.mock.calls.some((c) => c.arguments[0] === share), false);
+});
+
 test('a folder with no project path is looked at once, and again when a transcript in it changes', (t) => {
   const h = boot(t);
   h.append('F', 's1', line({ type: 'summary' }));
@@ -457,6 +469,23 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   h.append('-w-app', 's1', user('/w/app'));
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.deepEqual(lists.read(), ['/w/app']);
+});
+
+test('the drive goes away while a folder is being read: its sessions are not taken for deleted', (t) => {
+  const h = boot(t);
+  const project = path.dirname(h.root); // one that is still there
+  h.append('F', 's1', user(project));
+  h.append('F', 's2', user(project));
+  h.refresh('F');
+  const real = fs.readdirSync;
+  t.after(() => fs.renameSync(h.root + '-away', h.root));
+  t.mock.method(fs, 'readdirSync', (dir, ...rest) => {
+    const names = real(dir, ...rest);
+    if (dir === path.join(h.root, 'F') && fs.existsSync(h.root)) fs.renameSync(h.root, h.root + '-away');
+    return names;
+  });
+  assert.equal(h.refresh('F'), false);
+  assert.deepEqual([...h.cache.keys()], ['s1', 's2']);
 });
 
 test('the check in the background finds a change nobody reported and tells the windows', async (t) => {

@@ -275,8 +275,9 @@ async function openMemory(file) {
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
-  const [{ content, notUtf8 }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
+  const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
+  if (error) { await alertDialog(error, { title: file.filename }); return; }
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 

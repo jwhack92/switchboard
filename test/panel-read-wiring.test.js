@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 
+const folderAccess = { mustAnswer: async () => {} };
 const block = cut('main.js', "ipcMain.handle('read-file-for-panel'", '// Containment (audit prerequisite S3)');
 
 async function read(options, extra = {}) {
@@ -17,6 +18,7 @@ async function read(options, extra = {}) {
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     readPreviewFile: filePath => { readPaths.push(filePath); return { filePath, content: 'text' }; },
     panelPaths: { surface: filePath => surfaced.push(filePath) },
+    folderAccess,
     ...extra,
   } });
   const args = options === undefined ? ['/work/a.md'] : ['/work/a.md', options];
@@ -74,6 +76,7 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
     saveTextFile: (...args) => { written.push(args); return { ok: true }; },
     log: { warn: message => warned.push(message) },
     panelPaths: { allows: one => allowed.includes(one) },
+    folderAccess,
   } });
   return { result: { ...await handlers['save-file-for-panel']({}, filePath, content, base) }, written, warned };
 }

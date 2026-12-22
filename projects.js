@@ -51,6 +51,7 @@ const crypto = require('crypto');
 const git = require('./git');
 const gitReviewed = require('./git-reviewed');
 const gitStage = require('./git-stage');
+const folderAccess = require('./folder-access');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -243,6 +244,13 @@ function addedFilesAtRoot(root) {
   return { dirPath, files };
 }
 
+const lastAdded = new Map();   // root -> the answer of the last look
+
+/** addedFilesAtRoot, and while the share of the project may not be looked at, what was there last. */
+function knownAddedFiles(root) {
+  if (folderAccess.mayLook(root)) lastAdded.set(root, addedFilesAtRoot(root));
+  return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
+}
 /** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
 const folderGone = (project) => `The project folder is not there: ${project.root}`;
 
@@ -394,7 +402,7 @@ function syncBriefFile(filePath, block) {
  */
 async function syncProjectBrief(projectId) {
   const project = db.getProject(projectId);
-  if (!project) return;
+  if (!project || !await folderAccess.answers(project.root)) return;
   const folders = db.listProjectFolders(projectId);
   const block = managedBlock(project.name, project.root, folders.map(f => f.path));
   for (const file of BRIEF_FILES) {
@@ -494,7 +502,7 @@ function realOrResolved(p) {
   let current = resolved;
   const tail = [];
   for (;;) {
-    try { return path.join(fs.realpathSync(current), ...tail); } catch {}
+    try { return path.join(folderAccess.realPath(current), ...tail); } catch {}
     const parent = path.dirname(current);
     if (parent === current) return resolved;
     tail.unshift(path.basename(current));
@@ -534,7 +542,7 @@ function scheduleNode(row) {
   };
 }
 
-function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = addedFilesAtRoot(row.root)) {
+function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = knownAddedFiles(row.root)) {
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
@@ -571,6 +579,7 @@ async function createProject(spec) {
 
   const folders = [];
   for (const raw of (Array.isArray(spec.folders) ? spec.folders : [])) {
+    await folderAccess.mustAnswer(raw?.path);
     const normalized = normalizeFolderSpec(raw);
     if (normalized.error) return { error: normalized.error };
     if (folders.some(f => f.path === normalized.path)) continue;
@@ -579,8 +588,9 @@ async function createProject(spec) {
   const branchName = typeof spec.branchName === 'string' && spec.branchName.trim() ? spec.branchName.trim() : null;
   if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: `Invalid branch name: ${branchName}` };
 
-  const slug = uniqueSlug(name);
   const rootDir = projectsRoot();
+  await folderAccess.mustAnswer(rootDir);
+  const slug = uniqueSlug(name);
   const root = path.join(rootDir, slug);
   if (fs.existsSync(root)) {
     return { error: `A folder named "${slug}" already exists in ${rootDir}` };
@@ -743,6 +753,7 @@ function deleteProject(id) {
 async function attachFolder(id, spec) {
   const row = db.getProject(id);
   if (!row) return { error: 'Project not found' };
+  await folderAccess.mustAnswer(spec?.path);
   const normalized = normalizeFolderSpec(spec);
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
@@ -852,6 +863,7 @@ function worktreeBranchFor(project, requested) {
  * Switchboard writes no instruction files or ignore rules in the repository.
  */
 async function attachWorktree(project, spec, { notify = true } = {}) {
+  try { await folderAccess.mustAnswer(project.root, spec?.path); } catch (err) { return { error: err.message }; }
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}` };
   let top;
@@ -910,6 +922,7 @@ async function detachFolder(id, folderPath, opts = {}) {
   const folder = db.listProjectFolders(id).find(f => f.path === folderPath) || null;
   let worktreeRemoved = false;
   if (folder?.mode === 'worktree') {
+    if (opts.removeWorktree) await folderAccess.mustAnswer(folder.path, folder.sourcePath);
     if (opts.removeWorktree && fs.existsSync(folder.path)) {
       try {
         await git.worktreeRemove(folder.sourcePath, folder.path, { force: !!opts.force });
@@ -1303,6 +1316,12 @@ function resolveScheduleLaunch(id) {
   return { schedule: scheduleNode(row), ...context };
 }
 
+/** Where the session of a schedule starts, or null. Only the rows are read. */
+function scheduleFolder(id) {
+  const row = db.getSchedule(id);
+  return (row && resolveScheduleContext(row).target?.projectPath) || null;
+}
+
 // Shared by the dialog's preview and the actual launch. Defaults are resolved
 // from the current track/project folder, never copied into the schedule row.
 function resolveScheduleContext(row) {
@@ -1666,7 +1685,7 @@ function buildProjectTrees(folderLists) {
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
   // Read once for all lists: this runs again at every change of any session.
-  const addedById = new Map(projectRows.map(row => [row.id, addedFilesAtRoot(row.root)]));
+  const addedById = new Map(projectRows.map(row => [row.id, knownAddedFiles(row.root)]));
   const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
     row,
     folderRows.filter(f => f.projectId === row.id),
@@ -1877,6 +1896,7 @@ let planCtx = null;             // { activeSessions, send }
 
 function initPlanWatch(ctx) {
   planCtx = ctx;
+  folderAccess.onAnswer(refreshPlanWatchers);
   refreshPlanWatchers();
 }
 
@@ -1889,7 +1909,8 @@ function refreshPlanWatchers() {
     try { entry.watcher.close(); } catch {}
     planWatchers.delete(id);
   }
-  for (const row of rows) watchPlanFolder(row);
+  // One on a share that is not answering is not looked at now. onAnswer comes back here.
+  for (const row of rows) if (folderAccess.mayLook(row.root, { tell: !planWatchers.has(row.id) })) watchPlanFolder(row);
 }
 
 /** Tells a folder from another one that has its name later. null when there is none. */
@@ -2022,7 +2043,8 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
   if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return cached.status;
   let status = { git: false };
   try {
-    if (await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
+    await folderAccess.mustAnswer(folderPath);
+    if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
   }
@@ -2037,7 +2059,8 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
  */
 async function folderGitBranch(folderPath) {
   try {
-    if (await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
+    await folderAccess.mustAnswer(folderPath);
+    if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
   } catch (err) {
     log.info?.('[projects] git branch failed for', folderPath, err.message);
   }
@@ -2055,6 +2078,14 @@ async function folderGitStatus(projectId, { force = false } = {}) {
 }
 
 const withReviewed = (folderPath) => (info) => (info.git ? { ...info, reviewed: gitReviewed.of(folderPath, info.changes) } : info);
+/** git.snapshot, with a `problem` when the folder itself cannot be used: that is not "not a repository". */
+async function folderSnapshot(folderPath) {
+  try { await folderAccess.mustAnswer(folderPath); } catch (err) { return { git: false, problem: err.message }; }
+  const problem = folderAccess.whatIsWrong(folderPath);
+  if (problem) return { git: false, problem };
+  const state = await git.snapshot(folderPath);
+  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
+}
 
 /** Detailed, read-only Git information for the repositories attached to a project. */
 async function projectGitInfo(projectId) {
@@ -2065,7 +2096,7 @@ async function projectGitInfo(projectId) {
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
     // One that cannot be read keeps its place, with what git says about it.
-    ...(await git.snapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
+    ...(await folderSnapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
       log.info?.('[projects] git info failed for', folder.path, err.message);
       return { git: false, error: err.message };
     })),
@@ -2084,6 +2115,7 @@ function attachedFolder(projectId, folderPath) {
 /** Diff one changed file, restricted to a folder already attached to the project. */
 async function projectGitDiff(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
@@ -2103,6 +2135,7 @@ async function setProjectGitReviewed(projectId, folderPath, filePath, mark) {
 /** Add one untracked file to .gitignore, under the same restriction. */
 async function projectGitIgnore(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
 }
 
@@ -2124,7 +2157,7 @@ module.exports = {
   editPlanItem,
   listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,
-  listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
+  listSchedules, createSchedule, updateSchedule, deleteSchedule, scheduleFolder, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
   // The fire gate is module state, so a test that drives two ticks needs to be
   // able to empty it. The rule itself is public/schedule-time.js's.

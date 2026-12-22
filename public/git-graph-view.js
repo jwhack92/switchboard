@@ -281,7 +281,7 @@
         signature = '';
         where.replaceChildren();
         note.textContent = '';
-        showMessage(STATES[result.state] || 'There is no history to show', { detail: result.state === 'no-git' ? 'Install it, then restart Switchboard.' : result.folder, retry: true });
+        showMessage(result.problem || STATES[result.state] || 'There is no history to show', { detail: result.state === 'no-git' ? 'Install it, then restart Switchboard.' : result.folder, retry: true });
         if (result.state === 'no-git') message.append(button('gg-btn', 'Get Git', '', () => window.api.openExternal(INSTALL_GIT_URL)));
         return;
       }

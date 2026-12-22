@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { encodeProjectPath } = require('./encode-project-path');
+const folderAccess = require('./folder-access');
 
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
@@ -174,6 +175,7 @@ function init(log, runCommand) {
   });
   ipcMain.handle('run-schedule-now', async (_event, filePath) => {
     try {
+      await folderAccess.mustAnswer(filePath);
       const content = fs.readFileSync(filePath, 'utf8');
       const { meta, body, unread } = parseFrontmatter(content);
       if (unread) {

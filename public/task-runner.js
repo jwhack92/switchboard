@@ -760,6 +760,7 @@ function leaveTaskLogView() {
 // restartProjectTask funnel here, so neither can start something unconfirmed.
 async function withTaskConfirmation(projectPath, label, invoke) {
   let run = await invoke({});
+  if (run?.refused) { await alertDialog(run.refused); return null; }
   if (run?.needsConfirmation) {
     const confirmation = run.confirmation || { steps: [] };
     const allowed = await confirmTaskRun(projectPath, confirmation);

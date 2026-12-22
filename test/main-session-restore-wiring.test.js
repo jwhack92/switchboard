@@ -636,6 +636,13 @@ test('a session whose transcript moved to another project folder still comes bac
   assert.deepEqual(h.ask('restore-take', h.windows[0]).sessions, [entry('moved')]);
 });
 
+test('at a start without the drive of the transcripts, the sessions of the last run are still offered', () => {
+  const h = boot({ record: recordOf([['a', 'b']]), startup: false });
+  h.shared.fs.readdirSync = () => { throw Object.assign(new Error('no such folder'), { code: 'ENOENT' }); };
+  h.launch();
+  assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 1 });
+});
+
 test('open-terminal takes a session it attaches to off the waiting list', async () => {
   const h = relaunch([['a', 'b']]);
   const [win] = h.windows;

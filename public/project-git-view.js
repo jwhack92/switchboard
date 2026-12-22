@@ -307,6 +307,7 @@ function paintNoGitFolder(project, body) {
 
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
+  if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',

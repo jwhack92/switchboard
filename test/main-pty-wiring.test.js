@@ -1323,6 +1323,7 @@ function spawnFakes() {
       readdirSync: () => [],
       readFileSync: () => { throw new Error('ENOENT: no transcript in this test'); },
     },
+    folderAccess: { answers: async () => true, mayLook: () => true, whatIsWrong: (p) => (p === PROJECT ? null : 'not there') },
     path: require('path'),
     os: { homedir: () => 'C:\\home' },
     PROJECTS_DIR: 'C:\\nowhere\\projects',
@@ -1411,6 +1412,7 @@ test('main pty wiring: a window that closes while its session starts: the sessio
   const { env, ready, h } = slowStarts();
   const [a, b] = [h.window(), h.window()];
   const answer = h.invoke('open-terminal', a, 's1', PROJECT, true, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
   a.destroy();
   h.registry.releaseWindow(a.id);
   ready[0]();
@@ -3243,6 +3245,7 @@ test('main-pty-wiring: two windows opening the same stopped session at once star
     const a = h.window();
     const before = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined);
     const after = h.invoke('open-terminal', a, 's1', PROJECT, false, { hasTranscript: true });
+    await new Promise((resolve) => setImmediate(resolve));
     await ready();
     assert.equal((await before).ok, true);
     assert.equal((await after).reattached, true);
@@ -3258,6 +3261,7 @@ test('main-pty-wiring: two windows opening the same stopped session at once star
     const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
     const first = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
     const second = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
+    await new Promise((resolve) => setImmediate(resolve));
     await ready();
     assert.equal((await first).ok, false);
     while (env.mcpStarted.length < 2) await new Promise((resolve) => setImmediate(resolve));
@@ -3632,6 +3636,39 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
     ['process-exited', 's2', 193, undefined, false, 'Error spawning PTY: error code: 193'],
     ['process-exited', 's3', 193, undefined, true],
   ], 'open-terminal has answered ok by then, so the exit report says why');
+});
+
+test('main pty wiring: a program that did not start because of its folder says that, and a share that went silent meanwhile is not looked at', async () => {
+  const tell = new Map();
+  const env = spawnFakes();
+  let silent = false;
+  const folderAccess = {
+    answers: async () => true, mayLook: () => !silent,
+    whatIsWrong: (_folder, { failed = false } = {}) => { assert.equal(silent, false); return failed ? 'it keeps its name for a device' : null; },
+  };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, folderAccess, ptyLaunches: { onStarted: (term, fn) => { tell.set(term, [...(tell.get(term) || []), fn]); } } } });
+  const a = h.window();
+  const [device, dead] = [await start(h, env, a, 's1'), await start(h, env, a, 's2')];
+  const refuse = ({ proc }) => { for (const fn of tell.get(proc)) fn(false, 'error code: 267'); proc.emitExit({ exitCode: 267 }); };
+  refuse(device);
+  silent = true;
+  refuse(dead);
+  assert.deepEqual(got(a, 'process-exited').map((m) => m[5]), ['it keeps its name for a device', 'Error spawning PTY: error code: 267']);
+});
+
+test('main pty wiring: a session on its way to another window is found also while its share is silent; a new one is refused', async () => {
+  const env = spawnFakes();
+  let silent = false;
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, folderAccess: { answers: async () => !silent, mayLook: () => !silent, whatIsWrong: () => null, whyNot: () => 'cannot be reached' } } });
+  const [a, b] = [h.window(), h.window()];
+  const { session } = await start(h, env, a, 's1');
+  h.activeSessions.delete('s1');
+  h.activeSessions.set('s1-now', session);
+  Object.assign(session, { realSessionId: 's1-now', priorIds: ['s1'] });
+  silent = true;
+  assert.equal((await h.invoke('open-terminal', b, 's1', PROJECT, false, { adopt: true })).rekeyedTo, 's1-now');
+  assert.equal((await h.invoke('open-terminal', b, 's2', PROJECT, true, undefined)).error, 'cannot be reached');
+  assert.equal(env.spawned.length, 1);
 });
 
 test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {

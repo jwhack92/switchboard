@@ -116,6 +116,8 @@ test('a hook or an alias sees the variables the starter would give', onWindows, 
       const args = ['-c', ${JSON.stringify(`alias.variables=${show}`)}, 'variables'];
       const plain = require('child_process').spawnSync('git', args, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8' }).stdout;
       console.log(JSON.stringify([JSON.parse(await git.run(args, process.cwd())), JSON.parse(plain)]));`, changes));
+    // The one option git.js adds of its own.
+    answer[0].GIT_CONFIG_PARAMETERS = answer[0].GIT_CONFIG_PARAMETERS.replace("'core.longpaths'='true' ", '');
     assert.deepEqual(answer[0], answer[1], JSON.stringify(changes));
   }
 });

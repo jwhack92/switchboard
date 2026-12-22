@@ -47,6 +47,24 @@ function setup(t, overrides = {}) {
   return { h, index };
 }
 
+test('a project on a share that does not answer: only what Claude Code keeps itself is read', async (t) => {
+  const { h, index } = setup(t, { reachable: async () => [] });
+  h.write(['work', 'dev', 'app', 'CLAUDE.md'], 'in the project');
+  h.write(['claude', 'projects', 'P-app', 'memory', 'MEMORY.md'], 'memory');
+  const { reads } = await h.during(() => index.list());
+  assert.deepEqual(reads, [h.at('claude', 'projects', 'P-app', 'memory', 'MEMORY.md')]);
+});
+
+test('all projects are asked for at once, so that a silent share is waited for once', async (t) => {
+  const asked = [];
+  const { h, index } = setup(t, { reachable: async (paths) => { asked.push([...paths].sort()); return paths.filter((p) => p !== 'S:\\one'); } });
+  h.meta = new Map([['P-one', { projectPath: 'S:\\one' }], ['P-app', { projectPath: h.project }], ['P-none', { projectPath: null }]]);
+  for (const folder of h.meta.keys()) fs.mkdirSync(h.at('claude', 'projects', folder), { recursive: true });
+  const file = h.write(['work', 'dev', 'app', 'CLAUDE.md'], 'in the project');
+  const { reads } = await h.during(() => index.list());
+  assert.deepEqual([asked, reads], [[[h.project, 'S:\\one'].sort()], [file]]);
+});
+
 test('the list has every place a memory file can be, the project changed last first, and no empty file', async (t) => {
   const { h, index } = setup(t);
   const old = new Date('2026-01-01T00:00:00Z');
@@ -123,6 +141,17 @@ test('a hidden project leaves the list and the index, and comes back; a new proj
   h.meta.set('P-app', { projectPath: h.at('work', 'dev', 'renamed') });
   await index.refresh();
   assert.equal(h.rows.get(file).title, 'dev/renamed a.md');
+});
+
+test('what the sidebar takes for hidden is hidden here too: other upper and lower case on Windows, and a worktree of a hidden project', async (t) => {
+  const { h, index } = setup(t);
+  const worktree = path.join(h.project, '.claude', 'worktrees', 'w1');
+  h.write(['claude', 'projects', 'P-app', 'a.md'], 'text');
+  h.write(['claude', 'projects', 'P-tree', 'a.md'], 'text');
+  h.meta = new Map([['P-app', { projectPath: h.project }], ['P-tree', { projectPath: worktree }]]);
+  h.hidden = new Set([process.platform === 'win32' ? h.project.toUpperCase() : h.project]);
+  assert.deepEqual((await index.list()).projects, []);
+  assert.equal(h.rows.size, 0);
 });
 
 test('rows that could not be written are written by the next pass, and the list is answered all the same', async (t) => {

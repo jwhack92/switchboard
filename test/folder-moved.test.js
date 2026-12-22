@@ -137,8 +137,8 @@ test('the button: for a folder that is gone, not for a worktree that was removed
   const { offer, goneFolder, countText } = require('../public/folder-moved');
   global.window.FolderMoved = null;
   const labels = async (reason) => { const got = []; await offer(reason, (_c, label) => got.push(label)); return got; };
-  assert.deepEqual(await labels('The folder /w/old does not exist any more.'), ['Choose the folder…']);
-  assert.deepEqual(await labels('The folder /w/there/.claude/worktrees/fix does not exist any more.'), []);
+  assert.deepEqual(await labels('This folder no longer exists: /w/old'), ['Choose the folder…']);
+  assert.deepEqual(await labels('This folder no longer exists: /w/there/.claude/worktrees/fix'), []);
   assert.deepEqual(await labels('The terminal could not be started: no'), []);
   assert.equal(await goneFolder('/w/old/.claude/worktrees/fix'), '/w/old', 'its project was moved');
   assert.equal(countText({ settings: 1, schedules: 2, prompts: 0, projects: 1, sessions: 1 }),

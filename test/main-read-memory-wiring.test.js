@@ -32,7 +32,7 @@ test('the read-memory handler goes through readMemoryFile with memoryPaths.allow
 });
 
 test('main registers read-project-side-file through guarded', () => {
-  assert.ok(src.includes("ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProjectSideFile(id, name)))"));
+  assert.ok(src.includes("ipcMain.handle('read-project-side-file', thereFirst(rootOf, (id, name) => projects.readProjectSideFile(id, name)))"));
 });
 
 test('preload exposes readProjectSideFile, and no preload key is defined twice', () => {

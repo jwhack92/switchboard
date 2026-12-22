@@ -8,6 +8,7 @@ const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
 const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
+const folderAccess = require('./folder-access');
 const { titleToStore } = require('./session-title');
 const { timeOf, newestFirst } = require('./newest-first');
 const { inSlices, atOnce } = require('./slices');
@@ -105,6 +106,9 @@ function nameOnDisk(folder) {
   } catch { return folder; }
 }
 
+/** The whole projects folder is not there, on a drive that went away: that no folder and no file is found says nothing. */
+const isAway = () => !fs.existsSync(PROJECTS_DIR);
+
 /** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
 function forgetFolder(folder) {
   deleteCachedFolder(folder);
@@ -146,6 +150,7 @@ function refreshNow(folder, changedIds = null) {
   const folderPath = path.join(PROJECTS_DIR, folder);
   const known = getFolderMeta(folder);
   if (!fs.existsSync(folderPath)) {
+    if (isAway()) return false;
     const wasListed = !!known?.projectPath || getCachedByFolder(folder).length > 0;
     forgetFolder(folder);
     return wasListed;
@@ -182,13 +187,16 @@ function refreshNow(folder, changedIds = null) {
       else unread = true;
     }
   }
+  if (goneIds.size > 0 && isAway()) return false;
   // Older than any transcript, so that the next check comes back. Not 0: that is a folder no window was told of.
   if (unread) indexMtimeMs = Math.min(indexMtimeMs, 1);
   // With its last transcript a project leaves the list: a question to the whole folder.
   if (partial && goneIds.size > 0) return refreshNow(folder);
 
   const knownPath = known?.projectPath;
-  let projectPath = knownPath && fs.existsSync(knownPath) ? knownPath : deriveProjectPath(folderPath);
+  // On a share that is not answering it counts as there: to look would stop the app for half a minute.
+  const isThere = knownPath && (!folderAccess.mayLook(knownPath, { tell: false }) || fs.existsSync(knownPath));
+  let projectPath = isThere ? knownPath : deriveProjectPath(folderPath);
   // A row with no index time was only written by buildProjectsFromCache: no window was told of it.
   const listedPath = (known?.indexMtimeMs && knownPath) || null;
   let changed = projectPath !== listedPath;

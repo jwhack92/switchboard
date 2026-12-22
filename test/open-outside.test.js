@@ -131,7 +131,7 @@ test('main opens a folder for the page through the same rule, and nothing that i
   const asked = [];
   load(cut('main.js', "ipcMain.handle('open-path'", '// --- IPC: get-project-lists ---'), {
     file: 'main.js',
-    globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
+    globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, folderAccess: { mustAnswer: async () => {} }, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
   });
   assert.equal((await handlers['open-path'](null, dir)).ok, true);
   assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'Not a folder');

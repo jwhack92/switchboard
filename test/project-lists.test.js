@@ -202,6 +202,51 @@ test('both trees come from one read of the project tables and share no node', (t
   assert.notEqual(trees[0].projects[0], trees[1].projects[0]);
 });
 
+test('a project on a share that does not answer is listed, and main does not look there', (t) => {
+  const root = path.join(os.tmpdir(), 'sb-silent-share');
+  const access = require('../folder-access');
+  t.mock.method(access, 'mayLook', () => false);
+  t.mock.method(access, 'realPath', (p) => p);
+  const looks = ['existsSync', 'realpathSync', 'statSync', 'readdirSync'].map((name) => t.mock.method(fs, name));
+  projects.init({ db: {
+    listProjects: () => [{ id: 'p1', name: 'P', root, created: '2026-01-01', modified: '2026-01-01' }],
+    listAllProjectFolders: () => [], listSchedules: () => [], listAllTracks: () => [],
+  } });
+  const [tree] = projects.buildProjectTrees([[{ sessions: [{ ...row('s1', path.join(root, 'app'), 10), projectId: 'p1' }] }]]);
+  assert.deepEqual([tree.projects[0].name, tree.projects[0].sessionCount, tree.projects[0].addedFiles], ['P', 1, []]);
+  assert.deepEqual(looks.flatMap((m) => m.mock.calls.map((c) => String(c.arguments[0]))).filter((p) => p.startsWith(root)), []);
+});
+
+test('while a share is asked again, a project there keeps its added files; and its plan is watched once it answers', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-asked-again-'));
+  t.after(() => { projects.stopPlanWatchers(); fs.rmSync(root, { recursive: true, force: true }); });
+  fs.mkdirSync(path.join(root, projects.ADDED_FILES_DIR));
+  fs.writeFileSync(path.join(root, projects.ADDED_FILES_DIR, 'note.txt'), 'x');
+  const access = require('../folder-access');
+  let may = false;
+  const answered = [];
+  t.mock.method(access, 'mayLook', () => may);
+  t.mock.method(access, 'realPath', (p) => p);
+  t.mock.method(access, 'onAnswer', (fn) => answered.push(fn));
+  const watched = t.mock.method(fs, 'watch', () => ({ on() {}, close() {} }));
+  projects.init({ db: {
+    listProjects: () => [{ id: 'p1', name: 'P', root }], listAllProjectFolders: () => [], listSchedules: () => [], listAllTracks: () => [],
+  } });
+  const added = () => projects.buildProjectTrees([[]])[0].projects[0].addedFiles.map((file) => file.name);
+  assert.deepEqual(added(), []);
+  projects.initPlanWatch({ activeSessions: new Map() });
+  assert.equal(watched.mock.callCount(), 0);
+  may = true;
+  assert.deepEqual(added(), ['note.txt']);
+  for (const fn of answered) fn(root);
+  assert.equal(watched.mock.callCount(), 1);
+  may = false;
+  assert.deepEqual(added(), ['note.txt']);
+  may = true;
+  fs.rmSync(path.join(root, projects.ADDED_FILES_DIR, 'note.txt'));
+  assert.deepEqual(added(), []);
+});
+
 test('preload hands the reason of a change on to the page', () => {
   let api = null;
   const listeners = new Map();

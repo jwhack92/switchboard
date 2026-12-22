@@ -845,7 +845,7 @@ async function runChecks(run, out, results) {
 
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-summary`, 'the row of the session');
-    await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
+    await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
   });
 
   await check('a folder that was renamed is chosen, and what was kept for it goes along', () => smallGets.checkFolderMoved({

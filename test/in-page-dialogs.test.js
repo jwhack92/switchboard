@@ -371,13 +371,14 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // at it, a changed file that cannot be opened, the export of a history and
   // the changes of a session that no project has the folder of.
   // "Add to .gitignore" reads the list again after it. A Restart of a
-  // task that was refused has its log back on screen before the message.
+  // task that was refused has its log back on screen before the message, and one
+  // whose folder cannot be used shows its old log again after it.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
   // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged.
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
   // The Worktrees view reads its list again after three of its five.
-  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(3).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

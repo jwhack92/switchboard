@@ -94,14 +94,14 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
 const settle = async () => { for (let i = 0; i < 10; i++) await null; };
 
 const S1 = { sessionId: 's1', projectPath: 'C:\\work\\alpha', name: 'Alpha' };
-const GONE = { ok: false, error: 'the folder of this session does not exist any more: C:\\work\\alpha' };
+const GONE = { ok: false, error: 'This folder no longer exists: C:\\work\\alpha' };
 
 test('open failure: a session that does not open is shown with the reason, Retry, settings and messages', async () => {
   const page = boot({ answers: [GONE] });
   await page.ctx.openSession(S1);
   assert.deepEqual(page.calls.shown, ['s1', 's1'], 'at once, and again with the reason');
   const panel = page.panel('s1');
-  assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The folder C:\\work\\alpha does not exist any more.');
+  assert.equal(panel.querySelector('.open-failure-reason').textContent, 'This folder no longer exists: C:\\work\\alpha');
   assert.deepEqual(panel.labels(), ['Retry', 'Change settings…', 'View messages']);
   assert.equal(El.focused, panel, 'the panel has the keyboard, not the dead terminal');
   El.focused = null;
