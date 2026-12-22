@@ -190,6 +190,11 @@ contextBridge.exposeInMainWorld('api', {
   newWindow: () => ipcRenderer.invoke('new-window'),
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),
   getSessionMeta: (sessionId) => ipcRenderer.invoke('get-session-meta', sessionId),
+  // Bring the window that shows this session to the front; it gets show-session.
+  focusSession: (sessionId) => ipcRenderer.invoke('focus-session', sessionId),
+  onShowSession: (callback) => {
+    ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
+  },
   // targetWindowId null → tear off into a new window.
   moveSession: (sessionId, targetWindowId, serialized) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, serialized }),

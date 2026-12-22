@@ -1841,6 +1841,8 @@ initGridObservers();
   // e._handled to prevent the document listener from double-firing the same action.
   document.addEventListener('keydown', (e) => {
     if (e._handled) return;
+    // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
+    if (handleQuickSwitchKey(e)) return;
     // Cmd/Ctrl+Shift+G → toggle grid view
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (e.key === 'g' && mod && e.shiftKey && !e.altKey) {
