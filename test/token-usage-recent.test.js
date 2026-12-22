@@ -15,7 +15,8 @@ const row = (more) => {
   one.cache_write = one.cache_write_5m + one.cache_write_1h;
   return one;
 };
-const use = (rows) => recentUse([...rows].sort((a, b) => a.ts_ms - b.ts_ms), prices, (id) => id);
+const FROM = -60 * MIN, TO = 600 * MIN; // rows at 0 are well inside
+const use = (rows) => recentUse([...rows].sort((a, b) => a.ts_ms - b.ts_ms), prices, (id) => id, { fromMs: FROM, toMs: TO });
 const kinds = (rows) => use(rows).hints.map((hint) => hint.kind);
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 
@@ -74,6 +75,8 @@ test('many agents with small tasks on the most expensive model', () => {
   assert.deepEqual(kinds(times(10, (i) => agent(i, { model: 'claude-sonnet-5-5' }))), [], 'no expensive model');
   assert.deepEqual(kinds(times(10, (i) => agent(i, { output: 5000 }))), [], 'no small tasks');
   assert.deepEqual(kinds(times(10, (i) => agent(i, { finalized: 0 }))), [], 'they still work');
+  assert.deepEqual(kinds(times(10, (i) => agent(i, { ts_ms: TO - MIN }))), [], 'begun a minute ago: nobody knows how much they will do');
+  assert.deepEqual(kinds(times(10, (i) => agent(i, { ts_ms: FROM + MIN }))), [], 'perhaps the end of long work before the span');
   assert.deepEqual(kinds([...times(10, agent), ...times(11, (i) => agent(`big${i}`, { output: 9000 }))]), [], 'most have large ones');
   assert.deepEqual(kinds(times(10, (i) => agent(i, { model: 'claude-opus-99' }))), [], 'a price nobody knows');
 });

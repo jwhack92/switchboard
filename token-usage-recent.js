@@ -30,6 +30,7 @@ const SMALL_ANSWERS = 5;
 const SMALL_OUTPUT = 2000;
 const SMALL_AGENTS = 10;
 const SMALL_SHARE = 0.05;
+const EDGE_MS = 10 * 60 * 1000;      // so near an end of the span, an agent can have done more outside it
 const DEAR_TIMES = 4;                // the cheapest model of the table
 
 const SQL = `
@@ -115,8 +116,8 @@ function hintsOf({ sessions, agents, total, prices, labelOf }) {
   return hints.sort((a, b) => b.share - a.share);
 }
 
-/** rows: the responses of a span of time, the oldest first. prices: token-prices.js. */
-function recentUse(rows, prices, labelOf = (id) => id) {
+/** rows: the responses from fromMs to toMs, the oldest first. prices: token-prices.js. */
+function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
   const priced = createPrices(prices);
   const sessions = new Map();
   const agents = new Map();
@@ -149,6 +150,7 @@ function recentUse(rows, prices, labelOf = (id) => id) {
     agent.output += row.output;
     agent.cost += cost;
     agent.done = row.finalized === 1;
+    if (row.ts_ms < fromMs + EDGE_MS || row.ts_ms > toMs - EDGE_MS) agent.sure = false;
   }
   const list = [...sessions.values()].sort((a, b) => b.cost - a.cost || (a.id < b.id ? -1 : 1));
   return {
