@@ -8,6 +8,15 @@
 // programs that ended by themselves. The list belongs to the loaded file, and
 // Windows loads a second file a second time. So each terminal gets a file of its
 // own, used again once its terminal is over: then no two threads share a list.
+//
+// The files stay in the user's data folder, as many as there were terminals at
+// the same time, 16 at least, 312 KB each. Nothing removes them: the next start
+// uses them. After an update of node-pty the content differs, so they are written
+// anew. Two copies of the app with the same data folder cannot run (the
+// single-instance lock), and others have a folder of their own. A file that
+// cannot be written or loaded costs one warning, and that terminal is made from
+// node-pty's own file, as before. A program that inspects new files may take its
+// time at the first load: hence writeAhead.
 
 const fs = require('fs');
 const path = require('path');
