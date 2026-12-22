@@ -215,9 +215,11 @@ function buildVerdict(body, fetchedAtMs, requestId) {
   // An account can have no 5-hour window for a time: the service then says so
   // with a null, and the fullest of its other windows is what counts. A response
   // that does not have the key at all is one we cannot read.
-  const noFiveHour = !fiveHour && body.five_hour === null;
+  // One of 0 percent without an end has not begun: the next message begins it.
+  const rests = !!fiveHour && fiveHour.percent === 0 && !fiveHour.resetsAt;
+  const noFiveHour = rests || (!fiveHour && body?.five_hour === null);
   const window = noFiveHour
-    ? buckets.filter(b => b.resetsAtMs !== null).sort((a, b) => b.percent - a.percent)[0]
+    ? buckets.filter(b => b.resetsAtMs !== null).sort((a, b) => b.percent - a.percent)[0] || fiveHour
     : fiveHour;
   if (!window) return unknown('no_five_hour', { fetchedAtMs });
   if (window.resetsAtMs === null) return unknown('no_reset_instant', { fetchedAtMs });
@@ -246,7 +248,7 @@ function buildVerdict(body, fetchedAtMs, requestId) {
     // from this via claude-auth.transformUsageResponse, so adding the driver's
     // richer verdict costs no extra HTTP request.
     raw: body,
-    fiveHourPercent: noFiveHour ? null : Math.floor(fiveHour.percent),
+    fiveHourPercent: !fiveHour ? null : Math.floor(fiveHour.percent),
     resetsAtMs: window.resetsAtMs,
     billing,
     schemaChanged,

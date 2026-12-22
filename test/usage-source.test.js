@@ -142,6 +142,17 @@ test('an account without a 5-hour window at the moment has its weekly numbers', 
   assert.equal((await usage.read()).reason, 'no_five_hour', 'no window at all');
 });
 
+test('five hours that have not begun are no missing number: 0 percent, and the week counts', async () => {
+  const body = payload({ five_hour: { utilization: 0, resets_at: null } });
+  body.seven_day = { utilization: 30, resets_at: '2026-09-04T19:00:00+00:00' };
+  body.limits = [];
+  harness({ responses: makeResponse({ body }) });
+  const v = await usage.read();
+  assert.deepEqual([v.kind, v.fiveHourPercent, v.resetsAtMs], ['ok', 0, Date.parse('2026-09-04T19:00:00Z')]);
+  harness({ responses: makeResponse({ body: null }) });
+  assert.equal((await usage.read()).reason, 'no_five_hour', 'an answer that is nothing');
+});
+
 test('five_hour with an unparseable resets_at yields unknown, not NaN', async () => {
   // This is the window-key bug: Date.parse(null) is NaN, NaN !== NaN, so a NaN
   // reset instant makes every tick look like a fresh window and turns

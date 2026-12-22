@@ -6,6 +6,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { nameOf } = require('./plan-pace');
 
 function getConfigDir() {
   return (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'));
@@ -102,10 +103,9 @@ function mapLimits(apiUsage, usage) {
   for (const l of rows) {
     if (!l || l.percent === null || l.percent === undefined) continue;
     const model = l.scope?.model?.display_name || null;
-    const label = l.kind === 'session' ? 'Current session'
+    const label = l.kind === 'session' ? 'Five hours'
       : l.kind === 'weekly_all' ? 'Week (all models)'
-      : model ? `Week (${model})`
-      : 'Week';
+      : nameOf({ key: l.kind || 'weekly', model });
     out.push({
       kind: l.kind || null,
       label,
