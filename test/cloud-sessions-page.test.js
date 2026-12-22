@@ -127,3 +127,14 @@ test('Cancel holds, also while the settings are read', async () => {
   await h.press('Take over');
   assert.deepEqual(JSON.parse(JSON.stringify(h.launched)), [['/p', { preLaunchCmd: 'x', cloud: { takeOver: ID } }]]);
 });
+
+test('an Undo that did not work says so', async () => {
+  for (const putBackCloudSession of [async () => false, async () => { throw new Error('disk full'); }]) {
+    const h = page({ list: [ONE], api: { putBackCloudSession } });
+    h.api.open();
+    await settle();
+    await h.press('Remove from this list');
+    await h.press('Undo');
+    assert.equal(h.text('.cs-note'), 'It could not be put back. Add it by its link.');
+  }
+});
