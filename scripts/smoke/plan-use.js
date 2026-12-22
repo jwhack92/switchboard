@@ -43,7 +43,7 @@ async function checkPlanUse({ page, open, picture, goes, typing }) {
   }
   await page.waitFor('who used it', `document.querySelectorAll('.pu-row').length > 0`);
   await picture();
-  await page.waitFor('the message to be sent', `(${line(goes)})?.querySelector('.pu-when').textContent.startsWith('The message was sent')`, 30000);
+  await page.waitFor('the message to be sent, and the session to leave the list, for it works again', `!(${line(goes)})`, 30000);
   await page.waitFor('the other one to be left alone', `(${line(typing)})?.querySelector('.pu-when').textContent.includes('There is text at the prompt already')`, 30000);
   await page.waitFor('the answer to it', `${screenOf(goes.id)}.includes('heard: "continue now"')`); // Enter is sent before it is drawn
   const got = (await screen(goes.id)).match(/heard: "continue now"/g) || [];
