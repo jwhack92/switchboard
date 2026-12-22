@@ -206,6 +206,8 @@ function focusGridCard(sessionId, { focus = true } = {}) {
 /** Choosing a project lets go of the active session (selectProject). Back in the grid its card is the marked one again. */
 function markGridCardAgain() {
   if (!activeSessionId && gridCards.has(gridFocusedSessionId)) focusGridCard(gridFocusedSessionId, { focus: false });
+  // The page of a project took the mark off the row of the active one too.
+  else if (activeSessionId) document.querySelector(`.session-item[data-session-id="${activeSessionId}"]`)?.classList.add('active');
 }
 
 function showGridView() {

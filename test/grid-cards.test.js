@@ -50,6 +50,16 @@ function boot({ tab = 'sessions' } = {}) {
   return { page, log, openSessions };
 }
 
+test('back in the grid, the row of the active session is marked again', () => {
+  const { page, log } = boot();
+  const row = element();
+  page.activeSessionId = 'a';
+  page.document.querySelector = (selector) => (selector === '.session-item[data-session-id="a"]' ? row : null);
+  page.markGridCardAgain();
+  assert.ok(row.classList.contains('active'));
+  assert.deepEqual(log, [], 'and the keyboard stays where it is');
+});
+
 test('a card whose session got a new id selects and stops that one, not the id it was made with', () => {
   const { page, log, openSessions } = boot();
   page.wrapInGridCard('a');
