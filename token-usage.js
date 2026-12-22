@@ -1982,10 +1982,12 @@ function tzStep(afterRowid) {
   tzTimer = later(0, 'zone recompute', () => tzStep(next));
 }
 
-// At most one token-stats-changed per second.
+// At most one token-stats-changed per second. The wait is never longer than
+// that second: with the system clock set back, "one second after the last
+// message" is as far away as the clock was moved.
 function scheduleBroadcast() {
   if (broadcastTimer !== null) return;
-  const wait = lastBroadcastMs + BROADCAST_MIN_MS - clock.now();
+  const wait = Math.min(BROADCAST_MIN_MS, lastBroadcastMs + BROADCAST_MIN_MS - clock.now());
   if (!(wait > 0)) { sendBroadcast(); return; }
   broadcastTimer = later(wait, 'broadcast', () => {
     broadcastTimer = null;

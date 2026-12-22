@@ -1532,6 +1532,43 @@ const SCENARIOS = {
     assert.equal(workers.made.length, 3);
   },
 
+  clockSetBack(H) {
+    // The wait before the next message was worked out from the wall clock with
+    // no upper limit: a clock set back by an hour kept every open Tokens tab
+    // still for that hour.
+    const { t } = H;
+    const { ctx } = H.start();
+    let back = 0;
+    const armed = [];
+    const real = ctx.clock;
+    // Only "now" moves: a timer runs on its own time, as Node's do.
+    t.close();
+    ctx.clock = {
+      now: () => real.now() - back,
+      setTimeout: (fn, ms) => { armed.push(ms); return real.setTimeout(fn, ms); },
+      clearTimeout: real.clearTimeout,
+    };
+    assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
+    const O = H.mainRow(SID_O);
+    ctx.sent.length = 0;
+    H.apply(H.chunk(O, [H.cand('m1', O)]));
+    assert.equal(ctx.sent.length, 1);
+
+    back = 3600000;
+    armed.length = 0;
+    H.apply(H.chunk(O, [H.cand('m2', O)]));
+    assert.deepEqual(armed, [1000], 'one timer, no longer than the usual second');
+    real.advance(1000);
+    assert.equal(ctx.sent.length, 2);
+    assert.equal(ctx.sent[1].channel, 'token-stats-changed');
+    // And from there on as before: one message a second, not one per chunk.
+    H.apply(H.chunk(O, [H.cand('m3', O)]));
+    H.apply(H.chunk(O, [H.cand('m4', O)]));
+    assert.equal(ctx.sent.length, 2);
+    real.advance(1000);
+    assert.equal(ctx.sent.length, 3);
+  },
+
   indexChain(H) {
     // The seven secondary indexes took 1.1-1.4 s in one block on the main
     // thread at the end of a backfill (review C1). Jason: "One index per timer
@@ -2082,6 +2119,7 @@ function parentMain() {
     queriesFacade: 'a missing or broken queries module yields { error }; a working one is delegated to with scan added',
     rebuild: 'Rebuild: gen bump, worker replaced, store emptied, backfill walk, second request refused while running',
     parseVersion: 'parse_version comes from hello; a changed parser rebuilds the store',
+    clockSetBack: 'a clock set back by an hour does not hold back token-stats-changed for more than a second',
     indexChain: 'the secondary indexes are built one per timer turn after a backfill; a Rebuild cancels the chain; the flag is set last',
     rebuildKeepsOld: 'a rebuild keeps the store it replaces as token-usage.db.before-rebuild-<ms>, the latest only; a failed rename falls back to a delete',
     rebuildBeforeBackfillDone: 'a rebuild of a store whose first backfill never finished deletes it and leaves the kept copy alone',
