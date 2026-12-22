@@ -251,6 +251,12 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return [...found];
   }
 
+  /** "git worktree add --force" has one branch in two folders: the second would not know of a merge, and its next commit would take it back. */
+  function whyTwice(entries, branch) {
+    const places = entries.filter((entry) => entry.branch === branch && !entry.gone).map((entry) => entry.path);
+    return places.length > 1 ? [`It is checked out in ${places.length} folders, and only one of them would get the files: ${named(places)}.`] : [];
+  }
+
   /** What speaks against changing this folder now, as sentences. What is quick to know. */
   async function whyNotIn(entry, { ignoreModules = new Set() } = {}) {
     const at = entry.path;
@@ -356,7 +362,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const { entry } = target;
       const why = held.has(target.branch) ? [heldText(held.get(target.branch))] : [];
       if (entry) {
-        why.push(...await whyNotIn(entry));
+        why.push(...whyTwice(all.entries, target.branch), ...await whyNotIn(entry));
         if (!why.length && end !== target.head) why.push(...(await whyNotThese(entry, env, target.head, end)).why);
       }
       const isShallow = found.some((one) => one.unrelated) && line(await text(['rev-parse', '--is-shallow-repository'], cwd)) === 'true';
@@ -545,7 +551,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }
     for (const branch of [target.branch, ...sources.map((one) => one.branch)]) if (held.has(branch)) throw new Error(`“${branch}”: ${heldText(held.get(branch))}`);
     const { entry } = target;
-    const before = entry ? await whyNotIn(entry) : [];
+    const before = entry ? [...whyTwice(all.entries, target.branch), ...await whyNotIn(entry)] : [];
     if (before.length) throw new Error(before.join('\n'));
     const ready = await withLook(all, async (env, cwd, settings) => {
       const { found, end } = await tryAll(cwd, env, target.head, sources);
@@ -621,7 +627,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const entry = entries.find((other) => other.branch === into);
     if (entry) {
       const modules = new Set([...await changesBetween(folder, git.GIT_ENV, is, was)].filter(([, change]) => change.is === 'module' || change.was === 'module').map(([name]) => name));
-      const against = await whyNotIn(entry, { ignoreModules: modules });
+      const against = [...whyTwice(entries, into), ...await whyNotIn(entry, { ignoreModules: modules })];
       if (against.length) throw new Error(against.join('\n'));
       const { why: these, off } = await whyNotThese(entry, git.GIT_ENV, is, was);
       if (these.length) throw new Error(these.join('\n'));

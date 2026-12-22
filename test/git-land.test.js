@@ -331,6 +331,19 @@ test('not into a folder with something uncommitted, or where a session or a task
   assert.deepEqual((await land.look(repo, { branches: ['fix'] })).target.why, []);
 });
 
+test('not into a branch that is checked out in two folders, and no Undo there', needsGit, async (t) => {
+  const { repo, land, branch, at, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  branch('two', { 'two.txt': '2\n' });
+  const { undo, is } = await landAll('main', ['fix']);
+  gitIn(repo, 'worktree', 'add', '-q', '--force', at('again'), 'main');
+  const seen = await land.look(repo, { into: 'main', branches: ['two'] });
+  assert.match(seen.target.why.join('|'), /^It is checked out in 2 folders, [^|]*$/);
+  await assert.rejects(land.merge(repo, requestOf(seen)), /in 2 folders/);
+  await assert.rejects(land.undo(repo, undo), /in 2 folders/);
+  assert.deepEqual([head('main'), gitIn(at('again'), 'status', '--porcelain')], [is, '']);
+});
+
 test('a file that Git ignores is not written over, and neither is a change it was told not to see', needsGit, async (t) => {
   const { repo, land, branch, write } = setUp(t);
   const place = branch('fix', { 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
