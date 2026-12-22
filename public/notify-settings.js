@@ -1,10 +1,11 @@
 // The part of the global settings about what the app says outside its windows:
-// the notifications and the count on the taskbar button. settings-panel.js puts
+// the notifications, the sound and the count on the taskbar button. settings-panel.js puts
 // it below the voice and saves what read() returns with the rest.
 
 const NOTIFY_FIELDS = [
   { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
   { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
+  { key: 'questionSound', label: 'Sound When a Session Needs You', text: 'Play a short sound when a session asks you something and you are not looking at it. Not when the voice says it' },
   { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you' },
 ];
 const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
@@ -31,7 +32,7 @@ const notifySettings = {
             <label class="settings-toggle"><input type="checkbox" id="sv-${key}" aria-labelledby="sv-${key}-label" aria-describedby="sv-${key}-text"${values[key] ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>`);
-    // The example belongs to the two notifications above it, and the count stands last.
+    // The example belongs to the two notifications above it, and the sound and the count stand last.
     rows.splice(2, 0, `
         <div class="settings-field">
           <div class="settings-field-info">
@@ -54,6 +55,8 @@ const notifySettings = {
       answer.textContent = text;
       answer.classList.toggle('notify-refused', refused);
     };
+    // Turned on, it is heard at once.
+    root.querySelector('#sv-questionSound')?.addEventListener('change', (e) => { if (e.target.checked) window.questionSound?.play(); });
     window.api.notifyAllowed().then((allowed) => { if (!allowed) say(NOTIFY_REFUSED, true); }, () => {});
     button.addEventListener('click', async () => {
       const result = await window.api.notifyExample().catch(() => 'refused');

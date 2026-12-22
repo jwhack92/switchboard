@@ -1002,10 +1002,9 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
       // Its own reply says it better than an alert.
-      if (window.speech && !window.speech.isReadingReply(sessionId)) {
-        window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
-      }
-      window.sessionAlerts?.question(sessionId, notice.text);
+      const byVoice = !!window.speech && (window.speech.isReadingReply(sessionId)
+        || window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text));
+      window.sessionAlerts?.question(sessionId, notice.text, { byVoice });
     }
   } else if (notice?.kind === 'idle') {
     // The delayed reminder of a finished turn. Normally the idle title has ended

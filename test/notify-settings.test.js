@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { notifySettings } = require('../public/notify-settings');
 
-const DEFAULTS = { notifyNeedsYou: false, notifyFinished: false, taskbarCount: true };
+const DEFAULTS = { notifyNeedsYou: false, notifyFinished: false, questionSound: false, taskbarCount: true };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('the notifications start off and the count on, and each shows what is stored', () => {

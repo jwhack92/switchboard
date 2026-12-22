@@ -2287,6 +2287,7 @@ const SETTING_DEFAULTS = {
   // answer, one when it has finished, and the count on the taskbar button.
   notifyNeedsYou: false,
   notifyFinished: false,
+  questionSound: false, // made by the page (public/question-sound.js)
   taskbarCount: true,
   permissionMode: null,
   dangerouslySkipPermissions: false,
