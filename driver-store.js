@@ -26,6 +26,7 @@ const path = require('path');
 const os = require('os');
 
 const RENAME_RETRIES = 5;
+const UNREADABLE_LOCK_MS = 60 * 1000;
 const RENAME_BACKOFF_MS = [10, 25, 60, 150, 350];
 
 /**
@@ -225,11 +226,18 @@ function acquireLock(isPidAlive) {
   }
   const existing = readJson(p, null);
   if (!existing || typeof existing.pid !== 'number') {
-    return { ok: false, reason: 'lock held by an unreadable record' };
+    // Written in one go right after it is made, so one that is still without a
+    // pid later was cut short (a power cut) and nobody will ever release it.
+    let age = 0;
+    try { age = _now() - _fs.statSync(p).mtimeMs; } catch {}
+    if (age < UNREADABLE_LOCK_MS) return { ok: false, reason: 'lock held by an unreadable record' };
+    try { _fs.unlinkSync(p); } catch (err) { return { ok: false, reason: err.message }; }
+    appendEvent('LOCK_BROKEN', { unreadable: true });
+    return acquireLock(isPidAlive);
   }
   if (existing.pid === process.pid) return { ok: true, held: true, reentrant: true };
   if (isPidAlive && isPidAlive(existing.pid)) {
-    return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid };
+    return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid, startedAtMs: existing.startedAtMs };
   }
   // Recorded holder is gone: break and retake.
   try { _fs.unlinkSync(p); } catch {}
