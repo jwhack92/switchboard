@@ -61,12 +61,20 @@
         timer = setTimeout(refresh, AnswerOutside.sentLeft(bar));
         continue;
       }
-      if (!row?.choices || !waits(id)) { drop(cardEl); continue; }
-      const looks = JSON.stringify([row.key, row.answered]);
-      if (bar && AnswerOutside.isCurrent(bar, row, looks)) continue;
+      const asks = !!row?.choices && waits(id);
+      const looks = asks && JSON.stringify([row.key, row.answered]);
+      if (asks && bar && AnswerOutside.isCurrent(bar, row, looks)) continue;
+      const hadKeyboard = !!bar?.el.contains(document.activeElement);
       drop(cardEl);
-      bars.set(cardEl, build(cardEl, row, looks));
+      if (asks) bars.set(cardEl, build(cardEl, row, looks));
+      // Not to a button, nor to the terminal: an Enter would answer what nobody has read.
+      if (hadKeyboard) keyboardTo(bars.get(cardEl)?.el || cardEl);
     }
+  }
+
+  function keyboardTo(el) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
   }
 
   function build(cardEl, row, looks) {
@@ -76,7 +84,7 @@
     if (row.answered) el.textContent = 'Answered. The session has not gone on yet.';
     else {
       const choices = AnswerOutside.choicesOf(row, (choice) => send(bar, row, choice));
-      choices.setAttribute('aria-label', 'Answer');
+      choices.setAttribute('aria-label', row.text ? `Answer: ${row.text}` : 'Answer');
       // A long one is cut off here: whole in the terminal above, and in these two.
       for (const [i, button] of [...choices.children].entries()) {
         const { n, label } = row.choices[i];
@@ -99,9 +107,11 @@
     if (!answer) return;
     if (answer.ok) {
       clearStatusNote('grid-answer'); // "Nothing was sent", of the press before
+      const hadKeyboard = bar.el.contains(document.activeElement);
       bar.el.classList.add('sent');
       bar.el.setAttribute('role', 'status');
       bar.el.textContent = answer.what;
+      if (hadKeyboard) keyboardTo(bar.el);
     } else {
       showStatusNote({ key: 'grid-answer', text: `Nothing was sent. ${answer.why}`, error: true });
       if (!answer.early) bar.looks = ''; // it is drawn anew

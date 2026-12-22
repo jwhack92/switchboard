@@ -38,6 +38,7 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
   };
   const shared = load(`const SETTLE_MS = 600; const SENT_MS = 1500;\n${MAKE}\n${SHARED}\nthis.shared = { choicesOf, sendChoice, sentLeft, isCurrent };`, { file: 'public/answer-outside.js', globals }).shared;
   at.context = load(fs.readFileSync(path.join(ROOT, 'public/grid-answers.js'), 'utf8'), { file: 'public/grid-answers.js', globals: { ...globals, AnswerOutside: shared, gridViewActive: true } });
+  at.card = (id) => cards.get(id);
   at.bar = (id) => cards.get(id).querySelector('.grid-answers');
   at.buttons = (id) => [...(at.bar(id)?.querySelectorAll('.ao-choice') || [])];
   at.refresh = async () => { window.GridAnswers.refresh(); await settle(); };
@@ -147,4 +148,28 @@ test('"Nothing was sent" goes when the next press is sent', async () => {
   at.now += 700;
   await at.press(at.buttons('a')[0]);
   assert.deepEqual(at.notes, []);
+});
+
+test('the keyboard stays in the card when its button goes, and is on no button of the next question', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 700;
+  at.buttons('a')[0].focus();
+  await at.press(at.buttons('a')[0]);
+  const { document } = at.page;
+  assert.equal(document.activeElement, at.bar('a'));
+  at.now += 2000;
+  at.rows = [question('a', 'k2')];
+  await at.refresh();
+  assert.equal(document.activeElement, at.bar('a'));
+  assert.equal(at.buttons('a').length, 2);
+  at.waiting.clear();
+  await at.refresh();
+  assert.equal(document.activeElement, at.card('a'));
+});
+
+test('a screen reader is told what the answers are to', async () => {
+  const at = boot({ rows: [question('a', 'k1', { text: 'Bash command\n  npm test' })] });
+  await at.refresh();
+  assert.equal(at.bar('a').querySelector('.ao-choices').getAttribute('aria-label'), 'Answer: Bash command\n  npm test');
 });
