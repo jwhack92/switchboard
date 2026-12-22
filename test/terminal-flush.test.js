@@ -6,6 +6,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
@@ -216,4 +218,9 @@ test('every pane on screen is repainted and kept at the bottom after a write', (
 test('a session that comes on screen is written up to date at once, as the active one and as a grid card', () => {
   assert.match(cut('public/app.js', 'function setActiveSession(id) {', '// Persist slug group expand state'), /if \(id\) flushWaitingOutput\(id\);/);
   assert.match(cut('public/grid-view.js', '  gridCards.set(sessionId, card);', 'function unwrapGridCards() {'), /flushWaitingOutput\(sessionId\);/);
+});
+
+test('the caret of the terminal\'s unseen text field does not blink: each blink is a frame of the window', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.match(css, /\.xterm-helper-textarea \{\s*caret-animation: manual;/);
 });
