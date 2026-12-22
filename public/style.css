@@ -7975,3 +7975,19 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .token-tooltip-dim { color: #9a9aa8; }
 
 .token-footer .stats-notice { display: block; margin-top: 12px; line-height: 1.5; }
+
+/* "Not copied" (copy-text.js). Above the menus, below a question. */
+.copy-note {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  z-index: 10050;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  background: #1e1e2e;
+  border: 1px solid #f0a050;
+  border-radius: 8px;
+  color: #d0d0e0;
+  font-size: 12px;
+  pointer-events: none;
+}
