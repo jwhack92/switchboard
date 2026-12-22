@@ -23,7 +23,8 @@ const SETTING = 'planUse';
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000];     // the state of the program can come before its last line
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
-const AWAKE_MS = 15 * 1000;
+const AWAKE_MS = 15 * 1000;            // the network needs a moment after sleep
+const LATE_MS = 30 * 1000;             // a timer that comes so late: the computer slept
 const BETWEEN_MS = 2000;               // not all sessions in one moment
 const ANSWER_MS = 5 * 60 * 1000;       // the timers of a hidden window run slowly
 const TIMER_MAX_MS = 2 ** 31 - 1;
@@ -67,6 +68,7 @@ function createPlanUse({
   let asks = 0;
   const sending = new Set();     // the records whose message is on its way
   let timer = null;
+  let awakeAtMs = 0;             // nothing is sent before
 
   function keep() {
     try { save({ readings, words, hintsOff, told }); } catch (err) { log.error('[plan] not saved:', err); }
@@ -223,14 +225,26 @@ function createPlanUse({
     timer = null;
     const at = now();
     const times = stopped().flatMap(([, session]) => [
-      ...(session.sig.limit.untilMs > at ? [session.sig.limit.untilMs] : []),
+      ...(toldOver.has(session) ? [] : [session.sig.limit.untilMs ?? Infinity]),
       ...(goOn.has(session) ? [dueOf(session)] : []),
     ]).filter(Number.isFinite);
     if (!times.length) return;
-    timer = setTimer(() => { timer = null; atTime(); }, Math.min(TIMER_MAX_MS, Math.max(0, Math.min(...times) - at) + 250));
+    // The clock may have been set back since the computer woke up.
+    const ms = Math.min(TIMER_MAX_MS, Math.max(Math.min(...times) - at + 250, Math.min(awakeAtMs - at, AWAKE_MS), 0));
+    timer = setTimer(() => {
+      timer = null;
+      if (now() - (at + ms) > LATE_MS) wake();
+      else atTime();
+    }, ms);
   }
 
-  /** The time has come, or the computer woke up. */
+  /** The computer was asleep: timers do not count that everywhere. */
+  function wake() {
+    awakeAtMs = now() + AWAKE_MS;
+    arm();
+  }
+
+  /** The time has come. */
   function atTime() {
     dropMoved();
     let isNews = false;
@@ -372,8 +386,7 @@ function createPlanUse({
 
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used, setGoOn, setWords, hideHint, registerIpc,
-    /** The computer was asleep: timers do not count that everywhere. The network needs a moment. */
-    wake() { setTimer(safely(atTime), AWAKE_MS); },
+    wake: safely(wake),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,
     shutdown() { clearTimer(timer); timer = null; goOn.clear(); },

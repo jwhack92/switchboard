@@ -223,6 +223,21 @@ test('the request ends when main gives up on it', async () => {
   assert.equal(h.plan.setGoOn('a', true).ok, true);
 });
 
+test('a timer that comes late after sleep gives the network its moment first, whoever is first', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.T = T0 + 5 * HOUR; // the old timer comes now
+  await h.goTo(h.T + 5000);
+  h.read([3, T0 + 9 * HOUR]); // a reading does not hurry it
+  await h.goTo(h.T + 5000);
+  assert.deepEqual(h.typed(), []);
+  h.plan.wake();
+  await h.goTo(h.T + 16000);
+  assert.equal(h.typed().length, 1);
+});
+
 test('a clock set back or forward: once, and not before the time it shows', async () => {
   const h = boot();
   h.add('a');
