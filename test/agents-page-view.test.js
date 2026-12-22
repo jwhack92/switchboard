@@ -89,6 +89,21 @@ test('a page that is given up before it is answered is closed in main', async ()
   assert.equal(h.page.isOpen(), false);
 });
 
+test('who goes on typing in a session while the page is read keeps the keyboard, and the page does not come', async () => {
+  const press = (h, key, more) => h.onDocument.keydown({ key, target: { matches: (selector) => selector === '.xterm-helper-textarea' }, ...more });
+  for (const [key, more, comes] of [['w', {}, false], ['X', { ctrlKey: true, shiftKey: true }, true], ['Shift', {}, true], ['w', { target: { matches: () => false } }, true]]) {
+    const h = boot([agent('a')]);
+    let go;
+    h.slow = new Promise((resolve) => { go = resolve; });
+    const opened = h.page.open('s');
+    press(h, key, more);
+    go();
+    await opened;
+    assert.equal(h.page.isOpen(), comes, key);
+    if (comes) { press(h, 'w'); assert.equal(h.page.isOpen(), true, 'one that is there stays'); }
+  }
+});
+
 test('a page whose window is hidden while it opens is told no news', async () => {
   const h = boot([agent('a')]);
   const opened = h.page.open('s');
