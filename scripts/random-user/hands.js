@@ -28,7 +28,7 @@ const PLACE = `(selector, block = 'nearest') => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows }) {
+function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows, mostWindows = 3 }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
@@ -340,18 +340,18 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     // What the menu of the drag handle does.
     async move(page, { to }) {
       const other = windows().find((p) => p !== page);
-      if (to === 'new' ? windows().length > 2 : !other) return false;
+      if (to === 'new' ? windows().length >= mostWindows : !other) return false;
       const target = to === 'new' ? null : await other.value('myWindowId');
       return page.value(`(() => { const id = activeSessionId; if (!id || !openSessions.has(id) || openSessions.get(id).closed) return false; moveSessionTo(id, ${target}); return true; })()`);
     },
-    newWindow: (page) => (windows().length > 2 ? false : choose(page, VIEW_MENU, 'New window')),
+    newWindow: (page) => (windows().length >= mostWindows ? false : choose(page, VIEW_MENU, 'New window')),
     async closeWindow(page) {
       if (windows().length < 2) return false; // the last one ends the app
       page.leaving = Date.now();
       page.send('Page.close').catch(() => {});
       return true;
     },
-    reopenWindow: async (page) => await page.value('document.querySelector("#status-bar-note button")?.textContent === "Open the window again"') && click(page, '#status-bar-note button'),
+    reopenWindow: async (page) => windows().length < mostWindows && await page.value('document.querySelector("#status-bar-note button")?.textContent === "Open the window again"') && click(page, '#status-bar-note button'),
     async reload(page) { page.send('Page.reload').catch(() => {}); await sleep(100); return true; },
     view: (page, step) => VIEWS[step.view](page, step),
     async leave(page, { how }) {
@@ -367,7 +367,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
       return inMain(`(() => { const w = BrowserWindow.fromId(${id}); if (w) w.webContents.zoomLevel = ${by} ? Math.max(-1, Math.min(2, w.webContents.zoomLevel + ${by} / 2)) : 0; return !!w; })()`);
     },
     async key(page, { key }) {
-      if (/Shift\+[NO]$/.test(key) && windows().length > 2) return false;
+      if (/Shift\+[NO]$/.test(key) && windows().length >= mostWindows) return false;
       await press(page, key);
       if (key.startsWith('Ctrl+Shift+')) await sleep(150); // what it opens is read first, and is seen before anybody types on
       return true;

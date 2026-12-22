@@ -67,13 +67,14 @@ function createNewest({ run, inMain, promised, tools }) {
         const id = runningOne(s);
         if (!id || !await inRowMenu(page, id, 'Next messages') || !await comes(page, '.nm-box')) return false;
         await page.value(`window.randomUserNext = ${say(id)}`);
-        if (n < 2) await sayTo(id, 'box'); // only there a message can be typed
+        // Only in its box a message can be typed, and only with turns one comes after the other.
+        if (n < 3) { await sayTo(id, 'box'); await sayTo(id, 'turns'); }
         await until(page, '!!document.querySelector(".nm-state")?.textContent');
       }
       const id = await page.value('window.randomUserNext');
       if (!['add', 'pause', 'undo'].includes(act) && !await isThere(page, '.nm-item')) act = 'add';
       if (act === 'pause') return button(page, '.nm-bar', '');
-      if (act === 'undo') return await button(page, '.nm-notice', 'Undo') || (await steps.nextMessages(page, { act: 'delete', s, n, end, at }) && comes(page, '.nm-notice button') && button(page, '.nm-notice', 'Undo'));
+      if (act === 'undo') return await button(page, '.nm-notice', 'Undo') || (await steps.nextMessages(page, { act: 'delete', s, n, end, at }) && await comes(page, '.nm-notice button') && button(page, '.nm-notice', 'Undo'));
       if (act === 'add') {
         const text = `next ${word(at)}`;
         await put(page, '.nm-form textarea', text);
@@ -134,7 +135,7 @@ function createNewest({ run, inMain, promised, tools }) {
       }
       if (!await isThere(page, '.at-view') && (!await clickNth(page, '#sidebar-content .attempts-compare-btn', n) || !await comes(page, '.at-column', LONG))) return false;
       if (act === 'compare') return true;
-      if (act === 'file') return await comes(page, '.at-file[data-path]') && clickNth(page, '.at-file[data-path]', n);
+      if (act === 'file') return await comes(page, '.at-file[data-path]', LONG) && clickNth(page, '.at-file[data-path]', n);
       if (act === 'open') return button(page, '.at-column', 'Open session', n);
       if (!await button(page, '.at-column', 'Keep', n)) return false;
       await answerQuestion(page, answer);
@@ -235,18 +236,21 @@ function createNewest({ run, inMain, promised, tools }) {
 
     // The branches of session.js: one fits, one does not.
     async merge(page, { act, n, end }) {
-      if (act === 'undo' && !await isThere(page, '.gl-dialog')) return await onWorktrees(page) && button(page, '.wt-landed', 'Undo', n);
+      if (act === 'undo') {
+        // In the dialog that has just merged, or later from the list.
+        if (!await isThere(page, '.gl-dialog') && await onWorktrees(page) && await button(page, '.wt-landed', 'Undo', n)) return true;
+        return await button(page, '.gl-dialog', 'Undo') || (await steps.merge(page, { act: 'merge', n: 0, end: 'nothing' }) && button(page, '.gl-dialog', 'Undo'));
+      }
       if (!await isThere(page, '.gl-dialog') && !(await onWorktrees(page) && await button(page, '.wt', act === 'ask' || n === 1 ? 'Merge berth/kept' : n < 5 ? 'Merge berth/ready' : 'Merge ', n) && await comes(page, '.gl-dialog'))) return false;
       await until(page, '!/^Looking/.test(document.querySelector(".gl-status")?.textContent)', LONG);
       // The main folder has a file that is not committed, and takes no merge.
-      if (['merge', 'undo'].includes(act) && /^(Nothing can be merged now|Choose)/.test(await page.value('document.querySelector(".gl-status")?.textContent || ""'))) {
+      if (act === 'merge' && /^(Nothing can be merged now|Choose)/.test(await page.value('document.querySelector(".gl-status")?.textContent || ""'))) {
         await page.value(`(() => { const el = document.querySelector('.gl-dialog select'); if (![...el.options].some((one) => one.value === 'berth/plain')) return; el.value = 'berth/plain'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await until(page, '!/^Looking/.test(document.querySelector(".gl-status")?.textContent)', LONG);
       }
       if (act === 'open') return leave(page, end === 'nothing' && 'later');
       if (act === 'more') return select(page, '.gl-add', n);
       if (act === 'into') return select(page, '.gl-dialog select', n);
-      if (act === 'undo') return button(page, '.gl-dialog', 'Undo');
       if (act === 'ask') return await countOpen() < MOST_OPEN && button(page, '.gl-dialog', 'Ask a session');
       if (!await button(page, '.gl-dialog .add-project-actions', 'Merge')) return false;
       if (end === 'click') return leave(page); // while it runs: how it ended is said then
@@ -309,9 +313,10 @@ function createNewest({ run, inMain, promised, tools }) {
     },
 
     async work(page, { act, s, n }) {
+      if (act === 'file') s -= s % 12; // of these it is known that they changed one (session.js)
       if (!await isThere(page, '.wp-view') && (!await inRowMenu(page, SESSIONS[s].id, 'Work of this session') || !await comes(page, '.wp-view'))) return false;
       if (act === 'open') return true;
-      if (act === 'copy') return click(page, '.wp-copy');
+      if (act === 'copy') return await comes(page, '.wp-copy') && click(page, '.wp-copy');
       const what = act === 'file' ? 'button.wp-file' : '.wp-view button';
       return await comes(page, what, act === 'file' ? LONG : 20) && clickNth(page, what, n);
     },
@@ -327,7 +332,7 @@ function createNewest({ run, inMain, promised, tools }) {
 
     async carry(page, { act, n, end }) {
       if (!await onSettings(page)) return false;
-      if (act === 'undo') return click(page, '#sv-carry-undo'); // there is one after an import
+      if (act === 'undo') return await click(page, '#sv-carry-undo') || await steps.carry(page, { act: 'import', n, end }); // then a later one undoes that
       if (act === 'import' && !fs.existsSync(run.carried)) act = 'export';
       if (act === 'cancel') { await inMain('randomUserFile = null'); await click(page, n % 2 ? '#sv-carry-import' : '#sv-carry-export'); return true; }
       await inMain(`randomUserFile = ${say(run.carried)}`);
@@ -344,7 +349,7 @@ function createNewest({ run, inMain, promised, tools }) {
 
 /**
  * An expression for the page: { wrong: what it shows otherwise than main has it, next:
- * what waits in the lists of the sessions `ids`, and the one that is being sent }. Never "all" of the next
+ * what waits in the lists of the sessions `ids`, and why the list rests }. Never "all" of the next
  * messages: a page asks that once, when it loads, and main takes it for a new page.
  */
 const AGREES = (ids) => `(async () => {
@@ -354,7 +359,7 @@ const AGREES = (ids) => `(async () => {
   const texts = (selector) => [...document.querySelectorAll(selector)].map((el) => el.textContent);
   const list = (id) => window.api.nextMessages('list', id);
   const next = {};
-  for (const id of ${JSON.stringify(ids)}) { const { items = [], sending } = await list(id); next[id] = { texts: items.map((one) => one.text), sending: items.find((one) => one.id === sending)?.text }; }
+  for (const id of ${JSON.stringify(ids)}) { const { items = [], paused, why } = await list(id); next[id] = { texts: items.map((one) => one.text), why: paused ? why : '' }; }
   const button = document.getElementById('next-messages-btn');
   if (button?.dataset.sessionId && button.dataset.sessionId === activeSessionId) {
     const main = await list(activeSessionId);
@@ -368,7 +373,13 @@ const AGREES = (ids) => `(async () => {
   const { tasks } = await window.api.sessionAttempts('list');
   bad('the attempts', Attempts.all().map((task) => task.id), tasks.map((task) => task.id));
   const { on } = await window.api.pullChecks();
+  const folders = await window.api.getFolderColors();
   if (activeTab === 'sessions' && projectReload.isOnScreen()) {
+    for (const header of document.querySelectorAll('#sidebar-content .project-header[data-pin-color]')) if (!folders.some(({ folder }) => 'ph-' + folderId(folder) === header.id)) wrong.push('the header ' + header.id + ' has a color, and main has none');
+    for (const { folder, color } of folders) {
+      const header = document.getElementById('ph-' + folderId(folder));
+      if (header) bad('the color of the folder ' + folder, header.dataset.pinColor || null, color);
+    }
     if (!on) bad('the marks of pull requests', document.querySelectorAll('#sidebar-content .session-pull').length, 0);
     for (const row of document.querySelectorAll('#sidebar-content .session-item')) {
       const session = sessionMap.get(row.dataset.sessionId);
