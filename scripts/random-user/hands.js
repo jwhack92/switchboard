@@ -108,6 +108,12 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     return running.length ? running[s % running.length] : id;
   }
 
+  const agents = new Map(); // of a session: the ids of those that go on
+  function runningOne(s) {
+    const running = SESSIONS.map((one) => one.id).filter(isStarted);
+    return running.length ? running[s % running.length] : null;
+  }
+
   async function answerQuestion(page, answer) {
     if (answer === 'later') return;
     for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".app-dialog")'); i++) await sleep(25);
@@ -213,6 +219,36 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     pin: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Pin', 'Unpin'),
     unread: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Mark as'),
+    /** One that runs, for the others have no such entry. */
+    async aside(page, { s, until }) {
+      const id = runningOne(s);
+      if (!id) return false;
+      if (until === 'back') return inRowMenu(page, id, 'Take it back');
+      if (!await inRowMenu(page, id, 'Set aside')) return false;
+      for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".sa-box")'); i++) await sleep(25);
+      if (until === 'Escape') await page.escape();
+      else if (until === 'news') await clickNth(page, '.sa-choice', await page.value('document.querySelectorAll(".sa-choice").length - 1'));
+      else await page.enter();
+      return true;
+    },
+    /** Claude starts an agent in the background, or the ones it has end: lines of its transcript. */
+    async agents(page, { s, end, at }) {
+      const id = runningOne(s);
+      if (!id || (end && !agents.get(id)?.length)) return false;
+      const { project } = SESSIONS.find((one) => one.id === id);
+      const file = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[project]), `${id}.jsonl`);
+      const write = (entry) => fs.appendFileSync(file, JSON.stringify({ sessionId: id, cwd: run[project], timestamp: new Date().toISOString(), ...entry }) + '\n');
+      if (end) {
+        for (const agent of agents.get(id)) write({ type: 'queue-operation', operation: 'enqueue', content: `<task-notification>\n<task-id>${agent}</task-id>\n<status>completed</status>\n</task-notification>` });
+        agents.delete(id);
+        return true;
+      }
+      const agentId = `a${String(at).padStart(15, '0')}`;
+      write({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${at}`, name: 'Agent', input: { description: `Look ${at}`, prompt: 'Look', run_in_background: true } }] } });
+      write({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_${at}`, content: 'Launched.' }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId, description: `Look ${at}` } });
+      agents.set(id, [...(agents.get(id) || []), agentId]);
+      return true;
+    },
     async archive(page, { s, undo }) {
       if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
       await sleep(50);

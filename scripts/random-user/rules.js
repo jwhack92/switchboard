@@ -36,11 +36,20 @@ const LOOK = `(() => {
     paneRows: panes ? [...projectPanes.querySelectorAll('.pane-session.here')].map((el) => el.dataset.sessionId) : [],
     cards: [...gridCards.keys()], focusedCards: [...document.querySelectorAll('.grid-card.focused')].map((el) => el.dataset.sessionId),
     owners: Object.fromEntries(sessionOwners), running: [...activePtyIds], open,
+    // What each place says of a session. Read, or not, is this window's own.
+    states: Object.fromEntries([...sessionSignals].map(([id, signals]) => {
+      const st = stateForId(id);
+      const row = sidebarContent.querySelector('.session-item[data-session-id="' + CSS.escape(id) + '"]');
+      return [id, { state: st.state, row: row && row.dataset.state, asks: SessionState.callsUser(signals), switcher: quickSwitchStatus(id), live: !!signals.live && isQuickSwitchRunning(id) }];
+    })),
+    count: seen(document.getElementById('waiting-count-btn')) ? parseInt(document.getElementById('waiting-count-btn').textContent, 10) : 0,
     overflow: document.documentElement.scrollLeft || document.body.scrollLeft || document.documentElement.scrollTop || 0,
   };
 })()`;
 
 const short = (id) => (id ? String(id).slice(0, 2) === 'f0' ? `session ${Number(String(id).slice(-2))}` : `session ${String(id).slice(0, 8)}` : 'none');
+
+const IN_SWITCHER = { running: 'working', long: 'working', ready: 'ready' };
 
 /** What is wrong in one window. */
 function judgeWindow(look) {
@@ -91,6 +100,14 @@ function judgeWindow(look) {
     if (look.activeRows.some((id) => id !== active)) bad('another row marked', `${look.activeRows.map(short).join(' and ')}, and ${short(active)} is the active one`);
     if (look.row !== null && !look.rowActive) bad('row not marked', `${short(active)} is the active one`);
   }
+  for (const [id, { state, row, asks, switcher, live }] of Object.entries(look.states)) {
+    if (row && row !== state) bad('states differ', `the row says that ${short(id)} is "${row}", and it is "${state}"`);
+    const wanted = state === 'aside' ? 'aside' : !live ? '' : asks ? 'attention' : IN_SWITCHER[state] ?? '';
+    // One in error can be unread too.
+    if (switcher !== wanted && !(state === 'error' && switcher === 'ready')) bad('states differ', `the switcher says that ${short(id)} is "${switcher}", and it is "${state}"`);
+  }
+  const asking = Object.values(look.states).filter(({ asks }) => asks).length;
+  if (look.count !== asking) bad('states differ', `the status bar counts ${look.count} that need you, and ${asking} do`);
   if (look.paneRows.some((id) => id !== active)) bad('another row marked', `in the project: ${look.paneRows.map(short).join(' and ')}, and ${short(active)} is the active one`);
   return found;
 }
@@ -108,6 +125,16 @@ function judge(looks) {
   for (const look of looks) {
     for (const [id, owner] of Object.entries(look.owners)) {
       if (here.has(id) && owner != null && owner !== here.get(id)) found.push({ rule: 'windows disagree', text: `window ${look.window} believes that ${short(id)} is in window ${owner}, and it is in ${here.get(id)}` });
+    }
+  }
+  const [first, ...others] = looks;
+  // Finished and at rest are the same to main: which one it is depends on who has read it.
+  const inMain = (look, id) => { const state = look.states[id]?.state || ''; return state === 'ready' ? 'idle' : state; };
+  for (const other of others) {
+    for (const id of new Set([...Object.keys(first.states), ...Object.keys(other.states)])) {
+      // Only marked as unread, it does not run: this window's own.
+      if (![first, other].some((look) => look.states[id]?.live || look.states[id]?.state === 'aside')) continue;
+      if (inMain(first, id) !== inMain(other, id)) found.push({ rule: 'windows disagree', text: `${short(id)} is "${inMain(first, id)}" in window ${first.window} and "${inMain(other, id)}" in window ${other.window}` });
     }
   }
   return found;
