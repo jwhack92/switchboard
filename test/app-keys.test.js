@@ -197,6 +197,15 @@ test('a row takes the next key; one that is taken is refused by name, and one wi
   assert.deepEqual(m.stored(), {});
 });
 
+test('a row that lost the keyboard without a blur lets every key go again', () => {
+  const { page, AppKeys, row } = table();
+  row('Help').querySelector('.ks-main').click();
+  const other = page.make('textarea');
+  other.focus();
+  assert.equal(page.press('a', { code: 'KeyA' }).defaultPrevented, false);
+  assert.equal(AppKeys.actionOf(press('G', 'KeyG', 'CS')), 'grid');
+});
+
 test('the table is searched by the action and by the key', () => {
   assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
   assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid F1'), false);

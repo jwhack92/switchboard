@@ -102,6 +102,8 @@ function keyRowMatches(text, query) {
         };
 
         function onKey(e) {
+          // The page was covered or drawn anew: that takes the keyboard away without a blur.
+          if (document.activeElement !== main) { stop(); return; }
           if (e.type === 'keydown' && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) { stop(); return; } // on to the next button
           e.preventDefault();
           e.stopImmediatePropagation();
