@@ -138,6 +138,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
 - **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
+- **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. To let a session go on by itself, use **Go on after** in its menu, or turn on **Go on by itself after a usage limit** in Settings for all of them. A click on the mark in its row takes that back.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
 
 ## Processes

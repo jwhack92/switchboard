@@ -11,14 +11,20 @@
 // the session (session-signals.js), and ends when the session works again or its
 // terminal gets another id: after /clear there is nothing to go on with.
 //
-// Going on: at the time each session the user ticked gets one message. The tick is
+// Going on: at the time each session the user ticked gets one message, one of them
+// first and the others when that one works (go-on-queue.js). The tick is
 // taken off before it is tried, so there is never a second one. The window that
 // shows the session types it (public/prompt-typing.js), by the rules of a saved
 // prompt and only at an empty prompt. A tick is for the session as it was then: one
 // that is in another window since loses it. It does not outlive the app either;
 // which there were is saved, so that the next start can say so.
+//
+// With the setting goOnAfterLimit every session gets such a tick when a limit stops
+// it while the app looks on. All others that were stopped are in a notice when the
+// limit is over (public/after-limit.js): also those from before a start of the app.
 
 const { readingOf, cleanReadings, addReading, paceOf, KEEP_MS } = require('./plan-pace');
+const { createGoOnQueue } = require('./go-on-queue');
 
 const SETTING = 'planUse';
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
@@ -26,10 +32,13 @@ const LOOK_AGAIN_MS = [400, 2000];     // the state of the program can come befo
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
 const AWAKE_MS = 15 * 1000;            // the network needs a moment after sleep
 const LATE_MS = 30 * 1000;             // a timer that comes so late: the computer slept
-const BETWEEN_MS = 2000;               // not all sessions in one moment
 const ANSWER_MS = 5 * 60 * 1000;       // the timers of a hidden window run slowly
 const TIMER_MAX_MS = 2 ** 31 - 1;
 const SAME_TIME_MS = 61 * 60 * 1000;   // the words name the hour, the service the second
+const EARLY_CLOCK_MS = 10 * 60 * 1000; // a limit met again so soon after its end: the clock here is ahead
+const TRY_AGAIN_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STOPPED_KEPT_MS = 8 * DAY_MS;    // longer than any limit
 const WORDS_MAX = 500;
 const FIVE_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -47,9 +56,13 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * noticeOn()        the setting
  * halted()          why everything automatic is stopped now, or ''
  * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
+ * isAside(id)       the user set it aside (session-aside.js)
+ * autoOn()          the setting goOnAfterLimit
+ * lastDone(id)      what it was at before the limit, or '' (session-limit.js)
  */
 function createPlanUse({
   activeSessions, registry, log, load, save, findSession, noteLimit, readLimit, lastUsage, recent, titleOf, noticeOn, halted, programId = () => null,
+  isAside = () => false, autoOn = () => false, lastDone = async () => '',
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let saved = {};
@@ -70,12 +83,38 @@ function createPlanUse({
   const sending = new Set();     // the records whose message is on its way
   let timer = null;
   let awakeAtMs = 0;             // nothing is sent before
+  let isClosed = false;
+  const lastLimit = new WeakMap(); // record -> { which, untilMs } of the limit it met last
+  let hasGuessed = false;          // the time of its limit was taken for one just before (textMsOf)
+  const watched = new WeakSet();   // the limit ended a turn while the app looked on
+  const autoFor = new WeakMap();   // record -> atMs of the limit it was ticked for by the setting: once for each
+  const handled = new WeakMap();   // record -> atMs of the limit the notice says nothing about any more
+  let again = null;                // { untilMs, count, goOn }: a limit was met again while they went on
+  let shownNotice = 'null';
+  // Those that had stopped when the app was closed: id -> { atMs }. They are looked at when they are opened again.
+  const before = new Map((Array.isArray(saved.stopped) ? saved.stopped : [])
+    .filter((one) => typeof one?.id === 'string' && one.atMs > now() - STOPPED_KEPT_MS).map(({ id, atMs }) => [id, { atMs }]));
   let lost = Array.isArray(saved.ticked) ? saved.ticked.filter((id) => typeof id === 'string') : []; // ticked when the app was closed
 
+  const queue = createGoOnQueue({
+    send: ({ session, windowId, byHand }) => send(session, windowId, byHand), onAgain: metAgain,
+    holdMs: () => Math.min(awakeAtMs - now(), AWAKE_MS), log, now, setTimer, clearTimer,
+  });
+
   function keep() {
-    try { save({ readings, words, hintsOff, told, ticked: [...lost, ...[...goOn.keys()].map(findId).filter(Boolean)] }); } catch (err) { log.error('[plan] not saved:', err); }
+    if (isClosed) return; // the sessions end now, and that is no news about them
+    const at = new Map(before);
+    for (const [id, session] of stopped()) {
+      const { atMs } = session.sig.limit;
+      if (handled.get(session) !== atMs) at.set(id, { atMs }); // the next start says nothing about what was dismissed
+    }
+    const ticked = [...goOn.keys()].map(findId).filter(Boolean);
+    try { save({ readings, words, hintsOff, told, ticked: [...lost, ...ticked], stopped: [...at].map(([id, { atMs }]) => ({ id, atMs })) }); } catch (err) { log.error('[plan] not saved:', err); }
   }
-  const changed = () => registry.broadcast('plan-use-changed');
+  function changed() {
+    registry.broadcast('plan-use-changed');
+    tellNotice();
+  }
 
   // --- The limits ---
 
@@ -84,7 +123,10 @@ function createPlanUse({
     const next = addReading(readings, readingOf(verdict));
     if (next === readings) return;
     readings = next;
-    for (const [id, session] of stopped()) setLimit(session, id, session.sig.limit);
+    for (const [id, session] of stopped()) {
+      setLimit(session, id, session.sig.limit);
+      tickByItself(session);
+    }
     tellEarly();
     keep();
     arm();
@@ -139,10 +181,46 @@ function createPlanUse({
     toldOver.delete(session);
     listed.add(session);
     limitIds.set(session, id);
-    noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs });
+    lastLimit.set(session, { which: limit.which, untilMs });
+    noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs, goOn: isWaiting(session) });
   }
 
-  async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false } = {}) {
+  /** It has a tick, or its turn comes in a moment. */
+  const isWaiting = (session) => goOn.has(session) || queue.has(session);
+
+  /** The rows of all windows say whether it goes on by itself. */
+  function tellRow(session) {
+    const id = findId(session);
+    const limit = session.sig?.limit;
+    if (id !== null && limit && !!limit.goOn !== isWaiting(session)) noteLimit(session, id, { ...limit, goOn: isWaiting(session) });
+  }
+
+  /**
+   * When it can go on by the words of a limit that was met. The service says "resets 3pm" also a moment
+   * after 3pm by this clock, and that is not tomorrow: then in a few minutes. Once: said again, it is believed.
+   */
+  function textMsOf(session, { which, atMs, untilMs }) {
+    const last = lastLimit.get(session);
+    if (!last || hasGuessed || last.which !== which || last.untilMs === null || untilMs === null) return untilMs;
+    const since = atMs - last.untilMs;
+    const later = untilMs - last.untilMs;
+    const isSameWords = Math.abs(later - DAY_MS) <= SAME_TIME_MS || later > STOPPED_KEPT_MS; // with a date it is next year
+    if (since < 0 || since >= EARLY_CLOCK_MS || !isSameWords) return untilMs;
+    hasGuessed = true; // for all of them: each would be tried in turn
+    return atMs + TRY_AGAIN_MS;
+  }
+
+  /** The setting: a tick for each limit that stopped the session while the app looked on, when its end is known. */
+  function tickByItself(session) {
+    const limit = session.sig?.limit;
+    if (!limit || !autoOn() || !watched.has(session) || isWaiting(session) || autoFor.get(session) === limit.atMs) return;
+    if (limit.untilMs === null || limit.untilMs <= Math.max(limit.atMs, now())) return; // over at once: it would be told again and again
+    autoFor.set(session, limit.atMs);
+    goOn.set(session, null); // in whichever window it is
+    tellRow(session);
+  }
+
+  async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false, isWatched = false } = {}) {
     const lookedAt = findId(session);
     const isRest = () => findId(session) === lookedAt && !session.exited && !session.sig?.busy;
     if (lookedAt === null) return;
@@ -158,12 +236,20 @@ function createPlanUse({
         if (onlyOpen && !(untilMs > now())) return;
         log.info(`[plan] session=${lookedAt} stopped at a limit (${which})`);
         said.delete(session);
-        setLimit(session, lookedAt, { which, atMs, textMs: untilMs });
+        if (isWatched && atMs >= sinceMs) watched.add(session); // not one from before that was only opened again
+        setLimit(session, lookedAt, { which, atMs, textMs: textMsOf(session, { which, atMs, untilMs }) });
+        tickByItself(session);
+        if (isWatched && session.sig?.limit) queue.limited(session.sig.limit);
+        keep();
         arm();
         changed();
         return;
       }
-      if (end.atMs >= sinceMs) return; // the end of this turn is written, and is no limit
+      if (end.atMs >= sinceMs) { // the end of this turn is written, and is no limit
+        hasGuessed = false;
+        queue.worked(session);
+        return;
+      }
     }
   }
 
@@ -174,7 +260,9 @@ function createPlanUse({
 
   function forget(session) {
     listed.delete(session);
-    if (goOn.delete(session)) keep();
+    goOn.delete(session);
+    queue.remove(session);
+    keep();
     arm();
     changed();
   }
@@ -182,6 +270,8 @@ function createPlanUse({
   /** Takes the tick off, and says why nothing is sent. */
   function refuse(session, why) {
     if (goOn.delete(session)) keep();
+    if (session.sig?.limit) handled.set(session, session.sig.limit.atMs); // it has been told
+    tellRow(session);
     const id = findId(session);
     log.info(`[plan] session=${id} go on: not sent, ${why}`);
     said.set(session, { ok: false, why, atMs: now() });
@@ -207,9 +297,11 @@ function createPlanUse({
       if (isOther && one.sig?.limit) noteLimit(one, at, null);
     }
     dropMoved();
+    tellNotice(); // it may be set aside
     const session = activeSessions.get(id);
     if (!session || session.isPlainTerminal || !entry?.live) return;
     if (entry.busy) {
+      queue.busy(session);
       if (!wasBusy.has(session)) wasBusy.set(session, now());
       return;
     }
@@ -217,12 +309,14 @@ function createPlanUse({
     if (!seen.has(session)) {
       seen.add(session);
       const last = readings.at(-1);
-      if ([last?.five, last?.week].some((part) => part?.percent >= 100 && part.resetsAtMs > now())) look(session, 0, { tries: LOOK_AGAIN_MS.slice(-1), onlyOpen: true });
+      if (before.delete(id)) look(session, 0, { tries: LOOK_AGAIN_MS.slice(-1) });
+      else if ([last?.five, last?.week].some((part) => part?.percent >= 100 && part.resetsAtMs > now())) look(session, 0, { tries: LOOK_AGAIN_MS.slice(-1), onlyOpen: true });
     }
     if (!wasBusy.has(session)) return;
     const since = wasBusy.get(session);
     wasBusy.delete(session);
-    look(session, since);
+    queue.idle(session);
+    look(session, since, { isWatched: true });
   }
 
   // --- Going on ---
@@ -236,7 +330,7 @@ function createPlanUse({
     const at = now();
     const times = stopped().flatMap(([, session]) => [
       ...(toldOver.has(session) ? [] : [session.sig.limit.untilMs ?? Infinity]),
-      ...(goOn.has(session) ? [dueOf(session)] : []),
+      ...(goOn.has(session) || dueOf(session) > at ? [dueOf(session)] : []), // the notice comes then
     ]).filter(Number.isFinite);
     if (!times.length) return;
     // The clock may have been set back since the computer woke up.
@@ -266,16 +360,118 @@ function createPlanUse({
       isNews = true;
     }
     const due = stopped().map(([, session]) => session).filter((session) => goOn.has(session) && dueOf(session) <= now());
-    due.forEach((session, i) => {
-      const windowId = goOn.get(session);
-      goOn.delete(session); // before the try: never twice
-      sending.add(session);
-      if (i) setTimer(() => send(session, windowId), i * BETWEEN_MS);
-      else send(session, windowId);
-    });
+    const next = due.map((session) => ({ session, windowId: goOn.get(session), byHand: false }));
+    for (const session of due) goOn.delete(session); // before the try: never twice
     if (due.length) keep();
+    startQueue(next);
     arm();
-    if (due.length || isNews) changed();
+    changed();
+  }
+
+  function startQueue(list) {
+    if (!list.length) return;
+    again = null;
+    queue.add(list);
+    for (const { session } of list) tellRow(session);
+  }
+
+  /** A limit was met again while they went on: the others did not get theirs, and it holds for all. */
+  function metAgain(limit, left) {
+    const { which, untilMs } = limit;
+    const isLater = untilMs > now();
+    log.info(`[plan] a limit was met again: ${left.length} not sent`);
+    for (const [id, session] of stopped()) {
+      const own = session.sig.limit;
+      if (own.untilMs === null || own.untilMs > now()) continue;
+      if (own.atMs === limit.atMs) continue; // the one that met it
+      const newMs = isLater ? untilMs : null; // nobody knows when, then
+      toldOver.delete(session);
+      handled.delete(session);
+      lastLimit.set(session, { which, untilMs: newMs });
+      noteLimit(session, id, { ...own, which, textMs: newMs, untilMs: newMs });
+    }
+    for (const { session, windowId, byHand } of left) {
+      if (isLater && !byHand && session.sig?.limit) goOn.set(session, windowId);
+      tellRow(session);
+    }
+    again = { untilMs: isLater ? untilMs : null, count: left.length, goOn: left.filter(({ session }) => goOn.has(session)).length };
+    keep();
+    arm();
+    changed();
+  }
+
+  // --- The notice when a limit is over ---
+
+  /** Those it is about: the limit is over, and nothing is on its way or was said about them. */
+  const overNow = () => stopped().filter(([id, session]) => dueOf(session) <= now() && !isWaiting(session) && !sending.has(session)
+    && handled.get(session) !== session.sig.limit.atMs && !isAside(id)).map(([id]) => id);
+
+  function noticeNow() {
+    if (again && !(again.untilMs !== null && again.untilMs + AFTER_MS <= now())) return { kind: 'again', ...again };
+    const count = overNow().length;
+    return count ? { kind: 'over', count } : null;
+  }
+
+  /** The same in every window. */
+  function tellNotice() {
+    const notice = noticeNow();
+    const text = JSON.stringify(notice);
+    if (text === shownNotice || isClosed) return;
+    shownNotice = text;
+    registry.broadcast('after-limit', notice);
+  }
+
+  function dismissNotice() {
+    const wasAgain = noticeNow()?.kind === 'again';
+    again = null;
+    if (!wasAgain) for (const id of overNow()) {
+      const session = activeSessions.get(id);
+      handled.set(session, session.sig.limit.atMs);
+    }
+    keep();
+    tellNotice();
+  }
+
+  /** For the list behind "Choose…". What each was doing is read now. */
+  function chooseList() {
+    const at = now();
+    return Promise.all(stopped().map(async ([id, session]) => ({
+      sessionId: id, title: titleOf(id), projectPath: session.projectPath, untilMs: session.sig.limit.untilMs,
+      isOver: dueOf(session) <= at, isAside: isAside(id), isWaiting: isWaiting(session) || sending.has(session),
+      doing: await Promise.resolve(lastDone(id)).catch(() => '') || '',
+    })));
+  }
+
+  /** By hand, now. ids: null for all the notice is about. */
+  function continueNow(ids) {
+    const stop = halted();
+    if (stop) return { ok: false, error: `Everything automatic is stopped: ${stop}` };
+    const list = (ids === null ? overNow() : ids).map((id) => findSession(id).session)
+      .filter((session) => session?.sig?.limit && !session.exited && !isAside(findId(session)) && !queue.has(session) && !sending.has(session));
+    if (!list.length) return { ok: false, error: 'None of them waits any more.' };
+    for (const session of list) { goOn.delete(session); said.delete(session); }
+    startQueue(list.map((session) => ({ session, windowId: registry.ownerId(findId(session)), byHand: true })));
+    keep();
+    arm();
+    changed();
+    return { ok: true, count: list.length };
+  }
+
+  /** The setting was changed. */
+  function settingsSaved(patch) {
+    if (!('goOnAfterLimit' in patch)) return;
+    for (const [, session] of stopped()) {
+      if (patch.goOnAfterLimit === true) tickByItself(session);
+      else if (isWaiting(session) && !goOn.get(session) && autoFor.get(session) === session.sig.limit.atMs) {
+        goOn.delete(session);
+        queue.remove(session);
+        autoFor.delete(session); // turned on again, it counts again
+        tellRow(session);
+      }
+    }
+    keep();
+    arm();
+    changed();
   }
 
   function typeInto(windowId, id, text) {
@@ -287,19 +483,26 @@ function createPlanUse({
     });
   }
 
-  /** tickedIn: the window that showed it when the user ticked it. */
-  async function send(session, tickedIn) {
-    try { await trySend(session, tickedIn); } finally { sending.delete(session); }
+  /** tickedIn: the window that showed it when the user ticked it. byHand: the user said now. True when it was sent. */
+  async function send(session, tickedIn, byHand) {
+    sending.add(session);
+    if (session.sig?.limit) handled.set(session, session.sig.limit.atMs);
+    try { return await trySend(session, tickedIn, byHand) === true; } finally {
+      sending.delete(session);
+      tellRow(session);
+      tellNotice();
+    }
   }
 
-  async function trySend(session, tickedIn) {
+  async function trySend(session, tickedIn, byHand) {
     const id = findId(session);
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
-    else if (dueOf(session) > now()) { // another limit is used up since, or the clock was set back
+    else if (isAside(id)) return; // it can wait: that is what the user said last
+    else if (!byHand && dueOf(session) > now()) { // another limit is used up since, or the clock was set back
       goOn.set(session, tickedIn);
       keep();
       arm();
@@ -315,6 +518,7 @@ function createPlanUse({
     log.info(`[plan] session=${id} go on: sent`);
     said.set(session, { ...answer, atMs: now() });
     changed();
+    return true;
   }
 
   // --- For the pages ---
@@ -331,7 +535,7 @@ function createPlanUse({
       readings: readings.filter((one) => one.atMs > at - KEEP_MS),
       stopped: stopped().map(([id, session]) => ({
         sessionId: id, title: titleOf(id), projectPath: session.projectPath, untilMs: session.sig.limit.untilMs, dueMs: session.sig.limit.untilMs === null ? null : dueOf(session),
-        goOn: goOn.has(session), said: said.get(session) || null,
+        goOn: isWaiting(session), said: said.get(session) || null,
       })).sort((a, b) => (a.untilMs ?? Infinity) - (b.untilMs ?? Infinity) || (a.sessionId < b.sessionId ? -1 : 1)),
       words, hintsOff,
     };
@@ -355,9 +559,11 @@ function createPlanUse({
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
     if (on && session.sig.limit.untilMs === null) return { ok: false, error: 'Nobody has said yet when it can go on.' };
     if (on && sending.has(session)) return { ok: false, error: 'The message is on its way.' };
+    if (on && queue.has(session)) return { ok: true };
     if (on) goOn.set(session, registry.ownerId(findId(session)));
-    else goOn.delete(session);
+    else { goOn.delete(session); queue.remove(session); }
     said.delete(session);
+    tellRow(session);
     keep();
     arm();
     changed();
@@ -385,6 +591,10 @@ function createPlanUse({
     ipcMain.handle('plan-use-go-on', (_event, id, on) => (typeof id === 'string' ? setGoOn(id, on === true) : { ok: false, error: 'This is no session.' }));
     ipcMain.handle('plan-use-words', (_event, text) => setWords(text));
     ipcMain.handle('plan-use-hide-hint', (_event, kind) => hideHint(kind));
+    ipcMain.handle('after-limit', () => noticeNow());
+    ipcMain.handle('after-limit-list', () => chooseList());
+    ipcMain.handle('after-limit-continue', (_event, ids) => continueNow(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : null));
+    ipcMain.handle('after-limit-dismiss', () => dismissNotice());
     ipcMain.on('plan-went-on', (event, request, answer) => {
       const one = asked.get(request);
       if (!one || registry.windowIdOf(event) !== one.windowId) return;
@@ -399,10 +609,10 @@ function createPlanUse({
 
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used, setGoOn, setWords, hideHint, registerIpc,
-    wake: safely(wake),
+    wake: safely(wake), settingsSaved: safely(settingsSaved),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,
-    shutdown() { clearTimer(timer); timer = null; goOn.clear(); },
+    shutdown() { keep(); isClosed = true; clearTimer(timer); timer = null; goOn.clear(); queue.clear(); },
   };
 }
 

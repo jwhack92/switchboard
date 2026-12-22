@@ -31,6 +31,7 @@
       schedule: ICONS.schedule(14),
       search: PICONS.search(14),
       aside: PICONS.clock(14),
+      goOn: PICONS.play(12),
       labels: LABEL_ICON,
       copy: ICONS.copy(14),
       settings: ICONS.gear(14),
@@ -69,7 +70,8 @@
    * keeps its place: what one reads, what marks the row, where it is, and last what
    * stops it or puts it away. What is rarely wanted is behind "More".
    *
-   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
+   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItems,
+   *   afterLimit the entry of one that stopped at a limit (after-limit.js), or null
    * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
@@ -79,11 +81,12 @@
     const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
+    const startedWith = claude && startedWithItem(session, alive, act.resumeWithOptions);
     return inGroups([
       [
         // One that runs is not to be started a second time.
         claude && !alive && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions },
-        claude && startedWithItem(session, alive, act.resumeWithOptions),
+        !facts.afterLimit && startedWith,
         claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
@@ -94,6 +97,7 @@
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         ...asideItems(facts, act),
+        facts.afterLimit && { icon: icon.goOn, ...facts.afterLimit },
       ],
       [
         // Only a running one has a terminal to hand over.
@@ -105,6 +109,7 @@
             claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
             ...(facts.nextMessages || []),
             parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
+            facts.afterLimit && startedWith, // not one more before "More"
           ],
           [
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },

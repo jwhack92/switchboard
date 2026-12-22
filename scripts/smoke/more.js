@@ -28,6 +28,7 @@ const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
 const { checkPlanUse } = require('./plan-use');
+const { checkAfterLimit } = require('./after-limit');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
@@ -1012,6 +1013,10 @@ async function runChecks(run, out, results) {
     page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
   }));
 
+  await check('a notice in both windows says that the limit is over, and the sessions go on one after the other', () => checkAfterLimit({
+    page, second, open, picture, stopped: [SESSIONS.spaced, SESSIONS.dashed],
+  }));
+
   await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
     await open(SESSIONS.special);
     await checkTasks({ run, page, second, out, session: SESSIONS.special });
@@ -1518,4 +1523,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 300000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 340000 };

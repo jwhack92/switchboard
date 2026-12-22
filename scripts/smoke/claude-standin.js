@@ -25,7 +25,8 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
-//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago.
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
+//           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
 //           one with "limit" in it ends at a usage limit. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
@@ -225,6 +226,7 @@ function drawBox(done) {
   let answer = [];
   let remote = '';
   let turns = false;
+  let stopped = false; // at a limit
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
@@ -258,11 +260,11 @@ function drawBox(done) {
           waits = draft === 'permit';
           if (waits) tellStatus('waiting', 'permission prompt');
         } else if (draft === 'suggest') answer = suggestion();
-        else if (draft === 'limit') meetLimit();
+        else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
-        if (turns) takeTurn(draft);
+        if (turns || (stopped && !draft.startsWith('limit'))) { takeTurn(draft); stopped = false; }
         if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
@@ -299,13 +301,13 @@ function remember(text, id = sessionId, atLimit = false) {
 }
 
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
-function meetLimit() {
+function meetLimit(inSeconds) {
   tellStatus('busy');
   remember('limit');
   const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
   fs.appendFileSync(file, JSON.stringify({
     type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
-    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) - 50}` }] },
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) + inSeconds}` }] },
   }) + '\n');
   setTimeout(() => tellStatus('idle'), 300);
 }

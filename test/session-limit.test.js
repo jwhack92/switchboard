@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { limitOf, limitAtEnd, resetsAt } = require('../session-limit');
+const { limitOf, limitAtEnd, lastDone, resetsAt } = require('../session-limit');
 
 const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
 const reset = (text, at) => iso(resetsAt(text, Date.parse(at)));
@@ -83,4 +83,18 @@ test('the end of a transcript: what comes after the message decides', async (t) 
   assert.equal(await end(hit, user('go on')), false);
   assert.equal(await end(hit, user('go on'), line('Done.', { isApiErrorMessage: undefined })), false);
   assert.equal(await end(), false);
+});
+
+test('what it was at before the limit: the last words of Claude, or the question when there are none', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'limit-')), 'a.jsonl');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  const user = (content, more) => ({ type: 'user', timestamp: '2026-12-22T11:00:00.000Z', message: { role: 'user', content }, ...more });
+  const claude = (...content) => ({ type: 'assistant', timestamp: '2026-12-22T11:01:00.000Z', message: { role: 'assistant', content } });
+  const text = (words) => ({ type: 'text', text: words });
+  const done = (...entries) => { fs.writeFileSync(file, entries.map((one) => JSON.stringify(one) + '\n').join('')); return lastDone(file); };
+  const limit = line('You\'ve hit your session limit · resets 3pm (UTC)');
+  const tool = [claude({ type: 'tool_use', id: '1', name: 'Bash', input: {} }), user([{ type: 'tool_result', tool_use_id: '1', content: 'fine' }])];
+  assert.equal(await done(user('Fix the gate'), claude(text('I look at **the gate**.')), ...tool, limit, limit), 'I look at the gate.');
+  assert.equal(await done(claude(text('Before.')), user('Fix the gate'), ...tool, user('<command-name>/usage</command-name>'), limit), 'Fix the gate');
+  assert.equal(await done(limit), '');
 });

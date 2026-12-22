@@ -863,6 +863,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
   const facts = {
     alive: isSessionRunning(id),
     ...window.SetAside.factsOf(session),
+    afterLimit: window.AfterLimit?.menuItem(id),
     dismissible: isRowDismissible(id),
     unread: responseReadySessions.has(id),
     starred: !!session.starred,

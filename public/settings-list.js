@@ -42,6 +42,7 @@
     { id: 'sv-restore-startup', group: 'Sessions', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start', only: 'global' },
     { id: 'sv-ask-quit', group: 'Sessions', label: 'Ask before quitting', words: 'close exit confirm confirmation warn', only: 'global' },
     { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'laptop lid sleep standby suspend battery power energy caffeine', only: 'global' },
+    { id: 'sv-go-on-after-limit', group: 'Sessions', label: 'Go on by itself after a usage limit', words: 'continue resume plan quota reset automatic night', only: 'global' },
     { id: 'sv-visible-count', group: 'Sessions', label: 'Sessions shown for each folder', words: 'max visible maximum number limit list sidebar older', only: 'global' },
     { id: 'sv-max-age', group: 'Sessions', label: 'Days a session is shown', words: 'max age maximum old hide list sidebar time', only: 'global' },
     { id: 'sv-sidebar-strip', group: 'Sessions', label: 'Open sessions in the closed sidebar', words: 'strip icons collapsed hidden narrow rail list', only: 'global' },

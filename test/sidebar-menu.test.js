@@ -35,6 +35,17 @@ test('no more than ten entries come before "More", whatever the session is', () 
   }
 });
 
+test('one that stopped at a limit has an entry to go on, and what it was started with is behind "More" then', () => {
+  globalThis.StartOptions = { describe: () => ({ short: 'Opus', long: 'Model: Opus' }) };
+  try {
+    const items = M.sessionItems(s, { ...live, aside: '', canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, act, { moves: { label: 'Move to project', items: [{ label: 'Tide' }] } });
+    const l = labels(items);
+    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 10, l.join());
+    assert.ok(!l.includes('Started with: Opus') && labels(more(items)).includes('Started with: Opus'));
+    assert.ok(labels(M.sessionItems(s, live, act)).includes('Started with: Opus'));
+  } finally { delete globalThis.StartOptions; }
+});
+
 test('an entry has the same place whether the session runs or not', () => {
   const both = [live, { ...live, alive: false, dismissible: true }].map((facts) => labels(M.sessionItems(s, facts, act)));
   const shared = both.map((l) => l.filter((label) => both.every((other) => other.includes(label))));

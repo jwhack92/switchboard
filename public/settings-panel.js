@@ -158,6 +158,7 @@
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
+    const goOnAfterLimitValue = fieldValue('goOnAfterLimit', false);
     const keepCopiesValue = fieldValue('keepCopiesGb', 2);
     const sidebarStripValue = fieldValue('sidebarStrip', true);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
@@ -486,6 +487,16 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label" id="sv-go-on-after-limit-label">Go on by itself after a usage limit</span>
+            <div class="settings-description" id="sv-go-on-after-limit-text">A session that a limit of your plan stops in its work gets “continue” when the limit is over: one first, then the others. Switchboard has to stay open and the computer awake. A session with text at its prompt or an open question gets none.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-go-on-after-limit" aria-labelledby="sv-go-on-after-limit-label" aria-describedby="sv-go-on-after-limit-text"${goOnAfterLimitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Sessions shown for each folder</span>
             <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all".</div>
           </div>
@@ -636,7 +647,7 @@
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', goOnAfterLimit: 'sv-go-on-after-limit', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
       }),
@@ -714,6 +725,7 @@
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
+      form.goOnAfterLimit = field('sv-go-on-after-limit').checked;
       form.sidebarStrip = field('sv-sidebar-strip').checked;
       form.speakReplies = field('sv-speak-replies').value || 'off';
       form.speakAlerts = field('sv-speak-alerts').checked;
