@@ -288,6 +288,7 @@ const QUESTIONS = {
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",               // the project itself
   ],
+  'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
   'settings-panel.js': ["if (!await confirmDialog(…, { confirm: 'Hide' })) return;"],
   'sidebar.js': [

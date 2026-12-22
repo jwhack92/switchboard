@@ -327,6 +327,11 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   // Seeded with Claude and only then refined, because this fork's preload may
   // not expose getHarnesses: a dialog that throws here would be a dialog that
   // never opens, and the registry has exactly one entry to add anyway.
+  // Its folder is known once the defaults are read (refreshConfiguration).
+  window.SavedPrompts?.addButton(dialog.querySelector('#sd-prompt'), {
+    repeats: true, place: () => ({ folder: defaultsFolder.title || schedule?.cwd || cwd || project?.root || '', name: project?.name }),
+  });
+
   const cliSel = dialog.querySelector('#sd-cli');
   const renderCli = (harnesses) => {
     const selected = cliSel.options.length ? cliSel.value : (schedule?.cli || '');

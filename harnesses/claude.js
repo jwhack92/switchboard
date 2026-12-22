@@ -428,7 +428,8 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   // A first prompt, as the positional argument. Only for a brand-new session:
   // a resume continues where it was, and a fork carries its parent's prompt.
   if (startFresh && !options?.forkFrom && options?.initialPrompt) {
-    args.push(String(options.initialPrompt));
+    // One that begins with a dash ("- fix this", or a list) would be read as an option.
+    args.push(String(options.initialPrompt).replace(/^-/, ' -'));
   }
 
   return args;

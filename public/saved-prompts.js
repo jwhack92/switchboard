@@ -1,0 +1,623 @@
+// --- Saved prompts ------------------------------------------------------------
+//
+// Texts used again and again. Cmd/Ctrl+Shift+E lists them over the page: Enter
+// puts one at the prompt of the session on screen, Ctrl+Enter sends it too.
+// The same list is offered for the first message of a new session and in the
+// dialog of a scheduled task. "Edit list" opens the place to keep them.
+//
+// Here is only what the user sees. The rules of the text are in prompt-text.js,
+// the typing is in prompt-typing.js, the list is kept by main (saved-prompts.js).
+// Names and texts can come from a file: all text goes in through textContent.
+//
+// Reads when called: openSessions, sessionMap, cachedAllProjects,
+// cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
+// (quick-switcher.js), restoreFocusAfterAppDialog, confirmDialog,
+// resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
+// cleanDisplayName, shortProjectPath (utils.js).
+
+(function () {
+  'use strict';
+
+  const T = window.PromptText;
+  const MAX_ROWS = 100;
+  const NOTE_MS = 7000;
+  // The app's question boxes, which can come up over ours.
+  const BOXES = '.app-dialog-overlay';
+
+  let shown = null; // { close, refresh } of the list or the editor on screen
+
+  const mac = () => window.api.platform === 'darwin';
+  const call = async (...args) => {
+    const reply = await window.api.savedPrompts(...args);
+    if (reply && reply.error) throw new Error(reply.error);
+    return reply;
+  };
+
+  function el(tag, className, props = {}, ...children) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    for (const [key, value] of Object.entries(props)) {
+      if (key in node) node[key] = value;
+      else node.setAttribute(key, value);
+    }
+    node.append(...children.filter((child) => child != null));
+    return node;
+  }
+  const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
+
+  let noteTimer = 0;
+  function say(text) {
+    document.querySelector('.sp-note')?.remove();
+    document.body.appendChild(el('div', 'quick-switch-note sp-note', { role: 'status', textContent: text }));
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => document.querySelector('.sp-note')?.remove(), NOTE_MS);
+  }
+
+  // --- The layer both use ---
+
+  /** An overlay that keeps the keyboard. onKey(e) sees each key first; true: it is done with it. */
+  function openLayer({ className, label, onKey, onBackdrop }) {
+    const previous = document.activeElement;
+    document.querySelector('.sp-note')?.remove(); // about the time before, and in the way
+    // new-session-overlay: one of the classes by which the app knows a dialog.
+    const overlay = el('div', 'new-session-overlay ' + className);
+    const box = el('div', className + '-box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': label });
+    overlay.append(box);
+    let last = null;
+
+    const stops = () => [...box.querySelectorAll('input, select, textarea, button, [tabindex="0"]')]
+      .filter((node) => !node.disabled && node.offsetParent);
+    function onFocusIn(e) {
+      if (box.contains(e.target)) { last = e.target; return; }
+      if (e.target.closest?.(BOXES)) return;
+      ((last && last.isConnected && last) || stops()[0])?.focus();
+    }
+    overlay.addEventListener('keydown', (e) => {
+      // Nothing typed here is a shortcut of the page or the dialog underneath.
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (onKey(e)) { e.preventDefault(); return; }
+      if (e.key !== 'Tab') return;
+      const list = stops();
+      const at = list.indexOf(document.activeElement);
+      const next = e.shiftKey ? at - 1 : at + 1;
+      if (at >= 0 && list[next]) return;
+      e.preventDefault();
+      list.at(e.shiftKey ? -1 : 0)?.focus();
+    });
+    let pressed = false;
+    overlay.addEventListener('mousedown', (e) => { pressed = e.target === overlay; if (pressed) e.preventDefault(); });
+    overlay.addEventListener('click', (e) => { if (pressed && e.target === overlay) onBackdrop(); });
+
+    document.body.appendChild(overlay);
+    document.addEventListener('focusin', onFocusIn, true);
+    return {
+      box,
+      close() {
+        document.removeEventListener('focusin', onFocusIn, true);
+        overlay.remove();
+        shown = null;
+        // Back to a button too when a dialog is still open under this one: the terminal is behind it.
+        if (previous?.isConnected && previous.closest('.new-session-overlay')) previous.focus();
+        else restoreFocusAfterAppDialog(previous);
+      },
+    };
+  }
+
+  const isListKey = (e) => e.code === 'KeyE' && e.shiftKey && !e.altKey && (mac() ? e.metaKey : e.ctrlKey);
+
+  // --- Where a text is used ---
+
+  /** The project's name, else the name of its folder. */
+  function placeOf(session) {
+    const folder = session.projectPath || '';
+    const projects = (typeof cachedProjectTreeAll !== 'undefined' && cachedProjectTreeAll?.projects) || [];
+    const has = (list) => (list || []).some((s) => s && s.sessionId === session.sessionId);
+    const project = projects.find((p) => (session.projectId ? p.id === session.projectId
+      : has(p.sessions) || (p.tracks || []).some((t) => has(t.sessions))));
+    return { folder, name: project?.name || '' };
+  }
+  const folderName = (folder) => T.promptProjectOf(folder).split(/[\\/]/).filter(Boolean).pop() || folder;
+
+  /** The text with everything filled in that has a value: { text, left }. */
+  async function fill(prompt, place, answers) {
+    const { names } = T.placeholdersIn(prompt.text);
+    const wanted = names.filter((name) => name === 'branch' || name === 'clipboard');
+    const read = wanted.length ? await call('values', place.folder, wanted) : {};
+    // The clipboard is cleaned here too: it goes into fields as well as terminals.
+    if (read.clipboard) read.clipboard = T.storedPromptText(read.clipboard);
+    return T.fillPlaceholders(prompt.text, {
+      project: place.name || folderName(place.folder), folder: place.folder, date: T.dateValue(new Date()), ...read,
+    }, answers);
+  }
+
+  // --- The list ---
+
+  /**
+   * place: { folder, name } it is used in. hint: what the keys do.
+   * use({ text, left, names, second, wanted }): puts the text where it belongs,
+   * and is called with the list still open; the list closes after it, then
+   * calls what it returned. second: it was Ctrl+Enter. wanted(): false once
+   * the user has closed the list.
+   * check(): why it could not be used now, or ''. Asked when the list opens and
+   * again before any question is asked.
+   */
+  function openList({ title, place, hint, second = false, check = async () => '', use }) {
+    if (shown) shown.close();
+    let prompts = null;
+    let rows = [];
+    let selected = 0;
+    let working = false;
+    let open = true;
+    let form = null; // { back } while the values are asked
+
+    const layer = openLayer({ className: 'sp-list', label: 'Saved prompts', onKey, onBackdrop: () => close() });
+    const input = el('input', 'quick-switch-input', {
+      type: 'text', spellcheck: false, placeholder: 'Saved prompt: name or text',
+      role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'sp-rows', 'aria-label': 'Filter the saved prompts',
+    });
+    const listEl = el('div', 'sp-rows', { id: 'sp-rows', role: 'listbox', 'aria-label': 'Saved prompts' });
+    const preview = el('pre', 'sp-preview', { tabIndex: 0, role: 'region', 'aria-label': 'Text of the chosen prompt' });
+    const status = el('div', 'sp-status', { role: 'status' });
+    const hintEl = el('span', 'sp-hint', { textContent: hint });
+    const edit = button('sp-btn', 'Edit list…', () => { close(); openEditor(place); });
+    const main = el('div', 'sp-main', {}, listEl, preview);
+    const footer = el('div', 'sp-footer', {}, hintEl, edit);
+    layer.box.append(el('div', 'sp-title', { textContent: title }), input, main, status, footer);
+
+    function close() {
+      if (!open) return;
+      open = false;
+      layer.close();
+    }
+
+    function select(index) {
+      selected = index;
+      [...listEl.querySelectorAll('.sp-row')].forEach((row, i) => {
+        row.classList.toggle('selected', i === index);
+        row.setAttribute('aria-selected', String(i === index));
+        if (i === index) row.scrollIntoView({ block: 'nearest' });
+      });
+      if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
+      else input.removeAttribute('aria-activedescendant');
+      preview.textContent = rows[index]?.text || '';
+      preview.scrollTop = 0;
+    }
+
+    /** keep: the id of the prompt that stays chosen when the list changes under the user. */
+    function render(keep) {
+      if (!prompts) return;
+      const offered = T.promptsFor(prompts, place.folder);
+      const found = T.filterPrompts(offered, input.value);
+      rows = found.slice(0, MAX_ROWS);
+      listEl.replaceChildren(...rows.map((prompt, i) => {
+        const row = el('div', 'sp-row', { id: 'sp-row-' + i, role: 'option' },
+          el('div', 'sp-name', { textContent: prompt.name }),
+          el('div', 'sp-for', { textContent: prompt.projectPath ? 'This project' : 'All projects' }));
+        row.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the keyboard
+        row.addEventListener('click', () => { if (i === selected) choose(false); else select(i); });
+        return row;
+      }));
+      if (!found.length) listEl.append(el('div', 'sp-empty', { textContent: offered.length ? 'No prompt matches' : 'No saved prompts yet. Edit list… is where you add one.' }));
+      if (found.length > rows.length) listEl.append(el('div', 'sp-empty', { textContent: `${found.length - rows.length} more: type to narrow the list` }));
+      select(Math.max(0, rows.findIndex((prompt) => prompt.id === keep)));
+    }
+
+    function onKey(e) {
+      if (isListKey(e)) { if (!e.repeat) { ignoreHeldKey(); close(); } return true; }
+      if (e.key === 'Escape') { ignoreHeldKey(); if (form) form.back(); else close(); return true; }
+      if (form) return false;
+      if (e.key === 'Enter') {
+        if (document.activeElement === edit) return false;
+        const withCtrl = e.ctrlKey || (mac() && e.metaKey);
+        if (!e.repeat && !(withCtrl && !second)) { ignoreHeldKey(); choose(withCtrl); }
+        return true;
+      }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement === input && rows.length) {
+        if (selected < 0) select(0);
+        else select((selected + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+        return true;
+      }
+      return false;
+    }
+
+    /** One field for each question, in place of the list. → Map, or null for Back. */
+    function askValues(prompt, questions, doIt) {
+      return new Promise((resolve) => {
+        const fields = questions.map((question) => el('input', 'settings-input', { type: 'text', spellcheck: false }));
+        const problem = el('div', 'sp-error', { role: 'alert' });
+        const done = (value) => { form = null; body.remove(); for (const part of [input, main, footer]) part.hidden = false; resolve(value); };
+        const submit = () => {
+          const empty = fields.find((field) => !field.value.trim());
+          if (empty) { problem.textContent = 'Fill in every field.'; empty.focus(); return; }
+          done(new Map(questions.map((question, i) => [question, fields[i].value])));
+        };
+        const body = el('form', 'sp-form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
+          el('div', 'sp-form-name', { textContent: prompt.name }),
+          ...questions.map((question, i) => el('label', 'sp-field', {}, el('span', 'settings-label', { textContent: question }), fields[i])),
+          problem,
+          el('div', 'sp-form-actions', {},
+            button('new-session-cancel-btn', 'Back', () => done(null)),
+            el('button', 'new-session-start-btn', { type: 'submit', textContent: doIt })));
+        // Enter goes on to the next empty field first. A held one does nothing.
+        fields.forEach((field) => field.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          if (e.repeat) return;
+          const next = fields.slice(fields.indexOf(field) + 1).find((f) => !f.value.trim());
+          if (next && field.value.trim()) next.focus();
+          else { ignoreHeldKey(); submit(); }
+        }));
+        for (const part of [input, main, footer]) part.hidden = true;
+        layer.box.insertBefore(body, status);
+        form = { back: () => done(null) };
+        fields[0].focus();
+      });
+    }
+
+    async function choose(withSecond) {
+      const prompt = rows[selected];
+      if (!prompt || working) return;
+      working = true;
+      let after = null;
+      try {
+        const { names, questions } = T.placeholdersIn(prompt.text);
+        // Not after the user has filled in three fields.
+        const problem = questions.length ? await check() : '';
+        if (!open) return;
+        if (problem) after = () => say(`Nothing was typed. ${problem}`);
+        else {
+          const answers = questions.length ? await askValues(prompt, questions, 'Use it') : new Map();
+          if (!open) return;
+          if (!answers) { input.focus(); return; }
+          const { text, left } = await fill(prompt, place, answers);
+          if (!open) return;
+          after = await use({ text, left, names, second: withSecond, wanted: () => open });
+        }
+      } catch (err) {
+        after = () => say(`Nothing was done: ${err.message}`);
+      } finally {
+        working = false;
+      }
+      if (!open) return;
+      close();
+      if (after) after();
+    }
+
+    async function load() {
+      const chosen = () => rows[selected]?.id;
+      try {
+        prompts = await call('list');
+      } catch (err) {
+        if (open) status.textContent = `The list could not be read: ${err.message}`;
+        return;
+      }
+      if (!open || form) return;
+      const had = chosen();
+      render(had);
+      // The chosen one was deleted elsewhere: Enter must not take another in its place.
+      if (had && chosen() !== had) select(-1);
+    }
+
+    shown = { close, refresh: load };
+    input.addEventListener('input', () => render());
+    input.focus();
+    load();
+    check().then((problem) => { if (open && problem) status.textContent = `Nothing can be typed now. ${problem}`; }, () => {});
+  }
+
+  // --- Into the session on screen ---
+
+  const STAYS = (left) => `${left.join(', ')} ${left.length === 1 ? 'has' : 'have'} no value here and ${left.length === 1 ? 'stays' : 'stay'} in the text.`;
+
+  /** The key, and the button in the status bar. Without a session on screen the list is there to be edited. */
+  function openForSession() {
+    const typing = window.PromptTyping;
+    const target = typing.targetOnScreen();
+    if (!target || target.entry.session.type === 'terminal') { openEditor(null); return; }
+    const session = sessionMap.get(target.id) || target.entry.session;
+    const title = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+    openList({
+      title: `Saved prompt for “${title}”`,
+      place: placeOf(session),
+      hint: `Enter puts it at the prompt · ${mac() ? 'Cmd' : 'Ctrl'}+Enter sends it too · Esc closes`,
+      second: true,
+      check: () => typing.check(target),
+      async use({ text, left, second, wanted }) {
+        const typed = await typing.typeText(target, text, { wanted });
+        if (!typed.typed) return () => { if (typed.why) say(`Nothing was typed. ${typed.why}`); };
+        if (left.length) return () => say(`${second ? 'Typed but not sent' : 'Typed'}: ${STAYS(left)}`);
+        if (!second) return null;
+        return async () => {
+          if (!await typing.send(target, text, typed)) {
+            say('Typed but not sent: the input box does not show just this text. Look at it, then press Enter.');
+          }
+        };
+      },
+    });
+  }
+
+  // --- As the first message of a new session ---
+
+  function firstMessageProblem(text) {
+    return text.length > T.LIMITS.firstMessage
+      ? `The first message can have ${T.LIMITS.firstMessage} characters. This one has ${text.length}.` : '';
+  }
+
+  /** From the menus of the + buttons. project: what launchNewSession takes. */
+  function startSession(project) {
+    openList({
+      title: `New session in ${shortProjectPath(project.projectPath)}`,
+      place: { folder: project.projectPath, name: placeOf(project).name },
+      hint: `Enter starts Claude with it · ${mac() ? 'Cmd' : 'Ctrl'}+Enter shows the options first · Esc closes`,
+      second: true,
+      async use({ text, left, second, wanted }) {
+        // Something to look at first: nobody sees the message before it is sent.
+        if (second || left.length || firstMessageProblem(text)) return () => showNewSessionDialog(project, { firstMessage: text });
+        const options = await resolveDefaultSessionOptions(project);
+        if (!wanted()) return null;
+        options.initialPrompt = text;
+        return () => launchNewSession(project, options);
+      },
+    });
+  }
+
+  /** A text goes in at the cursor, so that Ctrl+Z takes it out again. */
+  function insertIntoField(field, text) {
+    field.focus();
+    if (document.execCommand('insertText', false, text)) return;
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /**
+   * A "Saved prompts…" button under a text field. place(): where the text will
+   * be used. repeats: the text is used many times, so a value filled in now is
+   * the same every time, and that is said.
+   */
+  function addButton(field, { place, repeats = false }) {
+    const note = el('div', 'sp-field-note', { role: 'status' });
+    const open = button('sp-btn', 'Saved prompts…', () => {
+      openList({
+        title: 'Saved prompt for this field',
+        place: place(),
+        hint: 'Enter puts it into the field · Esc closes',
+        use: async ({ text, left, names }) => () => {
+          insertIntoField(field, text);
+          const now = names.filter((name) => ['date', 'branch', 'clipboard'].includes(name) && !left.includes(`{${name}}`));
+          note.textContent = [
+            left.length ? STAYS(left) : '',
+            repeats && now.length ? `${now.map((name) => `{${name}}`).join(', ')} was filled in now and is the same at every run.` : '',
+          ].filter(Boolean).join(' ');
+        },
+      });
+    });
+    field.after(el('div', 'sp-field-row', {}, open, note));
+  }
+
+  /**
+   * The field "First message" of the New Session dialog. addTo(options) puts
+   * it into them, and answers what is wrong with it, or ''.
+   */
+  function addFirstMessage(dialog, project, text = '') {
+    const field = el('textarea', 'settings-input sp-first-message', { rows: 3, 'aria-label': 'First message' });
+    field.value = text;
+    dialog.querySelector('.session-config-fields').before(el('div', 'settings-field settings-field-wide', {},
+      el('div', 'settings-field-info', {},
+        el('span', 'settings-label', { textContent: 'First message' }),
+        el('div', 'settings-description', { textContent: 'Sent when the session starts. Leave it empty to start at the prompt.' })),
+      el('div', 'settings-field-control', {}, field)));
+    addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
+    return {
+      addTo(options) {
+        const message = T.storedPromptText(field.value);
+        if (!message.trim()) return '';
+        const problem = firstMessageProblem(message);
+        if (!problem) options.initialPrompt = message;
+        return problem;
+      },
+    };
+  }
+
+  // --- The list to edit ---
+
+  const forLabel = (projectPath) => (projectPath ? shortProjectPath(projectPath) : 'All projects');
+
+  /** The project folders a prompt can be for, each once. */
+  function projectFolders(prompts, place) {
+    const folders = new Map();
+    const add = (folder) => { const own = T.promptProjectOf(folder); if (own && !folders.has(T.promptProjectKey(own))) folders.set(T.promptProjectKey(own), own); };
+    for (const prompt of prompts) add(prompt.projectPath);
+    add(place?.folder);
+    for (const project of (typeof cachedAllProjects !== 'undefined' && cachedAllProjects) || []) add(project.projectPath);
+    return [...folders.values()].sort((a, b) => forLabel(a).localeCompare(forLabel(b)));
+  }
+
+  function openEditor(place) {
+    if (shown) shown.close();
+    let prompts = [];
+    let editing = null; // { isChanged, leave, save } while one prompt is open
+    let open = true;
+
+    const layer = openLayer({
+      className: 'sp-editor', label: 'Saved prompts', onKey,
+      onBackdrop: () => { if (!editing) close(); },
+    });
+    const problem = el('div', 'sp-error', { role: 'alert' });
+    const notice = el('div', 'sp-notice', { role: 'status' });
+    const body = el('div', 'sp-body');
+    layer.box.append(el('h3', '', { textContent: 'Saved prompts' }), body);
+
+    function close() {
+      if (!open) return;
+      open = false;
+      layer.close();
+    }
+
+    function onKey(e) {
+      if (isListKey(e)) return true;
+      if (e.key === 'Escape') { ignoreHeldKey(); if (editing) editing.leave(); else close(); return true; }
+      if (editing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { if (!e.repeat) editing.save(); return true; }
+      return false;
+    }
+
+    /** Runs one action of main, shows what went wrong, and draws the list again. */
+    async function act(action, focus) {
+      problem.textContent = '';
+      try {
+        const reply = await action();
+        await refresh();
+        if (open && !editing && focus) focus(reply);
+        return reply;
+      } catch (err) {
+        if (open) problem.textContent = err.message;
+        return null;
+      }
+    }
+
+    async function refresh() {
+      let list;
+      try { list = await call('list'); } catch (err) { if (open) problem.textContent = err.message; return; }
+      prompts = list;
+      if (open && !editing) renderList();
+    }
+
+    const buttonOf = (id, action) => body.querySelector(`.sp-item[data-id="${CSS.escape(id)}"] [data-action="${action}"]`);
+    function focusOn(id, action) {
+      (buttonOf(id, action) || body.querySelector('.sp-new'))?.focus();
+    }
+
+    function renderList() {
+      const at = document.activeElement;
+      const had = body.contains(at) ? { id: at.closest('.sp-item')?.dataset.id, action: at.dataset.action } : null;
+      const scroll = body.querySelector('.sp-items')?.scrollTop || 0;
+      const groups = new Map();
+      for (const prompt of prompts) {
+        const key = T.promptProjectKey(prompt.projectPath);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(prompt);
+      }
+      // All projects first, the project of the session on screen next.
+      const mine = T.promptProjectKey(place?.folder);
+      const rank = (key) => (key === '' ? 0 : key === mine ? 1 : 2);
+      const items = [...groups].sort(([a], [b]) => rank(a) - rank(b)).flatMap(([, list]) => [
+        el('h4', 'sp-group', { textContent: forLabel(list[0].projectPath), title: list[0].projectPath || '' }),
+        ...list.map((prompt, i) => itemOf(prompt, i > 0, i < list.length - 1)),
+      ]);
+      if (!items.length) items.push(el('div', 'sp-empty', { textContent: 'No saved prompts yet.' }));
+      body.replaceChildren(
+        el('div', 'sp-toolbar', {},
+          button('sp-btn sp-new', 'New prompt', () => openForm(null), { 'data-action': 'new' }),
+          button('sp-btn', 'Import…', () => act(importFile), { 'data-action': 'import' }),
+          button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export' })),
+        problem, notice,
+        el('div', 'sp-items', {}, ...items),
+        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', close, { 'data-action': 'close' })));
+      body.querySelector('.sp-items').scrollTop = scroll;
+      if (!had) return;
+      if (had.id) focusOn(had.id, had.action);
+      else (body.querySelector(`:scope [data-action="${had.action}"]`) || body.querySelector('.sp-new')).focus();
+    }
+
+    function itemOf(prompt, canUp, canDown) {
+      const { id, name } = prompt;
+      const tool = (action, label, title, onclick, off = false) => button('sp-btn sp-tool', label, onclick,
+        { 'data-action': action, title, 'aria-label': `${title}: ${name}`, 'aria-disabled': String(off) });
+      const move = (by, action) => () => act(() => call('move', id, by), () => focusOn(id, action));
+      return el('div', 'sp-item', { 'data-id': id },
+        el('div', 'sp-item-text', {},
+          el('div', 'sp-name', { textContent: name }),
+          el('div', 'sp-for', { textContent: prompt.text.trim().split('\n')[0].slice(0, 200) })),
+        tool('edit', 'Edit', 'Edit', () => openForm(prompt)),
+        tool('copy', 'Copy', 'Make a copy', () => act(() => call('duplicate', id), (made) => focusOn(made.id, 'edit'))),
+        tool('up', '↑', 'Move up', move(-1, 'up'), !canUp),
+        tool('down', '↓', 'Move down', move(1, 'down'), !canDown),
+        tool('delete', 'Delete', 'Delete', () => act(() => call('remove', id), (gone) => {
+          if (gone.gone) return;
+          notice.replaceChildren(`“${gone.name}” was deleted. `, button('sp-btn sp-undo', 'Undo', () => act(() => call('restore', id), () => {
+            notice.replaceChildren();
+            focusOn(id, 'delete');
+          })));
+          notice.querySelector('.sp-undo').focus();
+        })));
+    }
+
+    const markPicker = () => { try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {} };
+    async function importFile() {
+      markPicker();
+      const reply = await call('import');
+      if (reply.canceled) return;
+      notice.textContent = [
+        `${reply.added} added.`,
+        reply.skipped ? `${reply.skipped} already in the list.` : '',
+        reply.unread.length ? `Without a text that can be used: ${reply.unread.slice(0, 5).join(', ')}${reply.unread.length > 5 ? '…' : ''}.` : '',
+      ].filter(Boolean).join(' ');
+    }
+    async function exportFile() {
+      markPicker();
+      const reply = await call('export');
+      if (!reply.canceled) notice.textContent = `${reply.count} written to ${reply.file}.`;
+    }
+
+    function openForm(prompt) {
+      problem.textContent = '';
+      notice.replaceChildren();
+      const name = el('input', 'settings-input', { type: 'text', value: prompt?.name || '', maxLength: T.LIMITS.name });
+      const own = prompt?.projectPath || '';
+      const scope = el('select', 'settings-select', {}, el('option', '', { value: '', textContent: 'All projects' }),
+        ...projectFolders(prompts, place).map((folder) => el('option', '', {
+          value: folder, textContent: forLabel(folder), title: folder, selected: !!own && T.promptProjectKey(folder) === T.promptProjectKey(own),
+        })));
+      const text = el('textarea', 'settings-input sp-text', { rows: 10, value: prompt?.text || '' });
+      const start = [name.value, scope.value, text.value];
+      const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
+      let saving = false;
+
+      const back = (id) => {
+        editing = null;
+        renderList();
+        if (id) focusOn(id, 'edit');
+        else body.querySelector('.sp-new').focus();
+      };
+      editing = {
+        isChanged: () => [name.value, scope.value, text.value].some((value, i) => value !== start[i]),
+        async leave() {
+          if (editing.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+          problem.textContent = '';
+          if (open) back(prompt?.id);
+        },
+        async save() {
+          if (saving) return;
+          saving = true;
+          problem.textContent = '';
+          try {
+            const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
+            prompts = await call('list');
+            if (open) back(id);
+          } catch (err) {
+            if (open) problem.textContent = err.message;
+          } finally { saving = false; }
+        },
+      };
+      const field = (label, control, help) => el('label', 'sp-field', {}, el('span', 'settings-label', { textContent: label }), control,
+        help ? el('span', 'settings-description', { textContent: help }) : null);
+      body.replaceChildren(
+        field('Name', name),
+        field('For', scope),
+        field('Text', text, 'Filled in when you use it: {project} {folder} {branch} {date} {clipboard}. {?Which file?} asks you for a value first.'),
+        problem,
+        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Cancel', () => editing.leave()), saveBtn));
+      name.focus();
+    }
+
+    shown = { close, refresh };
+    renderList();
+    body.querySelector('.sp-new').focus();
+    refresh();
+  }
+
+  window.api.onSavedPromptsChanged?.(() => shown?.refresh());
+  document.getElementById('saved-prompts-btn')?.addEventListener('click', openForSession);
+
+  window.SavedPrompts = { openForSession, openEditor, startSession, addButton, addFirstMessage };
+})();

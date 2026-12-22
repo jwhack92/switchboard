@@ -12,6 +12,8 @@
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
 //   fail    prints a reason and ends by itself with code 3
+//   box     from then on it draws its input box as Claude Code does, and takes
+//           pastes. There "menu" puts a question on the screen, any key takes it off
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
 
 const fs = require('fs');
@@ -57,7 +59,9 @@ if (isStats) {
   let asked = false;
   let running = null;
   let lines = 0;
+  let box = null;
   process.stdin.on('data', (chunk) => {
+    if (box) { box(String(chunk)); return; }
     for (const ch of String(chunk)) {
       if (ch !== '\r') { typed += ch; process.stdout.write(ch); continue; }
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
@@ -71,10 +75,44 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
+      if (typed === 'box') box = drawBox();
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }
   });
+}
+
+/** The screen of the program with its input box. Returns what takes its input. */
+function drawBox() {
+  const rule = '\u2500'.repeat(40);
+  const heard = [];
+  let draft = '';
+  let menu = false;
+  const draw = () => {
+    const head = heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`);
+    if (menu) {
+      process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
+      return;
+    }
+    const rows = draft.split('\r');
+    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `\u276f ${rows.join('\r\n  ')}`, rule, '  status'].join('\r\n')}`
+      + `\x1b[${head.length + 2 + rows.length};${3 + rows.at(-1).length}H`);
+  };
+  process.stdout.write('\x1b[?2004h');
+  draw();
+  return (input) => {
+    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return; }
+    // A paste goes into the box whole, its line ends too. Else Enter sends.
+    for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
+      if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
+      for (const ch of part) {
+        if (ch !== '\r') { draft += ch; continue; }
+        if (draft === 'menu') menu = true; else heard.push(draft);
+        draft = '';
+      }
+    }
+    draw();
+  };
 }
 
 /** Claude Code writes the transcript as it goes, and only a session with one is offered again. */

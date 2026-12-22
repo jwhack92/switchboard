@@ -3182,6 +3182,7 @@ function newSessionItems(project, track) {
     // dialogs.js takes the project alone: this fork has one CLI, so the
     // runtime argument upstream passes here would be a dead parameter.
     { label: 'Claude, configure…', muted: true, onClick: () => showNewSessionDialog(target) },
+    { label: 'Claude, saved prompt…', muted: true, onClick: () => window.SavedPrompts.startSession(target) },
   ];
 }
 

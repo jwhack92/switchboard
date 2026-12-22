@@ -1,0 +1,132 @@
+// --- Typing a saved prompt into a session --------------------------------------
+//
+// The one place that does it. The worst fault here is text in the wrong
+// session, or in a question that takes it for the answer. So:
+//   - the session is the one that was on screen when the list was opened. It is
+//     held by its terminal (the entry in openSessions), not by its id: /clear
+//     gives the same terminal a new id, and a session that was moved away or
+//     started again has another terminal.
+//   - the decision is made on the screen as it is, in the same step as the
+//     typing: nothing is awaited between the two.
+//   - Enter goes by itself, and only once the box shows this text and nothing
+//     else. A half-typed line stays, and is never sent along.
+//
+// main.js looks at every write again: it takes none from a window that does
+// not show the session (terminal-input).
+//
+// Reads when called: openSessions, isOwnedElsewhere, sessionOnScreen
+// (app.js, quick-switcher.js), handoffInputs, handoffScreenRead, typingGate
+// (ctx-handoff.js), flushWaitingOutput (signals-client.js), PromptScreen and
+// PromptText.
+
+(function () {
+  'use strict';
+
+  // When the box is looked at after the paste. In one write with the text the
+  // program takes the Enter as part of the paste.
+  const LOOK_MS = [250, 150, 200, 400, 500];
+  const SETTLE_TRIES = 5;
+  const SETTLE_MS = 400;
+  // The time Hand off and Ultracode have for their Enter (ctx-handoff.js).
+  const OTHER_LINE_MS = 2000;
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** The session on screen, to be typed into later, or null. */
+  function targetOnScreen() {
+    const id = sessionOnScreen();
+    const entry = id ? openSessions.get(id) : null;
+    return entry ? { id, entry } : null;
+  }
+
+  function liveIdOf(target) {
+    for (const [id, entry] of openSessions) if (entry === target.entry) return id;
+    return null;
+  }
+
+  /**
+   * Waits until xterm has drawn all output that arrived, or the screen is
+   * older than what the program shows. False when it does not come to rest.
+   */
+  async function settled(target) {
+    for (let i = 0; i < SETTLE_TRIES; i++) {
+      const id = liveIdOf(target);
+      if (!id) return true; // whyNot says it
+      const waited = flushWaitingOutput(id);
+      const drawn = await Promise.race([
+        new Promise((resolve) => target.entry.terminal.write('', () => resolve(true))),
+        wait(SETTLE_MS).then(() => false),
+      ]);
+      if (drawn && !waited) return true;
+    }
+    return false;
+  }
+
+  /** Why nothing can be typed into the session now, as a sentence, or ''. */
+  function whyNot(target, { onScreen = true } = {}) {
+    const id = liveIdOf(target);
+    if (isOwnedElsewhere(id || target.id)) return 'The session is in another window now.';
+    if (!id) return 'The session is no longer open in this window.';
+    if (onScreen && sessionOnScreen() !== id) return 'Another session is on screen now.';
+    if (target.entry.closed) return 'The session has ended.';
+    if (target.entry.session.type === 'terminal') return 'This is a plain terminal, not a Claude session.';
+    const inputs = handoffInputs(id);
+    // A new session is "starting" until its first message. Its prompt on the
+    // screen says enough, and that it runs is known before the next poll.
+    const gate = typingGate({ ...inputs, pendingRow: false, running: true });
+    if (!gate.allowed) return `${gate.reason}.${gate.advice ? ' ' + gate.advice : ''}`;
+    const { request } = inputs;
+    if (request && request.phase === 'requested' && Date.now() - request.atMs < OTHER_LINE_MS) {
+      return 'Switchboard is typing another line into it.';
+    }
+    if (boxOf(id) === null) return 'The session does not show its prompt.';
+    return '';
+  }
+
+  const boxOf = (id) => window.PromptScreen.promptBox(handoffScreenRead(id));
+
+  /** For the list when it opens: why it could not type now, or ''. */
+  async function check(target) {
+    return await settled(target) ? whyNot(target) : 'The screen of the session does not come to rest.';
+  }
+
+  /**
+   * Pastes the text at the prompt; what is there stays. wanted(): asked last,
+   * whether the user still wants it. → { typed, why, before }
+   */
+  async function typeText(target, text, { wanted = () => true } = {}) {
+    const still = await settled(target);
+    if (!wanted()) return { typed: false, why: '' };
+    if (!text.trim()) return { typed: false, why: 'The text is empty.' };
+    const { text: most } = window.PromptText.LIMITS;
+    if (text.length > most) return { typed: false, why: `The text can have ${most} characters. With its values it has ${text.length}.` };
+    const why = still ? whyNot(target) : 'The screen of the session does not come to rest.';
+    if (why) return { typed: false, why };
+    const id = liveIdOf(target);
+    const before = boxOf(id);
+    window.api.sendInput(id, window.PromptText.bracketedPaste(text));
+    return { typed: true, why: '', before };
+  }
+
+  /**
+   * Presses Enter for a text that typeText typed. The session need not be on
+   * screen any more: it is this one, whichever the user looks at. False when
+   * the box never showed the text alone.
+   */
+  async function send(target, text, { before }) {
+    for (const ms of LOOK_MS) {
+      await wait(ms);
+      if (!await settled(target) || whyNot(target, { onScreen: false })) continue;
+      const id = liveIdOf(target);
+      const box = boxOf(id);
+      if (box === before || !window.PromptScreen.boxHolds(box, window.PromptText.cleanPromptText(text))) continue;
+      window.api.sendInput(id, '\r');
+      return true;
+    }
+    return false;
+  }
+
+  const api = { targetOnScreen, whyNot, check, typeText, send };
+  if (typeof window !== 'undefined') window.PromptTyping = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

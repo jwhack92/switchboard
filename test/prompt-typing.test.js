@@ -1,0 +1,220 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const PromptScreen = require('../public/prompt-screen');
+const PromptText = require('../public/prompt-text');
+const { typingGate } = require('../public/ctx-handoff');
+
+// public/prompt-typing.js: that a saved prompt goes into the session the list
+// was opened for, or nowhere. Real: the file, the screen marks and the gate.
+// Fake: the terminals (rows of text), and the program behind them: `onInput`.
+
+const FILE = path.join(__dirname, '..', 'public', 'prompt-typing.js');
+const RULE = '─'.repeat(60);
+const BOX = (...rows) => ({ rows: ['● done', '', RULE, '❯ ' + rows[0], ...rows.slice(1), RULE, '  status'], cursorY: 3 + rows.length - 1 });
+const QUESTION = { rows: ['● Bash', RULE, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Enter to confirm · Esc to cancel'], cursorY: 3 };
+const WORKING = { rows: ['✻ Brewing… (4s · esc to interrupt)', '', RULE, '❯ ', RULE, '  status'], cursorY: 3 };
+
+function setup({ screen = BOX(''), onInput } = {}) {
+  const page = { sent: [], owned: new Set(), shown: 'one', covered: false, inputs: {}, waiting: new Set() };
+  page.openSessions = new Map();
+  page.add = (id, at = BOX('')) => {
+    const entry = { closed: false, screen: at, session: { sessionId: id, projectPath: '/w' }, terminal: { write: (_text, done) => setImmediate(done) } };
+    page.openSessions.set(id, entry);
+    return entry;
+  };
+  const ctx = {
+    console, Date, Map, Set, Promise,
+    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2),
+    openSessions: page.openSessions,
+    sessionOnScreen: () => (page.covered ? null : page.shown),
+    isOwnedElsewhere: (id) => page.owned.has(id),
+    handoffInputs: (id) => ({ running: false, pendingRow: true, busy: false, screen: PromptScreen.promptScreen(page.openSessions.get(id).screen), request: { phase: 'idle', atMs: 0 }, ...page.inputs[id] }),
+    handoffScreenRead: (id) => page.openSessions.get(id)?.screen || null,
+    typingGate,
+    flushWaitingOutput: (id) => { page.flushed?.(id); return page.waiting.has(id); },
+    window: { PromptScreen, PromptText, api: { sendInput: (id, data) => { page.sent.push([id, data]); onInput?.(page, id, data); } } },
+  };
+  vm.runInNewContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
+  page.typing = ctx.window.PromptTyping;
+  page.one = page.add('one', screen);
+  page.add('two');
+  page.target = page.typing.targetOnScreen();
+  return page;
+}
+const paste = (text) => `\x1b[200~${text}\x1b[201~`;
+/** Opens the list, lets `meanwhile` happen, and chooses. */
+async function choose(page, meanwhile = () => {}, text = 'fix it') {
+  meanwhile(page);
+  return page.typing.typeText(page.target, text);
+}
+const refused = async (why, options, meanwhile) => {
+  const page = setup(options);
+  const result = await choose(page, meanwhile);
+  assert.equal(result.typed, false);
+  assert.match(result.why, why);
+  assert.deepEqual(page.sent, []);
+};
+
+test('the text goes to the prompt as one paste, and no Enter with it', async () => {
+  const page = setup();
+  assert.equal((await choose(page, undefined, 'fix\nthis')).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('fix\rthis')]]);
+});
+
+test('a new session that is still "starting" is typed into once it shows its prompt', async () => {
+  const page = setup();
+  page.inputs.one = { pendingRow: true, running: false, busyKnown: false };
+  assert.equal((await choose(page)).typed, true);
+});
+
+test('another session was put on screen while the list was open: nothing is typed, in either', () =>
+  refused(/Another session is on screen/, {}, (page) => { page.shown = 'two'; }));
+
+test('a view covers the session', () => refused(/Another session is on screen/, {}, (page) => { page.covered = true; }));
+
+test('the session was moved to another window', async () => {
+  await refused(/in another window/, {}, (page) => { page.openSessions.delete('one'); page.owned.add('one'); page.shown = null; });
+  await refused(/in another window/, {}, (page) => { page.owned.add('one'); });
+});
+
+test('the session ended, or was closed, or was started again in a new terminal', async () => {
+  await refused(/has ended/, {}, (page) => { page.one.closed = true; });
+  await refused(/no longer open/, {}, (page) => { page.openSessions.delete('one'); page.shown = 'two'; });
+  await refused(/no longer open/, {}, (page) => { page.openSessions.delete('one'); page.add('one'); });
+});
+
+test('/clear gave the same terminal a new id: it goes there, under the new id', async () => {
+  const page = setup();
+  const result = await choose(page, () => { page.openSessions.delete('one'); page.openSessions.set('new', page.one); page.shown = 'new'; });
+  assert.equal(result.typed, true);
+  assert.deepEqual(page.sent.map(([id]) => id), ['new']);
+});
+
+test('the session works, by its title or by its screen', async () => {
+  await refused(/is working/, {}, (page) => { page.inputs.one = { busy: true }; });
+  await refused(/does not show its prompt/, {}, (page) => { page.one.screen = WORKING; });
+});
+
+test('a question or a menu is never typed into', async () => {
+  await refused(/asking you something/, {}, (page) => { page.one.screen = QUESTION; });
+  await refused(/asking you something/, { screen: QUESTION });
+  // A menu between two rules, with the pointer where a prompt has it.
+  await refused(/asking you something/, { screen: BOX('1. Yes', '  2. No') });
+  await refused(/does not show its prompt/, { screen: BOX('Yes', '❯ No') });
+  await refused(/asking you something/, { screen: { rows: [...BOX('Yes', '  No').rows, ' Esc to cancel'], cursorY: 3 } });
+  await refused(/does not show its prompt/, { screen: { rows: ['$ ', '', ''], cursorY: 0 } });
+});
+
+test('a question that is on its way to the screen is seen: waiting output is drawn first', async () => {
+  const page = setup();
+  let drawn = false;
+  page.flushed = () => { page.waiting.delete('one'); if (!drawn) { drawn = true; page.waiting.add('one'); page.one.screen = QUESTION; } };
+  const result = await choose(page);
+  assert.equal(result.typed, false);
+  assert.deepEqual(page.sent, []);
+});
+
+test('a screen that never comes to rest is not typed into', () =>
+  refused(/does not come to rest/, {}, (page) => { page.waiting.add('one'); }));
+
+test('the session changes while its screen is read: the last look decides', async () => {
+  const page = setup();
+  page.flushed = () => { setImmediate(() => { page.shown = 'two'; }); page.flushed = null; };
+  assert.match((await choose(page)).why, /Another session/);
+  assert.deepEqual(page.sent, []);
+});
+
+test('a plain terminal, and a session another line is being typed into', async () => {
+  await refused(/plain terminal/, {}, (page) => { page.one.session.type = 'terminal'; });
+  await refused(/another line/, {}, (page) => { page.inputs.one = { request: { phase: 'requested', atMs: Date.now() } }; });
+});
+
+test('a clipboard of a whole log is not poured into the terminal', async () => {
+  const page = setup();
+  assert.match((await choose(page, undefined, 'x'.repeat(100001))).why, /100000 characters/);
+  assert.deepEqual(page.sent, []);
+});
+
+test('Esc while the values are fetched: nothing is typed and nothing is said', async () => {
+  const page = setup();
+  assert.deepEqual({ ...await page.typing.typeText(page.target, 'x', { wanted: () => false }) }, { typed: false, why: '' });
+  assert.deepEqual(page.sent, []);
+});
+
+// --- Send ---
+
+/** A program that puts a paste into its box, after what is there. */
+const echo = (show = (text) => text) => (page, id, data) => {
+  const entry = page.openSessions.get(id);
+  if (data === '\r') { entry.screen = BOX(''); return; }
+  const had = entry.screen.rows[3].slice(2);
+  entry.screen = BOX(...(had + show(data.slice(6, -6))).split('\r'));
+};
+async function typeAndSend(page, text = 'fix it', meanwhile = () => {}) {
+  const typed = await page.typing.typeText(page.target, text);
+  assert.equal(typed.typed, true, typed.why);
+  meanwhile(page);
+  return page.typing.send(page.target, text, typed);
+}
+const enters = (page) => page.sent.filter(([, data]) => data === '\r').map(([id]) => id);
+
+test('send: Enter goes alone, once the box shows the text', async () => {
+  for (const text of ['fix it', 'fix\nit\n\nnow', '1. fix it']) {
+    const page = setup({ onInput: echo() });
+    assert.equal(await typeAndSend(page, text), true, text);
+    assert.deepEqual(enters(page), ['one']);
+    assert.equal(page.sent.length, 2);
+  }
+  const page = setup({ onInput: echo(() => '[Pasted text #1 +40 lines]') });
+  assert.equal(await typeAndSend(page, 'x\n'.repeat(40)), true, 'a long paste shows as a mark');
+});
+
+test('send: a half-typed line stays and is not sent along', async () => {
+  for (const show of [undefined, () => '[Pasted text #2 +3 lines]']) {
+    const page = setup({ screen: BOX('my own words '), onInput: echo(show) });
+    assert.equal(await typeAndSend(page), false);
+    assert.deepEqual(enters(page), []);
+    assert.match(page.one.screen.rows[3], /my own words/);
+  }
+});
+
+test('send: not before the program has shown the paste, also when the box held the same text', async () => {
+  const page = setup({ screen: BOX('fix it') });
+  assert.equal(await typeAndSend(page), false);
+  assert.deepEqual(enters(page), []);
+});
+
+test('send: a question that came after the paste gets no Enter', async () => {
+  const page = setup({ onInput: echo() });
+  assert.equal(await typeAndSend(page, 'fix it', () => { page.one.screen = QUESTION; }), false);
+  assert.deepEqual(enters(page), []);
+});
+
+test('send: words typed after the paste are not sent', async () => {
+  const page = setup({ onInput: echo() });
+  assert.equal(await typeAndSend(page, 'fix it', () => { page.one.screen = BOX('fix it and th'); }), false);
+});
+
+test('send: the user went on to another session: the Enter goes to the first one or nowhere', async () => {
+  const page = setup({ onInput: echo() });
+  assert.equal(await typeAndSend(page, 'fix it', () => { page.shown = 'two'; }), true);
+  assert.deepEqual(enters(page), ['one']);
+  const moved = setup({ onInput: echo() });
+  assert.equal(await typeAndSend(moved, 'fix it', () => { moved.openSessions.delete('one'); moved.owned.add('one'); }), false);
+  assert.deepEqual(enters(moved), []);
+});
+
+test('the box is read over several rows, and only where the cursor is in it', () => {
+  const { promptBox } = PromptScreen;
+  assert.equal(promptBox(BOX('')), '');
+  assert.equal(promptBox(BOX('one', '  two', '', '  three')), 'onetwothree');
+  assert.equal(promptBox({ ...BOX('one', '  two'), cursorY: 6 }), null);
+  assert.equal(promptBox({ rows: [...BOX('one', '  two').rows, RULE, '❯ x', RULE], cursorY: 3 }), null, 'two boxes');
+  assert.equal(promptBox({ rows: ['✻ Brewing… (4s)', RULE, '❯ a', '  b', RULE], cursorY: 2 }), null, 'a turn runs');
+  assert.equal(promptBox({ rows: ['✻ Brewing… (4s)', '', RULE, '❯ a', '  b', RULE], cursorY: 3 }), null, 'a turn runs');
+  assert.equal(promptBox(null), null);
+  assert.equal(promptBox({ rows: [1, 2, 3], cursorY: 1 }), null);
+});

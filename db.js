@@ -504,6 +504,26 @@ requireShape('plan_links', {
   primaryKey: ['id'],
 });
 
+// Texts used again and again (saved-prompts.js). projectPath: the project folder
+// whose sessions are offered it, null for all. sortOrder runs over the whole
+// table: the order of one project is what is left of it.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS saved_prompts (
+    id TEXT PRIMARY KEY,
+    projectPath TEXT,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL,
+    modified TEXT NOT NULL
+  )
+`);
+ensureColumns('saved_prompts', ['projectPath TEXT', 'sortOrder INTEGER NOT NULL DEFAULT 0']);
+requireShape('saved_prompts', {
+  columns: ['id', 'name', 'text', 'created', 'modified'],
+  primaryKey: ['id'],
+});
+
 // Session → project/track assignment lives on session_meta so it survives a
 // session_cache rebuild. name/starred/archived are never touched by the
 // assignment statements. formerTrackName keeps the name of a deleted track so
@@ -671,6 +691,13 @@ const stmts = {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),
   scheduleDelete: db.prepare('DELETE FROM schedules WHERE id = ?'),
+  savedPromptsList: db.prepare('SELECT * FROM saved_prompts ORDER BY sortOrder, created, id'),
+  savedPromptPut: db.prepare(`
+    INSERT INTO saved_prompts (id, projectPath, name, text, sortOrder, created, modified) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET projectPath = excluded.projectPath, name = excluded.name, text = excluded.text,
+      sortOrder = excluded.sortOrder, modified = excluded.modified
+  `),
+  savedPromptDelete: db.prepare('DELETE FROM saved_prompts WHERE id = ?'),
   scheduleRecordRun: db.prepare('UPDATE schedules SET lastRunAt = ?, lastSessionId = ? WHERE id = ?'),
   scheduleImportList: db.prepare('SELECT sourceFile FROM legacy_schedule_imports'),
   scheduleImportRecord: db.prepare('INSERT OR IGNORE INTO legacy_schedule_imports (sourceFile, importedAt) VALUES (?, ?)'),
@@ -1138,6 +1165,21 @@ function deleteSchedule(id) {
   deleteScheduleTx(id);
 }
 
+// --- Saved prompts ---
+
+function listSavedPrompts() {
+  return stmts.savedPromptsList.all();
+}
+
+/** Writes these rows, new or not, all or none. */
+const putSavedPrompts = db.transaction((rows) => {
+  for (const r of rows) stmts.savedPromptPut.run(r.id, r.projectPath || null, r.name, r.text, r.sortOrder, r.created, r.modified);
+});
+
+function deleteSavedPrompt(id) {
+  return stmts.savedPromptDelete.run(id).changes;
+}
+
 /** A session started by a schedule: the row remembers it, and the schedule remembers the run. */
 const recordScheduleRunTx = db.transaction((scheduleId, sessionId, at) => {
   stmts.scheduleLinkSet.run(sessionId, scheduleId, at);
@@ -1221,5 +1263,6 @@ module.exports = {
   recordScheduleRun, rekeyScheduleSession,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
+  listSavedPrompts, putSavedPrompts, deleteSavedPrompt,
   closeDb,
 };

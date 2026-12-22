@@ -423,6 +423,7 @@ function arrowBelongsToTarget(e) {
 // --- Window shortcuts: Ctrl+Shift+G, N and O (Cmd on the Mac) ---
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
+  KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   KeyG: () => toggleGridView(),
   KeyN: () => window.api.newWindow(),
   // Tear the active session off into its own window.
