@@ -29,7 +29,7 @@ function boot(t, more = {}) {
   let onBroadcast = () => {}, onSearchRows = () => {};
   sessionCache.init({
     PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {} },
-    broadcast: (channel, text) => { if (channel === 'status-update') statuses.push(text); onBroadcast(channel); },
+    broadcast: (channel, text) => { if (channel === 'status-update' && text) statuses.push(text); onBroadcast(channel); },
     ...more,
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); for (const [id, e] of search) if (e.folder === folder) search.delete(id); },
