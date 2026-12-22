@@ -17,16 +17,15 @@
 // main.js loads this file after its reloader line: a change here needs an app restart.
 
 const CloudLink = require('./public/cloud-link');
+const { nameOf } = CloudLink;
 
 const KEY = 'cloudSessions';
-const NAME_MAX = 120;
 const REMOVED_KEPT = 500;
 const LISTED_KEPT = 300;
 const TEXT_MAX = 20000;
 const LOOKED_THROUGH = 64 * 1024; // of what a start prints; later it is the conversation
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const nameOf = (text) => (typeof text === 'string' ? text.trim().split(/[\r\n]/)[0].replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, NAME_MAX) : '');
 const isPath = (value) => typeof value === 'string' && value !== '';
 const timeOf = (value) => (Number.isFinite(value) && value > 0 ? value : null);
 

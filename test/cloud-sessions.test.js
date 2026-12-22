@@ -91,7 +91,7 @@ function store({ reports = [], stored = null, names = {}, terminals = {} } = {})
   const h = { stored, reports, opened: [], changes: 0, clock: 1000, followed: [], there: new Set() };
   h.cloud = createCloudSessions({
     db: { getSetting: () => (h.stored ? structuredClone(h.stored) : null), setSetting: (_key, value) => { h.stored = structuredClone(value); }, listCloudReports: () => h.reports, getMeta: (id) => names[id] },
-    openExternal: async (address) => { if (h.broken) throw new Error(address); h.opened.push(address); },
+    openExternal: async (address) => { if (h.broken) throw new Error(address); await h.slow; h.opened.push(address); },
     changed: () => { h.changes++; }, now: () => ++h.clock, terminalOf: (id) => terminals[id] || null,
     hasTranscript: (id) => h.there.has(id), follow: (_session, from, to) => h.followed.push([from, to]),
   });
@@ -135,6 +135,20 @@ test('only one of the list is opened, and a failure tells nobody the address', a
   assert.equal(await h.cloud.open(ID), true);
   assert.deepEqual(h.opened, [at(ID)]);
   assert.ok(h.cloud.list()[0].lookedAt);
+});
+
+test('a name cannot turn the text around it, and is not cut in the middle of a character', () => {
+  const h = store();
+  h.cloud.add(ID, `\u202egpj.exe\u2066 \u200fdoor ${'\u{1f600}'.repeat(200)}`, null);
+  const [{ name }] = h.cloud.list();
+  assert.match(name, /^gpj\.exe door \u{1f600}+$/u);
+  assert.ok(name.isWellFormed() && name.length <= 120);
+  h.cloud.add(OTHER, 'x'.repeat(10000), null);
+  assert.equal(h.cloud.list()[0].name.length, 120);
+  const title = CloudLink.titleOf({ start: `\u202eab\u0007c ${'\u{1f600}'.repeat(200)}\nmore` });
+  assert.match(title, /^Cloud: ab c \u{1f600}+$/u);
+  assert.ok(title.isWellFormed());
+  assert.equal(CloudLink.titleOf({ start: '\u202e' }), 'Cloud session');
 });
 
 test('what is stored is read whatever it is', () => {
