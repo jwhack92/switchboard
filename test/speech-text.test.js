@@ -154,3 +154,9 @@ test('a heading and the items of a list are sentences of their own', () => {
 test('the number of an item is not left standing alone at the end', () => {
   assert.equal(extractiveSummary('1. Open the gate now\n2. Close the gate again\n3. Paint it', 6), '1. Open the gate now.');
 });
+
+test('a table is read as its cells, without the lines between them', () => {
+  assert.equal(stripForSpeech('Result:\n\n| Test | Time |\n|------|:----:|\n| unit | 3 s |\n\nAll pass.'),
+    'Result: Test, Time. unit, 3 s. All pass.');
+  assert.equal(stripForSpeech('Use a | b here.'), 'Use a | b here.');
+});

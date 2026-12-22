@@ -72,6 +72,11 @@
     // An item of a list inside a list is indented as far, and is no code.
     out = out.replace(/^[ \t]{4,}(?![-*+][ \t]|\d+[.)][ \t])\S.*$/gm, ' ');
 
+    // A table: its lines go, the cells of a row are read with a pause between them.
+    out = out.replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, ' ');
+    out = out.replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_row, cells) =>
+      withStop(cells.split('|').map((cell) => cell.trim()).filter(Boolean).join(', ')));
+
     // A heading or an item is a sentence, with a full stop or without.
     out = out.replace(/^[ \t]*(#{1,6}|[-*+]|\d+[.)])[ \t]+\S.*$/gm, withStop);
 
