@@ -99,6 +99,7 @@
     // --- The frame ---
 
     const rootEl = el('div', 'gg-view');
+    rootEl.tabIndex = -1; // has the keyboard while there is no list
     const bar = el('div', 'gg-bar');
     const refSelect = el('select', 'gg-ref');
     refSelect.id = `gg-ref-${id}`;
@@ -157,14 +158,22 @@
 
     /** Words instead of the list. '' brings the list back. */
     function showMessage(text, { detail = '', retry = false } = {}) {
+      // What has the keyboard may be about to go: hand it on, but never take it
+      // from another place.
+      const active = document.activeElement;
+      const held = split.style.display === 'none' ? active === rootEl || message.contains(active) : !!text && split.contains(active);
       message.replaceChildren();
       message.style.display = text ? '' : 'none';
       split.style.display = text ? 'none' : '';
+      if (held) focus();
       if (!text) return;
       message.append(el('div', 'gg-message-title', text));
       if (detail) message.append(el('div', 'gg-message-detail', detail));
       if (retry) message.append(button('gg-btn', 'Try again', '', () => load('first')));
     }
+
+    /** The list, or the view itself while the list is hidden: a hidden element cannot have the focus. */
+    function focus() { (split.style.display === 'none' ? rootEl : list).focus(); }
 
     // --- Loading the list ---
 
@@ -569,7 +578,7 @@
         list.scrollTop = top;
         pane.scrollTop = side;
       },
-      focus() { list.focus(); },
+      focus,
       destroy() {
         if (destroyed) return;
         destroyed = true;

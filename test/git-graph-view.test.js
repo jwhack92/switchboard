@@ -101,7 +101,12 @@ function fakePage() {
     replaceChildren(...els) { for (const el of this.children) el.parent = null; this.children = []; this.append(...els); }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; }
     addEventListener(type, fn) { (this.heard[type] ||= []).push(fn); }
-    focus() { doc.activeElement = this; }
+    /** As in Chromium: nothing happens when the element is hidden, off the page or cannot have the focus. */
+    focus() {
+      const canHave = this.tabIndex !== undefined || ['button', 'input', 'select', 'textarea'].includes(this.tag);
+      for (let el = this; el; el = el.parent) if (el.style.display === 'none') return;
+      if (canHave && this.isConnected) doc.activeElement = this;
+    }
     scrollIntoView() { this.scrolledTo = true; }
     closest(selector) { for (let el = this; el; el = el.parent) if ('#' + el.id === selector) return el; return null; }
     contains(el) { for (; el; el = el.parent) if (el === this) return true; return false; }
@@ -593,7 +598,7 @@ test('the header button opens the session on screen, and Escape gives the keyboa
   await page.settle();
   assert.deepEqual(page.named('log')[0][0], { sessionId: 'sess' });
   assert.equal(page.byClass('gg-panel-name')[0].textContent, 'My session');
-  assert.ok(page.document.activeElement.classList.contains('gg-list'));
+  assert.ok(page.document.activeElement.classList.contains('gg-list'), 'the arrow keys work without a click');
 
   // A repaint hands the focus to the terminal behind: it comes back.
   page.terminal.focus();
@@ -612,6 +617,52 @@ test('the header button opens the session on screen, and Escape gives the keyboa
   assert.equal(page.named('focus back').length, 1);
   assert.equal(page.document.activeElement, page.terminal);
   assert.equal(page.document.listeners(), 0);
+});
+
+test('the panel has the keyboard while it reads, and when there is only a message', async () => {
+  let answer = null;
+  const page = harness({ log: () => new Promise((resolve) => { answer = resolve; }) });
+  const open = async () => {
+    page.terminal.focus();
+    page.document.getElementById('terminal-history-btn').fire('click');
+    page.tell(true);
+    await page.settle();
+  };
+  const escape = () => page.document.activeElement.fire('keydown', { key: 'Escape' });
+  await open();
+  assert.ok(page.byClass('gg-overlay')[0].contains(page.document.activeElement), 'while it reads');
+  escape();
+  assert.equal(page.byClass('gg-overlay').length, 0);
+
+  await open();
+  answer({ ok: true, state: 'not-a-repo', folder: '/work/plain' });
+  await page.settle();
+  assert.ok(page.byClass('gg-overlay')[0].contains(page.document.activeElement), 'with a message');
+  const again = page.byClass('gg-message')[0].all().find(el => el.tag === 'button');
+  again.focus();
+  again.fire('click');
+  answer(baseLog());
+  await page.settle();
+  assert.ok(page.document.activeElement.classList.contains('gg-list'), 'from "Try again" to the list');
+  escape();
+  assert.equal(page.byClass('gg-overlay').length, 0);
+});
+
+test('a list that arrives takes no focus from where the user is', async () => {
+  let answer = null;
+  const page = harness({ log: () => new Promise((resolve) => { answer = resolve; }) });
+  await page.open(); // in the Git tab: nobody asked for the keyboard
+  page.terminal.focus();
+  answer(baseLog());
+  await page.settle();
+  assert.equal(page.document.activeElement, page.terminal);
+  const find = page.byClass('gg-find')[0];
+  find.focus();
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  answer(baseLog({ head: B }));
+  await page.settle();
+  assert.equal(page.document.activeElement, find);
 });
 
 test('another session on screen closes the panel and keeps the focus where the user went', async () => {

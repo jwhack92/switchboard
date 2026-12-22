@@ -87,6 +87,8 @@
   color-scheme: dark; /* the scrollbars */
 }
 
+.gg-view:focus { outline: none; }
+
 .gg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .gg-ref, .gg-find {
