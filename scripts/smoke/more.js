@@ -44,6 +44,7 @@ const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
+const { checkGitEdit } = require('./git-edit');
 const { checkWorktrees } = require('./worktrees');
 const { checkMenus } = require('./menus');
 const { checkGitCommit } = require('./git-commit');
@@ -553,6 +554,7 @@ async function runChecks(run, out, results) {
   await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
     page, run, out, session: SESSIONS.special, open, tab, picture,
   }));
+  await check('a line is corrected in its diff, a session that writes meanwhile loses nothing, and a change goes and comes back', () => checkGitEdit({ page, run, out, tab, picture }));
 
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));

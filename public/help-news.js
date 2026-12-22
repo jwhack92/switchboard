@@ -59,6 +59,7 @@ const HELP_NEWS = [
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
+    { id: 'edit-change', group: 'git', text: 'Correct a line where you see it in a diff, and take back one change with Undo.', where: 'Edit beside a file in the Git tab of a project, Changes', key: 'edit-change', show: 'git-changes' },
     { id: 'changed-by', group: 'git', text: 'See which session changed each file, and list the changes by session or as a tree of folders.', where: 'Git tab of a project, Changes', show: 'git-changes' },
     { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes' },
     { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees' },

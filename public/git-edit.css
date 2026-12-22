@@ -1,0 +1,39 @@
+/* What can be done from a diff in the Git tab (git-edit.js): the button of one
+   change, and the editor beside the text before. After git-changes.css. */
+
+/* ---- Take back one change ---- */
+.gd-row:has(> .gd-take) { position: relative; }
+.gd-row:has(> .gd-take) .gd-code { padding-right: 34px; }
+.gd-take {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--c-raised-23);
+  color: var(--c-quiet-72);
+  font: 600 11px/18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.gd-take-text { display: none; }
+.gd-take:hover .gd-take-text, .gd-take:focus-visible .gd-take-text, .gd-row.current .gd-take-text { display: inline; }
+.gd-take:hover, .gd-row.current .gd-take { color: var(--c-text-91); }
+
+/* ---- The editor in a diff. As the diffs of the file panel (style.css). ---- */
+.git-edit .cm-mergeView { flex: 1 1 0; min-height: 0; overflow: auto; background: var(--c-code-ground); }
+.git-edit .cm-mergeViewEditors { min-height: 100%; }
+.git-edit .cm-mergeView .cm-editor { height: auto; }
+.git-edit .cm-mergeViewEditor + .cm-mergeViewEditor { border-left: 1px solid rgb(var(--c-veil) / 0.12); }
+.git-edit .cm-merge-a .cm-changedLine, .git-edit .cm-deletedChunk { background-color: rgb(var(--c-removed-tint3) / 0.12) !important; }
+.git-edit .cm-merge-b .cm-changedLine { background-color: rgb(var(--c-running-tint6) / 0.12) !important; }
+.git-edit .cm-merge-a .cm-changedText, .git-edit .cm-deletedChunk .cm-deletedText { background: rgb(var(--c-removed-tint3) / 0.35) !important; }
+.git-edit .cm-merge-b .cm-changedText { background: rgb(var(--c-running-tint6) / 0.35) !important; }
+.git-edit .cm-changedText, .git-edit .cm-changedText *, .git-edit .cm-deletedChunk .cm-deletedText, .git-edit .cm-deletedChunk .cm-deletedText * { color: var(--c-code-text); }

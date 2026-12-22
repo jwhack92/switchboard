@@ -28,6 +28,23 @@
     root.requestAnimationFrame?.(toEnd);
   }
 
+  /**
+   * Side by side both editors are as tall as their text, and what is around them
+   * scrolls (`_around`, createDiffEditor in codemirror-setup.js). Answers what puts
+   * the first line in view back, or null.
+   */
+  function holdAround(view, edits) {
+    const around = view._around;
+    if (!around?.scrollTop) return null;
+    const topOf = pos => view.documentTop + view.lineBlockAt(pos).top;
+    const { from } = view.lineBlockAtHeight(around.getBoundingClientRect().top - view.documentTop);
+    const before = topOf(from);
+    const now = edits.mapPos(from, 1);
+    const put = () => { if (view.dom.isConnected) around.scrollTop += topOf(now) - before; };
+    // Once more when both sides have been put level.
+    return () => { put(); root.requestAnimationFrame?.(() => root.requestAnimationFrame(put)); };
+  }
+
   /** Put `text` in the editor as one edit, so that one undo takes it back. */
   function followInEditor(view, text) {
     const before = view.state.doc.toString();
@@ -39,7 +56,9 @@
     // top there is nothing to hold on to: new first lines are to be seen.
     const edits = view.state.changes(changes);
     const place = view.scrollDOM?.scrollTop > 0 && !stayAtEnd ? view.scrollSnapshot?.().map(edits) : null;
+    const hold = holdAround(view, edits);
     view.dispatch({ changes: edits, ...(place ? { effects: place } : {}) });
+    hold?.();
     // An old bundle has no marks.
     if (root.cmSetDiskMarks) {
       root.cmSetDiskMarks(view, root.TextChanges.placesAfter(changes));

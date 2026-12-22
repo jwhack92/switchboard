@@ -27,6 +27,8 @@ Files changed by a shell command are only counted, since nothing says whose they
 The Git tab of a project has three views, **Changes**, **History** and **Worktrees**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, unified or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
 
 - `N` and `P` go to the next and previous change. `O`, or a click on a line number, opens the file there.
+- **Edit**, `E` or a double click on a line makes the diff an editor at that line, with the text of the last commit beside or above it. `Ctrl+S` saves; `Esc` or **Done** goes back to the same place. When a session has written the file meanwhile, nothing is overwritten and a bar asks what to do.
+- **Take back**, the arrow at the right of a change, or `T`, gives the file the lines it had before that change. **Undo** in the status bar puts the change back. What is staged stays as it is. A new file, one that is deleted, binary or a link, and a repository without a commit have no such buttons.
 - **Wrap lines** off keeps each line on one line. `N` and `P` then also move sideways to what changed in it.
 - `R` marks a file as reviewed. The mark goes when the file changes again, and when Switchboard ends.
 - Each file names the session that changed it last since its last commit, and how many more did. A click opens the session. This comes from what the sessions reported, so a file changed by a shell command has no session.
@@ -39,7 +41,7 @@ The Git tab of a project has three views, **Changes**, **History** and **Worktre
 
 A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
 
-Looking changes nothing in the repository. Staging, committing and discarding do, and so do **Add to .gitignore** and saving a file you opened. Switchboard never pushes, pulls or fetches.
+Looking changes nothing in the repository. Staging, committing and discarding do, and so do **Add to .gitignore**, saving a file you edited, and **Take back**. Switchboard never pushes, pulls or fetches.
 
 ## Many folders of one repository: Worktrees
 
