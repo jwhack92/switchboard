@@ -51,6 +51,7 @@ const HELP_NEWS = [
     { id: 'reading-size', group: 'files', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text size in files and messages', key: 'reading-size', show: 'setting:sv-reading-size' },
     { id: 'light', group: 'files', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
     { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'Open… beside a file, and in the changes of the Git tab' },
+    { id: 'files-by-hand', group: 'files', text: 'Make, rename and move files and folders, copy some in, put one in the recycle bin, and undo a move.', where: 'Files tab of a project: keys, menu, or drag', key: 'file-rename' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },

@@ -8,35 +8,15 @@
 //      preload.js: openFileExternally(filePath, projectRoot) ->
 //      'open-file-externally' (upstream preload.js:175). It was removed on
 //      purpose in Phase 4; see the note further down before restoring it.
-//      manageProjectEntry was the other one, and it HAS since been ported:
-//      ./file-management.js plus the 'manage-project-entry' handler in
-//      main.js and the preload entry beside readProjectFile.
 //      window.api.openPath (preload.js:125) is NOT a substitute: main.js:740
 //      rejects anything that is not an existing directory, on purpose.
-//      Until those land: the two Copy rows still work (writeClipboard
-//      exists), "Open in editor / preview" still works for a viewable file
-//      because that row calls back into projects-view.js and never touches
-//      either missing entry, and the other four -- Open folder, Reveal,
-//      Rename, Move to Trash, plus "Open in default application" for an
-//      unviewable file -- reject with a TypeError. Every one of those is
-//      already inside a try/catch (run() and openUnsupportedFile()), so the
-//      user gets an alert, not a broken page.
-//      NOTE for whoever ports it: upstream's 'manage-project-entry' handler
-//      (main.js:549-560) parents its trash confirmation on `mainWindow`.
-//      This fork is multi-window, so that dialog has to be parented on the
-//      window the request came from, not on a module-level mainWindow.
 //
-//   2. canManageBrowserEntry is the session file browser's half of this menu
-//      (upstream file-panel.js:800) and is absent from this tree. The call site
-//      below tests `typeof x === 'function'` first, so no diff-guard blocks a
-//      rename or a trash. applyBrowserFileAction is this fork's own
-//      (file-renames.js): after a rename the other viewers follow the file.
+//   2. Rename, move and the recycle bin are this fork's own (file-by-hand.js).
 //
 // The two window.api entries this file needs that DO exist: platform
 // (preload.js:204) and writeClipboard (preload.js:126). Every other global
 // it reaches for is resolved at call time, not at load: PICONS
-// (projects-view.js:277), showContextMenu (:3037), showPromptDialog (:3290),
-// applyProjectFileAction (:2107) — which is why index.html:228 can load this
+// (projects-view.js) and showContextMenu — which is why index.html can load this
 // file well before projects-view.js. Consumer: projects-view.js:2170.
 // ─────────────────────────────────────────────────────────────────────────
 // Shared context menu for the project Files tab and the session file browser.
@@ -88,41 +68,20 @@ async function openUnsupportedFile(result, filePath, projectRoot) {
 }
 
 function fileEntryMenuItems(root, entry, open) {
-  const trash = window.api.platform === 'win32' ? 'Recycle Bin' : 'Trash';
   const run = action => async () => {
     try {
-      let name;
-      if (action === 'rename' || action === 'trash') {
-        if (typeof canManageBrowserEntry === 'function' && !canManageBrowserEntry(root, entry.relativePath)) {
-          alert('Resolve or close the open diff for this item before changing it.');
-          return;
-        }
-      }
-      if (action === 'rename') {
-        name = await showPromptDialog({ title: 'Rename ' + entry.name, label: 'Name', value: entry.name, confirm: 'Rename' });
-        if (!name || name === entry.name) return;
-      }
-      // Main opens a native box for trash and an Explorer window for reveal and
-      // open-folder: a marker for the focus watch, named by the action.
+      // Main opens an Explorer window: a marker for the focus watch, named by the action.
       try { window.TermDiag && window.TermDiag.focusMark('manage-' + action); } catch {}
-      const result = await window.api.manageProjectEntry(root, entry.relativePath, action, name);
+      const result = await window.api.manageProjectEntry(root, entry.relativePath, action);
       if (!result?.ok) throw new Error(result?.error || 'This did not work. Refresh the files and try again.');
-      if (result.cancelled || (action !== 'rename' && action !== 'trash')) return;
-      if (typeof applyProjectFileAction === 'function') await applyProjectFileAction(result);
-      if (typeof applyBrowserFileAction === 'function') await applyBrowserFileAction(result);
     } catch (err) {
-      if (action === 'trash') sayFailure(`“${entry.name || pathBasename(entry.relativePath)}” was not deleted`, err, 'Close the programs that have it open, then delete it again.');
-      else alert(err.message || 'This did not work. Refresh the files and try again.');
+      alert(err.message || 'This did not work. Refresh the files and try again.');
     }
   };
   // Only offer what this tree can actually do.
   //
-  // manageProjectEntry (open-folder / reveal / rename / trash) IS available
-  // now: ./file-management.js was ported and wired at main.js's
-  // 'manage-project-entry' handler, with containment coming from
-  // project-files.js's resolveProjectEntry — the parent is resolved rather
-  // than the leaf, so renaming or trashing a symlink acts on the link, and
-  // both still have to land inside the project root.
+  // manageProjectEntry is there: main's file-management.js shows an entry, and
+  // file-by-hand.js changes it. The rows for that are public/file-by-hand.js's.
   //
   // openFileExternally is still absent, deliberately. It was REMOVED in the
   // Phase 4 security pass: it exposed unconstrained shell.openPath on any
@@ -154,8 +113,7 @@ function fileEntryMenuItems(root, entry, open) {
   rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });
   if (canManage) {
     rows.push({ sep: true });
-    rows.push({ label: 'Rename…', icon: PICONS.pencil(14), onClick: run('rename') });
-    rows.push({ label: 'Move to ' + trash + '…', icon: PICONS.trash(14), danger: true, onClick: run('trash') });
+    rows.push(...window.FilesByHand.menuRows(entry));
   }
   return rows;
 }

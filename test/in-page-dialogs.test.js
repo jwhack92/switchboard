@@ -299,6 +299,12 @@ const QUESTIONS = {
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (goes.length && !await confirmDialog(…, { confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
   ],
+  // Files by hand: a name that is taken, moving and copying, and the recycle bin.
+  'file-by-hand.js': [
+    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Move with a number', cancel: 'Leave it' });",
+    "if (!await confirmDialog(…, { confirm: moveToBin, danger: true })) return;",
+    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Copy with a number', cancel: 'Leave out' });",
+  ],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
   'session-keep.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],   // the last copy of a session
@@ -378,11 +384,11 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // task that was refused has its log back on screen before the message, and one
   // whose folder cannot be used shows its old log again after it.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged.
+  // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged or could not be moved by hand.
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
   // The Worktrees view reads its list again after three of its five.
-  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

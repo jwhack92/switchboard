@@ -36,6 +36,7 @@ const { checkListViews } = require('./list-views');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
@@ -428,6 +429,11 @@ async function runChecks(run, out, results) {
 
   await check('a word is found in the files of a folder, and the list stays for the next one', () => checkFind({
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
+  }));
+
+  await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
+    page, outsideFolder: run.home, tab, picture,
+    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')); } catch { return []; } },
   }));
 
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {

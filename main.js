@@ -186,7 +186,6 @@ const { createSessionFolders } = require('./session-folders');
 const { createFileNameIndex } = require('./file-name-index');
 const { rendererLogLevel } = require('./renderer-log');
 const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
-const { manageProjectEntry } = require('./file-management');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
@@ -1397,55 +1396,6 @@ ipcMain.handle('list-env-files', thereFirst((folderPath) => folderPath, (folderP
 })));
 ipcMain.handle('save-project-brief', thereFirst(rootOf, (id, content, from) => projects.saveBrief(id, content, from)));
 ipcMain.handle('create-project-file', thereFirst(rootOf, (id, name, content) => projects.createProjectFile(id, name, content)));
-// Open folder / reveal / rename / move-to-trash for an entry in the file
-// browser. NOT wrapped in guarded(): that helper drops the event, and both the
-// containment check and the confirmation dialog need it.
-//
-// Containment is file-management.js's own, via project-files.js's
-// resolveProjectEntry - it resolves the PARENT rather than the leaf, so
-// renaming or trashing a symlink acts on the link and not on whatever it
-// points at, and both still have to land inside the project root. This is the
-// constrained shape Phase 4 asked for when it deleted the unconstrained
-// openFileExternally (a bare shell.openPath on any resolvable path, with no
-// caller). Restoring the capability this way is the point; reverting that
-// deletion would not have been.
-//
-// Diverges from upstream in one place: upstream parents the trash confirmation
-// to a `mainWindow` singleton (upstream/main:main.js:555). This fork is
-// multi-window, so the dialog is parented to the window that actually asked,
-// matching the pattern already used at main.js:544. Getting this wrong puts a
-// modal on a window the user is not looking at.
-ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, action, newName) => {
-  try {
-    await folderAccess.mustAnswer(projectPath);
-    const result = await manageProjectEntry(projectPath, relativePath, action, newName, {
-      shell,
-      withoutWatches: fileWatchers.without,
-      confirmTrash: async (filePath, isDirectory) => {
-        const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
-        log.info('[shown] question before something is stopped or lost, from main.js');
-        const choice = await dialog.showMessageBox(registry.windowOf(event), {
-          type: 'question',
-          message: `Move "${path.basename(filePath)}" to the ${destination}?`,
-          detail: `${isDirectory ? 'The folder and its contents' : 'The file'} can be restored from the ${destination}. Open previews of this item will close; unsaved edits will be discarded.`,
-          buttons: ['Cancel', `Move to ${destination}`], defaultId: 0, cancelId: 0,
-          noLink: true,
-        });
-        return choice.response === 1;
-      },
-    });
-    if (result.newFilePath) {
-      // Unsaved text goes with the file, in every window (public/file-renames.js).
-      for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
-      moveDiffFiles(result.filePath, result.newFilePath);
-      for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
-    }
-    return { ok: true, ...result };
-  } catch (err) {
-    log.error('[file-management]', err);
-    return { ok: false, error: err.message };
-  }
-});
 ipcMain.handle('add-project-files', thereFirst((id, sourcePaths) => [rootOf(id)].concat(sourcePaths), (id, sourcePaths) => projects.addProjectFiles(id, sourcePaths)));
 ipcMain.handle('list-recent-project-files', thereFirst(rootOf, (id) => projects.listRecentProjectFiles(id)));
 ipcMain.handle('get-project-plan', thereFirst(rootOf, (id) => projects.readProjectPlan(id)));
@@ -1826,6 +1776,12 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
+
+// Files and folders of a project, by hand in its Files tab.
+require('./file-by-hand').registerFilesByHand({
+  ipcMain, shell, log, registry, withoutWatches: fileWatchers.without, mustAnswer: folderAccess.mustAnswer,
+  moved: (from, to) => { for (const guard of [panelPaths, memoryPaths]) guard.moved(from, to); moveDiffFiles(from, to); },
+});
 
 // A file of the viewer in its default program or the file manager.
 registerOpenOutside(ipcMain, { shell });

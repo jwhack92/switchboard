@@ -27,7 +27,6 @@ function boot() {
       }),
       projects: new Proxy({ scheduleFolder: (id) => ROOTS[id] }, { get: (own, name) => own[name] || note(name) }),
       dbModule: { getProject: (id) => (ROOTS[id] ? { id, root: ROOTS[id] } : null), getTrack: () => null, setSessionAssignment() {} },
-      manageProjectEntry: note('manageProjectEntry', {}), fileWatchers: { without() {} },
       activeSessions: new Map(), registry: { allWindows: () => [] }, shell: {}, dialog: {}, path, process,
       log: { error() {} }, mainFaults: { report() {} },
     },
@@ -53,7 +52,6 @@ for (const [channel, ...rest] of [
 for (const [channel, ...args] of [
   ['update-project', 'local', { defaultCwd: SHARE }], ['create-track', 'local', { name: 'T', cwd: SHARE }], ['update-track', 't1', { cwd: SHARE }],
   ['create-schedule', { name: 'S', cwd: SHARE }], ['list-env-files', SHARE], ['add-project-files', 'local', [SHARE + '\\a.txt']],
-  ['manage-project-entry', SHARE, 'a.txt', 'reveal'],
 ]) {
   test(`${channel}: nor is a folder or file that the page names`, async () => {
     const { ask, called } = boot();
@@ -61,6 +59,15 @@ for (const [channel, ...args] of [
     assert.deepEqual(called, []);
   });
 }
+
+test('manage-project-entry: a folder that does not answer is not looked into either', async () => {
+  let ask;
+  require('../file-by-hand').registerFilesByHand({
+    ipcMain: { handle: (_channel, fn) => { ask = fn; } }, shell: { showItemInFolder: () => assert.fail('nothing is shown') }, log: { error() {} },
+    mustAnswer: async (folder) => { throw new Error(`${folder} cannot be reached`); },
+  });
+  assert.deepEqual(await ask({}, SHARE, 'a.txt', 'reveal'), { ok: false, error: `${SHARE} cannot be reached`, code: undefined });
+});
 
 test('what needs no look at the folder still works: a project on such a share can be renamed, closed and removed', async () => {
   const { ask, called } = boot();

@@ -1138,12 +1138,13 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 
 /**
  * True while the user is typing a todo on the page, a name on the Settings tab,
- * or in the Files tab's editor. Nothing may rebuild the page under them: the
+ * in the Files tab's editor or a name in its list. Nothing may rebuild the page under them: the
  * focus restore above brings back a field, not what was typed in it. And a
  * settings field saves when it loses the focus, which it does when it is taken
  * off the page: half a name would be stored as the name.
  */
 function editingInPage() {
+  if (globalThis.FilesByHand?.busy()) return true;
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
   return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
@@ -2350,6 +2351,7 @@ async function renderFileTree(project, list, state) {
   await walk('', 0);
   window.FoldAll?.paintTree(projectViewer?.querySelector('#ws-files-fold'), state);
   if (!list.isConnected || state.renderRequest !== request) return;
+  if (window.FilesByHand?.busy()) return;   // a name is being typed in it: it draws the list afterwards
   // Asked at every change of a session: rows that are the same stay, with the
   // focus and the scroll place in them.
   const shown = JSON.stringify([state.selected, state.cache.get('')?.error, rows.map(({ entry, depth, note }) => (entry
@@ -2377,6 +2379,7 @@ async function renderFileTree(project, list, state) {
       (state.selected === entry.relativePath ? ' selected' : '');
     row.dataset.rel = entry.relativePath;
     pressable(row, isDir ? { expanded: open } : {});
+    window.FilesByHand?.markRow(row, project);
     bindFileEntryMenu(row, project.root, entry, () => openFileInProjectEditor(project, entry.relativePath, { allowExternal: true }));
     row.style.paddingLeft = `${10 + depth * 14}px`;
     row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nOpen in the default program' : entry.relativePath;
@@ -2418,7 +2421,7 @@ async function renderFilesTab(project, body) {
   body.innerHTML = `
     <div class="ws-files">
       <div class="ws-files-side">
-        <div class="ws-files-head"><span class="ws-card-title">Project folder</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-files-action" id="ws-files-fold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="fold-in" d="m7 4 5 5 5-5M7 20l5-5 5 5"/><path class="fold-out" d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button><button type="button" class="ws-ghost ws-files-action" id="ws-files-open" title="Open folder" aria-label="Open folder">${PICONS.open(14)}</button><button type="button" class="ws-ghost ws-files-action" id="ws-files-refresh" title="Refresh files" aria-label="Refresh files">${PICONS.refresh(14)}</button></div>
+        <div class="ws-files-head"><span class="ws-card-title">Files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-files-action" id="ws-files-fold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="fold-in" d="m7 4 5 5 5-5M7 20l5-5 5 5"/><path class="fold-out" d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button><button type="button" class="ws-ghost ws-files-action" id="ws-files-open" title="Open folder" aria-label="Open folder">${PICONS.open(14)}</button><button type="button" class="ws-ghost ws-files-action" id="ws-files-refresh" title="Refresh files" aria-label="Refresh files">${PICONS.refresh(14)}</button></div>
         <div class="ws-files-list" id="ws-files-list"></div>
         <div class="ws-help ws-files-hint">CLAUDE.md is the brief every session reads. The agent creates plan.md, plan-tracker.md, todos.md and memory.md when it needs them. Attached repositories are not listed here.</div>
       </div>
@@ -2430,6 +2433,7 @@ async function renderFilesTab(project, body) {
   finder.setFolder(project.root);
   finder.mount(list.parentElement, list);
   window.FindInFiles.onFindKey(list, finder.focus);
+  window.FilesByHand?.bind(project, list, body.querySelector('#ws-files-open'));
   body.querySelector('#ws-files-open').onclick = async () => {
     const result = await window.api.openPath(project.root);
     if (result?.error) alert(result.error);

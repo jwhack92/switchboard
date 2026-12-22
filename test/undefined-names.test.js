@@ -22,7 +22,7 @@ const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 const BROWSER = new Set(`window document navigator performance crypto localStorage sessionStorage CSS
   setTimeout clearTimeout setInterval requestAnimationFrame cancelAnimationFrame requestIdleCallback cancelIdleCallback getComputedStyle getSelection atob
   addEventListener removeEventListener dispatchEvent innerWidth innerHeight devicePixelRatio alert confirm
-  URL Blob TextDecoder Event Node NodeFilter Range StaticRange Highlight
+  URL Blob TextDecoder TextEncoder Event Node NodeFilter Range StaticRange Highlight
   CustomEvent MouseEvent DOMRect requestIdleCallback matchMedia AudioContext ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));
 const LANGUAGE = new Set(vm.runInNewContext('Object.getOwnPropertyNames(globalThis)'));
 const NODE = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename']);
@@ -49,7 +49,6 @@ const NOBODY_DEFINES = {
   module: 'the end of a script that main or a test loads as well',
   require: 'json-reader.js under Node',
   copy: 'only the console of the developer tools has it',
-  canManageBrowserEntry: 'file-actions.js, note 2 at its top',
   hideViewerPanels: 'task-runner.js, the FORK note beside it',
   'window.JsoncParser': 'json-reader.js looks for a parser that a build could add',
   'window.api.openFileExternally': 'file-actions.js, note 1 at its top: taken away on purpose',
