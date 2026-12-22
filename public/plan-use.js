@@ -57,7 +57,7 @@
     const again = timeText(toMinute(resetsAtMs), nowMs);
     if (kind === 'reached') return { text: `${short} again at ${again}`, title: `${name}: used up. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
     const full = timeText(about(atMs), nowMs);
-    return { text: `${short} full at ${full}`, title: `${name}: at the pace of the last hour it is used up at about ${full}. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
+    return { text: `${short} full at ${full}`, title: `${name}: at this pace it is used up at about ${full}. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
   }
 
   const percent = (share) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);

@@ -52,7 +52,8 @@ function othersOf(buckets) {
   const isRow = (one) => one.source === 'limits';
   const all = buckets.filter(isUsable);
   for (const one of [...all.filter(isRow), ...all.filter((other) => !isRow(other))]) {
-    const isTwin = (row) => Math.floor(row.percent) === Math.floor(one.percent) && sameReset(row.resetsAtMs, one.resetsAtMs);
+    // Rounded in one of the two places.
+    const isTwin = (row) => Math.abs(row.percent - one.percent) < 1 && sameReset(row.resetsAtMs, one.resetsAtMs);
     if (!isRow(one) && all.some((row) => isRow(row) && isTwin(row))) continue;
     const key = one.model ? `${one.key}:${one.model}` : one.key;
     if (!others.has(key)) others.set(key, { key, name: nameOf(one), percent: Math.max(0, one.percent), resetsAtMs: one.resetsAtMs });

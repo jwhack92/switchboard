@@ -96,7 +96,7 @@ test('a plan with more limits than two: each is there once, under a name that ca
   assert.equal(others([bucket('session', 5), bucket('weekly_all', 6)]), undefined);
   assert.deepEqual(others([
     bucket('five_hour', 5, { source: 'top-level' }), bucket('session', 5), bucket('weekly_scoped', 40, { model: 'Fable' }), bucket('weekly_scoped', 50, { model: 'Opus' }),
-    bucket('seven_day_opus', 50.4, { source: 'top-level' }), bucket('seven_day_apps', 7, { source: 'top-level' }), bucket('monthly_all', 8), bucket('daily', 9, { model: 'Opus' }),
+    bucket('seven_day_opus', 49.6, { source: 'top-level' }), bucket('seven_day_apps', 7, { source: 'top-level' }), bucket('monthly_all', 8), bucket('daily', 9, { model: 'Opus' }),
     bucket('no_end', 9, { resetsAtMs: null }),
   ]), [['Week (Fable)', 40], ['Week (Opus)', 50], ['Monthly all', 8], ['Opus (Daily)', 9], ['Week (Apps)', 7]]);
   const readings = [50, 60, 70, 80].map((percent, i) => ({ atMs: T0 - (3 - i) * 5 * MIN, five: null, week: null, others: [{ key: 'x', name: 'X', percent, resetsAtMs: T0 + 4 * HOUR }] }));
