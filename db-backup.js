@@ -185,7 +185,8 @@ function restoreTables(db, tables) {
           db.prepare(`INSERT OR REPLACE INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(cols.map((c) => row[c]));
         }
       })();
-    } catch {
+    } catch (err) {
+      if (meaningOf(err)) throw err; // a full disk says nothing about the rows
       failed.push(name);
     }
   }
@@ -205,6 +206,15 @@ function setAside(dbPath, at) {
   for (let n = 2; ['', '-wal', '-shm'].some((end) => fs.existsSync(target + end)); n++) target = `${base}-${n}`;
   for (const end of files) fs.renameSync(dbPath + end, target + end);
   return target;
+}
+
+/** The new database could not be made, on a full disk for one: the damaged file goes back to its place, and the next start tries again. */
+function putBack(dbPath, moved, repairMark, mark) {
+  for (const end of ['', '-wal', '-shm']) {
+    fs.rmSync(dbPath + end, { force: true });
+    if (moved && sizeOf(moved + end) >= 0) fs.renameSync(moved + end, dbPath + end);
+  }
+  if (mark === null) fs.rmSync(repairMark, { force: true }); else fs.writeFileSync(repairMark, mark);
 }
 
 /**
@@ -309,11 +319,21 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
   // Offered again, or with 'auto' started, they would be ones closed since.
   if (fromBackup.includes('settings')) tables.settings = tables.settings.filter((row) => row.key !== 'sessionRestore');
 
+  let mark = null;
+  try { mark = fs.readFileSync(repairMark, 'utf8'); } catch {}
   const moved = setAside(dbPath, at);
   const aside = cutOff?.aside || moved;
   try { fs.writeFileSync(repairMark, `${FILLING}\n${aside || ''}`); } catch { try { fs.unlinkSync(repairMark); } catch {} }
-  const store = open();
-  const refused = restoreTables(connection(), tables);
+  let store;
+  let refused;
+  try {
+    store = open();
+    refused = restoreTables(connection(), tables);
+  } catch (err) {
+    try { connection()?.close(); } catch {}
+    putBack(dbPath, moved, repairMark, mark);
+    throw err;
+  }
   try { fs.unlinkSync(repairMark); } catch {}
   lost = lost.concat(refused);
   const kept = (names) => names.filter((name) => !refused.includes(name));
