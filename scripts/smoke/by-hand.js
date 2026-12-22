@@ -214,6 +214,19 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await page.escape();
   await focused('calm', 'one.md');
 
+  // Cut, renamed, and a session writes another file with the old name: the one that was cut moves.
+  await focus('calm', 'cut.md');
+  await ctrl('x');
+  await f2();
+  await name('mine.md');
+  await page.enter();
+  await focused('calm', 'mine.md');
+  fs.writeFileSync(at('calm', 'cut.md'), 'a session\n');
+  await focus('calm', 'to');
+  await ctrl('v');
+  await said('Moved “mine.md” to “to”');
+  if (!is('calm', 'cut.md') || is('calm', 'to', 'cut.md')) throw new Error('the file of the session was moved');
+
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');
 }

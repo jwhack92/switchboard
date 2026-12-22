@@ -16,7 +16,7 @@
 // Uses, when it runs: filesState, renderFileTree, openFileInProjectEditor,
 // applyProjectFileAction, findTreeProject, selectedProject, showContextMenu,
 // PICONS (projects-view.js), applyBrowserFileAction (file-renames.js),
-// remapFileActionPath (file-actions.js), unsavedTexts (unsaved-reload.js),
+// remapFileActionPath, remapFileActionRelative (file-actions.js), unsavedTexts (unsaved-reload.js),
 // confirmDialog, alertDialog (dialogs.js), showStatusNote (status-note.js).
 (function () {
   const NOTE_MS = 10000;
@@ -86,7 +86,9 @@
   async function follow(project, change) {
     await applyProjectFileAction(change);
     await applyBrowserFileAction(change);
-    if (chosen.get(project.id) === change.relativePath) chosen.set(project.id, change.newRelativePath);
+    const now = (rel) => remapFileActionRelative(project.root, rel, change);
+    chosen.set(project.id, now(chosen.get(project.id)));
+    if (cut?.projectId === project.id) cut.rel = now(cut.rel);
     goTo(project, change.newRelativePath);
   }
 
