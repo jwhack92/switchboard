@@ -975,8 +975,10 @@ ipcMain.handle('open-external', (_event, url) => {
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
 // is flaky-to-dead on Linux/Wayland (Ozone). The main-process clipboard has no such
 // strings attached, so all terminal copies go through here.
+// Since Electron 44 writeText returns a promise. It is returned, so the page
+// hears of a failed copy; dropped, the failure is an unhandled rejection here.
 ipcMain.handle('clipboard-write-text', (_event, text) => {
-  if (typeof text === 'string') clipboard.writeText(text);
+  if (typeof text === 'string') return clipboard.writeText(text);
 });
 
 // --- IPC: terminal display diagnostics ---
