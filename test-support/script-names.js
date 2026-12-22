@@ -277,4 +277,4 @@ function exposedKeys(text, name) {
   return new Set(keys);
 }
 
-module.exports = { namesOf, exposedKeys };
+module.exports = { namesOf, exposedKeys, patternNames };
