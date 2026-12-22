@@ -23,7 +23,7 @@
       { id: 'next-waiting', key: '`Ctrl+Shift+J`', mac: '', what: 'Go to the next session that needs you', where: NOT_OVER_A_DIALOG, global: true, from: ['quick-switcher: KeyJ'] },
       { id: 'answers', key: '`Ctrl+Shift+A`', mac: '', what: 'Open or close **Waiting for you**: answer the open questions of all sessions', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyA', 'answer-outside: KeyA'] },
       { id: 'away', key: '`Ctrl+Shift+S`', mac: '', what: 'Open or close **Since you were away**: what each session did since you last looked at it', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyS', 'while-away: KeyS'] },
-      { id: 'message-all', key: '`Ctrl+Shift+Y`', mac: '', what: 'Open or close **Message all sessions**', where: NOT_OVER_A_DIALOG, global: true, from: ['message-all-view: KeyY'] },
+      { id: 'message-all', key: '`Ctrl+Shift+Y`', mac: '', what: 'Open or close **Message all sessions**', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyY', 'message-all-view: KeyY'] },
       { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts; close them again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyE', 'saved-prompts: KeyE'] },
       { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyB', 'start-box: KeyB'] },
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },

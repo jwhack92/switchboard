@@ -48,12 +48,14 @@ test('toggle combines as today', () => {
   assert.deepEqual(V.toggle({ ...OFF, running: true }, 'today'), { ...OFF, running: true, today: true });
 });
 
-test('plus menu: New session in a project…, New terminal, Add project…', () => {
+test('plus menu: New session in a project…, New terminal, Add project…, and Message all sessions… with its key', () => {
   const calls = [];
   const items = V.plusItems(act(calls));
-  assert.deepEqual(labels(items), ['New session in a project…', 'New terminal', 'Add project…']);
-  for (const item of items) item.onClick();
-  assert.deepEqual(calls, ['pickFolder', 'terminal', 'addProject']);
+  assert.deepEqual(labels(items), ['New session in a project…', 'New terminal', 'Add project…', '-', 'Message all sessions…']);
+  assert.equal(items.at(-1).hint, 'Ctrl+Shift+Y');
+  assert.equal(V.plusItems(act(calls), { mac: true }).at(-1).hint, 'Cmd+Shift+Y');
+  for (const item of items) item.onClick?.();
+  assert.deepEqual(calls, ['pickFolder', 'terminal', 'addProject', 'messageAll']);
 });
 
 test('the folder list: the open ones in their order, the recent ones newest first, the rest behind "Other folders"', () => {

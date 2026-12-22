@@ -1,4 +1,28 @@
 /* "Message all sessions" (message-all-view.js). */
+
+/* The chip lies over the right end of the count line and takes no height of its own. */
+#message-all-slot { position: relative; height: 0; flex-shrink: 0; z-index: 4; }
+#message-all-slot:has(+ #sidebar-content[style*="display: none"]) { display: none; }
+#message-all-slot:has(> :not([hidden])) + #sidebar-content #sidebar-countline { padding-right: 92px; }
+#message-all-chip {
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  height: 18px;
+  padding: 0 8px;
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-waiting-tint) / 0.55);
+  border-radius: 9px;
+  color: var(--c-waiting-77);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#message-all-chip:hover { color: var(--c-waiting-85); border-color: var(--c-waiting-77); }
+#message-all-chip:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+#message-all-chip[hidden] { display: none; }
+
 .message-all-overlay {
   position: fixed;
   inset: 0;

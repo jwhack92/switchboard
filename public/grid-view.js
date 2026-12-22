@@ -464,7 +464,7 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+A, B, E, G, L, M, N, O and S (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+A, B, E, G, L, M, N, O, S and Y (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
@@ -481,6 +481,7 @@ const WINDOW_SHORTCUTS = {
   KeyS: () => { ignoreHeldKey(); window.WhileAway.open(); },
   KeyB: () => window.StartBox.open(),
   KeyM: () => { ignoreHeldKey(); startSessionHere(); },
+  KeyY: () => { ignoreHeldKey(); openMessageAll(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */

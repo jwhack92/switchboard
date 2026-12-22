@@ -48,7 +48,10 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
     messageAllCreate: async (text, ids) => { calls.push(['create', text, [...ids]]); return reply(text, ids); },
     messageAllCancel: async (messageId, copyId) => { calls.push(['cancel', messageId, copyId]); return { ok: true }; },
   };
-  vm.runInContext(cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS', '// Not isSessionRunning'), ctx);
+  // The key comes from the page or from a terminal, through one function of grid-view.js.
+  vm.runInContext(cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS', '// Not isSessionRunning')
+    + cut('public/dialogs.js', 'function isDialogOpen(', '/** launch(project, options)')
+    + cut('public/grid-view.js', 'const WINDOW_SHORTCUTS = {', '// Returns true if the key combo is a session nav shortcut'), ctx);
   vm.runInContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
   terminal.focus();
 
@@ -295,22 +298,20 @@ test('keys pressed in the box are no shortcuts of the page underneath', () => {
   assert.deepEqual(reached, []);
 });
 
-test('the shortcut opens and closes, a held key does neither', () => {
+test('the shortcut opens the box from the page and from a terminal, and closes it from inside; a held key does neither', () => {
   const h = boot();
-  const press = (more) => { const e = chord(more); e.preventDefault = () => { e.prevented = true; }; return Object.assign(e, { handled: h.ctx.handleMessageAllKey(e) }); };
+  const press = (more) => { const e = chord(more); e.preventDefault = () => { e.prevented = true; }; return Object.assign(e, { handled: h.ctx.handleWindowShortcut(e) }); };
   const first = press();
-  assert.deepEqual([first.handled, first.prevented, first._handled], [true, true, true]);
+  assert.deepEqual([first.handled, first.prevented], [true, true]);
   assert.equal(h.isOpen(), true);
   assert.ok(h.calls.some(([what]) => what === 'close menus'), 'a small menu lies above every box');
-  assert.equal(press({ repeat: true }).handled, true);
-  assert.equal(press({ type: 'keyup' }).handled, true);
+  h.press('Y', { code: 'KeyY', ctrlKey: true, shiftKey: true, repeat: true });
   assert.equal(h.isOpen(), true);
-  press();
-  assert.equal(h.isOpen(), false);
-  assert.equal(press({ code: 'KeyM' }).handled, false, 'that one starts a session');
-  h.open();
   h.press('Y', { code: 'KeyY', ctrlKey: true, shiftKey: true });
-  assert.equal(h.isOpen(), false, 'from inside the box too');
+  assert.equal(h.isOpen(), false);
+  press({ repeat: true });
+  press({ type: 'keyup' });
+  assert.equal(h.isOpen(), false);
 });
 
 test('the shortcut has exactly the key of the platform and Shift', () => {
@@ -321,13 +322,19 @@ test('the shortcut has exactly the key of the platform and Shift', () => {
   assert.equal(isMessageAllKey(chord({ altKey: true }), false), false, 'AltGr');
 });
 
-test('not over a dialog, and not over the quick switcher', () => {
-  for (const name of ['modal-overlay', 'add-project-overlay app-dialog-overlay', 'quick-switch-overlay']) {
-    const h = boot();
-    h.make('div', { className: name });
-    assert.equal(h.ctx.handleMessageAllKey({ ...chord(), preventDefault() {} }), true, 'still kept from the shell');
-    assert.equal(h.isOpen(), false, name);
-  }
+test('not over a dialog', () => {
+  const h = boot();
+  h.make('div', { className: 'add-project-overlay app-dialog-overlay' });
+  h.ctx.handleWindowShortcut({ ...chord(), preventDefault() {} });
+  assert.equal(h.isOpen(), false);
+});
+
+test('a session that is set aside is listed and ticked like the others: aside is about the user, not about the session', () => {
+  const h = boot();
+  h.ctx.sessionSignals.set('a', signals({ needsYou: true, aside: { untilMs: null, sooner: true, error: '' } }));
+  h.open();
+  assert.deepEqual(h.texts('message-all-name'), ['Alpha', 'Beta']);
+  assert.deepEqual(h.all('message-all-recipient').map((row) => row.children[0].checked), [true, true]);
 });
 
 test('every state and reason of a copy has words', () => {
@@ -352,7 +359,11 @@ test('names and messages are shown as text', () => {
   assert.deepEqual(h.texts('message-all-message-text'), ['<i>y</i>']);
 });
 
-test('the style sheet of the box is loaded', () => {
+test('the page has the style sheet, the scripts in their order, and one hidden chip over the list', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.equal(html.split('href="message-all-view.css"').length, 2);
+  assert.equal(html.split('id="message-all-chip"').length, 2);
+  assert.match(html, /<div id="message-all-slot"><button id="message-all-chip" type="button" hidden><\/button><\/div>\r?\n {4}<div id="sidebar-content">/);
+  const places = ['id="message-all-chip"', 'src="message-all-delivery.js"', 'src="message-all-view.js"', 'src="app.js"'].map((part) => html.indexOf(part));
+  assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), String(places));
 });

@@ -1,6 +1,7 @@
 // "Message all sessions": the box where a message is written and its recipients
 // ticked, the list of what became of each message, and the words of the
-// "waiting" chip. Cmd/Ctrl+Shift+Y and the chip open it.
+// "waiting" chip. Cmd/Ctrl+Shift+Y (grid-view.js WINDOW_SHORTCUTS), the menu
+// beside "+" (view-menu.js), the quick switcher and the chip open it.
 //
 // The list is main's (message-all.js); message-all-delivery.js keeps this
 // window's copy in messageAllList. Loaded before app.js; the globals of other
@@ -8,8 +9,7 @@
 //
 // Reads when called: messageAllList (message-all-delivery.js), sessionSignals
 // (signals-client.js), sessionMap, isMac (app.js), cleanDisplayName,
-// shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js), ignoreHeldKey,
-// QUICK_SWITCH_DIALOGS (quick-switcher.js), closeOpenMenus (open-menus.js).
+// shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js).
 
 const MESSAGE_PRESETS = [
   ['Continue without questions', 'Continue without asking me questions: take the recommended option and log what you would have asked.'],
@@ -60,31 +60,12 @@ function messageSessionName(sessionId) {
   };
 }
 
-/** Every live Claude session of every window, in the order of their names. */
+/** Every live Claude session of every window, one that is set aside too, in the order of their names. */
 function messageRecipients() {
   return [...sessionSignals]
     .filter(([, signals]) => signals.live && !signals.isTerminal)
     .map(([id]) => ({ id, ...messageSessionName(id) }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
-}
-
-/** True: the key was this shortcut's, and the caller keeps it from the shell. */
-function handleMessageAllKey(e) {
-  if (!isMessageAllKey(e, isMac)) return false;
-  if (e.type === 'keydown') {
-    e._handled = true;
-    e.preventDefault();
-    if (!e.repeat) {
-      if (messageAllBox) messageAllBox.close();
-      // Not over a dialog: it is asking something, and its keys are its own.
-      else if (!document.querySelector(QUICK_SWITCH_DIALOGS + ', .quick-switch-overlay')) {
-        ignoreHeldKey();
-        closeOpenMenus(); // they lie above every box
-        openMessageAll();
-      }
-    }
-  }
-  return true;
 }
 
 function openMessageAll() {
@@ -220,7 +201,7 @@ function openMessageAll() {
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) { e.preventDefault(); close(); } });
   overlay.addEventListener('keydown', (e) => {
     e.stopPropagation(); // nothing pressed here is a shortcut of the page
-    if (handleMessageAllKey(e)) return;
+    if (isMessageAllKey(e, isMac)) { e.preventDefault(); if (!e.repeat) close(); return; }
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) submit(); }

@@ -18,6 +18,7 @@
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
+//           "permit" does too and says in the status file that it waits, "plain" ends the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
@@ -113,7 +114,7 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
-      if (typed === 'box') box = drawBox();
+      if (typed === 'box') box = drawBox(() => { box = null; });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
@@ -167,12 +168,13 @@ function remoteSign(how) {
   return `  \x1b]8;id=rc;https://claude.ai/code/session_smoke${process.pid}?m=0\x07\x1b[2m/rc active\x1b[22m\x1b]8;;\x07`;
 }
 
-/** The screen of the program with its input box. Returns what takes its input. */
-function drawBox() {
+/** The screen of the program with its input box. Returns what takes its input. done: the box has ended. */
+function drawBox(done) {
   const rule = '\u2500'.repeat(40);
   const heard = [];
   let draft = '';
   let menu = false;
+  let waits = false;
   let shell = false;
   let answer = [];
   let remote = '';
@@ -189,15 +191,26 @@ function drawBox() {
   process.stdout.write('\x1b[?2004h');
   draw();
   return (input) => {
-    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return; }
+    if (menu) {
+      menu = false;
+      if (waits) tellStatus('idle');
+      waits = false;
+      heard.push(`menu got ${input}`);
+      draw();
+      return;
+    }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
     for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
       for (const ch of part) {
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'menu') menu = true;
-        else if (draft === 'suggest') answer = suggestion();
+        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(); return; }
+        if (draft === 'menu' || draft === 'permit') {
+          menu = true;
+          waits = draft === 'permit';
+          if (waits) tellStatus('waiting', 'permission prompt');
+        } else if (draft === 'suggest') answer = suggestion();
         else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';

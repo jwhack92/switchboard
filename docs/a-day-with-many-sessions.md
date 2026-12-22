@@ -38,6 +38,10 @@ If a question can wait, choose **Set aside…** in the menu of its row and until
 
 If one session is too loud, choose **Mute** in the menu of its row: no voice and no notifications from it.
 
+## Tell all of them something
+
+Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.
+
 ## Look at what was changed
 
 When a turn has changed files, the terminal header says how many. A click lists them, and **Review** opens their diffs. **Changed files** in the header has everything the session changed or read, and the header says so when another running session changed one of the same files in the last hour.

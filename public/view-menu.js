@@ -2,7 +2,7 @@
 // list shows), "+" for a Scratch session, and the menu of other things to start.
 // The menus are plain data, so node can test them; the page part is at the end.
 // Depends on: showContextMenu, PICONS (projects-view.js), ICONS (icons.js),
-// startScratchSession, startScratchTerminal (scratch-session.js),
+// startScratchSession, startScratchTerminal (scratch-session.js), openMessageAll (message-all-view.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
 // (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), isMac (terminal-manager.js),
 // isListedAbove, listedFolderName (sidebar.js),
@@ -47,11 +47,13 @@
     return next;
   }
 
-  function plusItems(act) {
+  function plusItems(act, { mac = false } = {}) {
     return [
       { label: 'New session in a project…', onClick: () => act.pickFolder() },
       { label: 'New terminal', onClick: () => act.terminal() },
       { label: 'Add project…', onClick: () => act.addProject() },
+      { sep: true },
+      { label: 'Message all sessions…', hint: shortcut('Y', mac), onClick: () => act.messageAll() },
     ];
   }
 
@@ -147,7 +149,8 @@
     pickFolder: () => showContextMenu(folderItems(foldersInOrder(), Date.now(), ({ project }) => showNewSessionPopover(project, newBtn)), { anchor: newBtn }),
     terminal: startScratchTerminal,
     addProject: showAddProjectDialog,
-  }), { anchor: newBtn });
+    messageAll: openMessageAll,
+  }, { mac: isMac }), { anchor: newBtn });
 
   /** Answers whether the key was this one. From the page and from every terminal. */
   api.handleScratchKey = (e) => {
