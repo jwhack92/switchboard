@@ -9,8 +9,11 @@
 
 const LOST_MS = 90000; // the timers of a hidden window can be slow, not this slow
 
-/** findSession(id)   { id, session } under the id it has now; session is null when it has ended */
-function createPageTurns({ ipcMain, registry, findSession, turns, setTimer = setTimeout, clearTimer = clearTimeout }) {
+/**
+ * findSession(id)   { id, session } under the id it has now; session is null when it has ended
+ * alsoGone(windowId)   for a part in main that has the turn itself, and waits for a page to type
+ */
+function createPageTurns({ ipcMain, registry, findSession, turns, alsoGone = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let last = 0;
   const all = new Map(); // token -> { windowId, session, timer }, from the asking on
 
@@ -44,6 +47,7 @@ function createPageTurns({ ipcMain, registry, findSession, turns, setTimer = set
     /** Whether it had typed something is not known. */
     pageGone(windowId) {
       for (const [token, one] of [...all]) if (one.windowId === windowId) end(token, true);
+      alsoGone(windowId);
     },
   };
 }
