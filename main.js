@@ -3291,10 +3291,10 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
-  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
 });

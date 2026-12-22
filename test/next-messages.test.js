@@ -519,3 +519,79 @@ test('the page is loaded again after the Enter: the message is sent', async () =
   await h.call('all');
   assert.deepEqual((await h.view()).items.map((one) => one.text), ['two']);
 });
+
+/** What the window sends goes through main, which can hold it back: true when it reached the terminal. */
+const arrives = (h, data) => h.next.typed('a', data) !== false;
+
+test('Pause while a message is on its way: not typed, or typed without its Enter; the next Enter is the user\'s', async () => {
+  const early = rig();
+  await early.add('one');
+  await early.pass(1100);
+  await early.call('pause', 'a');
+  assert.equal(arrives(early, PASTE('one')), false);
+  early.done('typed', 'It stands at the prompt.');
+  assert.equal(await early.why(), 'Press Go on to start it.');
+  assert.equal((await early.view()).count, 1);
+  await early.call('goOn', 'a');
+  await early.pass(1100);
+  assert.deepEqual([early.jobs.length, arrives(early, PASTE('one')), arrives(early, '\r')], [2, true, true]);
+
+  const late = rig();
+  await late.add('one');
+  await late.pass(1100);
+  assert.equal(arrives(late, PASTE('one')), true);
+  await late.call('pause', 'a');
+  assert.equal(arrives(late, '\r'), false);
+  late.done('sent');
+  assert.equal((await late.view()).count, 1);
+  assert.match(await late.why(), /stands at the prompt.*not pressed/);
+  assert.equal(arrives(late, '\r'), true);
+});
+
+for (const [key, name] of [['\x1b', 'Esc'], ['\x03', 'Ctrl+C']]) {
+  test(`${name} between the text and its Enter: it is not sent, and the list pauses`, async () => {
+    const h = rig();
+    await h.add('one');
+    await h.pass(1100);
+    arrives(h, PASTE('one'));
+    assert.equal(arrives(h, key), true, 'the key itself goes to the program');
+    assert.equal(arrives(h, '\r'), false);
+    h.done('sent');
+    assert.equal(arrives(h, '\r'), true, 'one Enter is held back, no more');
+    assert.deepEqual([(await h.view()).count, (await h.view()).paused], [1, true]);
+  });
+}
+
+test('Send now, and Pause before its Enter: it says that it is not sent', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  await h.add('one');
+  const answer = h.call('sendNow', 'a', (await h.view()).items[0].id);
+  await tick();
+  assert.equal(arrives(h, PASTE('one')), true, 'out of a list that is paused');
+  await h.call('pause', 'a');
+  assert.equal(arrives(h, '\r'), false);
+  h.done('sent');
+  assert.equal((await answer).sent, false);
+});
+
+test('the user presses Enter before the window does: it does not say that the message still stands there', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  arrives(h, PASTE('one'));
+  arrives(h, '\r');
+  h.done('typed', 'It stands at the prompt.');
+  assert.match(await h.why(), /may have been sent/);
+});
+
+test('an Enter that the terminal did not take is no message sent', async () => {
+  for (const change of [(h) => { h.rec.exited = true; }, (h) => h.owners.set('a', 2)]) {
+    const h = rig();
+    await h.add('one');
+    await h.pass(1100);
+    change(h);
+    h.done('sent');
+    assert.deepEqual([(await h.view()).count, (await h.view()).paused], [1, true]);
+  }
+});
