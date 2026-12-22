@@ -22,7 +22,7 @@ const BLOCKS = {
   beforeQuit: ['main.js', "app.on('before-quit', (event) => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
-  exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
+  exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', '}\n\nasync function openTerminal('],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
   startup: ['main.js', 'const restoreMode = ', "    startProjectsWatcher();\n    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],

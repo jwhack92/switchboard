@@ -2524,6 +2524,202 @@ ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {
   return result;
 });
 
+/** What main keeps about a terminal that is there, in activeSessions. */
+function terminalRecord(ptyProcess, fields) {
+  return {
+    pty: ptyProcess, exited: false,
+    outputBuffer: [], outputBufferSize: 0, altScreen: false,
+    firstResize: true,
+    ...fields,
+  };
+}
+
+/** From here on the output and the end of a terminal reach its record and its window. sessionId: the id it is listed under now. */
+function listenTo(sessionId, session, ptyProcess) {
+  ptyProcess.onData(data => {
+    const currentId = session.realSessionId || sessionId;
+    // The first output lets the guard apply a size it was holding (pty-guard.js).
+    ptyGuard.markOutput(session);
+
+    // Parse OSC sequences (title changes, progress, notifications, etc.)
+    // Two passes over a chunk: all its titles (OSC 0) are read first, then
+    // its OSC 9 texts. So a progress report is weighed against the last title
+    // of its own chunk even when it was written ahead of that title, and a
+    // busy event leaves before a notification written ahead of the title.
+    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
+    const text = takeOscText(session, data);
+    if (text.includes('\x1b]')) {
+      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      for (const m of oscMatches) {
+        const code = m[1];
+        const payload = m[2].slice(0, 120);
+        // Detect Claude CLI busy state from OSC 0 title (spinner chars = busy, ✳ = idle)
+        if (code === '0') {
+          // What a title means is the harness's business: Claude prefixes a
+          // working session's title with a spinner frame (braille through
+          // 2.1.227, the half-circles U+25D0-U+25D3 from 2.1.228) and an idle
+          // one with U+2733. See harnesses/claude.js parseTitleState.
+          const titleState = claudeHarness.parseTitleState(payload);
+          // Remembered for the OSC 9;4 handler below, which trusts the title
+          // over a progress report from any process in the PTY. Only a title
+          // that actually says something updates it — a plain title (null)
+          // leaves the last real reading standing rather than reading as idle.
+          // _idleSince and _titleText are for the notifications below.
+          if (titleState === 'idle' && session._titleBusy !== false) session._idleSince = Date.now();
+          if (titleState) session._titleText = payload.slice(1).trim();
+          if (titleState) session._titleBusy = titleState === 'busy';
+          const isBusy = titleState === 'busy';
+          const isIdle = titleState === 'idle';
+          // Keep the raw codepoint in the log. A glyph the harness does not
+          // recognise reads as state=none, which is indistinguishable from a
+          // plain title — and it was exactly this field that caught Claude
+          // 2.1.228 moving the spinner from braille to half-circles. The line
+          // is written only when harnesses' titleLogDue says it is due, and the
+          // same answer says whether the character is remembered in
+          // _titleSeen. _titleNow is the LATEST title's state; _titleBusy is
+          // the last TELLING title's (read by read-ctx-state), so the two
+          // differ after a plain or unrecognised title.
+          const firstChar = payload.trim()[0];
+          const cp = firstChar ? 'U+' + firstChar.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : 'none';
+          const titleNow = titleState || 'none';
+          const titleSeen = session._titleSeen || (session._titleSeen = new Set());
+          const titleLog = titleLogDue({ state: titleNow, previous: session._titleNow, codePoint: cp, seen: titleSeen });
+          if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
+          if (titleLog.remember) titleSeen.add(cp);
+          session._titleNow = titleNow;
+          if (titleState) cliStatus.titleSaid(session, titleState);
+          if (cliStatus.knows(session)) continue;
+          if (isBusy && !session._cliBusy) {
+            session._cliBusy = true;
+            session._busySince = Date.now();
+            session._oscIdle = false;
+            log.debug(`[OSC 0] session=${currentId} → BUSY`);
+            registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+            sessionSignals.noteBusy(session, currentId, true);
+          } else if (isIdle && session._cliBusy) {
+            session._cliBusy = false;
+            session._oscIdle = true;
+            log.debug(`[OSC 0] session=${currentId} → IDLE`);
+            registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
+            sessionSignals.noteBusy(session, currentId, false);
+          }
+        }
+      }
+      // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
+      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      for (const osc9 of osc9Matches) {
+        const payload = osc9[1];
+        // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
+        if (payload.startsWith('4;')) {
+          const level = payload.split(';')[1];
+          log.debug(`[OSC 9;4] session=${currentId} level=${level} payload="${payload}" wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
+          // A report of level 1 to 3 raises busy only while the latest title
+          // does not say idle (harnesses' progressBusyState): the title is the
+          // program's own word. A session whose latest title is a spinner is
+          // busy already. A plain terminal, an unrecognised title and a new
+          // session before its first idle title are treated as before: the
+          // report raises busy.
+          //
+          // The skip of level 0 is a rule kept in main.js on purpose (the
+          // conventions name it): the end of progress is never read as
+          // finished, whatever a rule in another file answers. Any program in a
+          // plain terminal sends it (curl, npm, git clone), and "finished" is
+          // spoken: the app would talk at you because a download finished.
+          if (level === '0') continue;
+          if (cliStatus.knows(session)) continue;
+          const titleIdle = session._titleNow === 'idle';
+          if (progressBusyState({ level, titleIdle }) === 'busy') {
+            if (!session._cliBusy) {
+              session._cliBusy = true;
+              session._busySince = Date.now();
+              session._oscIdle = false;
+              log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
+              registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+              sessionSignals.noteBusy(session, currentId, true);
+            }
+          } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
+            log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
+          }
+        } else if (isOsc9Command(payload)) {
+          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
+        } else {
+          // Regular notification (attention, permission, etc.)
+          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
+            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
+          }));
+          log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
+          // Its signals first, as in cli-status.js.
+          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
+          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
+        }
+      }
+    }
+
+    // Standalone BEL (not part of an OSC sequence)
+    if (data.includes('\x07') && !text.includes('\x1b]')) {
+      log.info(`[BEL] session=${currentId}`);
+    }
+
+    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
+
+    // Buffer output (skip resize-triggered redraws for plain terminals)
+    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
+
+    // Only the window displaying this session receives its output, and only once
+    // it has opened it: until then the output is held for it (session-handover.js).
+    const mark = sessionHandover.note(session, data);
+    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionAnswer.output(session);
+  });
+
+  // A terminal's own connection can report an error. After a Stop or an exit
+  // that is teardown noise; on a live terminal it goes on the fault list.
+  ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
+  ptyProcess.onExit(({ exitCode, signal }) => {
+    ptyGuard.noteExit(session);
+    session.exited = true;
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
+    cliStatus.ended(session);
+    sessionRestore.schedule();
+    // Clean up MCP server
+    const mcpId = session.realSessionId || sessionId;
+    shutdownMcpServer(mcpId);
+    session.mcpServer = null;
+
+    const realId = session.realSessionId || sessionId;
+    // The id this terminal started with is touched only while it still points
+    // at THIS record. After a re-key another terminal can live under it.
+    const startIdIsOurs = sessionTransitions.keyOf(session, sessionId) === sessionId;
+    // The renderer needs to tell "the user ended this" from "this died" to
+    // decide whether to tear the terminal down or leave it up with a banner.
+    // A signal kill reports exitCode 0, so pass the signal and the
+    // stop-session flag along rather than making it guess from the code.
+    const stopRequested = !!session.stopRequested;
+    // The owning window needs to render the exit banner. Every OTHER window
+    // needs it too, because they all show this session as "running" in their
+    // sidebar (activePtyIds is app-wide by design), so they must stop.
+    session.startError ||= consoleLimitReason(session, exitCode);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
+    // If a fork/plan-accept transition re-keyed this session under realId
+    // but the PTY exited before transition detection ran, also notify the
+    // renderer for the original sessionId so it doesn't stay stuck as "Running".
+    if (realId !== sessionId && startIdIsOurs) {
+      registry.broadcast('process-exited', sessionId, exitCode, signal, stopRequested);
+    }
+    activeSessions.delete(realId);
+    // Clean up the original key too in case transition detection hasn't run yet
+    if (startIdIsOurs) activeSessions.delete(sessionId);
+    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
+      { exitCode, signal, stopRequested });
+    // Told like every other change of owner: each window keeps a list of who
+    // shows what, and an ended session would stay "open in another window" in it.
+    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
+      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
+    }
+  });
+}
+
 async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
@@ -2825,17 +3021,15 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // The window can have closed while the MCP server started. The session then
   // runs on without one, like those the window showed, for any window to open.
   const isShown = !!registry.windowById(windowId);
-  const session = {
-    pty: ptyProcess, rendererAttached: isShown, exited: false,
-    outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    projectPath, firstResize: true,
-    projectFolder, knownJsonlFiles, sessionSlug,
+  const session = terminalRecord(ptyProcess, {
+    rendererAttached: isShown,
+    projectPath, projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, attachedTo,
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
-  };
+  });
   // A terminal starts under this id: from now on the id means this terminal.
   // A terminal that once had the id and has moved on (a fork, a plan-accept,
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
@@ -2922,145 +3116,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
-  ptyProcess.onData(data => {
-    const currentId = session.realSessionId || sessionId;
-    // The first output lets the guard apply a size it was holding (pty-guard.js).
-    ptyGuard.markOutput(session);
-
-    // Parse OSC sequences (title changes, progress, notifications, etc.)
-    // Two passes over a chunk: all its titles (OSC 0) are read first, then
-    // its OSC 9 texts. So a progress report is weighed against the last title
-    // of its own chunk even when it was written ahead of that title, and a
-    // busy event leaves before a notification written ahead of the title.
-    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
-    const text = takeOscText(session, data);
-    if (text.includes('\x1b]')) {
-      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
-      for (const m of oscMatches) {
-        const code = m[1];
-        const payload = m[2].slice(0, 120);
-        // Detect Claude CLI busy state from OSC 0 title (spinner chars = busy, ✳ = idle)
-        if (code === '0') {
-          // What a title means is the harness's business: Claude prefixes a
-          // working session's title with a spinner frame (braille through
-          // 2.1.227, the half-circles U+25D0-U+25D3 from 2.1.228) and an idle
-          // one with U+2733. See harnesses/claude.js parseTitleState.
-          const titleState = claudeHarness.parseTitleState(payload);
-          // Remembered for the OSC 9;4 handler below, which trusts the title
-          // over a progress report from any process in the PTY. Only a title
-          // that actually says something updates it — a plain title (null)
-          // leaves the last real reading standing rather than reading as idle.
-          // _idleSince and _titleText are for the notifications below.
-          if (titleState === 'idle' && session._titleBusy !== false) session._idleSince = Date.now();
-          if (titleState) session._titleText = payload.slice(1).trim();
-          if (titleState) session._titleBusy = titleState === 'busy';
-          const isBusy = titleState === 'busy';
-          const isIdle = titleState === 'idle';
-          // Keep the raw codepoint in the log. A glyph the harness does not
-          // recognise reads as state=none, which is indistinguishable from a
-          // plain title — and it was exactly this field that caught Claude
-          // 2.1.228 moving the spinner from braille to half-circles. The line
-          // is written only when harnesses' titleLogDue says it is due, and the
-          // same answer says whether the character is remembered in
-          // _titleSeen. _titleNow is the LATEST title's state; _titleBusy is
-          // the last TELLING title's (read by read-ctx-state), so the two
-          // differ after a plain or unrecognised title.
-          const firstChar = payload.trim()[0];
-          const cp = firstChar ? 'U+' + firstChar.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : 'none';
-          const titleNow = titleState || 'none';
-          const titleSeen = session._titleSeen || (session._titleSeen = new Set());
-          const titleLog = titleLogDue({ state: titleNow, previous: session._titleNow, codePoint: cp, seen: titleSeen });
-          if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
-          if (titleLog.remember) titleSeen.add(cp);
-          session._titleNow = titleNow;
-          if (titleState) cliStatus.titleSaid(session, titleState);
-          if (cliStatus.knows(session)) continue;
-          if (isBusy && !session._cliBusy) {
-            session._cliBusy = true;
-            session._busySince = Date.now();
-            session._oscIdle = false;
-            log.debug(`[OSC 0] session=${currentId} → BUSY`);
-            registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
-            sessionSignals.noteBusy(session, currentId, true);
-          } else if (isIdle && session._cliBusy) {
-            session._cliBusy = false;
-            session._oscIdle = true;
-            log.debug(`[OSC 0] session=${currentId} → IDLE`);
-            registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
-            sessionSignals.noteBusy(session, currentId, false);
-          }
-        }
-      }
-      // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
-      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
-      for (const osc9 of osc9Matches) {
-        const payload = osc9[1];
-        // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
-        if (payload.startsWith('4;')) {
-          const level = payload.split(';')[1];
-          log.debug(`[OSC 9;4] session=${currentId} level=${level} payload="${payload}" wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
-          // A report of level 1 to 3 raises busy only while the latest title
-          // does not say idle (harnesses' progressBusyState): the title is the
-          // program's own word. A session whose latest title is a spinner is
-          // busy already. A plain terminal, an unrecognised title and a new
-          // session before its first idle title are treated as before: the
-          // report raises busy.
-          //
-          // The skip of level 0 is a rule kept in main.js on purpose (the
-          // conventions name it): the end of progress is never read as
-          // finished, whatever a rule in another file answers. Any program in a
-          // plain terminal sends it (curl, npm, git clone), and "finished" is
-          // spoken: the app would talk at you because a download finished.
-          if (level === '0') continue;
-          if (cliStatus.knows(session)) continue;
-          const titleIdle = session._titleNow === 'idle';
-          if (progressBusyState({ level, titleIdle }) === 'busy') {
-            if (!session._cliBusy) {
-              session._cliBusy = true;
-              session._busySince = Date.now();
-              session._oscIdle = false;
-              log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
-              registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
-              sessionSignals.noteBusy(session, currentId, true);
-            }
-          } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
-            log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
-          }
-        } else if (isOsc9Command(payload)) {
-          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
-        } else {
-          // Regular notification (attention, permission, etc.)
-          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
-            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
-          }));
-          log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
-          // Its signals first, as in cli-status.js.
-          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
-          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-        }
-      }
-    }
-
-    // Standalone BEL (not part of an OSC sequence)
-    if (data.includes('\x07') && !text.includes('\x1b]')) {
-      log.info(`[BEL] session=${currentId}`);
-    }
-
-    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
-
-    // Buffer output (skip resize-triggered redraws for plain terminals)
-    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
-
-    // Only the window displaying this session receives its output, and only once
-    // it has opened it: until then the output is held for it (session-handover.js).
-    const mark = sessionHandover.note(session, data);
-    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
-    sessionAnswer.output(session);
-  });
-
-  // A terminal's own connection can report an error. After a Stop or an exit
-  // that is teardown noise; on a live terminal it goes on the fault list.
-  ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+  listenTo(sessionId, session, ptyProcess);
 
   // Windows can take seconds to create the program; until then the pid is 0
   // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
@@ -3070,49 +3126,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     const id = session.realSessionId || sessionId;
     registry.sendToOwner(id, 'terminal-data', id, '\x1b[2mStarting...\x1b[0m');
   }, 400);
-
-  ptyProcess.onExit(({ exitCode, signal }) => {
-    ptyGuard.noteExit(session);
-    session.exited = true;
-    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
-    cliStatus.ended(session);
-    sessionRestore.schedule();
-    // Clean up MCP server
-    const mcpId = session.realSessionId || sessionId;
-    shutdownMcpServer(mcpId);
-    session.mcpServer = null;
-
-    const realId = session.realSessionId || sessionId;
-    // The id this terminal started with is touched only while it still points
-    // at THIS record. After a re-key another terminal can live under it.
-    const startIdIsOurs = sessionTransitions.keyOf(session, sessionId) === sessionId;
-    // The renderer needs to tell "the user ended this" from "this died" to
-    // decide whether to tear the terminal down or leave it up with a banner.
-    // A signal kill reports exitCode 0, so pass the signal and the
-    // stop-session flag along rather than making it guess from the code.
-    const stopRequested = !!session.stopRequested;
-    // The owning window needs to render the exit banner. Every OTHER window
-    // needs it too, because they all show this session as "running" in their
-    // sidebar (activePtyIds is app-wide by design), so they must stop.
-    session.startError ||= consoleLimitReason(session, exitCode);
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
-    // If a fork/plan-accept transition re-keyed this session under realId
-    // but the PTY exited before transition detection ran, also notify the
-    // renderer for the original sessionId so it doesn't stay stuck as "Running".
-    if (realId !== sessionId && startIdIsOurs) {
-      registry.broadcast('process-exited', sessionId, exitCode, signal, stopRequested);
-    }
-    activeSessions.delete(realId);
-    // Clean up the original key too in case transition detection hasn't run yet
-    if (startIdIsOurs) activeSessions.delete(sessionId);
-    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
-      { exitCode, signal, stopRequested });
-    // Told like every other change of owner: each window keeps a list of who
-    // shows what, and an ended session would stay "open in another window" in it.
-    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
-      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
-    }
-  });
 
   if (sessionOptions?.forkFrom) {
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
