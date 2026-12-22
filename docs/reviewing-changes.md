@@ -14,7 +14,7 @@
 
 **Changed files** is a button in the terminal header, and an entry in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history.
 
-- When a turn ends that changed files, the header says how many, also when it was interrupted. A click lists them, and **Review** opens them in the Changes view of the project their folder is attached to.
+- When a turn ends that changed files, the header says how many, also when it was interrupted. A click lists them, and **Review** opens them in the Changes view, where they are committed too. That view belongs to a project: for a folder that is in none, one question makes the project.
 - When another running session changed one of the same files in the last hour, the header says so.
 - Files changed by a shell command are not seen.
 
@@ -25,7 +25,7 @@
 **Work of this session**, behind **…** in the terminal header, under **More** in the menu of a session and in the quick switcher, opens one page about a session, also about one that has ended: its commits, files and branches, its pull requests, open tasks and agents, and what it said last.
 
 - The line at the top says whether any of its work is only on this computer: files not committed, commits not pushed, files in no repository. "Pushed" is what the last fetch or push from this computer knew; the page asks no server.
-- Each repository or worktree has its commits, the files the session changed that are not committed yet, and its branches that are not merged. A click on a file opens its diff in the Changes view when the folder is attached to a project, else the Git history of the session's own repository. For another repository you are asked to attach its folder first.
+- Each repository or worktree has its commits, the files the session changed that are not committed yet, and its branches that are not merged. A click on a file opens its diff in the Changes view.
 - A commit counts as the session's when git answered the session with it, or when you are its author and it was written while the session worked. When another session worked there at the same time, the page says that it may be of that one.
 - Time in which the session waited for you is not in the time it worked.
 - **Copy as text** puts the page on the clipboard as short Markdown, for a stand-up or a handoff.
@@ -56,7 +56,7 @@ Looking changes nothing in the repository. Staging, committing, discarding and m
 
 ## The commits: History
 
-**History** is another view of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+**History** is another view of the Git tab, and **Git history** a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Many folders of one repository: Worktrees
 
