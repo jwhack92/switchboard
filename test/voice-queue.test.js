@@ -205,3 +205,13 @@ test('a turn without a word to read is announced when nobody was looking', async
   await speech.speakReply('front');
   assert.equal(told, 1);
 });
+
+test('a muted session starts no helper', async () => {
+  const pc = computer();
+  let started = 0;
+  const { speech } = await openWindow(pc, { muted: ['quiet'], api: { speechWarmUp: async () => { started++; } } });
+  speech.warmUp('quiet');
+  assert.equal(started, 0);
+  speech.warmUp('front');
+  assert.equal(started, 1);
+});

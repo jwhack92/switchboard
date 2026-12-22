@@ -120,7 +120,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       announceAttention: record('announceAttention'),
       // page.replies = false: the setting that has replies read aloud is off
       speakReply: (id, whenOff) => { if (page.replies === false && whenOff) whenOff(); else said.push(['speakReply', id]); },
-      warmUp: record('warmUp'),
+      warmUp: () => { said.push(['warmUp']); },
       rekey() {},
       isReadingReply: (id) => id === page.reading,
     };

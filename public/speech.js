@@ -287,10 +287,9 @@
    * Uses the cached settings rather than awaiting, because this fires on a hot
    * path and being a turn late here costs nothing.
    */
-  function warmUp() {
-    if (!enabled) return;
+  function warmUp(sessionId) {
+    if (!shouldSpeakFor(sessionId)) return;
     if (cachedSettings.speakReplies !== 'focused') return;
-    if (!window.tts || !window.tts.isAvailable()) return;
     if (!window.api || !window.api.speechWarmUp) return;
     window.api.speechWarmUp().catch(() => {});
   }

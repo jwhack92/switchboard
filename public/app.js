@@ -294,7 +294,7 @@ function setActivity(sessionId, active) {
   // Idle → busy on the focused session: start the summarizer now so its ~4s
   // startup overlaps the work rather than delaying the spoken reply.
   if (!wasActive && active && sessionId === activeSessionId && window.speech) {
-    window.speech.warmUp();
+    window.speech.warmUp(sessionId);
   }
 
   if (wasActive && !active) {
