@@ -170,6 +170,7 @@ const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
+const { createFileWatchers } = require('./file-watch');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -1307,64 +1308,13 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-// Refcounted per window. Viewer panels are per-window UI, so two windows can
-// watch the same file: the watcher is shared, the subscriber set is not. Without
-// this, the second window's watch-file was a silent no-op and either window's
-// unwatch-file killed the other's notifications.
-const fileWatchers = new Map(); // filePath → { watcher, windows:Set<number> }
-
-ipcMain.handle('watch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  if (windowId == null) return { ok: false, error: 'no window' };
-
-  const existing = fileWatchers.get(resolved);
-  if (existing) {
-    existing.windows.add(windowId);
-    return { ok: true };
-  }
-  try {
-    let debounce = null;
-    const watcher = fs.watch(resolved, (eventType) => {
-      if (eventType !== 'change') return;
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => {
-        const entry = fileWatchers.get(resolved);
-        if (!entry) return;
-        for (const id of entry.windows) registry.sendTo(id, 'file-changed', resolved);
-      }, 300);
-    });
-    fileWatchers.set(resolved, { watcher, windows: new Set([windowId]) });
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('unwatch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  const entry = fileWatchers.get(resolved);
-  if (entry) {
-    if (windowId != null) entry.windows.delete(windowId);
-    // Only the last interested window tears the watcher down.
-    if (entry.windows.size === 0) {
-      entry.watcher.close();
-      fileWatchers.delete(resolved);
-    }
-  }
-  return { ok: true };
-});
+const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
+ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
 /** Drop a closed window's file subscriptions. */
 function releaseFileWatchers(windowId) {
-  for (const [resolved, entry] of [...fileWatchers]) {
-    entry.windows.delete(windowId);
-    if (entry.windows.size === 0) {
-      try { entry.watcher.close(); } catch {}
-      fileWatchers.delete(resolved);
-    }
-  }
+  fileWatchers.release(windowId);
 }
 
 ipcMain.handle('get-projects', (_event, showArchived) => {
