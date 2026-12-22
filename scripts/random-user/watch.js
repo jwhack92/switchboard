@@ -16,8 +16,8 @@ const DRAFTS = ['The check "', 'Merge the local branch '];
 const UNSURE = /^(The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
 const START_MS = 20000; // a program with a first message, beside other copies
 
-/** What the app writes first and then gives the name of the file (write-whole.js). It is there for a moment. */
-const HALF_WRITTEN = /^\..+\.\d+-\d+\.tmp$/;
+/** What the app writes first and then gives the name of the file (write-whole.js, replace-in-files-disk.js). It is there for a moment. */
+const HALF_WRITTEN = /\.\d+(-\d+)?\.tmp$/;
 
 /** "Replace in files" changes only this word for that one and back (newest.js). */
 const nameOfText = (text) => text.replaceAll('ship', 'boat');
