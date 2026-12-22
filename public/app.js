@@ -389,20 +389,23 @@ window.api.onTerminalData((sessionId, data, mark) => {
     if (mark) entry.outputMark = mark; // how far a snapshot reaches (session-snapshot.js)
     let buf = terminalWriteBuffers.get(sessionId);
     if (!buf) {
-      buf = { chunks: [], syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0 };
+      buf = { chunks: [], size: 0, syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0, hiddenTimerId: 0, hiddenDue: 0 };
       terminalWriteBuffers.set(sessionId, buf);
     }
     buf.chunks.push(data);
+    buf.size += data.length;
     recordRaw(sessionId, data);
 
     // Track sync start/end nesting — see applySyncMarkers in terminal-manager.js
     // for why this is not an `includes` check.
     applySyncMarkers(buf, data);
 
-    if (buf.syncDepth > 0) {
+    if (buf.size >= MAX_PENDING_OUTPUT) {
+      flushTerminalBuffer(sessionId);
+    } else if (buf.syncDepth > 0) {
       // Inside a synchronized update — keep buffering.
       // Set a safety timeout so we never hold data forever.
-      cancelAnimationFrame(buf.rafId);
+      cancelScheduledFlush(buf);
       if (!buf.timerId) {
         buf.timerId = setTimeout(() => flushTerminalBuffer(sessionId), SYNC_BUFFER_TIMEOUT);
       }
@@ -431,6 +434,8 @@ function rekeySessionMaps(oldId, newId) {
   if (buf) {
     terminalWriteBuffers.delete(oldId);
     terminalWriteBuffers.set(newId, buf);
+    // Its scheduled flush looks for the old id.
+    flushTerminalBuffer(newId);
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
   if (sessionOwners.has(oldId)) {
@@ -570,6 +575,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
   if (session?.type !== 'terminal' && !intentional) {
     if (entry) {
       try {
+        // The last output waits for the next frame, and what the banner is there
+        // to keep readable is in it: it goes first.
+        flushTerminalBuffer(sessionId);
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
         entry.exitBanner = `\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
@@ -938,20 +946,26 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
+  let searchNote = '';
   if (searchMatchIds !== null) {
+    // A filter button narrows the list further on, so it must get every hit.
+    const filtered = showStarredOnly || showRunningOnly || showTodayOnly;
+    const { ids, note } = window.SearchHits.pick(projects, searchMatchIds,
+      { limit: filtered ? Infinity : window.SearchHits.LIST_LIMIT, isRunning: isSessionRunning });
+    searchNote = note;
     projects = projects.map(p => {
-      const hasMatchingSessions = p.sessions.some(s => searchMatchIds.has(s.sessionId));
+      const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
       if (!hasMatchingSessions && !projectMatched) return null;
       return {
         ...p,
-        sessions: hasMatchingSessions ? p.sessions.filter(s => searchMatchIds.has(s.sessionId)) : [],
+        sessions: hasMatchingSessions ? p.sessions.filter(s => ids.has(s.sessionId)) : [],
         _projectMatchedOnly: projectMatched && !hasMatchingSessions,
       };
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort);
+  renderProjects(projects, resort, searchNote);
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
@@ -1799,17 +1813,14 @@ function showRestoredSession(sessionId) {
   showSession(sessionId);
 }
 
-// Handle window resize
+// Handle window resize. Each pane's own ResizeObserver sees most of these, and
+// shares the timer with this. This one is for a change that moves no pane: the
+// window going to a monitor with another scale factor.
 window.addEventListener('resize', () => {
   if (gridViewActive) {
-    for (const entry of openSessions.values()) {
-      fitAndScroll(entry);
-    }
-    return;
-  }
-  if (activeSessionId && openSessions.has(activeSessionId)) {
-    const entry = openSessions.get(activeSessionId);
-    safeFit(entry);
+    for (const entry of openSessions.values()) fitWhenSettled(entry);
+  } else if (activeSessionId && openSessions.has(activeSessionId)) {
+    fitWhenSettled(openSessions.get(activeSessionId));
   }
 });
 
@@ -1975,7 +1986,7 @@ initGridObservers();
 {
   const gridToggleBtn = document.createElement('button');
   gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = 'Session overview';
+  gridToggleBtn.title = 'Session overview (Ctrl/Cmd+Shift+G)';
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
   // Insert next to the resort button
@@ -1995,35 +2006,20 @@ initGridObservers();
     if (e._handled) return;
     // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
     if (handleQuickSwitchKey(e)) return;
-    // Cmd/Ctrl+Shift+G → toggle grid view
-    const mod = isMac ? e.metaKey : e.ctrlKey;
-    // Shift gives 'G' on Windows and Linux, Cmd+Shift 'g' on a Mac. An open
-    // dialog keeps the keyboard: grid view would hand it to a terminal.
-    const letter = mod && e.shiftKey && !e.altKey && !isDialogOpen() ? e.key?.toLowerCase() : '';
-    if (letter === 'g') {
-      e.preventDefault();
-      if (!e.repeat) toggleGridView();
-      return;
-    }
-    // Cmd/Ctrl+Shift+N → new window
-    if (letter === 'n') {
-      e.preventDefault();
-      if (!e.repeat) window.api.newWindow();
-      return;
-    }
-    // Cmd/Ctrl+Shift+O → tear the active session off into its own window
-    if (letter === 'o') {
-      e.preventDefault();
-      if (e.repeat) return;
-      if (activeSessionId && openSessions.has(activeSessionId)) {
-        moveSessionTo(activeSessionId, null);
-      }
-      return;
-    }
+    // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
+    if (handleWindowShortcut(e)) return;
+    if (arrowBelongsToTarget(e)) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
   });
 }
+
+// Ctrl+wheel over a terminal changes the terminal font size, in every window.
+// Capturing, so that the terminal under the pointer does not scroll as well.
+terminalsEl.addEventListener('wheel', (e) => {
+  if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
+}, { capture: true, passive: false });
+window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast
 setTimeout(() => {
@@ -2062,6 +2058,7 @@ setTimeout(() => {
       currentThemeName = global.terminalTheme;
       TERMINAL_THEME = getTerminalTheme();
     }
+    terminalFont.apply(global);
   }
 })();
 

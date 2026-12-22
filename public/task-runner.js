@@ -523,8 +523,7 @@ function createTaskLogView(projectPath, label) {
   container.className = 'terminal-container task-log-container';
   terminalsEl.appendChild(container);
   const terminal = new Terminal({
-    fontSize: 12,
-    fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace",
+    ...terminalFont.options(),
     theme: TERMINAL_THEME,
     cursorBlink: false,
     scrollback: 10000,
@@ -568,12 +567,8 @@ function createTaskLogView(projectPath, label) {
   // task output does not go through that path -- it arrives on onTaskOutput
   // below. So the settled repaint is wired there and after the retained-output
   // replay in showTaskLog; forceRepaint on becoming visible already comes free
-  // via fitTaskLog -> fitAndScroll (terminal-manager.js:271).
-  try {
-    const webglAddon = new WebglAddon.WebglAddon();
-    webglAddon.onContextLoss(() => webglAddon.dispose());
-    terminal.loadAddon(webglAddon);
-  } catch {}
+  // via fitTaskLog -> fitAndScroll (terminal-manager.js:271). The renderer comes
+  // from the pool the session terminals share (webglPool.add below).
 
   terminal.onData(data => window.api.sendTaskInput(projectPath, label, data));
   terminal.onResize(({ cols, rows }) => window.api.resizeTask(projectPath, label, cols, rows));
@@ -581,6 +576,7 @@ function createTaskLogView(projectPath, label) {
     key, projectPath, label, terminal, fitAddon, element: container,
     loading: false, outputMirror: '', queued: [],
   };
+  if (webglPool) webglPool.add(entry);
   taskLogViews.set(key, entry);
   return entry;
 }
@@ -606,9 +602,9 @@ function fitTaskLog(entry) {
 // so calling it per write is the intended usage, not a per-chunk cost.
 //
 // Gated on "is this the log currently on screen", mirroring the session path's
-// `sessionId !== activeSessionId` guard at terminal-manager.js:328: repainting
-// a task log nobody is looking at buys nothing, and showTaskLog schedules one
-// itself when a background log is brought forward.
+// isPaneShown() guard in terminal-manager.js: repainting a task log nobody is
+// looking at buys nothing, and showTaskLog schedules one itself when a
+// background log is brought forward.
 //
 // scheduleSettledRepaint is a top-level declaration in terminal-manager.js
 // (index.html:153, loaded before this file), so it is a plain global here. It
@@ -875,5 +871,5 @@ document.getElementById('terminal-restart-task-btn')?.addEventListener('click', 
 window.addEventListener('resize', () => {
   if (!activeTaskView) return;
   const entry = taskLogViews.get(taskViewKey(activeTaskView.projectPath, activeTaskView.label));
-  if (entry) fitTaskLog(entry);
+  if (entry) fitWhenSettled(entry, fitTaskLog);
 });

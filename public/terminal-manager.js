@@ -5,7 +5,8 @@
 // gridViewActive, gridCards, gridViewerCount, placeholder, terminalHeader,
 // sessionMap, activePtyIds (app.js)
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
-// wrapInGridCard, showGridView (grid-view.js)
+// wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
+// Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
 // Depends on: shellEscape (utils.js)
 
 // --- Terminal key bindings ---
@@ -75,10 +76,17 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+G → toggle grid view. Shift gives 'G' on Windows and Linux.
-    if ((isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key?.toLowerCase() === 'g') {
-      if (e.type === 'keydown') { e._handled = true; if (!e.repeat) toggleGridView(); }
+    // Cmd/Ctrl+Shift+G, N, O → grid view, new window, tear off
+    if (handleWindowShortcut(e)) {
+      e._handled = true;
       return false;
+    }
+
+    // Ctrl+Left/Right is xterm's word jump. Only the grid keeps them, for
+    // moving between cards.
+    if (isWordJumpKey(e) && !gridViewActive) {
+      e._handled = true;
+      return true;
     }
 
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
@@ -189,6 +197,12 @@ function isAtBottom(terminal) {
 const MAX_FIT_RETRIES = 3;
 
 function safeFit(entry, _isRetry) {
+  // Both change the size of a cell, so they come before the measuring: the font
+  // may have been changed while this terminal was hidden, and WebGL cells are a
+  // whole number of pixels wide where DOM cells are not. In here, and not where
+  // a session is shown, because the file panel's own fit runs before that one.
+  if (terminalFont) terminalFont.sync(entry);
+  if (webglPool) webglPool.reveal(entry);
   const dims = entry.fitAddon.proposeDimensions();
   if (!dims || !(dims.rows > 1)) {
     entry.fitAddon.fit();
@@ -259,10 +273,10 @@ function measurePaneRows(entry, proposedRows) {
   const screenRect = screen.getBoundingClientRect();
   const drawnHeight = currentRows > 0 ? screenRect.height / currentRows : 0;
   if (!(drawnHeight > 0)) return unmeasured;       // not rendered yet
-  // xterm's own row height first (FitAddon reads it from the same place). After
-  // a resize the screen element keeps its old height until the next redraw, and
-  // xterm puts that off for a pane that was hidden: a second fit in between
-  // would divide by the new row count and cut rows off that do fit.
+  // The renderer's own cell, the one proposeDimensions() uses, wins over the
+  // height on screen: xterm resizes the screen element of a terminal that was
+  // hidden only a frame after it is shown, so a second fit before that would
+  // divide the old height by the new row count.
   const cellHeight = entry.terminal._core?._renderService?.dimensions?.css?.cell?.height || drawnHeight;
 
   // The screen's top edge does not move with the row count; the clip edge is the
@@ -279,15 +293,66 @@ function rowsThatActuallyFit(entry, proposedRows) {
   return measurePaneRows(entry, proposedRows).rows;
 }
 
+// --- Fitting while the pane's size is still changing ------------------------
+//
+// Every resize that changes the column or row count reaches the CLI as a
+// SIGWINCH, and it answers by redrawing its whole screen. A drag of the window
+// edge, the sidebar or the file panel changes the size on every frame, so the
+// fit waits until the size has stood still. The handlers that end a drag of
+// their own fit at once (safeFit), and so does showing a session. Kept short
+// because a shrinking pane clips its bottom rows until the fit.
+const RESIZE_SETTLE_MS = 100;
+
+// Also for a closed entry: a session that died stays on screen behind its exit
+// banner, and its last lines must not be clipped. teardownSessionView() clears
+// the timer.
+function fitWhenSettled(entry, fit = safeFit) {
+  clearTimeout(entry._fitTimer);
+  entry._fitTimer = setTimeout(() => {
+    entry._fitTimer = 0;
+    fit(entry);
+  }, RESIZE_SETTLE_MS);
+}
+
+// Session terminals and task logs draw from one pool: Chromium counts their
+// contexts together. Without webgl-pool.js (the unit tests) there is none, and
+// xterm draws with its DOM renderer.
+const webglPool = typeof WebglPool === 'undefined' ? null : WebglPool.createWebglPool({
+  createAddon: () => new WebglAddon.WebglAddon(),
+});
+
+// The font of every terminal here, task logs included (terminal-font.js). As
+// with the pool, the unit tests run without it.
+const terminalFont = typeof TerminalFont === 'undefined' ? null : TerminalFont.createTerminalFont({
+  entries: () => [...openSessions.values(), ...taskLogViews.values()],
+  refit: fitWhenSettled,
+  save: size => window.api.mergeSetting('global', { terminalFontSize: size }),
+});
+
+// Keep the scroll position right for the first frames after a fit. xterm draws
+// a terminal that was hidden in its new size only once it notices that it is on
+// screen, a frame or two after the fit, and does not tell its scroll area. That
+// keeps the old height, and with fewer rows than before the last lines cannot
+// be reached until the next output. queueSync() is xterm's own way to say it;
+// there is no public one.
+const SCROLL_SETTLE_FRAMES = 5;
+
+function settleScroll(entry, toBottom, frames = SCROLL_SETTLE_FRAMES) {
+  // Throws when the terminal was disposed in the meantime.
+  try {
+    entry.terminal._core?._viewport?.queueSync?.();
+    if (toBottom && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
+  } catch { return; }
+  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, frames - 1));
+}
+
 // Fit a terminal that just became visible (from display:none or reparent).
 // Defers to requestAnimationFrame so the container has dimensions.
 function fitAndScroll(entry) {
   const wasAtBottom = isAtBottom(entry.terminal);
   requestAnimationFrame(() => {
     safeFit(entry);
-    if (wasAtBottom) {
-      entry.terminal.scrollToBottom();
-    }
+    settleScroll(entry, wasAtBottom);
     // A pane that was display:none has no painted rows to damage-track against,
     // so whatever the renderer last drew can survive into the new view.
     forceRepaint(entry);
@@ -298,7 +363,8 @@ function fitAndScroll(entry) {
 // without showing it. Until a first fit the view and its PTY keep the sizes they
 // were made with, which differ, and what the program prints meanwhile stays
 // wrapped wrong. Only after the PTY exists: xterm reports a size once. The
-// ResizeObserver does the fit when the pane gets its layout.
+// ResizeObserver does the fit when the pane gets its layout. The fit takes a
+// WebGL context, so that it measures the cells the session is later shown with.
 const UNSEEN_FIT_MS = 1000;
 
 function fitUnseen(entry) {
@@ -375,7 +441,16 @@ function scheduleSettledRepaint(entry) {
 const ESC_SYNC_START = '\x1b[?2026h';
 const ESC_SYNC_END = '\x1b[?2026l';
 const SYNC_BUFFER_TIMEOUT = 500; // max ms to hold data waiting for sync end
-const terminalWriteBuffers = new Map(); // sessionId → { chunks, syncDepth, syncCarry, rafId, timerId }
+const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDepth, syncCarry, rafId, timerId, hiddenTimerId, hiddenDue }
+
+// A hidden window (minimized, or fully covered) gets no animation frames, so
+// there the flush runs on a timer. Without it a busy session's output piled up
+// for as long as the window stayed hidden, was parsed in one go when it came
+// back, and the hand-off, which reads the terminal's buffer, read an old screen.
+const HIDDEN_FLUSH_MS = 250;
+// However the flush is scheduled, no more than this waits for it (characters).
+// Even in the middle of a synchronized update: one torn frame is the lesser harm.
+const MAX_PENDING_OUTPUT = 1024 * 1024;
 
 // Track DECSET 2026 nesting across a stream of IPC chunks.
 //
@@ -414,11 +489,16 @@ function applySyncMarkers(buf, data) {
   return buf.syncDepth;
 }
 
+// The grid shows many panes at once, and only one of them is the active session.
+function isPaneShown(sessionId) {
+  return sessionId === activeSessionId || (gridViewActive && gridCards.has(sessionId));
+}
+
 function flushTerminalBuffer(sessionId) {
   const buf = terminalWriteBuffers.get(sessionId);
   if (!buf) return;
   clearTimeout(buf.timerId);
-  cancelAnimationFrame(buf.rafId);
+  cancelScheduledFlush(buf);
   terminalWriteBuffers.delete(sessionId);
 
   const entry = openSessions.get(sessionId);
@@ -428,7 +508,7 @@ function flushTerminalBuffer(sessionId) {
   const wasAtBottom = isAtBottom(entry.terminal);
   const savedViewportY = entry.terminal.buffer.active.viewportY;
   entry.terminal.write(data, () => {
-    if (sessionId !== activeSessionId) return;
+    if (!isPaneShown(sessionId)) return;
     scheduleSettledRepaint(entry);
     if (wasAtBottom) {
       entry.terminal.scrollToBottom();
@@ -524,9 +604,43 @@ function findGarbled(needle, { context = 300 } = {}) {
   return out;
 }
 
-function scheduleFlush(sessionId, buf) {
+function windowIsHidden() {
+  return typeof document !== 'undefined' && document.hidden === true;
+}
+
+function cancelScheduledFlush(buf) {
   cancelAnimationFrame(buf.rafId);
-  buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
+  clearTimeout(buf.hiddenTimerId);
+  buf.rafId = 0;
+  buf.hiddenTimerId = 0;
+}
+
+function scheduleFlush(sessionId, buf) {
+  cancelScheduledFlush(buf);
+  if (!windowIsHidden()) {
+    buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
+    return;
+  }
+  // Due from the first unflushed chunk, not from the latest one: output that
+  // never pauses must not push the flush ahead of itself.
+  if (!buf.hiddenDue) buf.hiddenDue = Date.now() + HIDDEN_FLUSH_MS;
+  const wait = buf.hiddenDue - Date.now();
+  if (wait <= 0) { flushTerminalBuffer(sessionId); return; }
+  buf.hiddenTimerId = setTimeout(() => flushTerminalBuffer(sessionId), wait);
+}
+
+// A frame asked for just before the window was hidden does not come, so what
+// waits is rescheduled; on the way back it is written at once. A buffer inside
+// a synchronized update has its own timeout and is left alone.
+function onWindowVisibilityChange() {
+  for (const [sessionId, buf] of [...terminalWriteBuffers]) {
+    if (buf.syncDepth > 0) continue;
+    if (windowIsHidden()) scheduleFlush(sessionId, buf);
+    else flushTerminalBuffer(sessionId);
+  }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('visibilitychange', onWindowVisibilityChange);
 }
 
 // --- Terminal lifecycle helpers ---
@@ -567,8 +681,7 @@ function createTerminalEntry(session) {
     .catch(err => console.warn('[terminal] Could not open link:', err));
 
   const terminal = new Terminal({
-    fontSize: 12,
-    fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace",
+    ...terminalFont.options(),
     theme: TERMINAL_THEME,
     cursorBlink: false,
     scrollback: 10000,
@@ -674,17 +787,6 @@ function createTerminalEntry(session) {
   terminal.open(container);
   container.style.backgroundColor = TERMINAL_THEME.background;
 
-  // GPU-accelerated rendering via WebGL — drops renderer+compositor CPU ~50-70%.
-  // Must be loaded after terminal.open() (needs attached DOM). Fails silently on
-  // machines without WebGL support; xterm falls back to the default DOM renderer.
-  try {
-    const webglAddon = new WebglAddon.WebglAddon();
-    webglAddon.onContextLoss(() => webglAddon.dispose());
-    terminal.loadAddon(webglAddon);
-  } catch (e) {
-    console.warn('[terminal] WebGL addon failed, falling back to DOM renderer', e);
-  }
-
   // --- Terminal search bar (Cmd/Ctrl+F) ---
   const searchBar = document.createElement('div');
   searchBar.className = 'terminal-search-bar';
@@ -728,6 +830,11 @@ function createTerminalEntry(session) {
   searchBar.querySelector('.terminal-search-close').addEventListener('click', closeSearchBar);
 
   const entry = { terminal, element: container, fitAddon, searchAddon, serializeAddon, openSearchBar, closeSearchBar, session, closed: false };
+
+  // GPU-accelerated rendering via WebGL — drops renderer+compositor CPU ~50-70%.
+  // Must come after terminal.open() (needs attached DOM). The terminal gets a
+  // context when it is first shown, not here: see webgl-pool.js.
+  if (webglPool) webglPool.add(entry);
 
   // Registered only now, because the provider reads `entry.session` when a
   // link is clicked. OSC 8 and web links keep precedence over paths detected
@@ -776,13 +883,7 @@ function createTerminalEntry(session) {
   // terminal cannot resize the container and re-trigger this.
   if (typeof ResizeObserver === 'function') {
     entry.resizeObserver = new ResizeObserver(() => {
-      if (entry.closed) return;
-      // Coalesce to one fit per frame; a drag emits a burst of these.
-      if (entry._roFrame) cancelAnimationFrame(entry._roFrame);
-      entry._roFrame = requestAnimationFrame(() => {
-        entry._roFrame = null;
-        if (!entry.closed) safeFit(entry);
-      });
+      if (!entry.closed) fitWhenSettled(entry);
     });
     entry.resizeObserver.observe(container);
   }
@@ -836,7 +937,7 @@ function teardownSessionView(sessionId, { notifyMain }) {
   const buf = terminalWriteBuffers.get(sessionId);
   if (buf) {
     clearTimeout(buf.timerId);
-    cancelAnimationFrame(buf.rafId);
+    cancelScheduledFlush(buf);
     terminalWriteBuffers.delete(sessionId);
   }
 
@@ -859,9 +960,10 @@ function teardownSessionView(sessionId, { notifyMain }) {
     try { entry.resizeObserver.disconnect(); } catch {}
     entry.resizeObserver = null;
   }
-  if (entry._roFrame) { cancelAnimationFrame(entry._roFrame); entry._roFrame = null; }
+  clearTimeout(entry._fitTimer);
 
   try { entry.terminal.dispose(); } catch {}
+  if (webglPool) webglPool.remove(entry);
   entry.element.remove();
   openSessions.delete(sessionId);
   // Drop this session's recorded PTY tail. It is bounded per session, so
@@ -989,7 +1091,7 @@ function setupDragAndDrop(container, getSessionId) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { wasIntentionalExit,
     isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
-    safeFit, rowsThatActuallyFit, visibleEscapes,
+    safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS, visibleEscapes,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
     applySyncMarkers, ESC_SYNC_START, ESC_SYNC_END };
 }

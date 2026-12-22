@@ -509,7 +509,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   const body = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', "  terminal.attachCustomKeyEventHandler((e) => {");
   const seen = [];
   const ctx = {
-    isMac: false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
+    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
     handleQuickSwitchKey: (e) => { seen.push(e.code); return e.code === 'KeyP' || e.code === 'KeyJ'; },
   };
   vm.createContext(ctx);

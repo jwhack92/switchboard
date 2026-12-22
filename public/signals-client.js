@@ -78,8 +78,8 @@ function isSessionInFront(sessionId) {
 }
 
 /**
- * Writes output that still waits for a frame into the terminal. A minimized
- * window gets no frames, so its screens would stay as they were. True when there
+ * Writes output that still waits for a frame, or in a hidden window for its
+ * timer, into the terminal, whose screen is behind until then. True when there
  * was any: xterm takes it in later, so the screen is not to be read now.
  */
 function flushWaitingOutput(id) {
