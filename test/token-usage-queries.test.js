@@ -284,6 +284,7 @@ function runChild(mode) {
     s4: q.context({ sessionId: S4 }),
     s5: q.context({ sessionId: S5 }),
     nobody: q.context({ sessionId: NOBODY }),
+    ofSessions: q.ofSessions({ sessionIds: [S1, S3, NOBODY].join() }),
   };
   out.depCalls = depCalls;
 
@@ -310,6 +311,10 @@ function runChild(mode) {
     'sessions slug empty': () => q.sessions({ slug: '' }),
     'sessions slug number': () => q.sessions({ slug: 7 }),
     'sessions dir': () => q.sessions({ dir: 'up' }),
+    'ofSessions none': () => q.ofSessions(),
+    'ofSessions empty': () => q.ofSessions({ sessionIds: '' }),
+    'ofSessions list': () => q.ofSessions({ sessionIds: [S1] }),
+    'ofSessions other': () => q.ofSessions({ sessionIds: S1 + ',x' }),
     'context none': () => q.context(),
     'context empty': () => q.context({}),
     'context traversal': () => q.context({ sessionId: '../../x' }),
@@ -770,6 +775,13 @@ function runParent() {
     ]);
   });
 
+  test('ofSessions: all that a session used on any day, its agents too; one that nobody knows used nothing', () => {
+    const got = M().context.ofSessions;
+    assert.deepEqual(Object.keys(got.weighted), [S1, S3, NOBODY]);
+    for (const id of [S1, S3]) near(got.weighted[id], naive(M().seed.filter((r) => r.session_id === id)).weighted, 1, id);
+    assert.equal(got.weighted[NOBODY], 0);
+  });
+
   test('context: missing or unreadable hook files are an empty list, never an error', () => {
     const m = M();
     assert.equal(m.context.s3.error, undefined);
@@ -812,7 +824,7 @@ function runParent() {
   test('bad arguments return { error: "bad request: ..." } and never throw', () => {
     const m = M();
     const names = Object.keys(m.bad);
-    assert.equal(names.length, 27);
+    assert.equal(names.length, 31);
     for (const name of names) {
       const r = m.bad[name];
       assert.equal(r.threw, undefined, name + ' threw: ' + r.threw);
