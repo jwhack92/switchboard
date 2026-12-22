@@ -69,17 +69,22 @@ function cleanSets(stored) {
   return stored.sets.map(cleanSet).filter((set) => set && !seen.has(set.id) && seen.add(set.id));
 }
 
-/**
- * The newest session that goes on from this one and is still there, else the session itself.
- * links: rows of session_links. madeAt(id): when it began, in ms, or null when it is not there.
- */
-function newestPart(sessionId, links, madeAt) {
+/** links: rows of session_links. → session id -> the ids that go on from it */
+function partsAfter(links) {
   const after = new Map();
   for (const { sessionId: id, continues } of links) {
     if (!continues) continue;
     if (!after.has(continues)) after.set(continues, []);
     after.get(continues).push(id);
   }
+  return after;
+}
+
+/**
+ * The newest session that goes on from this one and is still there, else the session itself.
+ * after: of partsAfter(). madeAt(id): when it began, in ms, or null when it is not there.
+ */
+function newestPart(sessionId, after, madeAt) {
   const seen = new Set([sessionId]);
   let newest = null;
   for (const id of seen) { // it grows while it is read
@@ -105,6 +110,11 @@ function apart(a, b) {
  * changed()    the sets are others now
  */
 function createStartSets({ getSetting, setSetting, links, madeAt, changed = () => {}, newId = () => randomUUID() }) {
+  /** (id) => the session as it goes on now. The links are read once: for many ids, ask one of these. */
+  function follower() {
+    const after = partsAfter(links());
+    return (sessionId) => newestPart(sessionId, after, madeAt);
+  }
   const undos = new Map(); // token -> what takes one change back, until the app ends
 
   const list = () => cleanSets(getSetting(SETS_KEY));
@@ -228,8 +238,9 @@ function createStartSets({ getSetting, setSetting, links, madeAt, changed = () =
   /** The session with this entry as it is saved now: fields of an entry, and where its window stands. */
   function addSession(id, session, bounds) {
     const set = list().find((one) => one.id === id);
-    const now = newestPart(session.sessionId, links(), madeAt);
-    if (set?.entries.some((entry) => entry.kind === 'session' && newestPart(entry.sessionId, links(), madeAt) === now)) {
+    const follow = follower();
+    const now = follow(session.sessionId);
+    if (set?.entries.some((entry) => entry.kind === 'session' && follow(entry.sessionId) === now)) {
       throw new Refusal('This session is in the set already.');
     }
     const far = (set?.windows || []).map((one) => apart(one.bounds, bounds));
@@ -271,16 +282,15 @@ function createStartSets({ getSetting, setSetting, links, madeAt, changed = () =
   }
 
   /** The sets with each session as it goes on now. */
-  function current() {
-    const rows = links();
+  function current(follow = follower()) {
     return list().map((set) => ({ ...set, entries: set.entries.map((entry) => (
-      entry.kind === 'session' ? { ...entry, sessionId: newestPart(entry.sessionId, rows, madeAt) } : entry)) }));
+      entry.kind === 'session' ? { ...entry, sessionId: follow(entry.sessionId) } : entry)) }));
   }
 
   return {
-    list, current, follow: (sessionId) => newestPart(sessionId, links(), madeAt),
+    list, current, follower,
     save, rename, remove, removeEntry, moveEntry, addSession, addNew, setEntry, undo, rekey,
   };
 }
 
-module.exports = { createStartSets, cleanSets, newestPart, apart, Refusal, SETS_KEY, MOST };
+module.exports = { createStartSets, cleanSets, partsAfter, newestPart, apart, Refusal, SETS_KEY, MOST };

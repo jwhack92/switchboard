@@ -89,10 +89,7 @@ const TEXT = 'one\ntwo\nthree\nfour\nfive\nsix\n';
 /** A repository whose one commit is an hour old. */
 function makeRepo(root, name, files) {
   fs.mkdirSync(path.join(root, name));
-  const repo = repoWith(files, path.join(root, name));
-  const then = iso(NOW - 60 * MIN);
-  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--amend', '-q', '--no-edit', `--date=${then}`], { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: then } });
-  return repo;
+  return repoWith(files, path.join(root, name), { date: iso(NOW - 60 * MIN) });
 }
 
 test('changed, renamed, deleted and new files name their sessions, the last one first; a file outside is left out', needsGit, async (t) => {

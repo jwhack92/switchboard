@@ -50,6 +50,24 @@ async function checkPanel(page, second, id) {
   await page.waitFor('the message to be back', `document.querySelectorAll('.nm-text')[1]?.textContent === 'step two'`);
 }
 
+/** While one part of the app types, a prompt from a window waits or says why, and the list waits too; then both go, neither into the other. */
+async function checkTurns(page, id) {
+  const at = JSON.stringify(id);
+  const type = `window.PromptTyping.typeText({ id: ${at}, entry: openSessions.get(${at}) }, 'by a button', { onScreen: false, atEmpty: true, keep: true })`;
+  const kept = await page.eval(`window.TypingTurn.take(${at}).then((turn) => { window.keptTurn = turn; return turn.ok; })`);
+  if (!kept) throw new Error('the turn was not free');
+  const refused = await page.eval(type);
+  if (refused.typed || !refused.why.startsWith('Switchboard is typing something else')) throw new Error(`typed at the same time as another part: ${JSON.stringify(refused)}`);
+  await page.eval(`window.api.nextMessages('add', ${at}, 'by the list')`);
+  const { state: why } = await page.eval(`window.api.nextMessages('list', ${at})`);
+  if (!why.includes('typing something else')) throw new Error(`the list does not wait for the other part: ${why}`);
+  await page.eval('window.keptTurn.give(false)');
+  const sent = await page.eval(`${type}.then(async (typed) => typed.typed && window.PromptTyping.send({ id: ${at}, entry: openSessions.get(${at}) }, 'by a button', typed))`);
+  if (!sent) throw new Error('the prompt was not sent when its turn had come');
+  await says(page, id, 'heard: "by a button"');
+  await says(page, id, 'heard: "by the list"', 30000);
+}
+
 async function checkNextMessages({ page, second, open, picture, session }) {
   const { id } = session;
   const size = (width, height, deviceScaleFactor) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
@@ -118,6 +136,8 @@ async function checkNextMessages({ page, second, open, picture, session }) {
   await second.waitFor('the empty list', state('No message waits'));
   await second.escape();
   await page.waitFor('no number, and no button for nothing', `${badge('')} && document.getElementById('next-messages-btn').hidden`);
+  await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
+  await checkTurns(page, id);
   await page.waitFor('the end of its turn', `!sessionSignals.get(${JSON.stringify(id)}).busy`);
   await page.typeLine('plain'); // for the checks that come
 }

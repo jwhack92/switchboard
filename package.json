@@ -12,6 +12,7 @@
     "random-user": "npm run bundle:codemirror && node scripts/random-user.js",
     "bench": "npm run bundle:codemirror && node scripts/bench/run.js",
     "electron": "npm run bundle:codemirror && electron .",
+    "try": "npm run bundle:codemirror && node scripts/try-beside.js",
     "electron-dev": "npm run bundle:codemirror && SWITCHBOARD_DATA_DIR=\"$HOME/.switchboard-dev\" electron .",
     "bundle:codemirror": "esbuild public/codemirror-setup.js --bundle --outfile=public/codemirror-bundle.js --format=iife --platform=browser --minify",
     "postbundle:codemirror": "npm run bundle:diagrams",

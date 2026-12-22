@@ -17,6 +17,8 @@
 //   - this question was not answered from here already
 // Anything else types nothing, and says why.
 
+const { ALONE } = require('./typing-turns');
+
 const READ_MS = 3000;      // a window that is busy for longer gives no answer
 const QUIET_MS = 500;      // after a key in the terminal
 const KEY_MS = 2000;       // so long at most a program takes to draw what a key did
@@ -30,9 +32,10 @@ const PARTS = new Set(['hints', 'top', 'choices']); // unknownPart of question-s
  * signals           session-signals.js: which sessions wait for an answer, and since when
  * versionOf(session)   the version of Claude Code that runs in it, or null
  * write(session, data)   types into the terminal as the user would. False when it did not get there.
+ * turns             typing-turns.js: no other part of the app types into the session at the same time
  */
 function createSessionAnswer({
-  ipcMain, registry, findSession, signals, write, log, versionOf = () => null,
+  ipcMain, registry, findSession, signals, write, log, versionOf = () => null, turns = ALONE,
   now = Date.now, setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
 }) {
   let lastRequest = 0;
@@ -105,7 +108,10 @@ function createSessionAnswer({
     if (!session || session.exited) return no('The session has ended.');
     if (session._answering) return no('Another answer is on its way into it.');
     session._answering = true;
+    const me = {}; // for typing-turns.js
+    let isTyped = false;
     try {
+      if (!await turns.takeByHand(session, me)) return no('Switchboard is typing something else into it. Try again in a moment.');
       for (let i = 0; i < TRIES; i += 1) {
         const typedAgo = now() - (session._typedAt ?? -Infinity);
         if (typedAgo < QUIET_MS) { await wait(QUIET_MS - typedAgo); continue; }
@@ -126,6 +132,7 @@ function createSessionAnswer({
         if (asked !== undefined && asked !== askedAs(session)) return no('The question has changed.');
         const since = waitsSince(session);
         if (!write(session, String(n))) return no('The session takes no input now.');
+        isTyped = true;
         session._answered = { key, since, mark };
         session._typedAt = now();
         log.info(`[answer] session=${id} choice=${n}`);
@@ -135,6 +142,7 @@ function createSessionAnswer({
       return no('The screen of the session does not come to rest.');
     } finally {
       session._answering = false;
+      turns.give(session, me, { sent: isTyped });
     }
   }
 

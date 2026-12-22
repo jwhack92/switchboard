@@ -144,9 +144,10 @@
   --c-lane-1: #74cf86; --c-lane-2: #8992dc; --c-lane-3: #e0aa63; --c-lane-4: #df7180; --c-lane-5: #5fb3d9;
   --c-lane-6: #c77dd4; --c-lane-7: #d9c15f; --c-lane-8: #5fd9c0; --c-lane-9: #d98f5f; --c-lane-10: #8fd95f;
   --c-lane-11: #b58fe8; --c-lane-12: #e85f8f;
-  /* The marks of pinned sessions and of folders (pin-colors.css). */
-  --c-pin-red: #d9706c; --c-pin-orange: #dc8f45; --c-pin-yellow: #d2bd55; --c-pin-green: #6fae6b;
-  --c-pin-blue: #5f97d8; --c-pin-purple: #a684d8; --c-pin-brown: #a07a5c; --c-pin-gray: #9a9aa8;
+  /* The marks of pinned sessions and of folders (pin-colors.css). They differ in lightness too, for
+     who does not see red or green: test/pin-colors.test.js. */
+  --c-pin-red: #cf687b; --c-pin-orange: #e38f31; --c-pin-yellow: #d1be5a; --c-pin-green: #7db26d;
+  --c-pin-blue: #6598ee; --c-pin-purple: #a482c2; --c-pin-brown: #9a7449; --c-pin-gray: #989faa;
   /* The editor and code blocks. */
   --c-code-active: #53576c22; --c-code-added: #88ff88; --c-code-bar: #000000; --c-code-comment: #9aa7d0;
   --c-code-constant: #bd93f9; --c-code-edge: #191a21; --c-code-find: #515c6a; --c-code-find-now: #eaa549;
@@ -296,8 +297,8 @@
     --c-lane-1: #39a355; --c-lane-2: #7e86ec; --c-lane-3: #c4820d; --c-lane-4: #e2697b; --c-lane-5: #0b9bca;
     --c-lane-6: #bf73cc; --c-lane-7: #a98e01; --c-lane-8: #15a18b; --c-lane-9: #d9752a; --c-lane-10: #5aa120;
     --c-lane-11: #a77be0; --c-lane-12: #e96090;
-    --c-pin-red: #c2504c; --c-pin-orange: #b8620e; --c-pin-yellow: #8c7600; --c-pin-green: #3c8540;
-    --c-pin-blue: #2f6fb8; --c-pin-purple: #7d55b8; --c-pin-brown: #7a5233; --c-pin-gray: #6c6c7a;
+    --c-pin-red: #bf4f54; --c-pin-orange: #a1540a; --c-pin-yellow: #947c02; --c-pin-green: #247e4c;
+    --c-pin-blue: #4272b0; --c-pin-purple: #724cbf; --c-pin-brown: #745034; --c-pin-gray: #6c6e7b;
     /* The editor and code blocks. */
     --c-code-active: #53576c14; --c-code-added: #2e9e4f; --c-code-bar: #c9c9d6; --c-code-comment: #4c5573;
     --c-code-constant: #6438b5; --c-code-edge: #c9c9d6; --c-code-find: #c3cfe6; --c-code-find-now: #eaa549;

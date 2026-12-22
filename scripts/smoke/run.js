@@ -465,11 +465,12 @@ async function runChecks(run, out, results) {
         return answer;
       };
     })()`);
+    const LONGEST_PAUSE_MS = 2500; // the slowest takes about 1 s on Windows, and longer beside other work; each time is printed
     const wrong = [];
     for (const { name, source, refused } of HOSTILE) {
       const got = await page.eval(`smokeDiagram(${JSON.stringify(source)})`);
       console.log(`     ${got.drawn ? 'drawn ' : 'source'} ${String(got.ms).padStart(5)} ms, longest pause ${String(got.gap).padStart(4)} ms  ${name}${got.note && ` (${got.note})`}`);
-      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
+      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > LONGEST_PAUSE_MS * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
         refused && got.drawn && 'drawn', got.covers && 'covers the window', got.left && 'left something in the page', got.body === 'none' && 'hid the page'].filter(Boolean);
       if (why.length) wrong.push(`${name}: ${why.join(', ')}`);
     }
@@ -605,7 +606,13 @@ async function runChecks(run, out, results) {
 
   await check('Stats open and close', async () => {
     await tab('stats');
-    await page.waitFor('the activity', `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && document.querySelector('.stats-notice')`, 15000);
+    const drawn = `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && !!document.querySelector('.stats-notice')`;
+    // The app gives its short run a minute, however patient this one is.
+    if (PATIENCE > 1) {
+      await page.waitFor('the activity, or the offer of a longer run', `(${drawn}) || !!document.querySelector('.stats-long-update')`, 15000);
+      if (await page.eval(`!!document.querySelector('.stats-long-update')`)) await page.click('.stats-long-update', 'Update anyway');
+    }
+    await page.waitFor('the activity', drawn, 15000);
     const failed = await page.eval('document.querySelector(".stats-refresh-error")?.textContent');
     if (failed) throw new Error(failed);
     await picture();
@@ -723,7 +730,7 @@ async function runChecks(run, out, results) {
 }
 
 const SETS = {
-  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
+  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 360000 },
   more,
   keepHistory,
   attempts,

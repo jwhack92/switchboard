@@ -482,7 +482,7 @@
       : openSessions.has(sessionId) || ![...openSessions.values()].includes(entry) ? '' : 'There is another conversation in its terminal now.');
     const tooLate = () => (Date.now() > untilMs ? 'Its window came to it too late.' : '');
     const late = () => stop() || tooLate();
-    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: late }); // one line, and only at an empty prompt
+    const typed = await window.PromptTyping.typeSlashCommand(target, text, { inTurn: true, stop: late }); // one line, and only at an empty prompt
     if (!typed.typed) return { ok: false, why: typed.why };
     if (await window.PromptTyping.send(target, text, { before: '', stop: late })) return { ok: true };
     if (late()) return { ok: false, why: `It was typed, but not sent. ${late()}` };

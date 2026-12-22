@@ -13,7 +13,7 @@ const { shown, choose } = require('./checks');
 async function checkGitCommit({ page, run, out, tab, picture }) {
   const repo = path.join(path.dirname(run.harbor), 'ship yard');
   const write = (name, text, options) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text, options); };
-  const read = (name) => fs.readFileSync(path.join(repo, name), 'utf8');
+  const read = (name) => fs.readFileSync(path.join(repo, name), 'utf8').replace(/\r\n/g, '\n'); // Git for Windows can write them (core.autocrlf)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', '-c', 'commit.gpgSign=false', ...args], { cwd: repo, env: run.env, stdio: 'pipe' }).toString().trim();
   write('hull.js', 'let hull = 1;\n');
   write('mast.js', 'let mast = 1;\n');

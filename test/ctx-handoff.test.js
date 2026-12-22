@@ -7489,3 +7489,58 @@ test('gateText: the box names a draft in the input box beside the stronger reaso
     + 'If your own text is there, the line is typed after it and is not sent.');
   assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
 });
+
+// ── one part of the app types at a time (typing-turn.js) ───────────────────
+
+/** The turn is granted when free() is called; h.given is what came back. */
+function withTurn(h, ok = true) {
+  h.given = [];
+  h.asked = [];
+  h.run('window').TypingTurn = { take: (id) => new Promise((resolve) => {
+    h.asked.push(id);
+    h.free = async () => { resolve({ ok, why: ok ? '' : 'Switchboard is typing something else.', give: (typed) => h.given.push(typed) }); await flush(); };
+  }) };
+  return h;
+}
+
+for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultracode', () => bootUltra(false), '/effort ultracode']]) {
+  const click = (h) => (name === 'Hand off' ? h.click('primary') : clickUltra(h));
+
+  test(`browser: ${name} waits for its turn, once, and gives it back after its Enter`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    await click(h); // it is under way
+    assert.deepEqual([h.sent, h.asked], [[], [SID]]);
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], []]);
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line], [SID, '\r']], [true]]);
+  });
+
+  test(`browser: ${name} when another part of the app types: nothing is typed, and the note says so`, async () => {
+    const h = withTurn(await start(), false);
+    await click(h);
+    await h.free();
+    assert.deepEqual(h.sent, []);
+    assert.equal(h.header().note, 'Not typed. Switchboard is typing something else.');
+    assert.equal(h.request().phase, 'idle');
+  });
+
+  test(`browser: ${name}: a line is at the prompt once it has its turn: nothing is typed over it`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'my own text';
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[], [false]]);
+    assert.equal(h.header().note, 'Not typed. The session changed.');
+  });
+
+  test(`browser: ${name}: the Enter is held for good: the turn is given back`, async () => {
+    const h = withTurn(await start());
+    h.knobs.echo = false;
+    await click(h);
+    await h.free();
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], [true]]);
+  });
+}

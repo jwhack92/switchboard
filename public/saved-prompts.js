@@ -344,10 +344,11 @@
         return typed || !why ? null : () => say(`Nothing was typed. ${why}`);
       },
       async use({ text, left, second, wanted }) {
-        const typed = await typing.typeText(target, text, { wanted });
+        const typed = await typing.typeText(target, text, { wanted, keep: second && !left.length });
         if (!typed.typed) return () => { if (typed.why) say(`Nothing was typed. ${typed.why}`); };
         if (left.length) return () => say(`${second ? 'Typed but not sent' : 'Typed'}: ${STAYS(left)}`);
         if (!second) return null;
+        if (!wanted()) { typed.turn.give(true); return null; } // the list was closed: nobody presses Enter
         return async () => {
           if (!await typing.send(target, text, typed)) {
             say('Typed but not sent: the input box does not show just this text. Look at it, then press Enter.');

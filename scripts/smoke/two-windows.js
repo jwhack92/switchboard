@@ -166,7 +166,7 @@ async function runChecks(run, out, results) {
     }
     const chosen = `document.querySelector('.git-file-row[aria-pressed="true"], .git-file-row.active, .git-file-row.selected')?.title`;
     // Which session changed what comes a moment later, and draws the list again.
-    await other.waitFor('the whole list', `document.querySelectorAll('.git-file-row').length === 3 && document.querySelector('.gd-by-hint')?.textContent.startsWith('Known from')`);
+    await other.waitFor('the whole list', `document.querySelector('.gd-by-hint')?.textContent.startsWith('Known from') && document.querySelectorAll('.git-file-row').length === 3`);
     await sleep(300);
     await other.click('.git-file-row[title="sail.txt"]', 'a file');
     await other.waitFor('it to be chosen', `${chosen} === 'sail.txt'`);

@@ -498,6 +498,34 @@ test('the page may be built again, or gone, before main answers', async () => {
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
 });
 
+test('what came with an answer is drawn, and nothing is read again but while an older question is open', async () => {
+  const { ctx, calls } = page([change('m.txt', 'modified')], () => ({}));
+  const state = ctx.gitTabState('p1');
+  const other = { path: '/work/other', git: false };
+  const repo = () => ({ path: '/work/repo', mode: 'in-place', git: true, head: '1', branch: 'main', ahead: 0, behind: 0, stats: {}, commits: [], changes: [change('m.txt', 'modified')] });
+  const now = { git: true, head: '2', branch: 'main', ahead: 1, behind: 0, stats: {}, commits: [], reviewed: [] };
+  const drawn = [];
+  ctx.gitCommit.place = (host, project, { head, changes }) => drawn.push([head, changes.length]);
+  Object.assign(state, { repositories: [other, repo()], request: 4 });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([calls, drawn], [[], [['2', 0]]]);
+  assert.deepEqual([state.repositories[0], state.repositories[1].mode, state.repositories[1].ahead], [other, 'in-place', 1]);
+  // Without the rest of it, as when nothing was done.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', []);
+  assert.deepEqual([calls, state.reading], [[['info', 'p1']], true]);
+  // Its answer is of before this, so there is one more question, and only that one counts.
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.equal(calls.length, 2);
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.reading, false);
+  // Another project is on screen by now: known, and not drawn.
+  Object.assign(state, { repositories: [repo()] });
+  drawn.length = 0;
+  ctx.selectedProject = () => ({ id: 'p2' });
+  ctx.showGitChanges({ id: 'p1' }, '/work/repo', [], now);
+  assert.deepEqual([drawn, state.repositories[0].head, calls.length], [[], '2', 2]);
+});
+
 test('a refresh hands the new list to the diffs on screen, and leaves them and the place where they are', async () => {
   const files = [change('m.txt', 'modified')];
   const { ctx, body, El } = page(files, () => ({}));

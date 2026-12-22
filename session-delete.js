@@ -48,11 +48,9 @@ async function pathsOf(id, { claudeDir, projectsDir }) {
     .sort((a, b) => (a.name < b.name ? -1 : 1)); // the same order each time: what goes first decides what is said when the bin is full
   // A link and the folder it leads to hold the same files: taken once, by the folder's own name.
   const namesOf = new Map(); // real path -> its names here
-  const reals = await Promise.all(entries.map((entry) => fsp.realpath(path.join(projectsDir, entry.name)).catch(() => path.join(projectsDir, entry.name))));
-  entries.forEach((entry, i) => {
-    const real = reals[i];
-    namesOf.set(real, [...(namesOf.get(real) || []), entry].sort((a, b) => a.isSymbolicLink() - b.isSymbolicLink()));
-  });
+  const reals = await Promise.all(entries.map(({ name }) => fsp.realpath(path.join(projectsDir, name)).catch(() => path.join(projectsDir, name))));
+  // After all have answered: the order is that of the folders, not of the answers.
+  entries.forEach((entry, i) => namesOf.set(reals[i], [...(namesOf.get(reals[i]) || []), entry].sort((a, b) => a.isSymbolicLink() - b.isSymbolicLink())));
   const folders = [...namesOf.values()].map(([first]) => first);
   const transcripts = folders.map(({ name }) => path.join(projectsDir, name, `${id}.jsonl`));
   const todos = (await fsp.readdir(path.join(claudeDir, 'todos')).catch(() => []))

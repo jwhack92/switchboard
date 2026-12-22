@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const R = require('../pull-checks-read');
-const { createPullChecks, EVERY_MS, APART_MS, READ_AFTER_MS, PUSHED_AFTER_MS, REST_MS } = require('../pull-checks');
+const { createPullChecks, EVERY_MS, APART_MS, READ_AFTER_MS, PUSHED_AFTER_MS, REST_MS, WAKE_MS } = require('../pull-checks');
 const { pushedSince } = require('../session-pushed-read');
 
 const url = (n) => `https://github.com/acme/boats/pull/${n}`;
@@ -32,6 +32,8 @@ test('the checks: one that failed counts first, one that was started again count
   assert.deepEqual(of([run('test', ''), run('lint', 'FAILURE'), { name: 'ci/old', state: 'ERROR' }]), ['failed', ['lint', 'ci/old'], 0]);
   assert.deepEqual(of([run('lint', 'SUCCESS', { at: '2026-12-01T11:00:00Z' }), run('lint', 'FAILURE')]), ['passed', [], 0]);
   assert.deepEqual(of([run('lint', 'SUCCESS', { flow: 'Other' }), run('lint', 'FAILURE')])[0], 'failed', 'the same name in another workflow');
+  const waits = run('lint', '', { status: 'QUEUED', at: '0001-01-01T00:00:00Z' }); // so gh writes that it has not begun
+  assert.deepEqual(of([waits, run('lint', 'FAILURE')])[0], 'running', 'started again, and waiting for a computer');
   assert.deepEqual(of(Array.from({ length: 8 }, (_, i) => run(`t${i}`, 'FAILURE')))[2], 3);
 });
 
@@ -263,4 +265,117 @@ test('turned off while gh is asked: its answer is nobody\'s, and turned on it be
   assert.equal(h.last().state, 'open');
   h.checks.shutdown();
   assert.equal(h.timers.size, 0);
+});
+
+test('a pull request that always fails does not keep the others from being looked at', () => {
+  const h = boot();
+  h.shows(['a', 'b']);
+  for (let i = 0; i < 4; i++) {
+    const count = h.looks.length;
+    h.pass(REST_MS.failed);
+    if (h.looks.length === count) continue;
+    if (h.numbers().at(-1) === 1) h.fail(1, 'HTTP 502');
+    else h.say({});
+  }
+  assert.ok(h.numbers().includes(2), h.numbers().join());
+  assert.equal(h.last(2).state, 'open');
+});
+
+test('settings that are saved with the switch as it was begin nothing anew', () => {
+  const h = boot();
+  h.shows(['a', 'b']);
+  h.pass(0); h.fail(1, 'Could not resolve to a PullRequest');
+  h.pass(APART_MS); h.fail(1, 'API rate limit exceeded');
+  h.checks.settingsSaved({ pullChecks: true, theme: 'x' }); // the settings page saves all it shows
+  h.pass(REST_MS.many - 1);
+  assert.deepEqual(h.numbers(), [1, 2]);
+  assert.equal(h.sent.at(-1).trouble, 'many');
+});
+
+test('the limit of GitHub holds when the switch is turned off and on', () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.fail(1, 'API rate limit exceeded');
+  for (const pullChecks of [false, true]) { h.stored = { pullChecks }; h.checks.settingsSaved({ pullChecks }); }
+  h.pass(REST_MS.many - 1);
+  assert.equal(h.looks.length, 1);
+  h.pass(1);
+  assert.equal(h.looks.length, 2);
+});
+
+test('one that gh did not get is asked for once more when the settings are opened: another account may be signed in', () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.fail(1, 'Could not resolve to a Repository');
+  h.handlers['pull-checks-gh']();
+  h.pass(APART_MS); h.say({});
+  assert.deepEqual([h.numbers(), h.last().state], [[1, 1], 'open']);
+});
+
+test('what is known from long ago, or is not to be had any more, says of when it is', () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.say({});
+  const seenMs = h.ms;
+  assert.equal(h.last().oldMs, undefined);
+  h.pass(EVERY_MS); h.fail(1, 'no network');
+  assert.equal(h.last().oldMs, seenMs, 'gh gives no answer');
+  h.pass(REST_MS.failed); h.say({});
+  assert.equal(h.last().oldMs, undefined);
+  h.pass(EVERY_MS); h.fail(1, 'Could not resolve to a Repository');
+  assert.ok(h.last().oldMs, 'gone');
+
+  const hidden = boot();
+  hidden.shows(['a', 'b']);
+  hidden.pass(0); hidden.say({});
+  hidden.pass(APART_MS); hidden.say({ state: 'MERGED' });
+  hidden.shows([]);
+  hidden.pass(60 * 60 * 1000);
+  const told = hidden.sent.length;
+  hidden.shows(['a', 'b']);
+  assert.deepEqual([hidden.sent.length, !!hidden.last(1).oldMs, hidden.last(2).oldMs], [told + 1, true, undefined], 'merged is the end');
+  hidden.shows(['a']);
+  assert.equal(hidden.sent.length, told + 1, 'said once');
+});
+
+test('after a sleep the old state is marked at once, and gh is asked when the network had time to come back', () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.say({});
+  h.ms += 60 * 60 * 1000; // no timer ran
+  h.checks.wake();
+  assert.ok(h.last().oldMs);
+  h.pass(APART_MS);
+  assert.equal(h.looks.length, 1);
+  h.pass(WAKE_MS);
+  assert.equal(h.looks.length, 2);
+  h.ms += 60 * 60 * 1000; // asleep while gh is asked
+  h.checks.wake();
+  h.fail(null, '');
+  h.pass(WAKE_MS);
+  assert.equal(h.looks.length, 3, 'that was no fault of gh');
+  h.fail(1, 'no network');
+  h.pass(1000);
+  h.checks.wake();
+  h.pass(WAKE_MS);
+  assert.equal(h.looks.length, 4, 'nor is there still no network');
+  h.say({});
+  h.pass(EVERY_MS); h.fail(1, 'rate limit');
+  h.checks.wake();
+  h.pass(WAKE_MS);
+  assert.equal(h.looks.length, 5, 'the limit of GitHub is not over by it');
+});
+
+test('one that was closed is looked at again when its session opened it again', async () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.say({ state: 'CLOSED' });
+  h.checks.signals('a', { busy: true, busySinceMs: h.ms });
+  h.checks.signals('a', { busy: false, live: true });
+  h.pass(READ_AFTER_MS);
+  await new Promise(setImmediate);
+  h.pass(PUSHED_AFTER_MS);
+  assert.equal(h.looks.length, 2);
+  h.say({});
+  assert.equal(h.last().state, 'open');
 });

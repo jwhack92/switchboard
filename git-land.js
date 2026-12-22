@@ -269,7 +269,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     if (tasks.length) why.push(`${tasks.length === 1 ? 'A task is' : 'Tasks are'} running in its folder: ${named(tasks)}.`);
     const operation = git.gitOperation(line(await text(['rev-parse', '--absolute-git-dir'], at)));
     if (operation) why.push(`${OPERATIONS[operation]} is not finished in its folder.`);
-    const files = await worktrees.filesOf(at);
+    const files = await worktrees.filesOf(at, { fresh: true });
     const open = files.names.filter((name) => !ignoreModules.has(name));
     if (open.length || files.cut) why.push(`${count(open.length, 'file is', 'files are')} not committed in its folder: ${named(open)}.`);
     return why;
@@ -432,7 +432,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const list = (...args) => text([...args, '-z'], dir, { maxBytes: MAX_LIST_BYTES }).then((out) => out.split('\0').filter(Boolean));
     // Conflicts have their marks in the files, and no hook has run.
     if ((await list('ls-files', '--unmerged')).length) await own([...off, 'merge', '--abort'], dir, more);
-    const left = (await worktrees.filesOf(dir)).names.filter((name) => changes.has(name));
+    const left = (await worktrees.filesOf(dir, { fresh: true })).names.filter((name) => changes.has(name));
     if (!left.length && !await headAt(dir, 'MERGE_HEAD')) return '';
     const isFile = (name) => { const { was, is } = changes.get(name) || {}; return was !== 'module' && is !== 'module'; };
     const staged = await list('diff-index', '--cached', '--name-only', '--no-renames', '--ignore-submodules=all', 'HEAD');

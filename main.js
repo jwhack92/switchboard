@@ -452,10 +452,11 @@ const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
-// Only one of the three below types into a session at a time: the next messages, "continue" after a limit, a message to all.
+// Only one part of the app types into a session at a time: next messages, "continue" after a limit, a message to all, an answer, a button in a window.
 const typingTurns = require('./typing-turns').createTypingTurns({
   onFree: (session) => { const id = sessionTransitions.keyOf(session); if (id) nextMessages.free(id); },
 });
+const pageTurns = require('./typing-turns-page').createPageTurns({ ipcMain, registry, findSession: resolveLiveSession, turns: typingTurns });
 // A list of messages for one session, each sent when the turn before it has ended.
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
@@ -497,7 +498,7 @@ const keepAwake = require('./keep-awake').createKeepAwake({
 });
 // "Needs you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
-  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals, versionOf: cliStatus.versionOf,
+  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals, versionOf: cliStatus.versionOf, turns: typingTurns,
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
     sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal
@@ -877,6 +878,7 @@ function createWindow(opts = {}) {
     // The next page counts its viewers from the start, and would never end these watches.
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
+    pageTurns.pageGone(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
@@ -993,6 +995,7 @@ function createWindow(opts = {}) {
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
+    pageTurns.pageGone(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
@@ -4172,6 +4175,7 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(() => {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
+    require('electron').powerMonitor.on('resume', pullChecks.wake);
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
