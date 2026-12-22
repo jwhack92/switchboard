@@ -130,6 +130,7 @@ async function runChecks(run, out, results) {
     if (!now.none.includes('Sent: 2. Blue')) throw new Error(`it says ${now.none}`);
     // Its turn ends before the window has gone: then that is what waits, and it stays.
     await until('that it has finished', ({ name, keyboard }) => name === first.title && keyboard.includes('ab-field'));
+    await sleep(QUIET_MS); // sooner the click could be meant for what stood there before
     await box.click('#seen', 'Mark as read');
     await until('that nothing waits', ({ none }) => none);
     await gone('after the last one');
@@ -149,7 +150,18 @@ async function runChecks(run, out, results) {
     now = await until('what it said', ({ name, text }) => name === finished.title && text.includes('the wick is short'));
     if (!now.keyboard.includes('ab-field')) throw new Error(`the keyboard is on ${now.keyboard}`);
     await sleep(QUIET_MS);
-    await box.send('Input.insertText', { text: 'Cut it at the top' });
+    // A message begins, and its session works again before it is sent: the text stays where it is, and goes nowhere.
+    await box.send('Input.insertText', { text: 'Cut it' });
+    await page.eval(`window.api.sendInput(${JSON.stringify(finished.id)}, '\\r')`);
+    await box.waitFor('that it no longer waits', `document.querySelector('.ab-hint').textContent.includes('Your text stays here')`, 8000);
+    await pictures('left');
+    await box.send('Input.insertText', { text: ' at' });
+    if (await box.eval(`document.activeElement.value`) !== 'Cut it at' || (await state()).name !== finished.title) throw new Error(`the text is gone: ${JSON.stringify(await state())}`);
+    await until('its next turn to end', ({ text, name }) => name === finished.title && text.includes('a draft'), 12000);
+    if (await box.eval(`document.activeElement.value`) !== 'Cut it at') throw new Error('the text did not stay over the end of the turn');
+    await page.eval(`window.api.sendInput(${JSON.stringify(finished.id)}, 'a draft')`);
+    await sleep(QUIET_MS);
+    await box.send('Input.insertText', { text: ' the top' });
     await pictures('finished');
     await box.enter();
     now = await until('why it is not sent', ({ says: said }) => said.startsWith('Not sent.') && said.includes('text at the prompt'));

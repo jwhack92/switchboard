@@ -12,10 +12,10 @@ contextBridge.exposeInMainWorld('api', {
   height: (px) => ipcRenderer.send('answer-box-height', px),
   close: () => ipcRenderer.send('answer-box-close'),
   show: (id) => ipcRenderer.send('answer-box-show', id),
-  seen: (id) => ipcRenderer.send('answer-box-seen', id),
+  seen: (id, since) => ipcRenderer.send('answer-box-seen', id, since),
   rows: () => ipcRenderer.invoke('answer-box-rows'),
   words: (id) => ipcRenderer.invoke('answer-box-words', id),
   // The name question-card.js calls it by, as in the windows of the app.
   answerQuestion: (answer) => ipcRenderer.invoke('answer-box-answer', answer),
-  send: (id, text) => ipcRenderer.invoke('answer-box-send', id, text),
+  send: (id, text, since) => ipcRenderer.invoke('answer-box-send', id, text, since),
 });

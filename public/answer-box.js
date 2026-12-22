@@ -6,9 +6,13 @@
 //   - no key counts until none was pressed for QUIET_MS, but Escape. Not "until an
 //     arrow or Tab": those may just as well be meant for the other program, and the
 //     Enter after them would answer
-//   - the same begins anew with every other question that comes to stand here
+//   - the same begins anew with every other question that comes to stand here, and
+//     when this window gets the keyboard back from another program. A click ends it
 //   - the keyboard is on the question, not on an answer. A number brings it to that
 //     choice, Enter sends it
+//
+// A text that is being written stays under the eyes and the keys of its user: when its
+// session no longer waits meanwhile, nothing takes its place.
 //
 // Escape closes when it is let go, and so does Enter on a button that closes: held
 // down, it would go on into the window that gets the keyboard then.
@@ -23,6 +27,8 @@
   const READ_MS = 100;  // so long the window waits for the question before it comes without
   const OVER_MS = 2000; // so long it says that nothing waits
   const UNREAD_MS = 5000;
+  const SETTLE_MS = 600; // SETTLE_MS of question-card.js: a press sooner after a change was meant for what stood there before
+  const CHANGED = 'It has just changed: look, and press again.';
   const KEYS = { asks: 'A number, then Enter', done: 'Enter sends · Shift+Enter: new line' };
 
   const byId = (id) => document.getElementById(id);
@@ -31,7 +37,7 @@
   let isOpen = false;
   let turn = 0;            // counts the openings: what an older one waited for is not for this one
   let items = [];
-  let card = null;         // { row, looks, el, busy, sentAt, movedAt, field, status }: what stands here
+  let card = null;         // { row, looks, el, busy, sentAt, movedAt, field, status, text, isLeft }: what stands here. isLeft: only for the text in its field
   const handled = new Map(); // id → what was answered or read here, until main says something newer
   const drafts = new Map();  // id → a text not sent yet
   let quietFrom = 0;
@@ -67,18 +73,39 @@
   /** The one here stays while it waits; else the one that took its place, else the first. */
   function draw(wanted = card?.row.sessionId, near = 0) {
     if (card?.busy) return;
-    const row = items.find(({ sessionId }) => sessionId === wanted) || items[near] || items[0];
+    const own = items.find(({ sessionId }) => sessionId === wanted);
+    if (card?.field?.value.trim() && wanted === card.row.sessionId && own?.kind !== 'done') { stayFor(own); return; }
+    const row = own || items[near] || items[0];
     if (!row) { showNone(); return; }
     clearTimeout(overTimer);
     overTimer = null;
     document.body.classList.remove('ab-none');
     // Not the name: a text that is being written stays as it is when the session gets another one.
     const looks = JSON.stringify([row.sessionId, row.kind, row.since, row.question]);
-    if (card?.looks !== looks) build(row, looks);
+    if (card?.looks !== looks) { if (card?.field?.value.trim() && card.row.sessionId === row.sessionId) renew(row, looks); else build(row, looks); }
     card.el.querySelector('.ab-name').textContent = row.name;
     countEl.textContent = items.length === 1 ? '1 waits for you' : `${at() + 1} of ${items.length} waiting`;
     nextButton.hidden = items.length < 2;
     measure();
+  }
+
+  /** Its session does not wait for a message any more, but one is being written. row: it asks something now. */
+  function stayFor(row) {
+    card.isLeft = true;
+    card.looks = ''; // built anew when it waits again and the text is gone
+    card.status.textContent = `${row ? 'It asks you something now.' : 'It no longer waits for you: it works, or was looked at.'} Your text stays here. ${items.length ? 'Next goes on without it.' : ''}`.trim();
+    countEl.textContent = items.length ? `${items.length} waiting` : '';
+    seenButton.hidden = true;
+    nextButton.hidden = !items.length;
+    measure();
+  }
+
+  /** It has finished another turn while a text is being written. */
+  function renew(row, looks) {
+    Object.assign(card, { row, looks, isLeft: false, movedAt: Date.now() });
+    card.status.textContent = '';
+    seenButton.hidden = false;
+    readWords();
   }
 
   function showNone() {
@@ -109,7 +136,7 @@
     const time = !row.since ? '' : since.toDateString() === new Date().toDateString() ? ScheduleRunText.clockTime(since) : ScheduleRunText.runTime(row.since, Date.now());
     makeIn('div', 'ab-where', el, [row.project, time && `${row.kind === 'asks' ? 'asks since' : 'finished'} ${time}`].filter(Boolean).join(' · '));
     const text = makeIn('div', 'ab-text', el);
-    card = { row, looks, el, busy: false, sentAt: 0, movedAt: Date.now(), field: null, status: makeEl('div', 'ab-hint') };
+    card = { row, looks, el, busy: false, sentAt: 0, movedAt: Date.now(), field: null, status: makeEl('div', 'ab-hint'), text, isLeft: false };
     if (row.kind === 'asks') buildQuestion(row, el, text);
     else buildField(row, el, text);
     el.append(card.status);
@@ -146,14 +173,8 @@
   }
 
   function buildField(row, el, text) {
-    const mine = card;
     text.textContent = 'Reading what it said…';
-    window.api.words(row.sessionId).catch(() => null).then((words) => {
-      if (card !== mine) return;
-      text.textContent = words || (words === null ? 'What it said cannot be read.' : 'It finished without a word.');
-      label(text.textContent);
-      measure();
-    });
+    readWords();
     const write = makeIn('div', 'ab-write', el);
     const field = card.field = makeIn('textarea', 'ab-field', write);
     field.rows = 1;
@@ -162,6 +183,17 @@
     field.value = drafts.get(row.sessionId) || '';
     field.addEventListener('input', measure);
     makeIn('button', 'ab-btn', write, 'Send').addEventListener('click', send);
+  }
+
+  function readWords() {
+    const mine = card;
+    const { looks } = mine;
+    window.api.words(mine.row.sessionId).catch(() => null).then((words) => {
+      if (card !== mine || mine.looks !== looks) return;
+      mine.text.textContent = words || (words === null ? 'What it said cannot be read.' : 'It finished without a word.');
+      label(mine.text.textContent);
+      measure();
+    });
   }
 
   function keepDraft() {
@@ -206,7 +238,7 @@
     if (result?.ok) noteHandled(mine.row);
     if (!result || card !== mine) { refresh(); return; } // closed meanwhile
     if (result.ok) { goOn(mine, `${mine.row.name}: ${result.what.replace(/\.?$/, '.')}`); return; }
-    refuse(result.why);
+    refuse(result);
     if (!result.early) refresh();
   }
 
@@ -214,16 +246,17 @@
     const mine = card;
     const text = mine?.field?.value ?? '';
     if (!text.trim() || mine.busy) return;
+    if (Date.now() - mine.movedAt < SETTLE_MS) { refuse({ why: CHANGED }); return; }
     mine.busy = true;
     mine.el.setAttribute('aria-busy', 'true');
     mine.field.readOnly = true;
     say('Sending…');
-    const { sent, why } = await window.api.send(mine.row.sessionId, text).catch(() => ({ sent: false, why: 'Whether it was sent is not known. Open the session.' }));
+    const { sent, ...no } = await window.api.send(mine.row.sessionId, text, mine.row.since).catch(() => ({ sent: false, unsure: true, why: 'Whether it was sent is not known. Open the session.' }));
     mine.busy = false;
     mine.el.removeAttribute('aria-busy');
     mine.field.readOnly = false;
     const id = mine.row.sessionId;
-    if (sent) {
+    if (sent || no.kept) {
       drafts.delete(id);
       mine.field.value = '';
       // Closed and opened again meanwhile: the same text stands in its field once more.
@@ -232,19 +265,31 @@
     if (card !== mine) { if (sent) noteHandled(mine.row); refresh(); return; }
     if (sent) goOn(mine, `Sent to ${mine.row.name}.`);
     else {
-      refuse(why);
+      refuse(no);
       refresh();
     }
   }
 
-  /** Nothing was sent: why, and the way to the session is the next thing to press. */
-  function refuse(why) {
-    say(`Not sent. ${why}`, true);
-    if (card.field) card.field.focus(); else openButton.focus();
+  /**
+   * Nothing was sent: why, and the way to the session is the next thing to press. unsure: it may
+   * have been. kept: it is in the list of the session now, and gone here, or it would go twice.
+   */
+  function refuse({ why, unsure = false, kept = false }) {
+    say(`${unsure ? '' : 'Not sent. '}${why}${kept ? ' The text is in the next messages of the session.' : ''}`, true);
+    if (card.field && !kept) card.field.focus(); else openButton.focus();
   }
 
   function step(by) {
-    if (card?.busy || items.length < 2) return;
+    if (card?.busy) return;
+    if (card?.isLeft && items.length) {
+      const { sessionId } = card.row;
+      keepDraft();
+      card = null;
+      say('');
+      draw(sessionId); // its own question first
+      return;
+    }
+    if (items.length < 2) return;
     draw(items[(at() + by + items.length) % items.length].sessionId);
   }
 
@@ -252,7 +297,8 @@
   nextButton.addEventListener('click', () => step(1));
   seenButton.addEventListener('click', () => {
     if (!card || card.busy) return;
-    window.api.seen(card.row.sessionId);
+    if (Date.now() - card.movedAt < SETTLE_MS) { say(CHANGED, true); return; }
+    window.api.seen(card.row.sessionId, card.row.since);
     goOn(card, '');
   });
   closeButton.addEventListener('click', () => window.api.close());
@@ -311,6 +357,9 @@
   // What an input method or a paste by the mouse brings while keys do not count.
   window.addEventListener('beforeinput', (e) => { if (!isAwake && Date.now() - quietFrom < QUIET_MS) e.preventDefault(); }, true);
   window.addEventListener('blur', () => { release = null; });
+  // It stood there while the user typed in another program: the next keys can be meant for that one still.
+  window.addEventListener('focus', () => { isAwake = false; quietFrom = Date.now(); });
+  window.addEventListener('mousedown', () => { isAwake = true; }, true);
 
   // --- Main ---
 
