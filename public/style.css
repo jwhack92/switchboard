@@ -3763,6 +3763,9 @@ body { display: flex; flex-direction: column; }
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The height of the action bar below, which stays at the bottom edge: a field that
+     gets the keyboard is otherwise scrolled just into view, behind the bar. */
+  scroll-padding-bottom: 80px;
   box-shadow: 0 16px 48px rgba(0,0,0,0.4);
 }
 
