@@ -437,14 +437,17 @@ db.exec(`
     lastRunAt TEXT,
     lastSessionId TEXT,
     sessionConfig TEXT,
+    armedAt TEXT,
     created TEXT NOT NULL
   )
 `);
+// armedAt: when it was last turned on or given its time (null = never since it
+// was made). No run was missed before that.
 ensureColumns('schedules', [
   'projectId TEXT', 'trackId TEXT', 'cwd TEXT', 'atHour INTEGER', 'atMinute INTEGER',
   'weekday INTEGER', 'cron TEXT', 'cli TEXT', 'enabled INTEGER NOT NULL DEFAULT 1',
   'catchUp INTEGER NOT NULL DEFAULT 0', 'sourceFile TEXT', 'lastRunAt TEXT',
-  'lastSessionId TEXT', 'sessionConfig TEXT',
+  'lastSessionId TEXT', 'sessionConfig TEXT', 'armedAt TEXT',
 ]);
 requireShape('schedules', {
   columns: ['id', 'name', 'prompt', 'every', 'created'],
@@ -951,7 +954,7 @@ function searchSessionIds(query, sessionIds) {
 
 const PROJECT_PATCH_KEYS = ['name', 'status', 'sharedBranch', 'branchName', 'defaultCwd', 'snoozedUntil', 'snoozedAt', 'modified'];
 const TRACK_PATCH_KEYS = ['name', 'cwd', 'cli', 'status', 'sortOrder'];
-const SCHEDULE_PATCH_KEYS = ['name', 'trackId', 'cwd', 'prompt', 'every', 'atHour', 'atMinute', 'weekday', 'cron', 'cli', 'enabled', 'catchUp', 'lastRunAt', 'lastSessionId', 'sessionConfig'];
+const SCHEDULE_PATCH_KEYS = ['name', 'trackId', 'cwd', 'prompt', 'every', 'atHour', 'atMinute', 'weekday', 'cron', 'cli', 'enabled', 'catchUp', 'lastRunAt', 'lastSessionId', 'sessionConfig', 'armedAt'];
 
 function listProjects() {
   return stmts.projectList.all();

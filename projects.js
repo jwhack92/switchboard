@@ -1278,6 +1278,10 @@ function updateSchedule(id, patch) {
   if (patch?.enabled !== undefined) clean.enabled = !!patch.enabled;
   if (patch?.catchUp !== undefined) clean.catchUp = !!patch.catchUp;
   if (!Object.keys(clean).length) return { ok: true, schedule: scheduleNode(row) };
+  // From now on it can miss a run. A time that passed while it was off, or
+  // before it had this time, was none (schedule-time.js missedRun).
+  if ((clean.enabled && !row.enabled) || (clean.catchUp && !row.catchUp)
+      || SCHEDULE_TIMING_KEYS.some(k => k in clean && clean[k] !== (row[k] ?? null))) clean.armedAt = new Date().toISOString();
   db.updateSchedule(id, clean);
   if (row.projectId) db.updateProject(row.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
