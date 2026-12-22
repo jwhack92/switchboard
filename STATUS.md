@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 04:29
-integ/2026-12-21: aac1fe8
+Last round: 2026-12-22 04:36
+integ/2026-12-21: e6112d5
 integ/next: e6112d5
 
 ## Rounds, newest first
+- 2026-12-22 04:36 04:45: tested line e6112d5; features on origin 86f1457 (newer merges local); 15 cloud runs incl. agents-page, one-thread, plan-use; second computer: program that outlives a stop (cause sent)
 - 2026-12-22 04:29 04:30: tested line aac1fe8; next e6112d5 (security repairs); features 86f1457 (agents behind, clean-up); 13 cloud runs; local: message-all wiring, smoke n; second computer: program after a stop, merges, real-session trial
 - 2026-12-22 04:02 04:05: quit hang found and repaired (f56ee04); tested line 40e838d; next aac1fe8; features a22d82d (light look, set aside, remote mark); cloud: page-speed-2, random-user-2, less-code, row-details, small-gets-2, from-anywhere, lazy-start; local: message-all, untrusted-folders, smoke run l
 - 2026-12-22 03:27 03:30: integ/next b58afa3 green on both systems; features b9014ce; cloud: park, remote-link, row-details, features-review-3, ease, light-look, page-speed-2, random-user-2, less-code
