@@ -188,10 +188,11 @@ function changedByHeading(sessionId) {
 }
 
 /** Opens the Changes view of a folder of a project, with the changes of one session or of its last turn. */
-function reviewChanges({ projectId, folderPath, sessionId, paths = null }) {
+/** select: the file to show first, as git names it. */
+function reviewChanges({ projectId, folderPath, sessionId, paths = null, select = null }) {
   const state = gitTabState(projectId);
   state.selectedRepo = folderPath;
-  state.review = { folderPath, sessionId, paths, show: paths ? 'turn' : 'session' };
+  state.review = { folderPath, sessionId, paths, show: paths ? 'turn' : 'session', select };
   setProjectGitView(projectId, 'changes');
   closeCoveringViews({ focus: false });
   if (activeTab !== 'projects') document.querySelector('.sidebar-tab[data-tab="projects"]').click();

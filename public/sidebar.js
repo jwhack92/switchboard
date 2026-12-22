@@ -884,6 +884,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
+    work: () => openSessionWork(session.sessionId),    // work-page.js
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
     labels: () => window.SessionLabels.open(session),
