@@ -44,7 +44,7 @@
     const has = find(now);
     const item = (id, label) => ({ label, icon: swatch(id, id === (has?.id || null)), role: 'menuitemradio', checked: id === (has?.id || null), onClick: () => pick(id) });
     return {
-      label: has ? `Color: ${has.name}` : 'Color', icon: swatch(has?.id, false),
+      label: 'Color', hint: has ? has.name : '', icon: swatch(has?.id, false),
       submenu: [item(null, 'None'), ...COLORS.map(({ id, name }) => item(id, name))],
     };
   }
