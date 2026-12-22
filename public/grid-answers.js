@@ -90,7 +90,7 @@
         const { n, label } = row.choices[i];
         button.title = `${n}. ${label}`;
         button.setAttribute('aria-label', button.title);
-        // "Yes" and "No" stay whole; the long ones share what is left.
+        // "Yes" and "No" stay whole as long as there is room; the long ones give way first.
         if (label.length > SHORT) button.classList.add('long');
       }
       el.append(choices);
