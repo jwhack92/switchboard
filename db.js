@@ -743,6 +743,15 @@ const stmts = {
  */
 const writing = (fn) => db.transaction(fn).immediate;
 
+/**
+ * Waits for the disk, which other writes do not (synchronous = NORMAL). For what
+ * would start a session again, or one that was turned off, if a power cut took it.
+ */
+const onDisk = (fn) => (...args) => {
+  db.pragma('synchronous = FULL');
+  try { return fn(...args); } finally { db.pragma('synchronous = NORMAL'); }
+};
+
 function getMeta(sessionId) {
   return stmts.get.get(sessionId) || null;
 }
@@ -1173,30 +1182,32 @@ const importLegacySchedule = writing((row) => {
   return true;
 });
 
+const patchSchedule = onDisk((id, clean) => updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean));
+
 function updateSchedule(id, patch) {
   const clean = { ...patch };
   if ('sessionConfig' in clean) clean.sessionConfig = JSON.stringify(clean.sessionConfig || {});
   if ('enabled' in clean) clean.enabled = clean.enabled ? 1 : 0;
   if ('catchUp' in clean) clean.catchUp = clean.catchUp ? 1 : 0;
-  return updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean);
+  return patchSchedule(id, clean);
 }
 
-const deleteScheduleTx = writing((id) => {
+const deleteScheduleTx = onDisk(writing((id) => {
   const row = stmts.scheduleGet.get(id);
   if (row?.sourceFile) stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   stmts.scheduleLinkClear.run(id);
   stmts.scheduleDelete.run(id);
-});
+}));
 
 function deleteSchedule(id) {
   deleteScheduleTx(id);
 }
 
 /** A session started by a schedule: the row remembers it, and the schedule remembers the run. */
-const recordScheduleRunTx = writing((scheduleId, sessionId, at) => {
+const recordScheduleRunTx = onDisk(writing((scheduleId, sessionId, at) => {
   stmts.scheduleLinkSet.run(sessionId, scheduleId, at);
   stmts.scheduleRecordRun.run(at, sessionId, scheduleId);
-});
+}));
 
 function recordScheduleRun(scheduleId, sessionId, at) {
   recordScheduleRunTx(scheduleId, sessionId, at);
