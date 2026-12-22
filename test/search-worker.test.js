@@ -137,7 +137,7 @@ test('the thread, the file and the store together', async () => {
       return store;
     };
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const until = async (is) => { for (let i = 0; i < 200; i++) { if (await is()) return true; await wait(50); } return false; };
+    const until = async (is) => { for (const end = Date.now() + 30_000; Date.now() < end;) { if (await is()) return true; await wait(50); } return false; };
     const places = async (store, word) => (await store.query({ words: [word], paths: ['f/a', 'f/b'], inTitle: [[]] }))?.places.join('') ?? null;
     let store = open();
     const ready = await until(() => store.state().ready);

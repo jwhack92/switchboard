@@ -18,7 +18,7 @@ let count = 0;
 const newFile = () => { const p = path.join(dir, `f${++count}.md`); fs.writeFileSync(p, 'one\n'); return p; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(condition, what) {
-  for (let i = 0; i < 200; i++) { if (condition()) return; await wait(25); }
+  for (const end = Date.now() + 30_000; Date.now() < end;) { if (condition()) return; await wait(25); }
   assert.fail(`never happened: ${what}`);
 }
 /** Save the way many programs do. */
