@@ -23,16 +23,27 @@ const isShare = (folder) => /^[\\/]{2}/.test(folder);
 
 const list = (folder) => { try { return fs.readdirSync(folder, { withFileTypes: true }); } catch { return []; } };
 
+/** The names in the projects folder that hold transcripts. A link and the folder it leads to count once, by the folder's own name. */
+function projectFolders(projectsDir) {
+  const links = [];
+  const names = [];
+  for (const entry of list(projectsDir)) {
+    if (entry.isSymbolicLink()) links.push(entry.name); else if (entry.isDirectory()) names.push(entry.name);
+  }
+  if (!links.length) return names;
+  const realOf = (name) => { const at = path.join(projectsDir, name); try { return fs.realpathSync.native(at); } catch { return at; } };
+  return [...new Map([...names, ...links].reverse().map((name) => [realOf(name), name])).values()];
+}
+
 /**
  * What session-delete.js would move for each session, from one look at the folders and
  * not one for each session: id -> { transcripts, rest }.
  */
 function indexPaths({ claudeDir, projectsDir, ids }) {
   const found = new Map(ids.map((id) => [id, { transcripts: [], rest: [] }]));
-  for (const folder of list(projectsDir)) {
-    if (!folder.isDirectory() && !folder.isSymbolicLink()) continue;
-    for (const { name } of list(path.join(projectsDir, folder.name))) {
-      const file = path.join(projectsDir, folder.name, name);
+  for (const folder of projectFolders(projectsDir)) {
+    for (const { name } of list(path.join(projectsDir, folder))) {
+      const file = path.join(projectsDir, folder, name);
       if (found.has(name)) found.get(name).rest.push(file);
       else if (name.endsWith('.jsonl')) found.get(name.slice(0, -'.jsonl'.length))?.transcripts.push(file);
     }

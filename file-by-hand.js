@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry, resolveManagedEntry, isOtherSpelling } = require('./file-management');
+const { whyNotBinned } = require('./not-binned');
 const { nameProblem } = require('./public/file-names');
 
 // A folder is counted for the question before it goes. A huge one is not counted
@@ -203,7 +204,7 @@ async function trash(projectPath, relativePath, id, { shell, platform, withoutWa
   try { await withoutWatches(filePath, () => shell.trashItem(filePath)); } catch (err) {
     // Electron deletes nothing for good here; it says why only in English of its own.
     if (!isThere(filePath)) throw gone(path.basename(filePath));
-    throw new Refusal(`${quoted(path.basename(filePath))} could not be moved: ${err.message || 'the system refused it'}. It is still where it was.`, 'failed');
+    throw new Refusal(`${quoted(path.basename(filePath))} could not be moved. It is still where it was. ${whyNotBinned(err)}`, 'failed');
   }
   let left = null;
   try { left = idOf(filePath); } catch { /* gone, as it should be */ }

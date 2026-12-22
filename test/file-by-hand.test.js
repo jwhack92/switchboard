@@ -200,8 +200,11 @@ test('the recycle bin: only after a look, and a refusal says that all is still t
   const { isFolder, files, folders, more, id } = await p.act('docs', 'look');
   assert.deepEqual({ isFolder, files, folders, more }, { isFolder: true, files: 3, folders: 1, more: false });
   await assert.rejects(p.act('docs', 'trash'), /Nobody was asked/);
-  p.shell.trashItem = async () => { throw new Error('Failed to perform delete operation'); };
-  await assert.rejects(p.act('docs', 'trash', id), refused('failed', /could not be moved.*still where it was/));
+  // What Electron says on Windows of a folder with a file in use, and of a file another program holds.
+  for (const text of ['Failed to perform delete operation', 'Operation was aborted']) {
+    p.shell.trashItem = async () => { throw new Error(text); };
+    await assert.rejects(p.act('docs', 'trash', id), refused('failed', /could not be moved.*still where it was\. Another program may have it open/));
+  }
   assert.equal(p.list('docs').length, 2);
 });
 

@@ -160,6 +160,8 @@ test('the size is that of exactly what session-delete.js would move', async (t) 
   }
   s.write('x', 'projects', 'one', 'memory', 'MEMORY.md');
   s.write('x', 'todos', `${id(1)}x.json`);
+  // A folder and a link to it hold the same files: they are counted once.
+  fs.symlinkSync(path.join(s.projectsDir, 'one'), path.join(s.projectsDir, 'a link'), 'junction');
   const index = indexPaths({ ...s, ids: [id(1), id(2), id(3)] });
   for (const n of [1, 2]) {
     const theirs = await pathsOf(id(n), s);
