@@ -334,3 +334,16 @@ test('a file is written only when its new list is made: an expression can take f
   try { await replacer.replace({ root, words: 'old', by: 'new', files: found.files }); } finally { RegExp.prototype.exec = exec; }
   assert.deepEqual([order, posted[0].state], [['list', 'write'], 'done']);
 });
+
+test('Stop while the windows are still asked: no file is written', async () => {
+  const root = tree('early', { 'a.txt': 'old' });
+  const { files } = await list(root, 'old');
+  const win = createWindow();
+  win.webContents.deaf = true;
+  const app = main([win], { windowMs: 60000 });
+  const answer = app.replace(root, 'old', 'new', files);
+  app.stop(1);
+  win.webContents.ipc['replace-in-editors-answer']({ sender: win.webContents }, 1, []);
+  const { files: none, stopped, left } = await answer;
+  assert.deepEqual([none, stopped, left, read(root, 'a.txt')], [[], true, 1, 'old']);
+});

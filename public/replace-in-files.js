@@ -85,6 +85,7 @@
     const mac = api.platform === 'darwin';
     let open = false;
     let working = 0;           // the number of the job that runs, or 0
+    let stopId = 0;            // what main knows it by
     let late = false;          // the search ran out of time
     const files = new Map();   // path -> { sum, matches, listed, editor }, also those without a row
 
@@ -159,7 +160,7 @@
     // ── Replace ───────────────────────────────────────────────────────────
 
     async function work(act) {
-      working = ++lastJob;
+      working = stopId = ++lastJob;
       input.readOnly = by.readOnly = true;
       finder.busy(true);
       const from = folder();
@@ -227,6 +228,7 @@
       if (working || !id) return;
       const answer = await work(() => {
         finder.say('Taking it back...');
+        stopId = `undo ${id}`;
         return api.undoReplaceInFiles(id);
       });
       if (!answer.undo) undos.set(answer.from, (undos.get(answer.from) || []).filter((one) => one !== id));
@@ -238,7 +240,7 @@
       finder.search({ fresh: true, told });
     }
 
-    const stop = () => { if (working) api.stopReplaceInFiles(working); };
+    const stop = () => { if (working) api.stopReplaceInFiles(stopId); };
 
     // ── The field ─────────────────────────────────────────────────────────
 

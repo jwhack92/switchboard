@@ -77,6 +77,12 @@ function createReplaceInFiles({
 
   // ── A job ───────────────────────────────────────────────────────────────
 
+  function forget(page, id) {
+    const running = jobs.get(page);
+    running?.delete(id);
+    if (!running?.size) jobs.delete(page);
+  }
+
   /** Runs the thread to its end: { files, stopped, error }. */
   function runThread(page, id, message) {
     return new Promise((resolve) => {
@@ -88,9 +94,7 @@ function createReplaceInFiles({
         if (over) return;
         over = true;
         clearTimer(timer);
-        const running = jobs.get(page);
-        running?.delete(id);
-        if (!running?.size) jobs.delete(page);
+        forget(page, id);
         Promise.resolve(worker.terminate()).catch(() => {});
         resolve({ files, ...how });
       };
@@ -104,7 +108,6 @@ function createReplaceInFiles({
       worker.on('exit', () => end({ error: 'The replace ended unexpectedly.' }));
       const late = { stopped: true, error: 'One file took too long, so the replace was stopped there.' };
       let stopping = false;
-      if (!jobs.has(page)) jobs.set(page, new Map());
       jobs.get(page).set(id, () => {
         stopping = true;
         try { worker.postMessage({ type: 'stop' }); } catch {}
@@ -130,7 +133,13 @@ function createReplaceInFiles({
   }
 
   async function job(page, id, message) {
-    const unsaved = await textsOfWindows();
+    // Stop and a quit also count while the windows are asked.
+    let halted = false;
+    if (!jobs.has(page)) jobs.set(page, new Map());
+    jobs.get(page).set(id, () => { halted = true; });
+    let unsaved;
+    try { unsaved = await textsOfWindows(); } catch (err) { forget(page, id); throw err; }
+    if (halted) { forget(page, id); return { files: [], stopped: true }; }
     const answer = await runThread(page, id, { ...message, unsaved: plain(unsaved) });
     await intoEditors(answer.files, unsaved, realRoot(message.root));
     return answer;

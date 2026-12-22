@@ -244,3 +244,24 @@ test('its key: Ctrl+H, and not Cmd+H, which hides the app', () => {
   assert.equal(isReplaceKey(key({ metaKey: true }), true), false);
   assert.equal(isReplaceKey(key({ key: 'ƒ', code: 'KeyF', metaKey: true, altKey: true }), true), true);
 });
+
+/** An answer that comes when the test says so. */
+function held() {
+  let give;
+  const answer = new Promise((resolve) => { give = resolve; });
+  return { answer, give };
+}
+
+test('Stop reaches an Undo that runs', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [{ files: [done('a.txt', 1)], undo: 7 }, answer] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  await tick();
+  page.el('.ff-undo').click();
+  page.key('Escape');
+  assert.deepEqual([page.undone, page.stopped], [[7], ['undo 7']]);
+  give({ files: [], stopped: true, undo: 7 });
+  await tick();
+});
