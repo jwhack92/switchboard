@@ -628,6 +628,9 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
   row.querySelector('.pane-meta').append(buildWaitingChip(id));
+  // The title and not the row: the row holds a button of its own.
+  pressable(row.querySelector('.pane-title'));
+  if (id === activeSessionId) row.querySelector('.pane-title').setAttribute('aria-current', 'true');
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -835,6 +838,8 @@ function buildProjectRow(project) {
     `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub">${escapeHtml(projectSubline(project))}</span></span>` +
     `<span class="proj-status"><span class="proj-task-indicator" role="img">${PICONS.play(10)}<span class="proj-task-running-count"></span></span>${stateDot(state)}${runningCount ? `<span class="proj-count">${runningCount}</span>` : ''}</span>`;
   updateProjectTaskIndicator(row, project);
+  pressable(row, { label: `${project.name}, ${projectSubline(project)}` });
+  if (project.id === projectsUi.selectedProjectId) row.setAttribute('aria-current', 'true');
   return row;
 }
 
@@ -890,6 +895,7 @@ function renderProjectList() {
     label.className = 'proj-section proj-section--toggle' + (projectsUi.snoozedOpen ? ' open' : '');
     label.id = 'proj-sec-snoozed';
     label.innerHTML = `${PICONS.chevronRight(9)}<span>Snoozed · ${snoozed.length}</span>`;
+    pressable(label, { expanded: !!projectsUi.snoozedOpen });
     list.appendChild(label);
     if (projectsUi.snoozedOpen) for (const project of snoozed) list.appendChild(buildProjectRow(project));
   }
@@ -899,6 +905,7 @@ function renderProjectList() {
     label.className = 'proj-section proj-section--toggle' + (projectsUi.doneOpen ? ' open' : '');
     label.id = 'proj-sec-done';
     label.innerHTML = `${PICONS.chevronRight(9)}<span>Done · ${done.length}</span>`;
+    pressable(label, { expanded: !!projectsUi.doneOpen });
     list.appendChild(label);
     if (projectsUi.doneOpen) for (const project of done) list.appendChild(buildProjectRow(project));
   }
@@ -1910,6 +1917,7 @@ function buildPhaseRow(project, state, phase, index) {
   box.className = 'ws-phase-box';
   box.checked = !!phase.done;
   box.title = phase.done ? 'Mark the phase as not done' : 'Mark the whole phase as done';
+  box.setAttribute('aria-label', phase.title);
   box.onclick = (e) => e.stopPropagation();
   box.onchange = async () => {
     box.disabled = true;
@@ -1940,11 +1948,13 @@ function buildPhaseRow(project, state, phase, index) {
     const chevron = document.createElement('span');
     chevron.className = 'ws-phase-chevron';
     chevron.innerHTML = expanded ? PICONS.chevronDown(11) : PICONS.chevronRight(11);
+    pressable(chevron, { label: `Items of ${phase.title}`, expanded });
     head.appendChild(chevron);
     head.onclick = () => {
       const open = !row.classList.contains('expanded');
       row.classList.toggle('expanded', open);
       chevron.innerHTML = open ? PICONS.chevronDown(11) : PICONS.chevronRight(11);
+      chevron.setAttribute('aria-expanded', String(open));
       if (open) { state.expanded.add(phase.line); state.collapsed.delete(phase.line); }
       else { state.expanded.delete(phase.line); state.collapsed.add(phase.line); }
     };
@@ -1960,6 +1970,7 @@ function buildPhaseRow(project, state, phase, index) {
       const itemBox = document.createElement('input');
       itemBox.type = 'checkbox';
       itemBox.checked = item.done;
+      itemBox.setAttribute('aria-label', item.text);
       itemBox.onchange = async () => {
         itemBox.disabled = true;
         const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
@@ -2003,6 +2014,7 @@ function buildTodoRow(project, state, item) {
   box.type = 'checkbox';
   box.checked = item.done;
   box.title = item.done ? 'Mark open' : 'Mark done';
+  box.setAttribute('aria-label', item.text);
   box.onchange = async () => {
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
@@ -2272,7 +2284,7 @@ async function renderFileTree(project, list, state) {
     row.className = 'ws-file-row' + (isDir ? ' is-dir' : '') + (!isDir && entry.type !== 'file' ? ' is-binary' : '') +
       (state.selected === entry.relativePath ? ' selected' : '');
     row.dataset.rel = entry.relativePath;
-    row.tabIndex = 0;
+    pressable(row, isDir ? { expanded: open } : {});
     bindFileEntryMenu(row, project.root, entry, () => openFileInProjectEditor(project, entry.relativePath, { allowExternal: true }));
     row.style.paddingLeft = `${10 + depth * 14}px`;
     row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nOpen in default application' : entry.relativePath;
@@ -2454,7 +2466,7 @@ function renderSideCards(project, side) {
     </div>
     <div class="ws-card">
       <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos ? ` · ${doneTodos} done` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
-      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Any session can add to todos.md.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
+      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Any session can add to todos.md.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
       <div class="ws-card-hint">Any session can add here. Try "add a todo: …" in a session of this project.</div>
     </div>
     <div class="ws-card ws-recent-files-card">
@@ -3017,6 +3029,8 @@ function renderPanes(project) {
   foot.innerHTML = `
     <div class="pane-foot-row" id="pane-plan" title="Open plan-tracker.md"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill" style="width:${pct}%"></div></div><span>${plan.phases.length ? `${plan.done}/${plan.phases.length}` : '—'}</span></div>
     <div class="pane-foot-row" id="pane-todos" title="Open todos.md"><span>Todos</span><span class="ws-flex"></span><span><b>${open}</b> open</span></div>`;
+  pressable(foot.querySelector('#pane-plan'));
+  pressable(foot.querySelector('#pane-todos'));
   foot.querySelector('#pane-plan').onclick = () => openProjectFileInEditor(project, 'plan-tracker.md');
   foot.querySelector('#pane-todos').onclick = () => openProjectFileInEditor(project, 'todos.md');
   pane.appendChild(foot);

@@ -1,0 +1,11 @@
+/* Where the keyboard is, for what style.css shows under the pointer only.
+   Loaded after style.css. */
+
+/* Rows and signs that are pressed like a button (press-keys.js). */
+[data-press]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 5px; }
+
+/* The title or name of a row is what is pressed: the ring goes round the row. */
+.pane-session:has(.pane-title:focus-visible),
+.memory-item:has(.session-summary:focus-visible) { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.pane-session .pane-title:focus-visible,
+.memory-item .session-summary:focus-visible { outline: none; }

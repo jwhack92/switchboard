@@ -2683,6 +2683,7 @@ refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
 // broadcast on purpose — this is a fallback, not the primary path.
 setInterval(refreshStopState, 60 * 1000);
+pressable(quotaGaugeEl);
 quotaGaugeEl.addEventListener('click', () => {
   document.querySelector('.sidebar-tab[data-tab="stats"]')?.click();
 });
