@@ -469,6 +469,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
   sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
   sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
+  // Tokens, or null: for one that does not run.
+  sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),

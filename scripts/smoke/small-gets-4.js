@@ -1,11 +1,15 @@
 'use strict';
 
 // F6 through the parts of the window, F11 from a terminal, and the line height of the
-// terminals. All sessions of a folder are stopped, archived and brought back. Called by
-// more.js, in its app.
+// terminals. All sessions of a folder are stopped, archived and brought back. How full a
+// session was at its end, and its name and a fork from the Projects tab. Called by more.js, in
+// its app.
 
 const { row, shown, choose, talk, hasKeyboard, watchSent, toggleFilter, openOlder, running } = require('./checks');
 const { waitFor, sleep } = require('./app');
+const fs = require('fs');
+const path = require('path');
+const { encodeProjectPath } = require('../../encode-project-path');
 
 function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
   const key = (name, modifiers = 0) => now().key(name, { keyCode: 111 + Number(name.slice(1)), modifiers });
@@ -142,6 +146,69 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await away();
       await openOlder(page);
       await page.waitFor('their rows', both.map((one) => `(${shown(row(one))})`).join(' && '));
+    }],
+
+    ['the card of a session that does not run says how full its context was at the end', async (picture) => {
+      const page = now();
+      const { ends } = SESSIONS;
+      if (running(run).some((one) => one.sessionId === ends.id)) throw new Error('it runs');
+      fs.appendFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), `${ends.id}.jsonl`), JSON.stringify({
+        type: 'assistant', isSidechain: false, sessionId: ends.id, cwd: run.harbor, uuid: 'smoke-context-end', timestamp: new Date().toISOString(),
+        message: { id: 'msg_smoke_context', role: 'assistant', model: 'claude-smoke', content: [{ type: 'text', text: 'Closed.' }], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, cache_read_input_tokens: 150000, output_tokens: 5 } },
+      }) + '\n');
+      await tab('sessions');
+      await openOlder(page);
+      const at = await page.waitFor('its row', `(() => { const el = document.querySelector(${JSON.stringify(row(ends) + ' .session-summary')}); el?.scrollIntoView({ block: 'nearest' });
+        const box = el?.getBoundingClientRect(); return box?.width && { x: box.left + 20, y: box.top + box.height / 2 }; })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      await page.waitFor('the line in the card', `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')].find((el) => el.textContent === 'Context')?.nextSibling.textContent === '152,010 tokens at the end'`);
+      await picture();
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 });
+    }],
+
+    ['a session is renamed and forked from its menu on the Projects tab', async (picture) => {
+      const page = now();
+      const { main } = SESSIONS;
+      const made = await page.eval(`window.api.createProject({ name: 'Smoke menu', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
+      if (made.error) throw new Error(made.error);
+      const id = made.id || made.project?.id;
+      const inPage = (name) => `[...document.querySelectorAll('#project-viewer .pane-title')].find((el) => el.textContent === ${JSON.stringify(name)})`;
+      const menu = async (name, label) => {
+        await page.waitFor(`"${name}" on the page`, `!!${inPage(name)}`);
+        await page.eval(`(() => { const el = ${inPage(name)}; el.scrollIntoView({ block: 'center' }); const box = el.getBoundingClientRect();
+          el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 5, clientY: box.top + 5 })); })()`);
+        await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
+        if (label === 'Fork') await picture();
+        await choose(page, label);
+      };
+      const rename = async (from, to) => {
+        await menu(from, 'Rename…');
+        await page.waitFor('the field', 'document.activeElement.id === "ws-prompt-input"');
+        await page.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+        await page.send('Input.insertText', { text: to });
+        await page.enter();
+        await page.waitFor('the new name on the page', `!!${inPage(to)} && !${inPage(from)}`);
+      };
+      let fork = null;
+      try {
+        await page.eval(`window.api.setSessionAssignment(${JSON.stringify(main.id)}, ${JSON.stringify(id)}, null).then(() => loadProjects())`);
+        await tab('projects');
+        await page.eval(`selectProject(${JSON.stringify(id)}, { tab: 'overview' }); 1`);
+        await rename(main.title, 'Watch both gates');
+        const before = running(run).map((one) => one.pid);
+        await menu('Watch both gates', 'Fork');
+        fork = await waitFor('the program of the fork', () => running(run).find((one) => !before.includes(one.pid)));
+        const line = fork.args.join(' ');
+        if (!line.includes('--fork-session') || !line.includes(main.id)) throw new Error(`the fork was started with ${line}`);
+        await tab('projects');
+        await page.eval(`selectProject(${JSON.stringify(id)}, { tab: 'overview' }); 1`);
+        await rename('Watch both gates', main.title);
+      } finally {
+        const forked = await page.eval('activeSessionId');
+        if (fork) await page.eval(`window.api.stopSession(${JSON.stringify(fork.sessionId)}, { wait: true }).then(() => window.api.stopSession(${JSON.stringify(forked)}, { wait: true }))`);
+        await page.eval(`window.api.deleteProject(${JSON.stringify(id)}).then(() => loadProjects())`);
+        await tab('sessions');
+      }
     }],
   ];
 }
