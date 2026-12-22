@@ -249,7 +249,15 @@ function createGitGraphService({ git = require('./git') } = {}) {
     }));
   }
 
-  const statusArgs = (untracked, ...rest) => ['status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`, '--ignore-submodules=dirty', '--', ...rest];
+  async function status(root, off, untracked, options, ...names) {
+    const ask = (...more) => read([...off, 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`, '--ignore-submodules=dirty', ...more, '--', ...names], root, options);
+    try {
+      return await ask();
+    } catch (err) {
+      if (!MISSING.test(err.message)) throw err;
+      return ask('--no-renames'); // as in changes()
+    }
+  }
 
   /**
    * One page of the list. opts, all optional and all from the page:
@@ -287,7 +295,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [page, stashes, uncommitted] = await Promise.all([
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : noFilters(read, root).then(off => read([...off, ...statusArgs('normal')], root, { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : noFilters(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -317,7 +325,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   /** Files git does not know. All of them, or per folder where that is too many. */
   async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
-      const out = await read([...off, ...statusArgs(mode)], root, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
+      const out = await status(root, off, mode, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
       if (!out || (out.truncated && mode === 'all')) continue;
       return parsePorcelain(out.stdout).filter(change => change.status === 'untracked')
         .map(change => ({ path: change.path, oldPath: null, status: 'untracked', insertions: 0, deletions: 0 }));
@@ -382,7 +390,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
       // A file git does not know has no diff. It is read from disk only when
       // git itself lists it, so this cannot be used to read an ignored file.
       const name = names[names.length - 1];
-      const listed = await read([...off, ...statusArgs('all', name)], root);
+      const listed = await status(root, off, 'all', {}, name);
       if (parsePorcelain(listed.stdout).some(change => change.status === 'untracked' && change.path === name)) {
         const nothing = process.platform === 'win32' ? 'NUL' : '/dev/null';
         out = await read([...off, ...DIFF_ARGS, '--no-index', '--unified=3', '--', nothing, name], root, { maxBytes: MB, allowExitCodes: [1] });

@@ -183,6 +183,21 @@ test('a partial clone: nothing is fetched, and a commit shows its files without 
   assert.deepEqual(detail.files.map(f => [f.path, f.status]), [['new.txt', 'added'], ['old.txt', 'deleted']]);
   await assert.rejects(service.fileDiff(clone, { from: first, to: second, path: 'new.txt' }), /not on this computer.*partial clone/);
   assert.deepEqual(gitDirOf(clone), before);
+
+  // A rename in the index whose old text is missing: the open changes are still told.
+  gitIn(clone, 'reset', '-q', '--soft', first);
+  gitIn(clone, 'reset', '-q', '--mixed', first);
+  gitIn(clone, 'update-index', '--force-remove', 'old.txt');
+  write(clone, 'renamed.txt', text + 'more\n');
+  gitIn(clone, 'add', 'renamed.txt');
+  write(clone, 'loose.txt', 'x\n');
+  const open = gitDirOf(clone);
+  const log = await service.log(clone);
+  assert.equal(log.statusUnknown, false);
+  assert.equal(log.uncommitted.count, 3);
+  assert.deepEqual((await service.compare(clone, first, null)).files.map(f => [f.path, f.status]),
+    [['old.txt', 'deleted'], ['renamed.txt', 'added'], ['loose.txt', 'untracked']]);
+  assert.deepEqual(gitDirOf(clone), open);
 });
 
 // --- The list ---
