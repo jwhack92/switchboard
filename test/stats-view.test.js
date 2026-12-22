@@ -31,6 +31,7 @@ class El {
     this.children.splice(at < 0 ? this.children.length : at, 0, child);
     return child;
   }
+  get parentNode() { return this.parent || null; }
   remove() { this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; }
   set textContent(v) { this.children = []; this.own = String(v); }
   get textContent() { return this.own + this.children.map(c => c.textContent).join(''); }
@@ -145,6 +146,54 @@ if (process.env.STATS_VIEW_SCENARIO) {
   test('a model under its alias and under its dated name is one card', async () => {
     const got = await cardsOf(stats([], { modelUsage: { 'claude-haiku-4-5': { inputTokens: 400, outputTokens: 100 }, 'claude-haiku-4-5-20251001': { inputTokens: 1000, outputTokens: 1000 } } }));
     assert.equal(got['haiku-4-5 tokens'], '2.5K');
+  });
+
+  // ── the limits ────────────────────────────────────────────────────────────
+
+  const limits = { session: 12, limits: [{ label: 'Current session', percent: 12, reset: '3pm (UTC)' }, { label: 'Week (all models)', percent: 85 }] };
+  const usageOf = (app) => ({ text: app.body.all('usage-container').map(c => c.textContent).join('|'), pcts: app.body.all('usage-card-pct').map(c => c.textContent) });
+  const refreshed = async (app) => { await app.body.all('usage-refresh-btn')[0].onclick(); return usageOf(app); };
+
+  test('limits: the values, and when they were read', async () => {
+    const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: async () => ({ ...limits, ageMs: 90 * 1000 }) });
+    await app.load();
+    assert.deepEqual(usageOf(app), { text: 'Rate Limits \u00b7 as of 12:00Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
+    assert.match((await refreshed(app)).text, /^Rate Limits \u00b7 as of 11:58/);
+    assert.equal(app.body.all('usage-container').length, 1);
+  });
+
+  test('limits: a missing or failed answer is said, and no older value stays', async () => {
+    for (const [answer, words] of [
+      [async () => ({}), /named no limits/],
+      [async () => null, /named no limits/],
+      [async () => ({ _verdict: 'ok', billing: {} }), /named no limits/],
+      [async () => { throw new Error('gone'); }, /Could not fetch usage data/],
+      [async () => ({ ...limits, _error: true }), /Could not fetch usage data/],
+      [async () => ({ ...limits, _rateLimited: true, retryAfterSeconds: 90 }), /rate limited\. Try again in ~2 mins/],
+    ]) {
+      const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: answer });
+      await app.load();
+      const got = await refreshed(app);
+      assert.match(got.text, words);
+      assert.deepEqual(got.pcts, []);
+      assert.equal(app.body.all('usage-refresh-btn').length, 1, 'and it can be tried again');
+    }
+    // The same for the whole page, which had shown the values of the last visit.
+    let works = true;
+    const app = boot({ now: NOON, refreshStats: async () => { if (!works) throw new Error('gone'); return { usage: limits, stats: null }; } });
+    await app.load();
+    works = false;
+    await app.load();
+    assert.deepEqual(usageOf(app).pcts, []);
+    assert.match(usageOf(app).text, /Could not fetch usage data/);
+  });
+
+  test('limits: a value that is no percentage is unknown, not 0 and not NaN', async () => {
+    const odd = [NaN, -5, 'many', Infinity, 0, 130].map((percent, i) => ({ label: 'L' + i, percent }));
+    const app = boot({ now: NOON, refreshStats: async () => ({ usage: { limits: odd }, stats: null }) });
+    await app.load();
+    assert.deepEqual(usageOf(app).pcts, ['unknown', 'unknown', 'unknown', 'unknown', '0%', '130%']);
+    assert.equal(app.body.all('usage-track').length, 2);
   });
 
   test('the number of days is not shown as the number of sessions', async () => {

@@ -2,8 +2,6 @@
 // Depends on globals: escapeHtml (utils.js), statsViewerBody (app.js)
 // Optional: loadTokenStats (token-stats-view.js), behind a typeof guard.
 
-let cachedUsage = null;
-
 // Which sub-tab the Stats view shows. Kept here, not in the DOM, so leaving
 // the Stats tab and coming back lands on the same one. Default is Activity.
 let statsSubtab = 'activity';
@@ -94,11 +92,11 @@ async function renderActivity() {
     stats = result?.stats;
     usage = result?.usage || {};
     statsError = result?.statsError;
-    cachedUsage = usage;
   } catch {
-    // Fallback to cached stats
+    // Fallback to cached stats. There is none for the limits: an older reading
+    // would look like the current one.
     stats = await window.api.getStats().catch(() => null);
-    usage = cachedUsage || {};
+    usage = { _error: true };
     statsError = 'Could not refresh stats.';
   }
 
@@ -114,10 +112,7 @@ async function renderActivity() {
     statsViewerBody.appendChild(notice);
   }
 
-  if (!stats && !Object.keys(usage).length) {
-    if (!statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some Claude sessions first.</div>';
-    return;
-  }
+  if (!stats && !statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some Claude sessions first.</div>';
 
   if (stats) {
     // dailyActivity may be an array of {date, messageCount, ...} or an object
@@ -138,9 +133,7 @@ async function renderActivity() {
   }
 
   // Build usage section below charts (from /usage output)
-  if (Object.keys(usage).length) {
-    buildUsageSection(usage);
-  }
+  buildUsageSection(usage);
 
   if (stats) {
     const notice = document.createElement('div');
@@ -149,6 +142,24 @@ async function renderActivity() {
     notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Data sourced from Claude\u2019s stats cache (last updated ${escapeHtml(lastDate)}).`;
     statsViewerBody.appendChild(notice);
   }
+}
+
+/** The limits an answer names: { label, pct, reset }, pct null for a value that is no percentage. */
+function usageItems(usage) {
+  // Prefer the API's self-describing `limits` rows: they carry their own label
+  // and cover model-scoped windows (e.g. "Week (Fable)") that no fixed key list
+  // can anticipate. The flat keys below are the fallback for an older response
+  // shape — the per-model ones among them have gone null server-side.
+  const items = Array.isArray(usage.limits) && usage.limits.length
+    ? usage.limits.map(l => ({ label: l.label, pct: l.percent, reset: l.reset }))
+    : [
+      { key: 'session', label: 'Current session', resetKey: 'sessionReset' },
+      { key: 'weekAll', label: 'Week (all models)', resetKey: 'weekAllReset' },
+      { key: 'weekSonnet', label: 'Week (Sonnet)', resetKey: 'weekSonnetReset' },
+      { key: 'weekOpus', label: 'Week (Opus)', resetKey: 'weekOpusReset' },
+    ].map(i => ({ label: i.label, pct: usage[i.key], reset: usage[i.resetKey] }));
+  return items.filter(item => item.pct !== undefined && item.pct !== null)
+    .map(item => ({ ...item, pct: Number.isFinite(item.pct) && item.pct >= 0 ? item.pct : null }));
 }
 
 function buildUsageSection(usage) {
@@ -163,31 +174,32 @@ function buildUsageSection(usage) {
   titleRow.className = 'usage-title-row';
   const title = document.createElement('div');
   title.className = 'daily-chart-title';
-  title.textContent = 'Rate Limits';
+  const items = usage._rateLimited || usage._error ? [] : usageItems(usage);
+  // The page can stay open for hours, and nothing reads the limits again by itself.
+  const readAt = new Date(Date.now() - (Number.isFinite(usage.ageMs) ? Math.max(0, usage.ageMs) : 0));
+  title.textContent = items.length
+    ? `Rate Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
+    : 'Rate Limits';
   titleRow.appendChild(title);
 
   const refreshBtn = document.createElement('button');
   refreshBtn.className = 'usage-refresh-btn';
   refreshBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
   refreshBtn.title = 'Refresh usage';
+  refreshBtn.setAttribute('aria-label', 'Refresh usage');
   refreshBtn.onclick = async () => {
     refreshBtn.classList.add('usage-refresh-spinning');
     refreshBtn.disabled = true;
-    try {
-      const freshUsage = await window.api.getUsage();
-      if (freshUsage && Object.keys(freshUsage).length) {
-        cachedUsage = freshUsage;
-        buildUsageSection(freshUsage);
-      }
-    } catch {}
-    refreshBtn.classList.remove('usage-refresh-spinning');
-    refreshBtn.disabled = false;
+    let freshUsage;
+    try { freshUsage = await window.api.getUsage(); } catch { freshUsage = { _error: true }; }
+    // The page was drawn again meanwhile: that reading is the newer one.
+    if (container.parentNode) buildUsageSection(freshUsage || {});
   };
   titleRow.appendChild(refreshBtn);
   container.appendChild(titleRow);
 
   // Show rate limit or error notice
-  if (usage._rateLimited || usage._error) {
+  if (!items.length) {
     const notice = document.createElement('div');
     notice.className = 'usage-rate-limited';
     if (usage._rateLimited) {
@@ -196,8 +208,10 @@ function buildUsageSection(usage) {
       notice.textContent = secs > 0
         ? `Usage API rate limited. Try again in ~${mins} min${mins !== 1 ? 's' : ''}.`
         : 'Usage API rate limited. Try again later.';
-    } else {
+    } else if (usage._error) {
       notice.textContent = usage.message || 'Could not fetch usage data.';
+    } else {
+      notice.textContent = 'The answer about your usage named no limits, so none are shown.';
     }
     container.appendChild(notice);
     const statsNotice = statsViewerBody.querySelector('.stats-notice');
@@ -209,21 +223,7 @@ function buildUsageSection(usage) {
   const grid = document.createElement('div');
   grid.className = 'usage-grid';
 
-  // Prefer the API's self-describing `limits` rows: they carry their own label
-  // and cover model-scoped windows (e.g. "Week (Fable)") that no fixed key list
-  // can anticipate. The flat keys below are the fallback for an older response
-  // shape — the per-model ones among them have gone null server-side.
-  const items = Array.isArray(usage.limits) && usage.limits.length
-    ? usage.limits.map(l => ({ label: l.label, pct: l.percent, reset: l.reset }))
-    : [
-      { key: 'session', label: 'Current session', resetKey: 'sessionReset' },
-      { key: 'weekAll', label: 'Week (all models)', resetKey: 'weekAllReset' },
-      { key: 'weekSonnet', label: 'Week (Sonnet)', resetKey: 'weekSonnetReset' },
-      { key: 'weekOpus', label: 'Week (Opus)', resetKey: 'weekOpusReset' },
-    ].map(i => ({ label: i.label, pct: usage[i.key], reset: usage[i.resetKey] }));
-
   for (const item of items) {
-    if (item.pct === undefined || item.pct === null) continue;
     const pct = item.pct;
     const card = document.createElement('div');
     card.className = 'usage-card';
@@ -236,17 +236,19 @@ function buildUsageSection(usage) {
     header.appendChild(label);
     const pctEl = document.createElement('span');
     pctEl.className = 'usage-card-pct';
-    pctEl.textContent = pct + '%';
+    pctEl.textContent = pct === null ? 'unknown' : pct + '%';
     header.appendChild(pctEl);
     card.appendChild(header);
 
-    const track = document.createElement('div');
-    track.className = 'usage-track';
-    const fill = document.createElement('div');
-    fill.className = 'usage-fill' + (pct >= 80 ? ' usage-fill-high' : '');
-    fill.style.width = Math.min(Math.max(pct, 1), 100) + '%';
-    track.appendChild(fill);
-    card.appendChild(track);
+    if (pct !== null) {
+      const track = document.createElement('div');
+      track.className = 'usage-track';
+      const fill = document.createElement('div');
+      fill.className = 'usage-fill' + (pct >= 80 ? ' usage-fill-high' : '');
+      fill.style.width = Math.min(Math.max(pct, 1), 100) + '%';
+      track.appendChild(fill);
+      card.appendChild(track);
+    }
 
     if (item.reset) {
       const reset = document.createElement('div');
