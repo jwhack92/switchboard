@@ -1,0 +1,242 @@
+'use strict';
+
+// A set of its own with `--all`: no line of a terminal is lost or changed, whatever is
+// done around it. Alone: npm run smoke -- --text-kept [--seed <n>] [--steps <n>]
+//
+// Two sessions and a plain terminal print numbered lines (numbered.js). In an order that
+// comes from the seed they are put behind each other and into the grid, sized, zoomed,
+// hidden, packed, searched, moved to another window and back; their page is reloaded, it
+// crashes, their window is closed and opened again; they go to the alternate screen and
+// back. Half of that happens while they print. After every step all of the buffer is read:
+//
+//   - the numbered lines follow each other without a gap, each as it was printed;
+//   - all that stood there before the step still does, in one piece.
+//
+// Only this may take text away: the program or the user clears it, a full terminal
+// (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
+// has kept, the last 256 KB.
+
+const path = require('path');
+const fs = require('fs');
+const { App, waitFor, sleep } = require('./app');
+const { newWindow, openOlder, programOf, createChecks } = require('./checks');
+const { createRandom } = require('../random-user/steps');
+const { encodeProjectPath } = require('../../encode-project-path');
+const { makeTranscript } = require('./transcripts');
+const { look, bare } = require('./numbered');
+
+const BOATS = [
+  { id: 'f1111111-1111-4111-8111-111111111111', title: 'Count the crates' },
+  { id: 'f2222222-2222-4222-8222-222222222222', title: 'Count the gulls' },
+];
+const SCROLLBACK = 10000; // of a terminal (public/terminal-manager.js)
+const ROWS_ON_SCREEN = 100; // at most: with fewer of them a full terminal has room for fewer lines
+const ROWS_MOST = 12; // of a numbered line, in the narrowest terminal here
+const MAIN_KEEPS = 256 * 1024; // of the output, for a page that has to draw a terminal anew (main.js)
+const option = (name, otherwise) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
+
+function fill(run) {
+  const dir = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
+  // A long prompt takes two rows in a narrow terminal, and the shell then draws it over the line above.
+  if (process.platform !== 'win32') fs.appendFileSync(path.join(run.home, '.bash_profile'), "PS1='$ '\n");
+  for (const { id, title } of BOATS) fs.writeFileSync(path.join(dir, `${id}.jsonl`), makeTranscript({ sessionId: id, cwd: run.harbor, title, startMs: Date.now() - 3600000 }));
+}
+
+// The normal screen and all above it; what a wrapped row goes on with is put behind it.
+const READ = (id) => `(() => {
+  const entry = openSessions.get(${JSON.stringify(id)});
+  if (!entry) return null;
+  const { buffer: { normal }, rows, _core } = entry.terminal;
+  let text = '';
+  for (let y = 0; y < normal.length; y++) { const line = normal.getLine(y); text += (line.isWrapped ? '' : '\\n') + line.translateToString(true); }
+  return { text, length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
+})()`;
+
+async function runChecks(run, out, results) {
+  const seed = option('seed', 7), count = option('steps', 50);
+  const random = createRandom(seed);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const between = (low, high) => low + Math.floor(random() * (high - low + 1));
+  let app = null, page = null, inMain = null;
+  const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
+  /** One for each terminal: page, the window it is in; to, its last line; before, the text after the last step. */
+  const all = [];
+
+  const ready = (where) => where.waitFor('the page', 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null', 20000);
+  const sized = async (where, change) => inMain(`(() => { const w = BrowserWindow.fromId(${await where.value('myWindowId')}); ${change}; return true; })()`);
+  const show = (one) => one.page.eval(`openSessionHere(sessionMap.get(${JSON.stringify(one.id)})).then(() => 1)`);
+  const type = (one, text) => one.page.eval(`window.api.sendInput(${JSON.stringify(one.id)}, ${JSON.stringify(`${text}\r`)})`);
+
+  /** Starts to print and does not wait for it. */
+  async function print(one, lines, ms) {
+    await type(one, one.isPlain ? `node "${path.join(__dirname, 'numbered.js')}" ${one.to + 1} ${lines} ${ms}` : `lines ${lines} ${ms}`);
+    one.to += lines;
+  }
+
+  /** The text once it has all that was printed and stands still. */
+  async function read(one) {
+    let last = null;
+    let now = null;
+    await waitFor(`line ${one.to} of ${one.name}`, async () => {
+      now = await one.page.eval(READ(one.id));
+      if (!now || now.waits || (one.to > one.wiped && !bare(now.text).includes(`printedto${one.to}.`))) return false;
+      const still = now.text === last;
+      last = now.text;
+      return still;
+    }, 20000).catch((err) => { throw new Error(`${err.message}; its text ends with ${JSON.stringify(now && now.text.slice(-300))}`); });
+    return now;
+  }
+
+  async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
+    const { text, length, full: isFull } = await read(one);
+    // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
+    // The terminal of another page can be wider and have room again, or narrower and hold fewer.
+    const came = (one.to - one.seen) * ROWS_MOST;
+    const full = isFull || one.length + came >= SCROLLBACK;
+    const now = look(text);
+    if (now.wrong) throw new Error(`${one.name}: ${now.wrong}`);
+    // The colours are in what main keeps, and not in this text.
+    if (crashed && now.first > one.first && text.length < MAIN_KEEPS * 0.6) throw new Error(`${one.name}: after a crash its lines began at ${now.first} and not at ${one.first}, with ${text.length} characters`);
+    if (!cleared && !crashed && one.first !== null && !full && now.first > one.first) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, of ${one.to}`);
+    const all = bare(text);
+    if (!cleared && !crashed && !rebuilt && one.first !== null && one.length >= SCROLLBACK && now.first > one.first + came + ROWS_ON_SCREEN) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, and only ${one.to - one.seen} came`);
+    // The prompt of a shell is drawn again at each new size, so of a plain terminal only the numbered lines count.
+    if (!cleared && !crashed && !one.isPlain && one.before) {
+      const from = full ? Math.max(0, one.before.indexOf(`#${now.first}:`)) : 0;
+      if (!all.includes(one.before.slice(from))) throw new Error(`${one.name}: the lines are there, but not all of the text around them`);
+    }
+    one.before = all;
+    Object.assign(one, { first: now.first, length, seen: one.to });
+  }
+
+  // --- The steps. Each gets a terminal, and answers false when it cannot be done now. ---
+  let crashes = 0;
+  const windowsOf = () => app.pages;
+  const back = async (where) => { for (const one of all) if (one.page === where) await show(one); };
+  const STEPS = {
+    async print() { return true; }, // while nothing else happens
+    show,
+    async behind(one) { const other = all.find((o) => o !== one && o.page === one.page); return other ? show(other) : false; },
+    async grid(one) { await one.page.eval('toggleGridView(); 1'); await sleep(between(0, 400)); },
+    async size(one) { await sized(one.page, `w.setSize(${between(800, 1700)}, ${between(420, 1000)})`); await sleep(between(0, 300)); },
+    async sizes(one) { for (let i = 0; i < 8; i++) { await sized(one.page, `w.setSize(${between(800, 1700)}, ${between(420, 1000)})`); await sleep(between(20, 160)); } },
+    async zoom(one) { await sized(one.page, `w.webContents.zoomLevel = ${between(-2, 3) / 2}`); await sleep(100); },
+    async hide(one) { await sized(one.page, 'w.hide()'); await sleep(between(100, 700)); await sized(one.page, 'w.showInactive()'); },
+    async pack(one) { await one.page.eval('for (let i = 0; i < 40; i++) ScrollbackPack.work(); 1'); },
+    async find(one) { await one.page.eval(`(() => { const e = openSessions.get(${JSON.stringify(one.id)}); e.openSearchBar(); e.searchAddon.findPrevious('crates'); e.closeSearchBar(); e.serializeAddon.serialize(); return 1; })()`); },
+    async scroll(one) { await one.page.eval(`openSessions.get(${JSON.stringify(one.id)}).terminal.scrollLines(${between(-3000, 500)}); 1`); },
+    async move(one) {
+      let to = windowsOf().find((p) => p !== one.page);
+      if (!to) {
+        const known = [...windowsOf()];
+        await newWindow(one.page);
+        to = (await app.windows(2)).find((p) => !known.includes(p));
+        await ready(to);
+      }
+      const { id } = one;
+      await one.page.eval(`moveSessionTo(${JSON.stringify(id)}, ${await to.value('myWindowId')}).then(() => 1)`, 20000);
+      await to.waitFor(`${one.name} in the other window`, `openSessions.has(${JSON.stringify(id)})`, 15000);
+      one.page = to;
+    },
+    async tear(one) { // a new window that is not there yet
+      if (windowsOf().length > 1) return false;
+      const known = [...windowsOf()];
+      await one.page.eval(`moveSessionTo(${JSON.stringify(one.id)}, null).then(() => 1)`, 20000);
+      const to = (await app.windows(2)).find((p) => !known.includes(p));
+      await ready(to);
+      await to.waitFor(`${one.name} in the new window`, `openSessions.has(${JSON.stringify(one.id)})`, 15000);
+      one.page = to;
+    },
+    async reload(one) {
+      await one.page.eval('window.oldPage = true');
+      await one.page.send('Page.reload');
+      await one.page.waitFor('the new page', '!window.oldPage', 15000);
+      await ready(one.page);
+      await back(one.page);
+    },
+    async crash(one) {
+      if (crashes === 2) return false; // after the third in two minutes the app leaves the page as it is (main.js)
+      crashes++;
+      const old = one.page;
+      await old.eval('window.oldPage = true');
+      const next = await app.crash(old);
+      for (const other of all) if (other.page === old) other.page = next;
+      if (page === old) page = next;
+      await next.waitFor('the new page', '!window.oldPage', 15000);
+      await ready(next);
+      await back(next);
+    },
+    async close(one) {
+      if (windowsOf().length < 2) return false;
+      const old = one.page;
+      const stays = windowsOf().find((p) => p !== old);
+      const known = windowsOf().filter((p) => p !== old);
+      await app.closeWindow(old);
+      if (page === old) page = stays;
+      await sleep(between(0, 500));
+      await stays.waitFor('the way back', `document.querySelector('#status-bar-note button')?.textContent === 'Open the window again'`);
+      await stays.click('#status-bar-note button', 'Open the window again');
+      const next = (await app.windows(2)).find((p) => !known.includes(p));
+      await ready(next);
+      for (const other of all) if (other.page === old) other.page = next;
+      await back(next);
+    },
+    async other(one) { // the other screen of the terminal, for some steps
+      if (one.isPlain) return false;
+      await type(one, one.aside ? 'back' : 'aside');
+      one.aside = !one.aside;
+      const kind = one.aside ? 'alternate' : 'normal';
+      if (process.platform !== 'win32') await one.page.waitFor(`the ${kind} screen`, `openSessions.get(${JSON.stringify(one.id)}).terminal.buffer.active.type === '${kind}'`);
+    },
+    async clear(one) { // by the user
+      await one.page.eval(`(() => { const e = openSessions.get(${JSON.stringify(one.id)}); TerminalMenu.itemsFor(e).find((item) => item.label === 'Clear the scrollback')?.onClick(); return 1; })()`);
+    },
+    async wipe(one) { if (one.isPlain || one.aside) return false; await type(one, 'wipe'); one.wiped = one.to; await sleep(300); },
+  };
+  const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
+  const bag = Object.entries(OFTEN).flatMap(([kind, times]) => Array(times).fill(kind));
+  const CLEARS = ['clear', 'wipe'];
+  const REBUILDS = ['move', 'tear', 'reload', 'crash', 'close'];
+
+  await check('three terminals print lines that are known again', async () => {
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
+    const main = await app.main();
+    inMain = (expression) => main.value(expression);
+    [page] = await app.windows(1);
+    await ready(page);
+    await inMain(`Object.assign(globalThis, process.getBuiltinModule('module').createRequire(process.execPath)('electron')); 1`);
+    await openOlder(page);
+    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
+    for (const one of all) { await show(one); await programOf(run, one.id); }
+    const known = await page.eval('[...openSessions.keys()]');
+    await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.harbor)} }).then(() => 1)`);
+    const id = await page.waitFor('the plain terminal', `[...openSessions.keys()].find((id) => !${JSON.stringify(known)}.includes(id))`);
+    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
+    for (const one of all) { await print(one, 120, 0); await verify(one); }
+    await picture();
+  });
+  if (results.at(-1).outcome !== 'PASS') return;
+
+  await check(`nothing is lost in ${count} steps in the order of seed ${seed}`, async () => {
+    const done = [];
+    try {
+      for (let i = 0; i < count; i++) {
+        const one = pick(all);
+        const kind = pick(bag);
+        const large = random() < option('large', 0.12);
+        const prints = !one.aside && !CLEARS.includes(kind) && kind !== 'other' && (kind === 'print' || random() < 0.5);
+        done.push(`${i + 1} ${kind} ${one.name}${prints ? ` while it prints${large ? ' a lot' : ''}` : ''}`);
+        if (process.env.SMOKE_TELL) console.log(`  ${done.at(-1)}`);
+        if (!await one.page.eval(`openSessions.has(${JSON.stringify(one.id)})`)) await show(one);
+        if (prints) await print(one, large ? between(3000, 6000) : between(20, 400), large ? 1 : between(0, 12));
+        if (prints && kind !== 'print') await sleep(between(0, 200));
+        if (await STEPS[kind](one) === false) { done[done.length - 1] += ' (not possible)'; }
+        for (const other of all) await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) });
+      }
+    } catch (err) { throw new Error(`${err.message}. The last steps: ${done.slice(-6).join('; ')}`); }
+  });
+}
+
+module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 300000 };
