@@ -90,6 +90,20 @@ test('everything that is kept by path goes along, and the sessions stay', { skip
   });
 });
 
+test('what the new folder says of permissions stays: the two settings for it are one choice', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
+  const kept = await inDb(`
+    const move = (old, now) => {
+      db.setSetting('project:/w/old', old); db.setSetting('project:/w/new', now);
+      db.moveFolderData('/w/old', '/w/new');
+      return db.getSetting('project:/w/new');
+    };
+    return [move({ dangerouslySkipPermissions: true, permissionMode: null, chrome: true }, { permissionMode: 'plan' }),
+      move({ permissionMode: 'bypassPermissions' }, { dangerouslySkipPermissions: false }),
+      move({ dangerouslySkipPermissions: true, permissionMode: null }, { chrome: false })];`);
+  assert.deepEqual(kept, [{ permissionMode: 'plan', chrome: true }, { dangerouslySkipPermissions: false },
+    { dangerouslySkipPermissions: true, permissionMode: null, chrome: false }]);
+});
+
 test('a folder of a group stays in it under its new path, with the old one beside it for its sessions', async () => {
   const { counted, groups } = await inDb(`
     const group = (id, folders) => ({ id, name: id, folders, folded: id === 'a' });

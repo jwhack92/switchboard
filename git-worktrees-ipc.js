@@ -7,6 +7,7 @@
 // { ok: true, ... } or { ok: false, error }.
 
 const { fileKey, fullPath } = require('./file-identity');
+const { withoutFolders } = require('./log-detail');
 
 /**
  * allSessions()     [{ sessionId, projectPath, modified }]: where each transcript was written
@@ -67,7 +68,7 @@ function registerGitWorktreesIpc({
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       return { ok: true, ...await actions[action](projects.attachedFolder(projectId, folderPath).path, by, ...args) };
     } catch (err) {
-      if (err.message !== 'stopped') log.warn(`[worktrees] ${action}: ${err.message}`);
+      if (err.message !== 'stopped') log.warn(`[worktrees] ${action}: ${withoutFolders(err.message)}`);
       return { ok: false, error: err.message };
     }
   });

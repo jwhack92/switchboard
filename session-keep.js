@@ -17,6 +17,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { readRetention, deletesAt, DAY_MS } = require('./claude-retention');
 const { isId } = require('./session-copies');
+const { withoutFolders } = require('./log-detail');
 
 const QUIET_MS = 10 * 60 * 1000;
 const LONGEST_MS = 6 * 60 * 60 * 1000;
@@ -154,7 +155,7 @@ function createSessionKeep({
     }
     if (state === 'full' || state === 'missing') without.set(id, state);
     else if (state === 'other') without.set(id, 'Claude Code has another or a shorter conversation under this id now, and the copy of the earlier one stays');
-    else if (state === 'failed') { without.set(id, answer.error); log.warn(`[keep] session=${id} ${answer.error}`); }
+    else if (state === 'failed') { without.set(id, answer.error); log.warn(`[keep] session=${id} ${withoutFolders(answer.error)}`); }
     else without.delete(id);
   }
 
@@ -244,7 +245,7 @@ function createSessionKeep({
       const { days, paused } = await retention({ claudeDir, projectPath: row.projectPath });
       if (!paused) answer.deletes = whenText(deletesAt(mtimeMs, days) - now(), days);
     } catch (err) {
-      if (err.code !== 'ENOENT') log.info(`[keep] ${err.message}`);
+      if (err.code !== 'ENOENT') log.info(`[keep] ${withoutFolders(err.message)}`);
     }
     return answer;
   }

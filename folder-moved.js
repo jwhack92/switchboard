@@ -19,6 +19,7 @@ const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { samePathKey } = require('./public/worktree-groups');
 
 const ORDER_KEY = 'sidebarProjectOrder';
+const PERMISSION = ['permissionMode', 'dangerouslySkipPermissions'];
 // One folder each, in the global settings.
 const GLOBAL_FOLDERS = ['projectsRoot', 'projectBaseDir', 'lastProjectBrowseDir'];
 
@@ -117,7 +118,10 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       }
       if (next === null) { if (JSON.stringify(own) !== value) put.run(key, JSON.stringify(own)); continue; }
       // What was set in the new folder already is newer.
-      put.run('project:' + next, JSON.stringify({ ...own, ...setting('project:' + next) }));
+      const there = setting('project:' + next);
+      // The two say one thing together: beside a mode of the new folder the skip of the old one would win.
+      if (there && PERMISSION.some((name) => name in there)) for (const name of PERMISSION) delete own[name];
+      put.run('project:' + next, JSON.stringify({ ...own, ...there }));
       db.prepare('DELETE FROM settings WHERE key = ?').run(key);
       count.settings++;
     }

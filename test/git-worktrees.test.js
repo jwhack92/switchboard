@@ -12,6 +12,7 @@ require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const { createGitWorktrees, parseList } = require('../git-worktrees');
 const { registerGitWorktreesIpc } = require('../git-worktrees-ipc');
+const networkLink = require('../network-link');
 const { walk } = require('../workers/walk-folder');
 const { branchNameProblem, folderNameOf } = require('../public/branch-name');
 const { gitIn, configure, initRepo, commitAll, repoWith } = require('../test-support/git-repo');
@@ -332,8 +333,10 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   let live = [{ id: 's1', folder: repo }];
   let handler;
   const folders = [{ projectId: 'p', path: repo }, { projectId: 'q', path: path.join(place, 'sub') }, { projectId: 'q', path: sibling }];
+  const lines = [];
+  const noted = { info: (line) => lines.push(line), warn: (line) => lines.push(line) };
   const channel = registerGitWorktreesIpc({
-    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log, allFolders: () => folders, projectName: (id) => `Project ${id}`,
+    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: noted, allFolders: () => folders, projectName: (id) => `Project ${id}`,
     projects: {
       attachedFolder(id, folder) { const found = folders.find((one) => one.projectId === id && one.path === folder); if (!found) throw new Error('not attached'); return found; },
       detachFolder: async (...args) => { detached.push(args); },
@@ -355,6 +358,16 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   assert.deepEqual([seen.ok, seen.stays, seen.attached], [true, [], ['Project q']]);
   assert.equal((await ask('remove', 'p', repo, place, seen)).ok, true);
   assert.deepEqual(detached, [['q', path.join(place, 'sub')]]);
+
+  // The log gets the names, and the page the paths.
+  const { refs } = await ask('plan', 'p', repo);
+  const spec = { name: 'new', from: refs[0], target: at('made') };
+  assert.equal((await ask('add', 'p', repo, spec)).path, at('made'));
+  const refused = await ask('add', 'p', repo, { ...spec, name: 'newer', target: path.join(at('made'), 'x') });
+  assert.ok(refused.error.includes(at('made')), refused.error);
+  assert.ok(lines.some((line) => line.endsWith('removed fix')) && lines.some((line) => line.endsWith('made made')), lines.join('\n'));
+  assert.ok(lines.some((line) => /add: This is inside another worktree/.test(line)));
+  assert.equal(lines.some((line) => line.includes(path.dirname(repo))), false, lines.join('\n'));
 });
 
 });
@@ -365,6 +378,21 @@ test('one on another network share is listed and never touched', () => {
     [[path.resolve('/r'), 'main', '1', null, false, true], [path.resolve('/x'), '', '', 'a b', true, false]]);
   const { reasonsToStay } = require('../git-worktrees');
   assert.match(reasonsToStay({ foreign: true, locked: null })[0], /another network folder/);
+});
+
+test('one that is reached over a link to another computer counts as one on a share', async (t) => {
+  const { repo, make } = setUp(t);
+  const place = make('fix');
+  const asked = t.mock.method(networkLink, 'leadsToNetwork', (_root, rest) => place.endsWith(rest));
+  const looked = t.mock.method(fs.promises, 'lstat');
+  const trees = createGitWorktrees({ log });
+  const [main, entry] = await trees.list(repo);
+  assert.deepEqual([main.foreign, entry.foreign, entry.gone], [false, true, false]);
+  assert.match(entry.stays[0], /another network folder/);
+  assert.equal(looked.mock.calls.some(({ arguments: [file] }) => String(file).startsWith(place)), false, 'nothing is asked there');
+  // The repository itself is reached that way: then so are its worktrees.
+  asked.mock.mockImplementation(() => true);
+  assert.deepEqual((await trees.list(repo)).map((one) => one.foreign), [false, false]);
 });
 
 test('looking through a folder: a file with two names counts once', (t) => {
