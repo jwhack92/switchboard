@@ -2137,7 +2137,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived) => {
 });
 
 // --- IPC: the conversations of a session's agents (session-agents.js) ---
-const { listSessionAgents, readSessionAgent } = require('./session-agents');
+const { listSessionAgents, readSessionAgent, sessionAgentFile } = require('./session-agents');
 const sessionDirOf = (sessionId) => {
   const folder = getCachedFolder(sessionId);
   return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
@@ -2149,6 +2149,13 @@ ipcMain.handle('list-session-agents', (_event, sessionId) => {
 ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   const dir = sessionDirOf(sessionId);
   return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'Session not found in cache' };
+});
+require('./history-export').registerHistoryExport({
+  ipcMain, dialog, registry, log,
+  sourceOf: (sessionId, agentKey) => {
+    const dir = sessionDirOf(sessionId);
+    return dir && (agentKey ? sessionAgentFile(dir, agentKey) : `${dir}.jsonl`);
+  },
 });
 
 // --- IPC: open-terminal ---

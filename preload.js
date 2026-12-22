@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('api', {
   // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
   readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),
+  // options: { agentKey, title, tools, only: uuids or null }. Main asks where to. { messages, name }, { canceled } or { error }.
+  exportHistory: (sessionId, options) => ipcRenderer.invoke('export-history', sessionId, options),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 

@@ -85,15 +85,20 @@ async function listSessionAgents(sessionDir) {
   return agents.sort((a, b) => order(a.run || '', b.run || '') || a.startedMs - b.startedMs || order(a.key, b.key));
 }
 
+/** The transcript of the agent with this key, or null. */
+async function sessionAgentFile(sessionDir, key) {
+  return (await filesOf(sessionDir)).find((agent) => agent.key === key)?.file || null;
+}
+
 /** One page like read-session-jsonl, { entries, start }, or { error }. */
 async function readSessionAgent(sessionDir, key, before) {
-  const found = (await filesOf(sessionDir)).find((agent) => agent.key === key);
-  if (!found) return { error: 'This agent has no conversation in the folder of the session.' };
+  const file = await sessionAgentFile(sessionDir, key);
+  if (!file) return { error: 'This agent has no conversation in the folder of the session.' };
   try {
-    return await readTranscriptPage(found.file, { before });
+    return await readTranscriptPage(file, { before });
   } catch (err) {
     return { error: err.message };
   }
 }
 
-module.exports = { listSessionAgents, readSessionAgent };
+module.exports = { listSessionAgents, readSessionAgent, sessionAgentFile };
