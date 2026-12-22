@@ -1,7 +1,8 @@
 'use strict';
 
 // The keys the user sets (run.js, with two windows): the table in the settings, both
-// windows at once, a terminal, the menus and Help. And the commands of a session (more.js).
+// windows at once, a terminal, the menus and Help. And the commands of a session
+// and the log (more.js).
 
 const fs = require('fs');
 const path = require('path');
@@ -118,4 +119,44 @@ async function checkCommands({ page, run, session, sleep, picture }) {
   await onScreen('the box again', 'menu got y');
 }
 
-module.exports = { checkOwnKeys, checkCommands };
+/** More detail in the log (more.js): at once, and nothing of what is typed and printed. */
+async function checkLogDetail({ page, session, sleep, waitFor, picture }) {
+  const { id } = session;
+  const state = () => page.eval('window.api.getLogState()');
+  const { file } = await state();
+  const text = () => [file, file.replace(/main\.log$/, 'main.old.log')].map((one) => { try { return fs.readFileSync(one, 'utf8'); } catch { return ''; } }).join('\n');
+  const word = `w${Math.random().toString(36).slice(2, 12)}`.replace(/\d/g, 'q');
+  const turn = async (on) => {
+    await page.eval(`openSettingsViewer('global')`);
+    await page.waitFor('the size of the log', `/^Now /.test(document.getElementById('sv-log-size')?.textContent)`);
+    await page.eval(`document.getElementById('sv-log-detail').focus()`);
+    await page.key(' ', { code: 'Space', keyCode: 32, text: ' ' });
+    await waitFor(`more detail to be ${on}`, async () => (await state()).on === on);
+  };
+  await turn(true);
+  await page.eval(`document.getElementById('sv-log-detail').scrollIntoView({ block: 'center' })`);
+  await picture();
+  await page.click('#sv-cancel-btn', 'Cancel');
+
+  // Typed, answered by the program, searched for, put into a prompt of the app and named in a notification.
+  await page.eval(`showSession(${JSON.stringify(id)}); openSessions.get(${JSON.stringify(id)}).terminal.focus()`);
+  await hasKeyboard(page, id);
+  await page.typeLine(word);
+  await page.waitFor('the answer', `${screenOf(id)}.includes(${JSON.stringify(word)})`);
+  await page.eval(`window.api.search('session', ${JSON.stringify(word)}, false)`);
+  await page.eval(`window.api.savedPrompts('save', { name: ${JSON.stringify(word)}, text: ${JSON.stringify(word)} })`);
+  await page.eval(`window.api.savedPrompts('list').then((all) => window.api.savedPrompts('remove', all.find((one) => one.name === ${JSON.stringify(word)}).id))`);
+  await page.eval(`(() => { try { JSON.parse(${JSON.stringify(word)}); } catch (err) { console.warn('[smoke] a text that is no JSON', err); } })()`);
+  await waitFor('the requests in the log', () => /\[ipc\] saved-prompts, page \d+: answered in \d+ ms/.test(text()));
+  await waitFor('the console of the page in the log', () => /\[renderer:\d+\] \[smoke\] a text that is no JSON/.test(text()));
+  await sleep(300);
+  if (text().includes(word)) throw new Error(`the log has what was typed: ${text().split('\n').find((line) => line.includes(word)).slice(0, 200).replaceAll(word, '<the word>')}`);
+  await turn(false);
+  await page.click('#sv-cancel-btn', 'Cancel');
+  const lines = text().length;
+  await page.eval(`window.api.savedPrompts('list')`);
+  await sleep(300);
+  if (text().slice(lines).includes('[ipc]')) throw new Error('it still writes more detail');
+}
+
+module.exports = { checkOwnKeys, checkCommands, checkLogDetail };

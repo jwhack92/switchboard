@@ -220,6 +220,11 @@ contextBridge.exposeInMainWorld('api', {
   reportScheduleNotStarted: (name, error, runId, isTold) => ipcRenderer.send('schedule-not-started', name, error, runId, isTold),
   // https address of the folder's repository on GitHub, GitLab or Bitbucket, or null.
   getRepoWebUrl: (folder) => ipcRenderer.invoke('get-repo-web-url', folder),
+  // The log: { on, file, bytes, most }; more detail until the app closes (log-detail.js)
+  getLogState: () => ipcRenderer.invoke('log-state'),
+  setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
+  showLog: () => ipcRenderer.invoke('log-show'),
+  onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),

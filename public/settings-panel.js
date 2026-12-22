@@ -550,6 +550,26 @@
             <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
           </div>
         </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Log</span>
+            <div class="settings-description">What the app did and what went wrong, for looking for a fault. <span id="sv-log-size"></span></div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-log-show">Show the file</button>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-log-detail-label">Write more detail until the app closes</span>
+            <div class="settings-description" id="sv-log-detail-text">Works at once, in every window. The log has names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-log-detail" aria-labelledby="sv-log-detail-label" aria-describedby="sv-log-detail-text"><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
       </div>`}
 
       <div class="settings-foot">
@@ -604,7 +624,7 @@
     });
 
     notifySettings.wire(settingsViewerBody);
-    if (!isProject) window.KeysSettings?.attach(field('sv-keys'));
+    if (!isProject) { window.KeysSettings?.attach(field('sv-keys')); window.LogSettings?.attach(settingsViewerBody); }
 
     const saveError = field('sv-save-error');
 

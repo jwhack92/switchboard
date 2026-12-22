@@ -15,7 +15,7 @@ const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAliv
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
-const { checkCommands } = require('./own-keys');
+const { checkCommands, checkLogDetail } = require('./own-keys');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { checkRemoteLink } = require('./remote-link');
@@ -646,6 +646,9 @@ async function runChecks(run, out, results) {
 
   await check('a skill and an agent are found by their description and put at an empty prompt, never sent', () =>
     checkCommands({ page, run, session: SESSIONS.words, sleep, picture }));
+
+  await check('more detail in the log holds at once, and has nothing of what is typed or printed', () =>
+    checkLogDetail({ page, session: SESSIONS.words, sleep, waitFor, picture }));
 
   await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
     checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
