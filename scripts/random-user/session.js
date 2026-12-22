@@ -131,9 +131,10 @@ const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]
  * { rule, text, step, looks }, the first thing that did not hold.
  *   ignore   rules that are not looked at
  *   tell     is called with each step and what came of it
+ *   windows  how many it begins with; with 1 it stays at that one, else there are three at the most
  *   shoot    a folder for pictures of the windows after a failure; each: and of the window of each step
  */
-async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log' }) {
+async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log', windows = 2 }) {
   const run = Object.assign(makeRunFolder('switchboard-random-', (at) => ({
     home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'), trash: at('trash'),
     ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
@@ -163,10 +164,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
     }
     await app.pages[0].eval('loadProjects()');
-    await newWindow(app.pages[0]);
-    await app.windows(2);
-    await app.pages[1].waitFor('the page', READY, 20000);
-    await openOlder(app.pages[1]);
+    for (let n = 2; n <= windows; n++) {
+      await newWindow(app.pages[0]);
+      await app.windows(n);
+      await app.pages.at(-1).waitFor('the page', READY, 20000);
+      await openOlder(app.pages.at(-1));
+    }
 
     // --- What the programs got ---
     let readTo = 0;
@@ -210,7 +213,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
+    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving), mostWindows: windows === 1 ? 1 : 3 });
 
     /** What is wrong now. */
     async function look() {

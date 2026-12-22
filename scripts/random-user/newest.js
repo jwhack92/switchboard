@@ -134,7 +134,7 @@ function createNewest({ run, inMain, promised, tools }) {
       }
       if (!await isThere(page, '.at-view') && (!await clickNth(page, '#sidebar-content .attempts-compare-btn', n) || !await comes(page, '.at-column', LONG))) return false;
       if (act === 'compare') return true;
-      if (act === 'file') return await comes(page, '.at-file[data-path]') && clickNth(page, '.at-file[data-path]', n);
+      if (act === 'file') return await comes(page, '.at-file[data-path]', LONG) && clickNth(page, '.at-file[data-path]', n);
       if (act === 'open') return button(page, '.at-column', 'Open session', n);
       if (!await button(page, '.at-column', 'Keep', n)) return false;
       await answerQuestion(page, answer);
@@ -235,18 +235,21 @@ function createNewest({ run, inMain, promised, tools }) {
 
     // The branches of session.js: one fits, one does not.
     async merge(page, { act, n, end }) {
-      if (act === 'undo' && !await isThere(page, '.gl-dialog')) return await onWorktrees(page) && button(page, '.wt-landed', 'Undo', n);
+      if (act === 'undo') {
+        // In the dialog that has just merged, or later from the list.
+        if (!await isThere(page, '.gl-dialog') && await onWorktrees(page) && await button(page, '.wt-landed', 'Undo', n)) return true;
+        return await button(page, '.gl-dialog', 'Undo') || (await steps.merge(page, { act: 'merge', n: 0, end: 'nothing' }) && button(page, '.gl-dialog', 'Undo'));
+      }
       if (!await isThere(page, '.gl-dialog') && !(await onWorktrees(page) && await button(page, '.wt', act === 'ask' || n === 1 ? 'Merge berth/kept' : n < 5 ? 'Merge berth/ready' : 'Merge ', n) && await comes(page, '.gl-dialog'))) return false;
       await until(page, '!/^Looking/.test(document.querySelector(".gl-status")?.textContent)', LONG);
       // The main folder has a file that is not committed, and takes no merge.
-      if (['merge', 'undo'].includes(act) && /^(Nothing can be merged now|Choose)/.test(await page.value('document.querySelector(".gl-status")?.textContent || ""'))) {
+      if (act === 'merge' && /^(Nothing can be merged now|Choose)/.test(await page.value('document.querySelector(".gl-status")?.textContent || ""'))) {
         await page.value(`(() => { const el = document.querySelector('.gl-dialog select'); if (![...el.options].some((one) => one.value === 'berth/plain')) return; el.value = 'berth/plain'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await until(page, '!/^Looking/.test(document.querySelector(".gl-status")?.textContent)', LONG);
       }
       if (act === 'open') return leave(page, end === 'nothing' && 'later');
       if (act === 'more') return select(page, '.gl-add', n);
       if (act === 'into') return select(page, '.gl-dialog select', n);
-      if (act === 'undo') return button(page, '.gl-dialog', 'Undo');
       if (act === 'ask') return await countOpen() < MOST_OPEN && button(page, '.gl-dialog', 'Ask a session');
       if (!await button(page, '.gl-dialog .add-project-actions', 'Merge')) return false;
       if (end === 'click') return leave(page); // while it runs: how it ended is said then
@@ -309,9 +312,10 @@ function createNewest({ run, inMain, promised, tools }) {
     },
 
     async work(page, { act, s, n }) {
+      if (act === 'file') s -= s % 12; // of these it is known that they changed one (session.js)
       if (!await isThere(page, '.wp-view') && (!await inRowMenu(page, SESSIONS[s].id, 'Work of this session') || !await comes(page, '.wp-view'))) return false;
       if (act === 'open') return true;
-      if (act === 'copy') return click(page, '.wp-copy');
+      if (act === 'copy') return await comes(page, '.wp-copy') && click(page, '.wp-copy');
       const what = act === 'file' ? 'button.wp-file' : '.wp-view button';
       return await comes(page, what, act === 'file' ? LONG : 20) && clickNth(page, what, n);
     },
@@ -327,7 +331,7 @@ function createNewest({ run, inMain, promised, tools }) {
 
     async carry(page, { act, n, end }) {
       if (!await onSettings(page)) return false;
-      if (act === 'undo') return click(page, '#sv-carry-undo'); // there is one after an import
+      if (act === 'undo') return await click(page, '#sv-carry-undo') || await steps.carry(page, { act: 'import', n, end }); // then a later one undoes that
       if (act === 'import' && !fs.existsSync(run.carried)) act = 'export';
       if (act === 'cancel') { await inMain('randomUserFile = null'); await click(page, n % 2 ? '#sv-carry-import' : '#sv-carry-export'); return true; }
       await inMain(`randomUserFile = ${say(run.carried)}`);
