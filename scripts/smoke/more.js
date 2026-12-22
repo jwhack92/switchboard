@@ -958,8 +958,8 @@ async function runChecks(run, out, results) {
     const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
     const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;
     // With a graphics card there are no rows to look at.
-    const drawn = (id) => `(() => { const e = ${entry(id)}; return webglPool.has(e) ? null : [...e.element.querySelectorAll('.xterm-rows > *')].map((el) => el.textContent.replaceAll('\u00a0', ' ').trimEnd()).join('\n'); })()`;
-    const there = (id) => `(() => { const { buffer: { active: b }, rows } = ${entry(id)}.terminal; return Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true).trimEnd() ?? '').join('\n'); })()`;
+    const drawn = (id) => `(() => { const e = ${entry(id)}; return webglPool.has(e) ? null : [...e.element.querySelectorAll('.xterm-rows > *')].map((el) => el.textContent.replaceAll('\u00a0', ' ').trimEnd()).join('\\n'); })()`;
+    const there = (id) => `(() => { const { buffer: { active: b }, rows } = ${entry(id)}.terminal; return Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true).trimEnd() ?? '').join('\\n'); })()`;
     const isRight = (id) => `(() => { const seen = ${drawn(id)}; return seen === null || seen === ${there(id)}; })()`;
     const type = (id, text) => page.eval(`window.api.sendInput(${JSON.stringify(id)}, ${JSON.stringify(text + '\r')})`);
     const ended = (id) => page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
