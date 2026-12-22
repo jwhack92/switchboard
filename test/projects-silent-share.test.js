@@ -134,3 +134,49 @@ test('the Git state of a folder whose share was silent is read as soon as it is 
   asked.mock.mockImplementation(async () => {});
   assert.deepEqual(await projects.folderGitInfo(folder), { git: true, branch: 'main' });
 });
+
+test('the plan of a project on a share is watched again after the connection broke, and an unread list is not an empty one', async (t) => {
+  boot(t, { root: here });
+  let up = false;
+  const watchers = [];
+  t.mock.method(fs, 'watch', (_dir, heard) => { const w = { heard, on(_name, fn) { this.fail = fn; }, close() {} }; watchers.push(w); return w; });
+  t.mock.method(folderAccess, 'isAsked', () => true);
+  t.mock.method(folderAccess, 'answers', async () => up);
+  const onAnswer = t.mock.method(folderAccess, 'onAnswer', () => {});
+  const file = path.join(here, 'todos.md');
+  fs.writeFileSync(file, '- [x] done long ago\n');
+  t.after(() => fs.rmSync(file));
+  const sent = [];
+  projects.initPlanWatch({ activeSessions: new Map(), send: (...args) => sent.push(args) });
+  t.after(() => projects.stopPlanWatchers());
+  const settle = () => new Promise(setImmediate);
+
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  clock += 60000;
+  watchers[0].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 1, 'silent: not looked at');
+  onAnswer.mock.calls[0].arguments[0]();
+  assert.equal(watchers.length, 2, 'it answers again');
+  up = true;
+  clock += 60000;
+  watchers[1].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 3, 'only the connection broke');
+
+  const read = fs.readFileSync;
+  const failing = t.mock.method(fs, 'readFileSync', (p, ...rest) => { if (p === file) throw Object.assign(new Error('x'), { code: 'UNKNOWN' }); return read(p, ...rest); });
+  watchers[2].heard('change', 'todos.md');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.ok(failing.mock.calls.some((c) => c.arguments[0] === file));
+  assert.equal(sent.length, 1, 'the page reads it itself');
+  failing.mock.restore();
+  watchers[2].heard('change', 'todos.md');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(sent.length, 1, 'the list is as it was before');
+
+  watchers[2].fail(new Error('EPERM'));
+  await settle();
+  assert.equal(watchers.length, 3, 'a server that takes no watch is not asked over and over');
+});

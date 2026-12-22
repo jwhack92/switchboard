@@ -232,6 +232,8 @@ function createFolderAccess({
 
   return {
     mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, noAnswer, explain, realPath, fsp,
+    /** Whether this is on a share, or on a drive that may stand for one: only those are ever asked. */
+    isAsked: (p) => !!entryOf(p) && entryOf(p).state !== 'local',
     /** For the end of the app. */
     end() {
       ended = true;
