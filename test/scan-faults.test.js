@@ -96,19 +96,20 @@ test('a session with a copy in two folders stays when one of them goes', async (
   }
 });
 
-test('of two copies of a session the one that was written on last is listed, whichever is read last', async (t) => {
-  const h = projectsFolder(t);
-  // The folder with the older copy takes longer, so it is stored after the other one.
-  for (let i = 0; i < 60; i++) h.session('A', 'a' + i, '/a');
-  h.session('A', 's1', '/a');
-  h.session('B', 's1', '/b');
-  h.append('B', 's1', { type: 'user', cwd: '/b', message: { content: 'more' } });
-  await h.scan();
-  assert.deepEqual([h.db.rows.get('s1').folder, h.db.rows.get('s1').messageCount], ['B', 3]);
-  h.session('A', 'new', '/a');
-  h.cache.reconcileCacheFromFilesystem({ recheck: true });
-  assert.equal(h.db.rows.has('new'), true);
-  assert.equal(h.db.rows.get('s1').folder, 'B', 'a check of the other folder does not bring the old copy back');
+test('of two copies of a session the one that was written on last is listed, whichever is stored last', async (t) => {
+  // Folders are stored in the order of their names.
+  for (const [older, newer] of [['A', 'B'], ['B', 'A']]) {
+    const h = projectsFolder(t);
+    h.session(older, 's1', '/older');
+    h.session(newer, 's1', '/newer');
+    h.append(newer, 's1', { type: 'user', cwd: '/newer', message: { content: 'more' } });
+    await h.scan();
+    assert.deepEqual([h.db.rows.get('s1').folder, h.db.rows.get('s1').messageCount], [newer, 3]);
+    h.session(older, 'new', '/older');
+    h.cache.reconcileCacheFromFilesystem({ recheck: true });
+    assert.equal(h.db.rows.has('new'), true);
+    assert.equal(h.db.rows.get('s1').folder, newer, 'a check of the other folder does not bring the old copy back');
+  }
 });
 
 test('a worker that answers twice, or fails after its answer, is heard once', async (t) => {
@@ -117,7 +118,7 @@ test('a worker that answers twice, or fails after its answer, is heard once', as
   const worker = path.join(h.root, 'scan.js');
   const result = { folder: 'F', projectPath: '/p', sessions: [], indexMtimeMs: 1, emptyPaths: [], unread: [] };
   fs.writeFileSync(worker, `const { parentPort } = require('worker_threads');
-    parentPort.postMessage({ type: 'folder', result: ${JSON.stringify(result)} });
+    parentPort.postMessage({ type: 'folder', n: 0, result: ${JSON.stringify(result)} });
     parentPort.postMessage({ ok: true });
     parentPort.postMessage({ ok: true });
     throw new Error('too late');`);
