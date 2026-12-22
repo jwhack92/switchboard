@@ -505,6 +505,10 @@ test('the line at the top: what is only here, and never "nothing" when something
   for (const folderState of ['gone', 'silent', 'share', 'unknown']) assert.equal(line_([], { folderState })[0], 'unknown', folderState);
 });
 
+test('a file has a name and a folder, and so has a repository inside this one, which git lists as a folder', () => {
+  assert.deepEqual(['a.txt', 'x/y/a.txt', 'x/inner/', 'inner/'].map(T.placeOf), [['a.txt', ''], ['a.txt', 'x/y'], ['inner/', 'x'], ['inner/', '']]);
+});
+
 test('how long it worked, with the days when there are two', () => {
   const at = (day, hour, minute) => new Date(2026, 4, day, hour, minute).getTime();
   assert.equal(T.workedText([[at(1, 9, 0), at(1, 9, 50)], [at(1, 11, 0), at(1, 12, 15)]], 'en-US').replace(/\u202f/g, ' '), 'worked 2 h 5 min, May 1 9:00 AM to 12:15 PM');

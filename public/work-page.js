@@ -240,13 +240,13 @@ function createSessionWorkView(sessionId) {
     }
     if (files.length) {
       part(`${T.count(files.length, 'file')} not committed`, list(`files ${repo}`, files, (file) => {
-        const at = file.path.lastIndexOf('/') + 1;
+        const [name_, folder] = T.placeOf(file.path);
         const row = button('', 'wp-file', `file ${repo} ${file.path}`, () => openWorkDiff(repo, file.path));
         row.title = `Show the changes of ${file.path}`;
         const lines_ = el('span', 'wp-changed');
         if (file.added === null) lines_.append(el('span', 'wp-in', file.status));
         else lines_.append(el('span', 'wp-added', `+${file.added}`), ' ', el('span', 'wp-removed', `\u2212${file.removed}`));
-        row.append(el('span', 'wp-name', file.path.slice(at)), el('span', 'wp-in', file.path.slice(0, Math.max(0, at - 1))), lines_);
+        row.append(el('span', 'wp-name', name_), el('span', 'wp-in', folder), lines_);
         row.setAttribute('aria-label', `${file.path}, ${file.added === null ? file.status : `${file.added} added, ${file.removed} removed`}. Show the changes`);
         return [row];
       }));

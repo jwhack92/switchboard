@@ -11,6 +11,12 @@
   const line = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
   const baseName = (name) => String(name).split(/[\\/]/).filter(Boolean).pop() || String(name);
 
+  /** [name, folder] of a path as git writes it. A repository inside this one ends in "/". */
+  function placeOf(name) {
+    const at = name.replace(/\/$/, '').lastIndexOf('/');
+    return [name.slice(at + 1), name.slice(0, Math.max(0, at))];
+  }
+
   function workLength(ms) {
     const minutes = Math.round(ms / 60000);
     if (minutes < 1) return 'less than a minute';
@@ -143,7 +149,7 @@
     return parts.map((part) => part.join('\n')).join('\n\n') + '\n';
   }
 
-  const api = { count, baseName, workLength, workedText, withoutTwice, onlyHere, placeText, linesText, commitNotes, agentsText, workMarkdown };
+  const api = { count, baseName, placeOf, workLength, workedText, withoutTwice, onlyHere, placeText, linesText, commitNotes, agentsText, workMarkdown };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.WorkText = api;
 })();
