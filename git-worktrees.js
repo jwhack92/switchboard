@@ -305,8 +305,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       worker.once('exit', () => end(reject, new Error('stopped')));
     });
   }
+  const stops = new Map(); // who asked → how often they closed their view
+  /** Throws once the view of `by` is closed. Asked between two steps of a long look: a git that runs goes on to its end. */
+  function untilStopped(by) {
+    const before = stops.get(by);
+    return () => { if (by !== null && stops.get(by) !== before) throw new Error('stopped'); };
+  }
   /** The view of `by` is closed: nobody waits for these any more. */
   function stop(by) {
+    stops.set(by, (stops.get(by) || 0) + 1);
     for (const [worker, who] of walks) if (who === by) worker.terminate();
   }
 
@@ -328,7 +335,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   }
 
   /** What reasonsToStay does not know: all that takes longer. */
-  async function deepReasons(entry, entries, by) {
+  async function deepReasons(entry, entries, by, goOn) {
     const dir = entry.path;
     const [own, ownCommon, common] = (await Promise.all([
       text(['rev-parse', '--absolute-git-dir'], dir), text(['rev-parse', '--git-common-dir'], dir), text(['rev-parse', '--git-common-dir'], entries[0].path),
@@ -347,6 +354,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const unwatched = await unwatchedFiles(dir);
     if (unwatched.length) why.push(`Git was told not to look for changes in ${count(unwatched.length, 'file')}: ${named(unwatched)}.`);
     if (why.length) return why; // the rest reads the whole folder
+    goOn();
     const { links, mounts, repositories, unread } = await walk(dir, { by });
     if (links.length) why.push(`It has a link that leads out of it: ${links[0]}. What is behind it could be deleted too. Remove the link first.`);
     if (mounts.length) why.push(`Another disk or folder is mounted in it: ${mounts[0]}. What is there would be deleted too. Unmount it first.`);
@@ -355,13 +363,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return why;
   }
 
-  async function checkEntry(entry, entries, by) {
+  async function checkEntry(entry, entries, by, goOn = untilStopped(by)) {
+    goOn();
     const first = reasonsToStay(entry, { only: 0 });
     if (first.length) return { stays: first };
     const { ignoredAll, ...facts } = await describe(entry, entries[0].path, entries[0].path, { ignored: true });
+    goOn();
     const stays = reasonsToStay(entry, facts);
     if (!stays.length && facts.cut) stays.push('It has too many files to look at.');
-    if (!stays.length) stays.push(...await deepReasons(entry, entries, by));
+    if (!stays.length) stays.push(...await deepReasons(entry, entries, by, goOn));
     if (stays.length) return { ...facts, stays };
     const lost = await lostWith(entry, entries[0].path);
     return { ...facts, ...toldOf(lost), stays, goes: new Set([...lost, ...ignoredAll]) };
@@ -378,10 +388,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   }
 
   /** { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go. */
-  async function check(folder, target, by) {
+  async function check(folder, target, by = null) {
+    const goOn = untilStopped(by);
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
-    return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by)) };
+    return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by, goOn)) };
   }
 
   // One after the other: two at once would each look at what the other is changing.
@@ -433,7 +444,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   }
 
   /** Those that can go and whose branch is merged into the main one, and those that are merged but stay. */
-  async function mergedOnes(folder, by) {
+  async function mergedOnes(folder, by = null) {
+    const goOn = untilStopped(by);
     const entries = await entriesOf(folder);
     const { main, mainRefs } = await refsOf(folder);
     if (!main) return { main, safe: [], staying: [] };
@@ -442,7 +454,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const commits = await commitsOf(those, folder).catch(() => new Map());
     const checked = await some(those, CHECKS_AT_ONCE, async (entry) => ({
       path: entry.path, branch: entry.branch, head: entry.head, sessions: entry.sessions, commit: commits.get(entry.head) || null,
-      ...await checkEntry(entry, entries, by).then(asked).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; }),
+      ...await checkEntry(entry, entries, by, goOn).then(asked).catch((err) => { if (err.message === 'stopped') throw err; return { stays: [err.message] }; }),
     }));
     return { main, safe: checked.filter((one) => !one.stays.length), staying: checked.filter((one) => one.stays.length) };
   }

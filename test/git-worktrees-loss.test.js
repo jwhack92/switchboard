@@ -161,4 +161,30 @@ test('a folder that is mounted from the same disk is found', () => {
   assert.deepEqual(mountsIn('/work/fix', table), ['a b']);
 });
 
+test('nothing goes on for a view that is closed', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const places = [];
+  for (let i = 0; i < 8; i += 1) places.push(make(`fix${i}`));
+  const started = [];
+  const git = { ...require('../git') };
+  const { runBounded } = git;
+  git.runBounded = (args, cwd, options) => { if (args.includes('status')) started.push(cwd); return runBounded(args, cwd, options); };
+  const slow = createGitWorktrees({ log, git });
+  const looking = slow.mergedOnes(repo, 7);
+  while (!started.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  slow.stop(7);
+  await assert.rejects(looking, /^Error: stopped$/);
+  const then = started.length;
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(started.length, then);
+  assert.ok(then <= 2, String(then));
+  // One that is asked for later is not stopped, and a removal never is.
+  const seen = await slow.check(repo, places[0], 7);
+  assert.deepEqual(seen.stays, []);
+  const going = slow.remove(repo, places[0], seen);
+  slow.stop(7);
+  await going;
+  assert.ok(trees && !fs.existsSync(places[0]));
+});
+
 });

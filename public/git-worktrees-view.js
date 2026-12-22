@@ -20,6 +20,7 @@
 
 (function (root) {
   const LOOKS_AT_ONCE = 2;
+  const LOOKING = 'Looking…';
   const FRESH_MS = 10_000; // the page is drawn anew at each change of a session
 
   const el = makeEl;
@@ -78,7 +79,7 @@
     if (shown?.state !== state) return;
     shown.visible = visible;
     if (!visible) {
-      if ([...state.sizes.values()].includes(null)) ask(state, 'stop');
+      if ([...state.sizes.values()].includes(null) || [...state.busy.values()].includes(LOOKING)) ask(state, 'stop');
       return;
     }
     if (Date.now() - state.at > FRESH_MS) load(state);
@@ -142,7 +143,7 @@
       return result;
     };
     const name = pathBasename(entry.path);
-    const check = await during('Looking…', 'check');
+    const check = await during(LOOKING, 'check');
     if (check.error === 'stopped') return;
     if (!check.ok || check.stays.length) {
       await alertDialog(check.ok ? check.stays.join('\n\n') : check.error, { title: `“${name}” cannot be removed` });
@@ -340,8 +341,9 @@
   }
 
   function render(project, body, folderPath) {
-    shown?.end();
     const state = stateOf(project, folderPath);
+    if (shown && shown.state !== state) seen(shown.state, false); // it is not told any more
+    shown?.end();
     const host = el('div', 'git-tab-shell wt');
     body.append(host);
     shown = { state, host, visible: false, end: () => {} };
