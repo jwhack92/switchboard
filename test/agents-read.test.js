@@ -318,3 +318,17 @@ test('an agent that lies in two places is listed once, where it was written last
   written(inRun('wf_2'), 1);
   assert.deepEqual([...(await h.open()).all.keys()].sort(), ['agent-a1', 'wf_3/agent-b1', 'wf_4/agent-b1'], 'two runs are two');
 });
+
+test('an agent that was given more to do begins again then, and an old notice does not end it', async (t) => {
+  const h = boot(t);
+  const notice = user(9, '<task-notification><task-id>a1</task-id><status>completed</status></task-notification>');
+  h.put('', lines(says(1, call('c1', 'Agent', { description: 'One' })), user(2, result('c1', 'launched'), { toolUseResult: { status: 'async_launched', agentId: 'a1' } }),
+    notice, user(7200, result('y', 'x'), { toolUseResult: { resumedAgentId: 'a1' } }), notice));
+  h.agent('a1', { toolUseId: 'c1' }, user(2, 'Go'), says(8, text('Yes'), { stop_reason: 'end_turn' }));
+  const facts = async () => { const { startedMs, ended, end } = (await h.open()).all.get('agent-a1'); return [(startedMs - T0) / 1000, ended?.status, end]; };
+  assert.deepEqual(await facts(), [7200, undefined, 'works']);
+  h.add('subagents/agent-a1.jsonl', lines(user(7201, 'More'), says(7260, text('Done'), { stop_reason: 'end_turn' })));
+  h.add('', lines({ ...notice, timestamp: at(7261) }));
+  await h.agents.changed(['', 'subagents/agent-a1.jsonl']);
+  assert.deepEqual(await facts(), [7200, 'done', 'answered']);
+});

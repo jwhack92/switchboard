@@ -276,9 +276,10 @@ function workflowName(input) {
  *   ends     id of an agent or of a call -> { status: 'done' | 'failed' | 'stopped' | 'running', ms, tokens }
  *   agents   id of an agent -> id of its call
  *   runs     id of a workflow -> its name
+ *   again    id of an agent -> when it was given more to do
  */
 function createStartsReader(name) {
-  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map();
+  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map(), again = new Map();
   const open = new Set(); // calls without a result
   let offset = 0, held = [];
 
@@ -290,7 +291,11 @@ function createStartsReader(name) {
     try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
     if (!isRecord(entry)) return;
     const ms = Date.parse(entry.timestamp) || 0;
-    const end = (id, status, tokens) => { if (isText(id)) ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS.get(status) || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 }); };
+    const end = (id, status, tokens) => {
+      // A notice taken from the queue is written again, with the time of then.
+      if (!isText(id) || (ms && ms < ends.get(id)?.ms)) return;
+      ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS.get(status) || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 });
+    };
     for (const [task, status] of noticesOf(entry)) end(task, status);
     const said = isRecord(entry.toolUseResult) ? entry.toolUseResult : {};
     for (const block of blocksOf(entry)) {
@@ -299,7 +304,7 @@ function createStartsReader(name) {
         open.add(block.id);
       } else if (entry.type === 'user' && block.type === 'tool_result' && isText(block.tool_use_id)) {
         const id = block.tool_use_id;
-        if (isText(said.resumedAgentId)) end(said.resumedAgentId, 'running');
+        if (isText(said.resumedAgentId)) { end(said.resumedAgentId, 'running'); again.set(said.resumedAgentId, ms); }
         else if (isText(said.task?.task_id)) end(said.task.task_id, said.task.status);
         else if (isText(said.task_id) && /^Successfully stopped/.test(said.message)) end(said.task_id, 'stopped');
         if (!open.delete(id)) continue;
@@ -346,7 +351,7 @@ function createStartsReader(name) {
     }
   }
 
-  return { calls, ends, agents, runs, read };
+  return { calls, ends, agents, runs, again, read };
 }
 
 /** agent id -> 'running' | 'done' | 'failed' in the journal of a workflow. The rest of a line that is being written is left out. */
@@ -469,7 +474,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       // Given more to do after its answer, and not begun with it.
       end: ended?.status === 'running' && ended.ms >= lastMs ? 'works' : read.end,
       name: read.name || call?.name || read.task, type: read.type || call?.type || '',
-      startedMs: read.startedMs || read.birthMs, tokens: ended?.tokens || read.tokens,
+      // How long it takes counts from when it was given more to do, not with the pause before.
+      startedMs: Math.max(read.startedMs || read.birthMs, reader.again.get(read.agentId) || 0), tokens: ended?.tokens || read.tokens,
       ended: ended && ended.status !== 'running' ? { status: ended.status, ms: ended.ms } : null,
       parent: parent || null,
     };
