@@ -64,7 +64,7 @@
   }
 
   async function openSettingsViewer(scope, projectPath) {
-    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
+    const stillWanted = globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const isProject = scope === 'project';
     const settingsKey = isProject ? 'project:' + projectPath : 'global';
     const current = (await window.api.getSetting(settingsKey)) || {};
@@ -79,6 +79,7 @@
         appDefaults = (await window.api.getSettingDefaults()) || {};
       }
     } catch { appDefaults = {}; }
+    if (stillWanted && !stillWanted()) return; // the user has gone on, to the settings of another folder for one
 
     const shortName = isProject ? shortProjectPath(projectPath) : '';
 

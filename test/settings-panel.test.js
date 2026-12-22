@@ -45,7 +45,7 @@ function parse(html) {
 }
 
 /** `store`: key -> settings, shared by every page opened on it. */
-async function openPanel(store, { project = null, voices = [], api = {} } = {}) {
+async function openPanel(store, { project = null, voices = [], api = {}, turn = null } = {}) {
   const patches = [];
   const body = {
     set innerHTML(html) { this.html = html; Object.assign(this, parse(html)); }, get innerHTML() { return this.html; },
@@ -72,7 +72,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     },
   };
   const context = vm.createContext({
-    window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
+    ...(turn && { takeViewTurn: turn }), window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
     isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
@@ -87,7 +87,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
   window.SettingsFind = { attach: (told) => { leave = told.leave; }, clear() {} };
   context.confirmDialog = async (text) => { asked.push(text); return false; };
   await window.openSettingsViewer(project ? 'project' : 'global', project);
-  const el = (id) => body.byId.get(id);
+  const el = (id) => body.byId?.get(id);
   return {
     el, patches, box: (field) => body.boxes.find((b) => b.dataset.field === field),
     set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
@@ -257,4 +257,13 @@ test('Escape closes an untouched form, and asks before it throws away what was t
   await p.leave();
   assert.equal(p.asked.length, 1);
   assert.equal(p.isShown(), false);
+});
+
+test('settings that come after the user has gone on stay behind', async () => {
+  let wanted = true;
+  const p = await openPanel({}, { turn: () => () => wanted });
+  assert.ok(p.el('sv-save-btn'), 'drawn while they are wanted');
+  wanted = false;
+  const late = await openPanel({}, { turn: () => () => wanted });
+  assert.equal(late.el('sv-save-btn'), undefined, 'nothing is drawn');
 });
