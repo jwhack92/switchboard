@@ -135,3 +135,8 @@ test('web addresses are not spelled out', () => {
     'It is at that link. See that link too.');
   assert.equal(stripForSpeech('See [the request](https://example.com/a_(b)).').includes('example'), false);
 });
+
+test('a relative path is one file, not its folders one by one', () => {
+  assert.equal(stripForSpeech('I changed `public/js/speech.js:12` and test/a-b.test.js, and/or both.'),
+    'I changed that file and that file, and/or both.');
+});
