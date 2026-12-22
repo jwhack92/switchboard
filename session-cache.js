@@ -642,7 +642,7 @@ function* writeRows(results) {
 
   // From here on the note has to be there: a quit on the way would leave rows nobody goes on with.
   if (!getSetting(SCAN_WANTED)) noteScan();
-  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
+  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths, unread } of results) {
     const gone = new Set(getCachedByFolder(folder).map((row) => row.sessionId));
     if (!getFolderMeta(folder)) setFolderMeta(folder, projectPath, 0); // before its rows: see refreshNow
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
@@ -658,6 +658,10 @@ function* writeRows(results) {
       }
       upsertCachedSessions(some);
       yield;
+    }
+    for (const sessionId of unread) {
+      // Its old row stays, without the time that would say it is up to date.
+      if (gone.delete(sessionId)) upsertCachedSessions([{ ...getCachedSession(sessionId), fileMtime: null }]);
     }
     for (const sessionId of gone) deleteCachedSession(sessionId);
     setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);

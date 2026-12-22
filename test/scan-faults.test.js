@@ -56,3 +56,25 @@ test('the same when it was a check that was cut off', (t) => {
   h.reboot();
   assert.deepEqual(h.list(), {});
 });
+
+test('a session on screen stays there when the scan cannot read its transcript, and is read once it can be', async (t) => {
+  const h = projectsFolder(t);
+  h.session('F', 's1', '/p');
+  h.session('F', 's2', '/p');
+  await h.scan();
+  // Reading fails while the file is there, as with one that another program holds.
+  const file = h.file('F', 's2');
+  const text = fs.readFileSync(file);
+  const { atime, mtime } = fs.statSync(file);
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  await h.scan();
+  assert.deepEqual(h.list(), { '/p': ['s1', 's2'] });
+  assert.equal(h.db.search.size, 2);
+
+  h.db.rows.get('s2').projectPath = '/of an older version';
+  fs.rmdirSync(file);
+  fs.writeFileSync(file, text);
+  fs.utimesSync(file, atime, mtime);
+  assert.deepEqual(h.list(), { '/p': ['s1', 's2'] }, 'read again, though its time is the old one');
+});
