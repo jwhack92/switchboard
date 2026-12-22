@@ -290,6 +290,14 @@ contextBridge.exposeInMainWorld('api', {
   // The sessions another program runs: { id: { background } }, whenever that changes (session-elsewhere.js)
   getSessionsElsewhere: () => ipcRenderer.invoke('get-sessions-elsewhere'),
   onSessionsElsewhere: (callback) => ipcRenderer.on('sessions-elsewhere', (_event, list) => callback(list)),
+  // The Agents page (agents-page.js): { agents, runs, aliveSince } or { error }, and what is new of it until the
+  // page is 'hidden' or 'closed'. more: what was written to a conversation from a byte on.
+  agentsPageOpen: (sessionId) => ipcRenderer.invoke('agents-page-open', sessionId),
+  agentsPageLeave: (state) => ipcRenderer.invoke('agents-page-leave', state),
+  agentsPageFind: (text) => ipcRenderer.invoke('agents-page-find', text),
+  agentsPageTexts: (key) => ipcRenderer.invoke('agents-page-texts', key),
+  agentsPageMore: (key, from) => ipcRenderer.invoke('agents-page-more', key, from),
+  onAgentsPageNews: (callback) => ipcRenderer.on('agents-page-news', (_event, sessionId, news) => callback(sessionId, news)),
   // The files a session touched: { files } or { error }. watch: whose panel is open (null: none) and
   // whether it can be seen; touched says that its list has more, overlaps which files two sessions changed.
   sessionFilesList: (sessionId) => ipcRenderer.invoke('session-files-list', sessionId),

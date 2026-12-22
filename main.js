@@ -386,6 +386,7 @@ const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
 let sessionWork = null;
+let agentsPage = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let sessionAside = null; // too
@@ -408,6 +409,7 @@ const sessionSignals = createSessionSignals({
     sessionOutside.changed();
     keepAwake.changed();
     if (sessionFiles) sessionFiles.runningChanged();
+    if (agentsPage) agentsPage.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
   },
@@ -469,7 +471,7 @@ const sessionElsewhere = createSessionElsewhere({
     ...LAUNCH_HOST, binary: 'claude', args: ['agents', '--json'], env: cleanPtyEnv, target: 'child',
     profile: resolveShell('auto'), // the chosen one may be a WSL, which has a Claude Code of its own
   }), { env: cleanPtyEnv, cwd: os.homedir() }),
-  onChange: (list) => registry.broadcast('sessions-elsewhere', list),
+  onChange: (list) => { registry.broadcast('sessions-elsewhere', list); if (agentsPage) agentsPage.runningChanged(); },
 });
 ipcMain.handle('get-sessions-elsewhere', () => {
   cliStatus.watch(); // the files are read once then, and after that when one changes
@@ -505,6 +507,19 @@ sessionFiles = require('./session-files').createSessionFiles({
 });
 sessionFiles.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown(); });
+
+// --- The Agents page of a session (agents-page.js) ---
+agentsPage = require('./agents-page').createAgentsPage({
+  projectsDir: PROJECTS_DIR, registry, log,
+  folderOf: (id) => getCachedFolder(id) || resolveLiveSession(id).session?.projectFolder || null,
+  aliveSince: (id) => {
+    const { session } = resolveLiveSession(id);
+    if (session && !session.exited) return session._openedAt ?? 0;
+    return sessionElsewhere.snapshot()[id] ? 0 : null;
+  },
+});
+agentsPage.registerIpc(ipcMain);
+app.on('before-quit', (e) => { if (!e.defaultPrevented) agentsPage.shutdown(); });
 
 // --- "Since you were away": what each session did since the user last looked at it ---
 whileAway = require('./while-away').createWhileAway({
@@ -3411,6 +3426,7 @@ function startProjectsWatcher() {
       tokenUsage.noteChanged(filename);
       sessionFiles.noteTranscript(filename);
       sessionWork.noteTranscript(filename);
+      agentsPage.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
@@ -3424,6 +3440,7 @@ function startProjectsWatcher() {
       tokenUsage.catchUp();
       sessionFiles.recheck();
       sessionWork.recheck();
+      agentsPage.recheck();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
