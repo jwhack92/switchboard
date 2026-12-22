@@ -21,6 +21,7 @@
 // outputBuffer is a 256KB tail and would visibly truncate history.
 
 const { screen } = require('electron');
+const windowPlace = require('./window-place');
 
 const POLL_MS = 30;
 
@@ -122,15 +123,10 @@ function moveSession({ sessionId, targetWindowId, serialized, sourceWindowId, po
   return { ok: true, targetWindowId: target.id, created: false };
 }
 
-/** Centre a new window on the drop point, clamped to that display's work area. */
+/** Bounds for a torn-off window: at the drop point, or anywhere without one. */
 function newWindowBoundsAt(point) {
-  const width = 1100;
-  const height = 760;
-  if (!point) return { width, height };
-  const wa = screen.getDisplayNearestPoint(point).workArea;
-  const x = Math.min(Math.max(Math.round(point.x - width / 2), wa.x), wa.x + wa.width - width);
-  const y = Math.min(Math.max(Math.round(point.y - 40), wa.y), wa.y + wa.height - height);
-  return { x, y, width: Math.min(width, wa.width), height: Math.min(height, wa.height) };
+  if (!point) return { width: windowPlace.WIDTH, height: windowPlace.HEIGHT };
+  return windowPlace.boundsAtDrop(point, screen.getDisplayNearestPoint(point).workArea);
 }
 
 // --- the drag gesture ----------------------------------------------------
