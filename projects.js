@@ -703,14 +703,6 @@ async function createProject(spec) {
   // are added after the row exists, since their path is only known once the
   // checkout is made.
   const inPlace = folders.filter(f => f.mode === 'in-place');
-  try {
-    fs.mkdirSync(root, { recursive: true });
-    const header = template ? applyTemplate(template, root, { name, slug, root }) : null;
-    writeProjectFiles(root, name, inPlace.map(f => f.path), header);
-  } catch (err) {
-    return { error: `Could not create ${root}: ${err.message}` };
-  }
-
   const now = new Date().toISOString();
   const row = {
     id: crypto.randomUUID(), name, slug, root,
@@ -719,7 +711,20 @@ async function createProject(spec) {
     branchName,
     created: now, modified: now,
   };
-  db.insertProject(row);
+  let made = false;
+  try {
+    fs.mkdirSync(rootDir, { recursive: true });
+    fs.mkdirSync(root);
+    made = true;
+    const header = template ? applyTemplate(template, root, { name, slug, root }) : null;
+    writeProjectFiles(root, name, inPlace.map(f => f.path), header);
+    db.insertProject(row);
+  } catch (err) {
+    // Half a folder would stay in the way: the next try would only say that it
+    // exists. It was made just now, so nothing in it is the user's.
+    if (made) { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} }
+    return { error: `Could not create ${root}: ${err.message}` };
+  }
   inPlace.forEach((f, i) => db.upsertProjectFolder({ projectId: row.id, path: f.path, mode: 'in-place', sortOrder: i }));
   // A template's tracks start in the project folder and inherit the default CLI
   // unless the template names one.
