@@ -808,7 +808,7 @@ test('session id change (clear): the session in view moves to the new id once, a
 //     typed name, when the title had changed while the box was open or the
 //     box could not hold it exactly (a text input drops line breaks).
 
-const RENAME = cut(fs.readFileSync(SIDEBAR, 'utf8'), 'function startRename(summaryEl, session) {', null, 'sidebar.js');
+const RENAME = cut(fs.readFileSync(SIDEBAR, 'utf8'), 'async function saveSessionName(session, typed) {', null, 'sidebar.js');
 
 /** An element that can stand in a row and be swapped for another. As a text
  *  input does, it drops line breaks from the value it is given. */

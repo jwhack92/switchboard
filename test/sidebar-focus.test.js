@@ -27,7 +27,7 @@ test('a repaint of the sidebar leaves the focus in a dialog, History and the pro
 
 test('every dialog of the page counts as open: New Session, Resume Session, a schedule and the rest', () => {
   const block = cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS =', ".task-confirm-overlay';", { includeEnd: true })
-    + cut('public/dialogs.js', '/** Is a dialog up?', 'async function showNewSessionDialog(project) {');
+    + cut('public/dialogs.js', '/** Is a dialog up?', 'async function showNewSessionDialog(project, ');
   let there = null;
   const ctx = load(block, { file: 'public/dialogs.js', globals: {
     document: { querySelector: (list) => (list.split(', ').includes('.' + there) ? {} : null) },
