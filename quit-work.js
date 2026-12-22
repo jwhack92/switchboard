@@ -61,7 +61,8 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
     const known = signals();
     const found = [];
     for (const [id, session] of sessions) {
-      if (session.exited || session.stopRequested || session.isPlainTerminal) continue;
+      // One that is attached runs in the background service of Claude Code, and goes on without this view.
+      if (session.exited || session.stopRequested || session.isPlainTerminal || session.attachedTo) continue;
       const does = doingOf(session, known[id]);
       if (does) found.push({ id, name: oneLine(titleOf(id)) || 'New session', does });
     }
