@@ -105,11 +105,11 @@ test('what is gone is dropped, what cannot be read is not', async () => {
     // A name that starts like the folder's is another folder.
     put('f-2/d', say('user', 'dd'));
     readAll(index);
-    fs.rmSync(fileOf('f/b')); fs.rmSync(path.join(projects, 'g'), { recursive: true });
+    fs.rmSync(fileOf('f/b')); fs.rmSync(path.join(projects, 'g'), { recursive: true, maxRetries: 10, retryDelay: 200 });
     const seen = index.changed();
     const left = texts().sort();
     const words = raw((db) => db.prepare('SELECT count(*) FROM words').pluck().get(), { readonly: true });
-    fs.rmSync(path.join(projects, 'f-2'), { recursive: true });
+    fs.rmSync(path.join(projects, 'f-2'), { recursive: true, maxRetries: 10, retryDelay: 200 });
     const one = index.changedIn('f-2', ['d']);
     const nowhere = createSearchIndex({ dbPath, projectsDir: path.join(projects, 'not there') });
     nowhere.open();

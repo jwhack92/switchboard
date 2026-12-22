@@ -44,7 +44,7 @@ function memoryDb() {
 /** `t` is the test's context: the folder is removed after it. */
 function projectsFolder(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-projects-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const db = memoryDb();
   const onChanged = [];
   // Ahead of the real clock, so that every write is also later than the folder itself.

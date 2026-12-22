@@ -122,7 +122,7 @@ function boot(opts = {}) {
     file: (id) => path.join(ctxDir, id + '.off'),
     make: (p, content = '') => fs.writeFileSync(mine(p), content),
     mkdir: (p) => fs.mkdirSync(mine(p), { recursive: true }),
-    remove: (p) => fs.rmSync(mine(p), { recursive: true }),
+    remove: (p) => fs.rmSync(mine(p), { recursive: true, maxRetries: 10, retryDelay: 200 }),
     mode: (p, mode) => fs.chmodSync(mine(p), mode),
     /** The names in the claude-ctx folder, sorted. */
     listing: () => fs.readdirSync(ctxDir).sort(),

@@ -111,6 +111,6 @@ test('mergeSetting: unset removes keys in the same write and keeps the rest', ()
     assert.deepEqual(first, { chrome: false, shellProfile: 'pwsh' });
     assert.deepEqual(second, { chrome: false, shellProfile: 'pwsh', worktree: true });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

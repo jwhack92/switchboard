@@ -96,10 +96,18 @@ test('looking never writes the index and never takes its lock, with a filter run
 
   // The name of everything that comes or goes in the two .git folders.
   const seen = [];
-  const quiet = async () => { for (let n = -1; n !== seen.length;) { n = seen.length; await new Promise(resolve => setTimeout(resolve, 300)); } };
+  // Events come in order: once a file made now is reported, all that was done before is.
+  let marks = 0;
+  const reported = async () => {
+    const names = [repo, inner].map((folder, i) => { const name = `mark-${i}-${marks += 1}`; fs.writeFileSync(path.join(folder, '.git', name), ''); return name; });
+    for (const end = Date.now() + 30_000; !names.every(name => seen.includes(name));) {
+      assert.ok(Date.now() < end, 'the watch reports what happens in the folder');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
   const watchers = [repo, inner].map(folder => fs.watch(path.join(folder, '.git'), (_type, name) => seen.push(String(name))));
   t.after(() => watchers.forEach(watcher => watcher.close()));
-  await quiet(); // what the lines above did can still be reported
+  await reported(); // what the lines above did can still come
   seen.length = 0;
   const indexes = () => [repo, inner].map(folder => fs.readFileSync(path.join(folder, '.git', 'index')).toString('hex'));
   const before = indexes();
@@ -112,13 +120,13 @@ test('looking never writes the index and never takes its lock, with a filter run
   ]);
   assert.deepEqual(changes.map(change => change.path), ['b.nb', 'lib', 'new.nb']);
   assert.equal(ran('looked'), true, 'the filter ran');
-  await quiet();
+  await reported();
   assert.deepEqual(indexes(), before);
   assert.deepEqual(seen.filter(name => name.startsWith('index')), []);
 
   again();
   gitIn(repo, 'status');
-  await quiet();
+  await reported();
   assert.ok(seen.includes('index.lock'), 'the check itself sees a lock');
   assert.notDeepEqual(indexes(), before);
 });

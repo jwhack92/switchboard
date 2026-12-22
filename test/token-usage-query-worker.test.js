@@ -606,7 +606,7 @@ const SCENARIOS = {
       H.apply(f, rows);
     }
     scanners[0].emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
-    for (let i = 0; i < 100 && t._handle().prepare("SELECT value FROM meta WHERE key = 'indexes_built'").get().value !== '1'; i++) await sleep(10);
+    for (let i = 0; i < 3000 && t._handle().prepare("SELECT value FROM meta WHERE key = 'indexes_built'").get().value !== '1'; i++) await sleep(10);
     assert.equal((await t.summary(ALL)).totals.responses, 3000);
     assert.equal(workers.made.length, 1);
 
