@@ -190,19 +190,19 @@ test('pty-spawn: onStarted says whether the program came, at once when that is k
   const s = setUp();
   const [good, bad] = [s.spawner.spawn('a', ''), s.spawner.spawn('b', '')];
   const said = [];
-  const ask = (name, term) => s.spawner.onStarted(term, (started) => said.push([name, started]));
+  const ask = (name, term) => s.spawner.onStarted(term, (started, reason) => said.push([name, started, ...(reason ? [reason] : [])]));
   ask('good', good);
   ask('bad', bad);
   assert.deepEqual(said, []);
   assert.equal(s.spawner.creatingCount(), 2);
   s.workers[0].answer({ id: 1, type: 'connected', pid: 8 });
   s.workers[1].answer({ id: 2, type: 'failed', message: 'x' });
-  assert.deepEqual(said, [['good', true], ['bad', false]]);
+  assert.deepEqual(said, [['good', true], ['bad', false, 'x']]);
   assert.equal(s.spawner.creatingCount(), 0);
   s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
   ask('good later', good);
   ask('bad later', bad);
-  assert.deepEqual(said.slice(2), [['good later', true], ['bad later', false]]);
+  assert.deepEqual(said.slice(2), [['good later', true], ['bad later', false, 'x']]);
 
   const plain = setUp({ mode: 'main' });
   plain.spawner.onStarted(plain.spawner.spawn('a', ''), (started) => said.push(started));

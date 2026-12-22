@@ -12,7 +12,7 @@
 // anywhere below; the CLI row still reads the harness registry rather than a
 // hardcoded list, so a harness added later appears without touching this file.
 //
-// Depends on globals: launchNewSession, showContextMenu, loadProjects,
+// Depends on globals: launchNewSession, openSessions, showContextMenu, loadProjects,
 // escapeHtml, formatDate, shortProjectPath, PICONS, SessionConfig,
 // SessionConfigForm, WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
 // (public/schedule-time.js).
@@ -83,7 +83,10 @@ async function launchScheduledSession(launch) {
   options.initialPrompt = schedule.prompt;
   options.scheduleId = schedule.id;
   const sessionId = await launchNewSession(target, options, { focus: false });
-  if (!sessionId) throw new Error('Its terminal could not be opened. The new row in the session list shows why.');
+  const notOpened = 'Its terminal could not be opened. The new row in the session list shows why.';
+  if (!sessionId) throw new Error(notOpened);
+  const entry = openSessions.get(sessionId);
+  if (entry) entry.onNotStarted = () => window.api.reportScheduleNotStarted(schedule.name, notOpened);
 }
 
 async function runScheduleNow(schedule) {

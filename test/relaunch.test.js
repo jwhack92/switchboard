@@ -48,7 +48,7 @@ function page({ settings = {}, answers = [] } = {}) {
         openSessions.set(session.sessionId, entry);
         return entry;
       },
-      destroySession: (id) => openSessions.delete(id),
+      destroySession: (id) => openSessions.delete(id), flushTerminalBuffer() {},
       document: { createElement: panelElement }, activePtyIds: new Set(),
       wasIntentionalExit: ({ exitCode }) => exitCode === 0,
       showSession() {}, fitUnseen() {}, refreshSidebar() {}, pollActiveSessions() {}, loadProjects() {},
@@ -97,6 +97,21 @@ test('a prompted session that ended with an error gets its prompt again, and is 
   p.exit('new-id', 1, 0, false);
   await p.click();
   assert.deepEqual(p.opens.at(-1).options, {}, 'an ordinary resume');
+});
+
+test('a program that Windows refused after open-terminal had answered ok: the panel says why, and Retry is the first start again', async () => {
+  const p = page();
+  await p.ctx.launchNewSession(PROJECT, { initialPrompt: 'do it', scheduleId: 'n' });
+  const entry = p.ctx.openSessions.get('new-id');
+  p.exit('new-id', 193, undefined, false, 'Error spawning PTY: Cannot create process, error code: 193');
+  assert.ok(entry.openFailure, 'the panel, not the line of a session that ended');
+  assert.equal(entry.closed, true);
+  assert.equal(p.ctx.pendingSessions.get('new-id').exited, true);
+  await p.click();
+  assert.equal(p.opens.length, 1, 'a click shows the panel');
+  await p.retry();
+  assert.deepEqual(p.opens[1].options, { initialPrompt: 'do it', scheduleId: 'n', relaunch: true }, 'its schedule has no run yet');
+  assert.equal(entry.openFailure, null);
 });
 
 test('what was chosen for the first start stays, what came from the settings follows them', async () => {

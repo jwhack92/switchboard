@@ -195,8 +195,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped) =>
-      callback(sessionId, exitCode, signal, userStopped));
+    // `startError`: only when Windows refused to start the program.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
+      callback(sessionId, exitCode, signal, userStopped, startError));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));

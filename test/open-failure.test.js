@@ -21,6 +21,7 @@ class El {
   appendChild(kid) { kid.parent = this; this.kids.push(kid); return kid; }
   replaceChildren(...kids) { this.kids = kids; }
   insertAdjacentElement(_where, el) { this.after = el; }
+  contains(el) { return el === this || this.kids.some((k) => k.contains(el)); }
   remove() { if (this.parent) this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; }
   addEventListener(type, fn) { this.heard[type] = fn; }
   focus() { El.focused = this; }
@@ -42,7 +43,8 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const openSessions = new Map();
   const page = { calls, info, timers, openSessions };
   const globals = {
-    document: { createElement: (tag) => new El(tag), getElementById: () => info },
+    document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, querySelector: () => null, querySelectorAll: () => [] },
+    flushTerminalBuffer: () => {},
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = () => {}; },
     console: { error() {} },
@@ -65,7 +67,8 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     gridViewActive: false,
     cleanDisplayName: (name) => name,
     createTerminalEntry: (session) => {
-      const entry = { session, closed: false, element: new El('div'), terminal: { cols: 97, rows: 41 } };
+      const entry = { session, closed: false, element: new El('div'), terminal: { cols: 97, rows: 41, written: '', write(data) { this.written += data; }, focus() { El.focused = entry.element.kids[0]; } } };
+      entry.element.appendChild(new El('textarea'));
       openSessions.set(session.sessionId, entry);
       return entry;
     },
@@ -159,7 +162,7 @@ test('open failure: a second Retry while one is under way asks nothing, and a fa
   answer({ ok: false, error: 'Error spawning PTY: access denied' });
   await settle();
   assert.equal(page.panel('s1').querySelector('.open-failure-reason').textContent, 'The terminal could not be started: access denied');
-  assert.equal(page.openSessions.get('s1').element.kids.length, 1, 'one panel, not two');
+  assert.equal(page.openSessions.get('s1').element.kids.filter((k) => k.className === 'open-failure').length, 1, 'one panel, not two');
   await page.press(page.panel('s1').button('Retry'));
   assert.equal(page.panel('s1'), null);
 });
@@ -220,8 +223,62 @@ test('open failure: a plain terminal offers Retry only, and a session dismissed 
   const gone = page.ctx.createTerminalEntry(S1);
   page.openSessions.delete('s1');
   page.ctx.sessionOpenFailed(gone, 'x');
-  assert.equal(gone.element.kids.length, 0);
+  assert.equal(gone.element.kids.some((k) => k.className === 'open-failure'), false);
   assert.equal(page.calls.shown.length, shown);
+});
+
+test('open failure: a program that did not start after the terminal had opened is the same panel; the keyboard moves only if it was in that terminal', async () => {
+  for (const typing of [true, false]) {
+    const page = boot({ answers: [{ ok: true }] });
+    await page.ctx.openSession(S1, { model: 'b' });
+    const entry = page.openSessions.get('s1');
+    const elsewhere = new El('input');
+    if (typing) entry.terminal.focus(); else El.focused = elsewhere;
+    page.ctx.sessionNotStarted(entry, 'Error spawning PTY: Cannot create process, error code: 193');
+    const panel = page.panel('s1');
+    assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The terminal could not be started: Cannot create process, error code: 193');
+    assert.equal(El.focused, typing ? panel : elsewhere);
+    assert.deepEqual(page.calls.shown, ['s1'], 'the view stays where it is');
+    assert.equal(entry.terminal.written, '\x1bc', 'the text with the reason would stand above a session that Retry starts');
+    await page.press(panel.button('Retry'));
+    assert.deepEqual(page.calls.opens[1], ['s1', S1.projectPath, false, { model: 'b' }], 'with what was chosen');
+    assert.equal(page.panel('s1'), null);
+  }
+});
+
+test('open failure: showing the session again and choosing its card give the keyboard to the panel, not to the dead terminal', async () => {
+  const page = boot({ answers: [GONE] });
+  await page.ctx.openSession(S1);
+  const entry = page.openSessions.get('s1');
+  entry.element.classList = { add() {} };
+  const panel = page.panel('s1');
+  const globals = {
+    window: {}, document: page.ctx.document, openSessions: page.openSessions, sessionMap: new Map(), gridCards: new Map(),
+    gridFocusedSessionId: null, gridViewActive: false, placeholder: { style: {} },
+    setActiveSession() {}, clearNotifications() {}, hidePlanViewer() {}, showTerminalHeader() {}, fitAndScroll() {},
+    focusSessionView: page.ctx.focusSessionView,
+  };
+  const show = load(cut('public/terminal-manager.js', 'function showSession(sessionId) {', 'function setupDragAndDrop('), { file: 'public/terminal-manager.js', globals });
+  const grid = load(cut('public/grid-view.js', 'function focusGridCard(sessionId) {', 'function showGridView() {'), { file: 'public/grid-view.js', globals });
+  for (const go of [() => show.showSession('s1'), () => grid.focusGridCard('s1')]) {
+    El.focused = null;
+    go();
+    assert.equal(El.focused, panel);
+  }
+});
+
+test('open failure: in the grid the panel of the active card gets the keyboard back too, and one of its buttons keeps it', async () => {
+  const page = boot({ answers: [GONE] });
+  await page.ctx.openSession(S1);
+  page.ctx.gridViewActive = true;
+  const entry = page.openSessions.get('s1');
+  El.focused = null;
+  page.ctx.focusSessionView(entry);
+  assert.equal(El.focused, page.panel('s1'));
+  const retry = page.panel('s1').button('Retry');
+  retry.focus();
+  page.ctx.focusSessionView(entry); // the focus on it has selected the card
+  assert.equal(El.focused, retry);
 });
 
 test('status note: a timed note gives way to the one before it, waits while the mouse is on it, and is replaced by its own key', async () => {
