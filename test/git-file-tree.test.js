@@ -43,7 +43,7 @@ test('5,000 files make a tree in no time', () => {
   assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
 });
 
-test('files that come and go above it do not move what is in sight', (t) => {
+test('files that come and go above it do not move what is in sight', () => {
   const PX = 20;
   const list = { scrollTop: 0, rows: [], querySelectorAll() { return this.rows; }, getBoundingClientRect: () => ({ top: 100, bottom: 200, height: 100 }) };
   const put = (...names) => {
@@ -53,9 +53,6 @@ test('files that come and go above it do not move what is in sight', (t) => {
     }));
   };
   const topOf = (name) => list.rows.find((row) => row._path === name || `${row._folder}/` === name).getBoundingClientRect().top;
-  const before = globalThis.document;
-  t.after(() => { globalThis.document = before; });
-  globalThis.document = { activeElement: null };
   const names = (from, to) => Array.from({ length: to - from }, (_, i) => `f${from + i}`);
 
   put('d/', ...names(0, 40));
@@ -69,12 +66,6 @@ test('files that come and go above it do not move what is in sight', (t) => {
   put('new', 'd/', ...names(20, 60));
   hold();
   assert.equal(topOf('f20'), 95);
-  // The one with the keyboard, when it is in sight.
-  [document.activeElement] = list.rows.slice(4, 5);
-  hold = gitHoldList(list);
-  put('d/', 'f20', 'x', 'y', ...names(21, 60));
-  hold();
-  assert.equal(topOf('f22'), 135);
   // At the start it stays at the start.
   list.scrollTop = 0;
   hold = gitHoldList(list);

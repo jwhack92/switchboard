@@ -160,32 +160,31 @@ function gitShowInList(list, row) {
 }
 
 /**
- * Call it before the list is written anew, and its answer after it: the row that
- * has the keyboard, or else the first one in sight, stays at its height. Files
- * above it can have come or gone. When it is gone itself, the next one that is there.
+ * Call it before the list is written anew, and its answer after it: the first row
+ * in sight stays at its height, whatever came or went above it. When it is gone
+ * itself, the next one that is there. (Not the one with the keyboard: those above
+ * it get their own height only when they are drawn, and would push it away.)
  */
 function gitHoldList(list) {
   const { scrollTop } = list;
   const frame = list.getBoundingClientRect();
   if (!frame.height || !scrollTop) return () => { list.scrollTop = scrollTop; };
-  const nameOf = (row) => row._folder ? `${row._folder}/` : row._path; // a repository inside is listed as "path/", and is no folder here
+  const nameOf = (row) => (row._folder ? `folder ${row._folder}` : row._path && `file ${row._path}`);
+  // Of the whole line, with what stands below the row.
+  const boxOf = (row) => (row.closest('.git-file-line') || row).getBoundingClientRect();
   const rows = [...list.querySelectorAll('.git-file-row, .git-folder-row')];
   let [low, high] = [0, rows.length];
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (rows[middle].getBoundingClientRect().bottom > frame.top + 1) high = middle; else low = middle + 1;
+    if (boxOf(rows[middle]).bottom > frame.top + 1) high = middle; else low = middle + 1;
   }
-  const focused = rows.indexOf(document.activeElement?.closest?.('.git-file-line')?.firstChild || document.activeElement);
-  if (focused > low && rows[focused].getBoundingClientRect().top < frame.bottom) low = focused;
   const below = rows.slice(low).map(nameOf);
-  const height = low < rows.length ? rows[low].getBoundingClientRect().top - frame.top : 0;
+  const height = low < rows.length ? boxOf(rows[low]).top - frame.top : 0;
   return () => {
     list.scrollTop = scrollTop;
     const now = new Map([...list.querySelectorAll('.git-file-row, .git-folder-row')].map((row) => [nameOf(row), row]));
-    const name = below.find((one) => now.has(one));
-    if (name === undefined) return;
-    // Twice: rows that come into sight get their own height.
-    for (let i = 0; i < 2; i += 1) list.scrollTop += now.get(name).getBoundingClientRect().top - list.getBoundingClientRect().top - height;
+    const row = now.get(below.find((one) => now.has(one)));
+    if (row) list.scrollTop += boxOf(row).top - list.getBoundingClientRect().top - height;
   };
 }
 
