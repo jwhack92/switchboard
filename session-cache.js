@@ -620,7 +620,7 @@ async function fillSearch(doneText) {
   try {
     const ids = getAllCached().sort((a, b) => timeOf(b) - timeOf(a)).map((row) => row.sessionId);
     for (let i = 0; i < ids.length; i += ENTRIES_AT_ONCE) {
-      if (performance.now() - saidAt >= 1000) {
+      if (performance.now() - saidAt >= 500) {
         saidAt = performance.now();
         sendStatus(`Preparing the search (${i}/${ids.length})\u2026`, 'active');
       }
