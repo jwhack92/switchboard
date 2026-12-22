@@ -55,11 +55,11 @@ To move a running session, drag the handle at the left of its row, its grid card
 
 Closing one of several windows does not end its sessions. The status bar of the others offers **Open the window again** for 20 seconds, and later the quick switcher has **Open the closed window again**: the window comes back with all its sessions that still run. On Windows and Linux, closing the last window quits the app and ends all sessions.
 
-## Session Grid Overview
+## Session Grid
 
-`Ctrl+Shift+G`, or **Session overview** in the View menu above the session list, shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
+`Ctrl+Shift+G`, or **Session grid** in the View menu above the session list, shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
 
-![Session Grid Overview](build/screenshot-grid.png)
+![Session Grid](build/screenshot-grid.png)
 
 Every card holds the full terminal of its session, a status dot and the time of the last activity. Click a card header to focus it. Double-click it to go back to the single terminal of that session.
 

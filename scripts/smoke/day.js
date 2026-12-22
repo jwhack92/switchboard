@@ -87,7 +87,7 @@ async function runChecks(run, out, results) {
   };
   const overview = async (name, cond) => {
     await page.click('#view-menu-btn', 'the View menu');
-    await timed(page, name, cond, () => choose(page, 'Session overview'));
+    await timed(page, name, cond, () => choose(page, 'Session grid'));
   };
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
   const isRowInView = ({ id }) => page.eval(`(() => {
