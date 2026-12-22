@@ -5,7 +5,7 @@
 const NOTIFY_FIELDS = [
   { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
   { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
-  { key: 'questionSound', label: 'Sound When a Session Needs You', text: 'Play a short sound when a session asks you something and you are not looking at it. Not when the voice says it' },
+  { key: 'questionSound', label: 'Sound When a Session Needs You', text: 'Play a short sound when a session asks you something and you are not looking at it. It is not played when the voice says it.' },
   { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you' },
 ];
 const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
