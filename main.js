@@ -2373,6 +2373,8 @@ const knowledge = registerKnowledgeIpc({
   ipcMain, dialog, registry, log, getSetting, setSetting,
   claudeDir: CLAUDE_DIR,
   projectName: (slug) => (getFolderMeta(slug)?.projectPath || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || folderToShortPath(slug),
+  reachable: folderAccess.reachable,
+  answers: (file) => folderAccess.answers(file),
   entryIds: dbModule.searchEntryIds,
   findRows: searchByType,
   searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),

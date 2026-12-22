@@ -328,3 +328,15 @@ test('thousands of files: the main thread is free in between', async (t) => {
   assert.equal(index.list().folders[0].files.length, 3000);
   assert.ok(longest < 200, `${Math.round(longest)} ms`);
 });
+
+test('a folder on a share that does not answer is not looked at, says so, and is read once it answers', async (t) => {
+  let isThere = false;
+  const { h, index } = setup(t, { reachable: async (paths) => (isThere ? paths : []), answers: async () => isThere });
+  const a = h.write('kb/a.md', '# Alpha');
+  assert.deepEqual(await h.pass(), []);
+  assert.deepEqual([index.list().folders[0].state, index.list().folders[0].error], ['failed', 'its drive or share does not answer']);
+  isThere = true;
+  assert.deepEqual(await h.pass(), [a]);
+  isThere = false;
+  assert.match((await index.read(a)).error, /does not answer/);
+});

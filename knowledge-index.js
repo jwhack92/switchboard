@@ -28,6 +28,8 @@ const NAMES_FIRST = 50;       // files to read, from which on the page gets thei
 const RETRY_MS = 60000;       // a folder that is missing, or could not be watched
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
 
+const NO_ANSWER = { state: 'failed', error: 'its drive or share does not answer', files: [], folders: [], leftOut: null };
+
 const breathe = () => new Promise(setImmediate);
 const partId = (file, i) => (i ? `${file}\u001f${i}` : file);
 const folderName = (dir) => path.basename(dir) || dir;
@@ -37,11 +39,12 @@ const folderName = (dir) => path.basename(dir) || dir;
  * folders()                      the knowledge folders, as the user chose them
  * projectName(slug)              the name of the project behind a folder of ~/.claude/projects
  * entryIds(type)                 the ids in the search index; deleteRows(type, ids), writeRows(rows)
+ * reachable(paths)               those whose drive or share answers; answers(path): the same for one the user asked for
  * changed({ memory })            something the page shows is different now; memory: the memory files too
  */
 function createKnowledgeIndex({
   links, handoffsDir, plansDir, folders, projectName, entryIds, deleteRows, writeRows, changed, log,
-  watch = fs.watch, platform = process.platform,
+  reachable = async (paths) => paths, answers = async () => true, watch = fs.watch, platform = process.platform,
 }) {
   const scanHandoffs = createHandoffScan({ dir: handoffsDir });
   const shown = new Map();       // knowledge folder → what walkFolder() found
@@ -178,8 +181,10 @@ function createKnowledgeIndex({
 
     const chosen = folders();
     const roots = new Set(chosen);
+    const there = new Set(await reachable(chosen));
     for (const dir of chosen) {
-      const found = await walkFolder(dir, { without: (sub) => roots.has(sub) });
+      // Each look at a share that does not answer holds a read for half a minute.
+      const found = there.has(dir) ? await walkFolder(dir, { without: (sub) => roots.has(sub) }) : { ...NO_ANSWER, real: dir };
       if (isOver()) return;
       if (same(found, shown.get(dir))) continue;
       shown.set(dir, found);
@@ -375,6 +380,7 @@ function createKnowledgeIndex({
       const known = typeof file === 'string' ? readable.get(file) : null;
       if (!known) return { ok: false, error: 'Switchboard did not find this file in a knowledge folder or among the handoffs.' };
       const spelling = (p) => (platform === 'win32' ? p.toLowerCase() : p);
+      if (!await answers(file)) return { ok: false, error: `This file could not be read: ${NO_ANSWER.error}.` };
       try {
         // Somebody may have put a link in its place, or in the place of a folder above it.
         if (spelling(await fs.promises.realpath(file)) !== spelling(known.real) || !(await fs.promises.lstat(file)).isFile()) {
