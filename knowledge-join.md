@@ -1,0 +1,20 @@
+# Job: bring the Knowledge work into the line
+
+Start from `origin/integ/features-next`. Your branch: claude/knowledge-joined.
+
+`origin/claude/notes-merged` (13 commits) adds knowledge folders and handoffs to the Memory tab: notes listed, indexed, read, their links and backlinks, a graph of them, and the search box finding notes and sessions together. It was built 14 hours ago on an older line, and the line has moved a long way since. **The user has decided it comes in. Your job is to join it, keeping every feature of both sides, and to leave the line's own rules intact.**
+
+`git merge --no-ff origin/claude/notes-merged` has 22 conflicting files. Resolve them like this (read both sides before each; these rules come from reading the conflicts, not from the code's full meaning):
+
+- **`public/index.html`**: keep OURS whole. Add the three stylesheets (`notes.css`, `search-also.css`, `note-graph.css`) and the note scripts. **Every `<script>` tag of this page must have `defer`** (a test checks it), so their tags get it too. Their order constraints stand: `note-markup.js`, `note-list.js`, `note-view.js`, `knowledge-settings.js` after `viewer-panel.js` and before `app.js`; the five `note-graph-*.js` after `git-graph-panel.js` and `plans-memory-view.js`; `search-also.js` beside `search-view.js`. The search bar in ours stands elsewhere now: keep ours and add only `#search-also`.
+- **`README.md`**: theirs is the OLD long README. Keep ours, which is short and links to `docs/*.md`. The notes feature is described in a new `docs/notes.md`, linked from the README's list, in the voice of the other docs (short sentences, what the user does, US spelling).
+- **`main.js`**: union. Keep our `mainStall` wrapping, `reachable` and `visibleHiddenSet` of the memory index AND take their `knowledge.*` wiring (`keepMemory`, `memoryRows`, `passed`). For the settings handlers take OURS (they have `unset`, `globalSettingsSaved`, the font broadcast); add from theirs only what ours does not have at all, after checking the whole file for it.
+- **`public/app.js`**: union. Ours has search-in, "instead", "some", "lines" and the memory branch of `showSearchAnswer`; theirs adds `searchMemories`, `searchAlso` and the placeholder. Both must work: the Memory tab draws its own list, the other tabs keep ours. Placeholders in the line's voice, with `…` not three dots.
+- **`public/front-matter.js`**: the signature must serve both callers: ours passes a `parse`, theirs a `prepare` that changes the Markdown first (`viewer-toolbar.js:53` and `note-view.js`). Make it take both and test both.
+- **`db.js`, `memory-index.js`, `preload.js`, `public/view-history.js`, `public/viewer-panel.js`, `public/viewer-toolbar.js`, `public/plans-memory-view.js`, `public/prompt-typing.js`, `scripts/smoke/claude-standin.js`, `scripts/smoke/run.js`**: union, nothing of either side dropped (ours has `getSearchTexts`, `TypingTurn`, the newer stand-in words and the newer sets of the smoke run).
+- **`test/main-pty-wiring.test.js`**: ours lists what runs before and after the kills; add `knowledge.close` where the merged `main.js` really calls it.
+- The other tests: union, and where the two assert the same thing differently, keep the stricter one.
+
+Then make it hold: the whole suite (`npm test`), `node scripts/readme-keys.js`, the notes smoke set and the first set (`xvfb-run -a node scripts/smoke/run.js --notes` and without an argument). New settings (the knowledge folders) belong in the settings-carry rules; new keys only in `app-keys.js`; new Help entries in `public/help-news.js` with an id and `also:` words; a new dialog in the list of in-page dialogs. Look at the Memory tab and the graph in screenshots at 100 and 200 percent and correct what looks poor beside the rest of the app.
+
+**Report**: which features of each side you had to think about, what you resolved against one side, and anything you could not join; with every commit you pushed. If the suite cannot be made green, push what is green, say exactly what is left, and do not force anything.
