@@ -454,7 +454,15 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); }
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
 
+  let saving = false;
   async function save() {
+    // Ctrl+Enter repeats while it is held, and each one would create a schedule.
+    if (saving) return;
+    saving = true;
+    try { await saveOnce(); } finally { saving = false; }
+  }
+
+  async function saveOnce() {
     await configRequest;
     if (!dialog.isConnected || !configReady) return;
     try { keepConfiguration(); } catch (err) { showError(err.message); return; }
