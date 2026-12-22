@@ -90,6 +90,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     static now() { return clock.now; }
   }
   const listeners = {};
+  const agents = {};      // how many go on, by session id: signals-client.js has it from main
   const said = [];       // recorder: [method, ...arguments]
   const spoken = [];     // real speech: the texts handed to the voice
   const asked = [];      // real speech: the reads of the transcript's new text
@@ -104,6 +105,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
   const api = {
     onTerminalNotification: (cb) => { listeners.notify = cb; },
     onCliBusyState: (cb) => { listeners.busy = cb; },
+    onSessionSignals: (cb) => { listeners.signals = cb; },
     onReleaseSession: (cb) => { listeners.release = cb; },
     onSessionOwnerChanged: (cb) => { listeners.owner = cb; },
   };
@@ -160,6 +162,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,
       projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
+      stateForId: (id) => ({ agents: agents[id] || 0 }),
       releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
       gridViewActive: true,
       terminalHeaderPtyTitle: header,
@@ -175,6 +178,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     // As main sends it: the message with what the harness makes of it.
     notify: (id, message, about) => { listeners.notify(id, message, claude.classifyNotification(message, about)); if (!hold) passHold(); },
     passHold,
+    agents: (id, n) => { agents[id] = n; listeners.signals(id); },
     release: (id) => listeners.release(id),
     owner: (sessionId, windowId) => listeners.owner({ sessionId, windowId }),
     cover: () => { page.covered = true; listeners.resized(); },
@@ -533,6 +537,35 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     renamed.ctx.rekeySessionMaps('back', 'back-2');
     renamed.passHold();
     assert.deepEqual(renamed.said, [['announceFinished', 'back-2', 'Review Pass']], 'follows a new id');
+  });
+
+  await t.test('"finished" waits for the agents that go on after the turn, and is said once', () => {
+    const finish = (page) => { page.busy('back', true); page.agents('back', 2); page.busy('back', false); page.passHold(); };
+    const page = bootPage({ hold: true });
+    finish(page);
+    page.agents('back', 1);
+    page.passHold();
+    assert.deepEqual(page.said, []);
+    page.agents('back', 0);
+    assert.deepEqual(page.said, [], 'their end mostly begins the next turn');
+    page.passHold();
+    page.agents('back', 0);
+    page.passHold();
+    assert.deepEqual(page.said, [['announceFinished', 'back', 'Review Pass']]);
+
+    const goesOn = bootPage({ hold: true });
+    finish(goesOn);
+    goesOn.agents('back', 0);
+    goesOn.busy('back', true);
+    goesOn.passHold();
+    assert.deepEqual(goesOn.said, []);
+
+    const opened = bootPage({ hold: true });
+    finish(opened);
+    opened.ctx.clearNotifications('back');
+    opened.agents('back', 0);
+    opened.passHold();
+    assert.deepEqual(opened.said, []);
   });
 
   await t.test('the real speech module: a muted session stays muted under its new id, its reply stays its own, and the new transcript is read from its own start', async () => {
