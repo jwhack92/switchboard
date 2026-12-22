@@ -186,7 +186,7 @@ async function openMoveMenu(sessionId, x, y) {
   const others = windows.filter(w => w.id !== myId);
   for (const w of others) {
     const n = w.sessionCount;
-    add(`Window ${w.id}`, n ? `${n} session${n === 1 ? '' : 's'}` : 'empty', () => moveSessionTo(sessionId, w.id));
+    add(windowLabel(w), n ? `${n} session${n === 1 ? '' : 's'}` : 'empty', () => moveSessionTo(sessionId, w.id));
   }
   if (!others.length) add('No other windows', '', () => {}, true);
 

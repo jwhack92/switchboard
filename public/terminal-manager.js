@@ -1253,6 +1253,7 @@ function showSession(sessionId) {
   const item = document.querySelector(`[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('active');
   setActiveSession(sessionId);
+  if (typeof ListPlace !== 'undefined') ListPlace.follow(sessionId);
   clearNotifications(sessionId);
 
   if (gridViewActive) {

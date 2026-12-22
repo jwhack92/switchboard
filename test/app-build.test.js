@@ -98,6 +98,14 @@ test('app-build: one installed copy is just Switchboard, a copy from source says
   assert.equal(two.about.applicationVersion, `1.2.3\nRuns from source in ${root}, commit 0123456.`);
 });
 
+test('app-build: the session a window shows stands before the name, also when the name comes later', async (t) => {
+  const h = boot(source(t));
+  const win = h.window(1);
+  win.emit('page-title-updated', { preventDefault() {} }, 'Mend the gate \u2013 Switchboard');
+  await h.start();
+  assert.equal(win.title, 'Mend the gate \u2013 Switchboard \u2013 source in board, 0123456');
+});
+
 test('app-build: the drag ghost keeps its title', (t) => {
   const h = boot(source(t));
   const ghost = Object.assign(new EventEmitter(), { setTitle: () => assert.fail('renamed') });

@@ -62,6 +62,8 @@ window._openSessions = openSessions;
 let activeSessionId = sessionStorage.getItem('activeSessionId') || null;
 function setActiveSession(id) {
   activeSessionId = id;
+  if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
+  if (typeof showWindowTitle === 'function') showWindowTitle();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
@@ -487,6 +489,7 @@ function rekeySessionMaps(oldId, newId) {
     sessionBusyState.delete(oldId);
   }
   if (gridFocusedSessionId === oldId) gridFocusedSessionId = newId;
+  if (typeof SessionRecent !== 'undefined') SessionRecent.rekey(oldId, newId);
   rekeySessionEventTime(oldId, newId);
   // The Projects tab remembers, per project, which session was last open.
   // The tree lists themselves need no fixing: dedupTree() makes them hold the
@@ -653,12 +656,14 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // Everything else — plain terminals (always ephemeral) and Claude sessions
   // the user ended themselves — goes away.
   if (entry) destroySession(sessionId);
+  const stoppedHere = typeof SessionRecent !== 'undefined' && SessionRecent.wasLeft(sessionId);
   if (gridViewActive) {
     updateGridCount();
   } else if (activeSessionId === sessionId) {
     setActiveSession(null);
     terminalHeader.style.display = 'none';
     placeholder.style.display = '';
+    if (stoppedHere) SessionRecent.fill(sessionId);
   }
 
   // Drop the sidebar row for sessions with nothing to reopen: plain terminals,
@@ -866,6 +871,7 @@ window.api.onReleaseSession((sessionId) => {
     if (!gridViewActive) {
       terminalHeader.style.display = 'none';
       placeholder.style.display = '';
+      if (typeof SessionRecent !== 'undefined') SessionRecent.fill(sessionId);
     }
   }
   refreshSidebar();
@@ -1308,6 +1314,7 @@ function stopQuestionName(session, sessionId) {
   return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
 }
 
+    if (typeof SessionRecent !== 'undefined') SessionRecent.wasLeft(currentId());
 // The two functions below are the only code under public/ that makes the stop
 // call. Every other place asks one of them and gets a boolean; neither rejects.
 // What main can answer, and what each makes of it:
@@ -1317,6 +1324,7 @@ function stopQuestionName(session, sessionId) {
 //                                         when it has not after its wait; a main
 //                                         that does not wait sends no ended,
 //                                         which counts as ended.
+    if (typeof SessionRecent !== 'undefined') SessionRecent.fill(id);
 //   { ok: false, error: 'not running' }   no terminal under that id: stopped,
 //                                         and it may be archived. With rekeyedTo
 //                                         the terminal lives on under that id.
@@ -1352,6 +1360,7 @@ async function stopSessionForArchive(sessionId) {
 
 // --- Terminal header controls ---
 terminalStopBtn.addEventListener('click', () => {
+    if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
   if (activeSessionId) confirmAndStopSession(activeSessionId);
 });
 
@@ -1364,6 +1373,7 @@ terminalStopBtn.addEventListener('click', () => {
 // The 30s idle floor still catches sessions started outside the renderer
 // (scheduler-spawned PTYs, other windows) within at most 30s.
 const POLL_FAST_MS = 3000;
+  if (typeof SessionRecent !== 'undefined') SessionRecent.leave(sessionId);
 const POLL_IDLE_MS = 30000;
 let pollTimer = null;
 // True once loadProjects has filled the lists. Before that the status bar would read "0 sessions" from empty lists.
@@ -1800,6 +1810,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
 }
 
 // Same check for the Projects tab, for the same reason and with more force:
+  if (typeof showWindowTitle === 'function') showWindowTitle();
 // every call into projects-view.js and schedules.js from this file and from
 // sidebar.js is typeof-guarded, so the whole slice can go inert without a
 // single error — which is exactly how the last harvested feature shipped. One
@@ -1900,6 +1911,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
       if (focus) showSession(sessionId);
       return;
     }
+  if (typeof SessionRecent !== 'undefined') SessionRecent.fill(sessionId);
   }
 
   // Create new terminal entry (hidden until showSession)
