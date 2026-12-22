@@ -549,6 +549,30 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(page.classes('back'), ['response-ready']);
   });
 
+  await t.test('a mark set by hand is known as one until it is read, or the session works or asks', () => {
+    const page = bootPage();
+    const byHand = peek(page.ctx, 'unreadByHand');
+    const mark = () => { page.ctx.markUnread('back'); assert.deepEqual([...byHand], ['back']); };
+    mark();
+    page.ctx.clearUnread('back');
+    assert.equal(byHand.size, 0, 'read');
+    mark();
+    page.busy('back', true);
+    assert.equal(byHand.size, 0, 'works again');
+    page.busy('back', false);
+    assert.equal(byHand.size, 0, 'finished: the mark is that of the turn');
+    page.ctx.markUnread('back');
+    assert.equal(byHand.size, 0, 'marked already');
+    page.ctx.clearUnread('back');
+    mark();
+    page.notify('back', ASKS, JUST_IDLE);
+    assert.equal(byHand.size, 0, 'asks');
+    page.ctx.clearNotifications('back');
+    mark();
+    page.ctx.rekeySessionMaps('back', 'back2');
+    assert.deepEqual([...byHand], ['back2'], 'follows a new id');
+  });
+
   await t.test('on screen and marked unread by hand: a finish leaves that mark, seen or not', () => {
     for (const away of [false, true]) {
       const page = bootPage();

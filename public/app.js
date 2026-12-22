@@ -164,6 +164,7 @@ let searchMatchProjectPaths = null; // Set<string> of project paths matched by n
 //
 const attentionSessions = new Set(); // sessions needing user action (OSC 9)
 const responseReadySessions = new Set(); // Claude finished, user hasn't looked (terminal state)
+const unreadByHand = new Set(); // the ones in it that the user marked: they stay when the session ends
 const sessionBusyState = new Map(); // sessionId → boolean (currently active)
 const finishedAway = new Set(); // on screen when it finished, but nobody was looking
 
@@ -253,6 +254,7 @@ function setActivity(sessionId, active) {
   // started working again would sit showing "response ready" the whole time.
   if (active && responseReadySessions.has(sessionId)) {
     responseReadySessions.delete(sessionId);
+    unreadByHand.delete(sessionId);
     const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
     if (item) item.classList.remove('response-ready');
   }
@@ -320,6 +322,7 @@ function setActivity(sessionId, active) {
 function markAttention(sessionId) {
   attentionSessions.add(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -339,6 +342,7 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -355,6 +359,7 @@ function clearUnread(sessionId) {
 function markUnread(sessionId) {
   if (responseReadySessions.has(sessionId)) return;
   responseReadySessions.add(sessionId);
+  unreadByHand.add(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('response-ready');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
@@ -424,7 +429,7 @@ function rekeySessionMaps(oldId, newId) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
   }
-  for (const set of [attentionSessions, responseReadySessions, finishedAway]) {
+  for (const set of [attentionSessions, responseReadySessions, finishedAway, unreadByHand]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
   if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
@@ -1149,6 +1154,7 @@ function dismissSession(sessionId) {
   }
   attentionSessions.delete(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   refreshSidebar();
 }
 
@@ -1277,7 +1283,7 @@ function updateGridCardDots() {
 function updateRunningIndicators() {
   // One that is just starting or has got a new id is not in the set yet (session-marks.js).
   const isAlive = (id) => activePtyIds.has(id) || openSessions.get(id)?.closed === false;
-  dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions }, isAlive);
+  dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions, byHand: unreadByHand }, isAlive);
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);

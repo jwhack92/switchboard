@@ -357,6 +357,7 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
       finishedAway: new Set(),
+      unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
       gridCards: new Map([['row-a', card]]),
@@ -492,6 +493,21 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     page.answer = async () => ['works'];
     await page.ctx.pollActiveSessions();
     for (const name of [...collections, 'sessionBusyState']) assert.deepEqual([...page.ctx[name].keys()], ['opening', 'works'], name);
+  });
+
+  await t.test('a stopped session marked unread by hand keeps its mark; the mark of a finished turn goes', async () => {
+    const page = bootRunningCheck({ running: ['row-c'] });
+    for (const row of page.rows.slice(0, 2)) {
+      row.classList.add('response-ready');
+      page.ctx.responseReadySessions.add(row.id);
+    }
+    page.ctx.unreadByHand.add('row-a');
+    page.answer = async () => ['row-c'];
+    for (const round of [1, 2]) {
+      await page.ctx.pollActiveSessions();
+      assert.deepEqual(page.rows.map((row) => row.classList.contains('response-ready')), [true, false, false], 'check ' + round);
+      assert.deepEqual([...page.ctx.responseReadySessions], ['row-a']);
+    }
   });
 
   await t.test('the header follows the answer', async () => {
@@ -679,6 +695,7 @@ function bootTypedName() {
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
       finishedAway: new Set(),
+      unreadByHand: new Set(),
       dropEndedMarks,
       gridCards: new Map(),
       // The page's elements.
@@ -1055,6 +1072,7 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
       finishedAway: new Set(),
+      unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
       gridCards: new Map(),
