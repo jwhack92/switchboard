@@ -62,15 +62,20 @@
     document.getElementById('jsonl-viewer').style.display = 'none';
     settingsViewer.style.display = 'flex';
 
+    // The project has no value of its own. A permission mode of null is one:
+    // "Default (none)", which wins over the global mode (resolve-effective-settings.js).
+    const usesGlobal = (fieldName) => current[fieldName] === undefined
+      || (current[fieldName] === null && fieldName !== 'permissionMode');
+
     function useGlobalCheckbox(fieldName) {
       if (!isProject) return '';
-      const useGlobal = current[fieldName] === undefined || current[fieldName] === null;
+      const useGlobal = usesGlobal(fieldName);
       return `<label class="settings-use-global"><input type="checkbox" data-field="${fieldName}" class="use-global-cb" ${useGlobal ? 'checked' : ''}> Use global default</label>`;
     }
 
     function fieldValue(fieldName, fallback) {
       const base = appDefaults[fieldName] !== undefined ? appDefaults[fieldName] : fallback;
-      if (isProject && (current[fieldName] === undefined || current[fieldName] === null)) {
+      if (isProject && usesGlobal(fieldName)) {
         return globalSettings[fieldName] !== undefined ? globalSettings[fieldName] : base;
       }
       return current[fieldName] !== undefined ? current[fieldName] : base;
@@ -78,7 +83,7 @@
 
     function fieldDisabled(fieldName) {
       if (!isProject) return '';
-      return (current[fieldName] === undefined || current[fieldName] === null) ? 'disabled' : '';
+      return usesGlobal(fieldName) ? 'disabled' : '';
     }
 
     // Sentinel for the --dangerously-skip-permissions option in the Permission
@@ -514,10 +519,11 @@
       let settings = {};
 
       if (isProject) {
-        // Only save fields where "use global" is unchecked
         settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
-          if (!cb.checked) {
-            const field = cb.dataset.field;
+          const field = cb.dataset.field;
+          // The save is a merge: a value left out stays, one that is undefined goes.
+          if (cb.checked) settings[field] = undefined;
+          else {
             const fieldMap = {
               permissionMode: () => settingsViewerBody.querySelector('#sv-perm-mode').value || null,
               worktree: () => settingsViewerBody.querySelector('#sv-worktree').checked,
@@ -532,7 +538,8 @@
         // permissionMode and dangerouslySkipPermissions are one choice in the
         // UI and mutually exclusive in main.js, so write them together.
         const pmCb = settingsViewerBody.querySelector('.use-global-cb[data-field="permissionMode"]');
-        if (pmCb && !pmCb.checked) {
+        if (pmCb?.checked) settings.dangerouslySkipPermissions = undefined;
+        else if (pmCb) {
           const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
           settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
           settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
