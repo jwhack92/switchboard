@@ -35,6 +35,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
   return [
     ['an archived session is deleted for good: asked for, and into the recycle bin', async (picture) => {
       const page = now();
+      const earlier = outside().length;
       await tab('sessions');
       const file = path.join(projects, encodeProjectPath(run.harbor), `${DOOMED.id}.jsonl`);
       fs.writeFileSync(file, makeTranscript({ sessionId: DOOMED.id, cwd: run.harbor, title: DOOMED.title, startMs: Date.now() - 60000 }));
@@ -66,7 +67,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await page.enter();
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(DOOMED))}) && !sessionMap.has(${JSON.stringify(DOOMED.id)})`);
       await page.waitFor('the line that says so', `document.querySelector('#status-bar-note')?.textContent.startsWith('Deleted “${DOOMED.title}”')`);
-      const binned = outside().filter((entry) => entry.what === 'binned').map((entry) => path.basename(path.dirname(entry.file)));
+      const binned = outside().slice(earlier).filter((entry) => entry.what === 'binned').map((entry) => path.basename(path.dirname(entry.file)));
       if (binned.join() !== `${encodeProjectPath(run.harbor)},file-history`) throw new Error(`in the bin: ${binned.join()}`);
       await toggleFilter(page, 'Archived');
     }],
@@ -96,8 +97,9 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await open(read);
       await chosen('from its row');
       await stop();
+      await page.waitFor('the list to know what was chosen', `!!sessionMap.get(${JSON.stringify(read.id)}).startOptions`); // it is read within two seconds
       await page.click(`${row(read)} .session-more-btn`, 'its menu');
-      await page.waitFor('the menu to say it', `(${menuItem('Started with:')})?.textContent === 'Started with: Plan Mode, opus'`);
+      await page.waitFor('the menu to say it', `(${menuItem('Started with:')})?.textContent === 'Started with: Plan mode, opus'`);
       await narrow('options', '.ctx-menu, .ctx-menu *');
       await picture();
       await page.eval(`(${menuItem('Started with:')}).click()`);

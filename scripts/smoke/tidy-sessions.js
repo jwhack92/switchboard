@@ -146,7 +146,11 @@ async function checkTidySessions({ run, out, outside, page, picture }) {
   await page.escape();
   await page.waitFor('the page to close', '!document.querySelector(".ts-view")');
   for (const n of there) fs.unlinkSync(fileOf(n));
-  await page.waitFor('the lists to know', `![...sessionMap.keys()].some((id) => id.startsWith('7e57ab1e'))`, 15000);
+  // Of the pinned one the app has a copy (session-keep.js), and says so. It is deleted too.
+  const left = `cachedAllProjects.flatMap((folder) => folder.sessions).filter((one) => one.sessionId.startsWith('7e57ab1e'))`;
+  await page.waitFor('the lists to know, and to have the copy of the pinned one', `${left}.map((one) => one.sessionId + !!one.onlyCopy).join() === ${JSON.stringify(`${idOf(PINNED)}true`)}`, 15000);
+  await page.eval(`window.api.deleteSessionCopy(${JSON.stringify(idOf(PINNED))})`);
+  await page.waitFor('nothing to be left', `${left}.length === 0`, 15000);
 }
 
 module.exports = { checkTidySessions };
