@@ -158,3 +158,17 @@ test('a conversation that is on screen when its session goes on under a new id i
     assert.deepEqual([h.now.kind, h.now.id], ['session', 'new']);
   }
 });
+
+test('back in the grid the session that is on screen there has the keyboard, also when the grid was empty at first', async () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const shown = [];
+  const boot = (activeSessionId, cards) => load(cut('public/view-history.js', 'async function showGrid(', 'async function showPastView('), {
+    file: 'public/view-history.js',
+    globals: { showTerminalArea() {}, gridViewActive: true, showGridView() {}, showSession: (id) => shown.push(id), activeTab: 'sessions', onSessionShown() {}, activeSessionId, gridCards: new Map(cards.map((id) => [id, {}])) },
+  });
+  await boot('a', ['a', 'b']).showGrid('b');
+  await boot('a', ['a']).showGrid(null);
+  await boot('a', []).showGrid(null);
+  await boot(null, []).showGrid(null);
+  assert.deepEqual(shown, ['b', 'a']);
+});

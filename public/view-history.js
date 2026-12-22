@@ -176,6 +176,8 @@ function showStats() {
 async function showGrid(sessionId) {
   showTerminalArea(sessionId);
   if (!gridViewActive) showGridView();
+  // It was empty when it was left, or a session was opened in it a moment before that.
+  if (!sessionId && gridCards.has(activeSessionId)) sessionId = activeSessionId;
   if (sessionId) showSession(sessionId);
   if (activeTab === 'projects') onSessionShown(sessionId);
 }
