@@ -95,9 +95,10 @@ const { findGit } = require('./git-program');
 const { runGit } = require('./git-child');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
+const { stampChanges } = require('./git-stamps');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
-const MAX_DIFF_LENGTH = 256 * 1024;
+const MAX_DIFF_LENGTH = 1024 * 1024;
 const MAX_UNTRACKED_STAT_BYTES = 2 * 1024 * 1024;
 // Fork: caps on the untracked-file scan. Measured on this fork's Windows dev
 // machine, stat + read of a one-line file costs ~4ms (100 files 537ms, 2000
@@ -419,11 +420,13 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   stats.insertions += await countUntrackedInsertions(dir, changes);
   // Without an answer nothing is said: the list itself is there.
   const off = await filtersOff(root, checkout, changes).catch(() => []);
+  await stampChanges(root, changes);
   const gitDir = gitDirOutput ? path.resolve(dir, gitDirOutput.trim()) : null;
   const detached = branchName.trim() === 'HEAD';
 
   return {
     git: true,
+    root,
     branch: detached ? '' : branchName.trim(),
     detached,
     head: head.trim(),

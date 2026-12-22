@@ -21,6 +21,7 @@ import { xml } from '@codemirror/lang-xml';
 import { yaml } from '@codemirror/lang-yaml';
 import { sql } from '@codemirror/lang-sql';
 import { cpp } from '@codemirror/lang-cpp';
+import * as DiffColors from './diff-colors-setup.js';
 
 const markdownExtras = HighlightStyle.define([
   { tag: tags.monospace, color: '#8BE9FD' },
@@ -543,6 +544,7 @@ window.CMEditorView = EditorView;
 window.CMEditorState = EditorState;
 window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
+window.DiffColors = DiffColors;
 
 marked.setOptions({ breaks: true, gfm: true });
 window.marked = marked;
