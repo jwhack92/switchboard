@@ -171,6 +171,19 @@ function applyLine(line, st, folder) {
 }
 
 /**
+ * What a message says, as the message history shows it: its text blocks. '' for anything else, that
+ * is tool calls and their results, thinking, and records that are no message.
+ */
+function messageText(entry) {
+  const role = entry?.type === 'message' ? entry.role : entry?.type;
+  if (role !== 'user' && role !== 'assistant') return '';
+  const content = entry.message?.content || entry.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+}
+
+/**
  * Parse metadata in bounded chunks. A cached row lets append-only transcripts
  * resume at the previous newline instead of re-reading their entire history.
  * Head changes, replacement, truncation, or a changed file with no growth reset
@@ -426,7 +439,7 @@ module.exports = {
   available, sessionsRoot, listFolders, folderPath, folderForProject,
   listTranscripts, transcriptPath,
   deriveProjectPath, resolveWorktreePath,
-  readSessionFile, toViewerEntries,
+  readSessionFile, messageText, hashHead, toViewerEntries,
   parseTitleState, classifyNotification,
   buildLaunchArgs,
 };

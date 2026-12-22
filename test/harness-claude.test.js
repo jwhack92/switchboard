@@ -773,3 +773,17 @@ test('--add-dir cannot swallow a positional prompt either (809b754, pinned)', ()
   assert.equal(args[last + 1], '/two', 'the last --add-dir takes its own directory');
   assert.equal(args[args.length - 1], 'do the thing', 'and the prompt survives as the positional');
 });
+
+// ---------------------------------------------------------------- the text of a message
+
+test('messageText: what the message history shows as text', () => {
+  const said = (...content) => claude.messageText({ type: 'assistant', message: { role: 'assistant', content } });
+  assert.equal(claude.messageText({ type: 'user', message: { content: 'plain' } }), 'plain');
+  assert.equal(said({ type: 'text', text: 'one' }, { type: 'tool_use', name: 'x' }, { type: 'text', text: 'two' }), 'one\ntwo');
+  assert.equal(said({ type: 'tool_use', name: 'x', input: { text: 'no' } }), '');
+  assert.equal(said({ type: 'tool_result', content: 'no' }), '');
+  assert.equal(said({ type: 'thinking', thinking: 'no' }), '');
+  assert.equal(said(null, 'x', { type: 'text' }), '');
+  for (const other of [{ type: 'system', content: 'x' }, null, {}, 'x', 7, { type: 'user' }]) assert.equal(claude.messageText(other), '');
+  assert.equal(claude.messageText({ type: 'message', role: 'user', content: 'x' }), 'x');
+});
