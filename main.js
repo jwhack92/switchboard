@@ -1374,7 +1374,8 @@ function releaseFileWatchers(windowId) {
 // indexed by an older build, so sessions and worktrees don't silently go missing.
 const projectLists = require('./project-lists').createProjectLists({
   log,
-  indexed: () => isCachePopulated() && isSearchIndexPopulated(),
+  // Without the first part a computer with no session yet would be scanned again and again.
+  indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
   watching: () => !!projectsWatcher?.running(),
