@@ -17,9 +17,11 @@
   .sp-row.selected, .gd-switch-btn[aria-pressed="true"], .history-mine-list button:focus {
     forced-color-adjust: none; background: Highlight; color: HighlightText;
   }
-  :is(.permission-option.selected, .proj-row.selected, .pane-session.here, .git-file-row.selected, .quick-switch-row.selected, .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus, .sp-row.selected, .history-mine-list button:focus) :not(svg, svg *, button, button *, [class*="dot"]) {
+  :is(.permission-option.selected, .proj-row.selected, .pane-session.here, .git-file-row.selected, .quick-switch-row.selected, .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus, .sp-row.selected) :not(svg, svg *, button, button *, [class*="dot"]) {
     color: HighlightText !important;
   }
+  /* These are buttons themselves, which the rule above leaves out. */
+  :is(.permission-option.selected, .git-file-row.selected, .history-mine-list button:focus) * { color: HighlightText !important; }
   .ws-tab:not(.active), .sidebar-tab:not(.active) { border-bottom-color: Canvas; }
 
   /* Charts, bars and dots keep their colors: they are the numbers. */
@@ -34,6 +36,9 @@
   .gd-row.del, .gd-half.del { border-left: 2px dotted CanvasText; }
   .gd-word { text-decoration: underline; }
   .gd-row.current { outline: 2px solid Highlight; outline-offset: -2px; }
+
+  /* An arrow made of borders was a black square. */
+  .process-view-toggle::before { forced-color-adjust: none; border-left-color: ButtonText; }
 
   /* A sign cut out of a background, and a mark that was one. */
   .jsonl-copy::before { forced-color-adjust: none; background: ButtonText; }
