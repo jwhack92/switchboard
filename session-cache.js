@@ -498,7 +498,7 @@ function buildProjectLists() {
       name: meta?.name || null, starred: meta?.starred || 0, archived: 0, messageCount: 0,
       modified: openedAt, created: openedAt,
       type: 'terminal',
-      projectId: session.projectId || null, trackId: session.trackId || null,
+      ...(session.projectId && { projectId: session.projectId, trackId: session.trackId || null }),
     };
     for (const map of [shown, all]) {
       const { sessions } = entry(map, session.projectPath);
