@@ -52,7 +52,24 @@
     return out + now[last];
   }
 
-  const api = { plainText, keepFileFormat };
+  /**
+   * What to do in an editor when the file is read again. All three are plainText:
+   *   base     what the file held when it was last loaded or saved here
+   *   current  what the editor holds
+   *   disk     what the file holds now
+   *
+   *   'same'      the file did not change
+   *   'known'     it now holds what the editor holds: only the base moves
+   *   'load'      nothing was typed: show the new text
+   *   'conflict'  both changed: the user has to choose
+   */
+  function diskChange({ base, current, disk }) {
+    if (disk === base) return 'same';
+    if (disk === current) return 'known';
+    return current === base ? 'load' : 'conflict';
+  }
+
+  const api = { plainText, keepFileFormat, diskChange };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TextBase = api;
 })(typeof window !== 'undefined' ? window : globalThis);

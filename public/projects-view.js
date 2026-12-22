@@ -2045,27 +2045,23 @@ async function saveProjectEditorFile(filePath, content) {
   const ed = projectEditor;
   const project = ed ? findTreeProject(ed.projectId) : null;
   if (!project) return { ok: false };
+  const { rel } = ed;   // another file may be open when the answer comes
   let result;
-  if (isBriefFile(ed.rel)) {
+  if (isBriefFile(rel)) {
     result = await window.api.saveProjectBrief(project.id, content);
   } else {
     result = await window.api.saveFileForPanel(filePath, content);
   }
-  if (!result || result.error || result.ok === false) {
-    alert(result?.error || 'Could not save the file.');
-    return { ok: false };
-  }
-  // The brief comes back with its folder block restored when the user had
-  // removed it; show what is on disk now.
-  if (isBriefFile(ed.rel) && typeof result.content === 'string' && result.content !== content) {
-    ed.panel.open(`${project.name} · ${ed.rel}`, filePath, result.content);
-  }
-  const saved = isBriefFile(ed.rel) && typeof result.content === 'string' ? result.content : content;
-  if (['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md'].includes(ed.rel)) {
-    projectsUi.files.set(fileKey(project, ed.rel), { content: saved, at: Date.now() });
+  // The panel says why in its notice.
+  if (!result || result.error || result.ok === false) return { ...result, ok: false };
+  const saved = typeof result.content === 'string' ? result.content : content;
+  if (['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md'].includes(rel)) {
+    projectsUi.files.set(fileKey(project, rel), { content: saved, at: Date.now() });
     renderPlanMeta(project);
   }
-  return { ok: true };
+  // The brief comes back with its folder block restored when the user had
+  // removed it; the panel shows what is on disk now.
+  return { ok: true, content: saved };
 }
 
 async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {

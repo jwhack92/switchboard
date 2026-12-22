@@ -12,14 +12,22 @@
  *   - Close: shown if onClose is provided
  *   - Copy path/content: shown if opted in
  *
- * Depends on: viewer-toolbar.js, codemirror-bundle.js, markdown-sanitize.js
+ * Unsaved text: the panel keeps `_base`, the file's text as it was last loaded
+ * or saved here. The user has typed something when the editor differs from it,
+ * and the file has changed when the disk differs from it. A change on disk is
+ * shown at once only when nothing was typed; else the user is asked.
+ *
+ * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
+ *   codemirror-bundle.js, markdown-sanitize.js
  */
 
 class ViewerPanel {
   /**
    * @param {HTMLElement} container - Parent element to render into
    * @param {Object} opts
-   * @param {Function}  opts.onSave       - async (filePath, content) => result
+   * @param {Function}  opts.onSave       - async (filePath, content) => { ok } or
+   *   { ok: false, error }. `content` in the result is the file's text when the
+   *   save wrote something other than what it was given.
    * @param {Function}  opts.onClose      - () => void
    * @param {boolean}   opts.copyPath     - Show copy-path button
    * @param {boolean}   opts.copyContent  - Show copy-content button
@@ -36,7 +44,11 @@ class ViewerPanel {
     this.previewMode = opts.storageKey ? localStorage.getItem(opts.storageKey) === 'true' : false;
     this.wrapMode = false;
     this._watchedPath = null;
-    this._saving = false;
+    this._base = '';       // the file's text as last loaded or saved here (plainText)
+    this._disk = '';       // the newer text the notice is about
+    this._opened = 0;      // counts open() and destroy(), to drop answers that come too late
+    this._saving = null;   // the promise of the save that is running
+    this._saves = 0;
 
     // Create toolbar — always include preview, wrap, save; visibility managed in open()
     this.toolbar = window.createViewerToolbar({
@@ -49,6 +61,12 @@ class ViewerPanel {
       close: !!opts.onClose,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
+
+    this.notice = window.createViewerNotice({
+      load: () => this._loadDisk(this._disk),
+      keep: () => { this._base = window.TextBase.plainText(this._disk); this.notice.hide(); },
+    });
+    container.appendChild(this.notice.el);
 
     // Hide preview initially (shown in open() if markdown)
     if (this.toolbar.previewBtn) this.toolbar.previewBtn.style.display = 'none';
@@ -92,9 +110,7 @@ class ViewerPanel {
 
     // Listen for file changes from main process
     this._onFileChanged = (changedPath) => {
-      if (changedPath === this._watchedPath && !this._saving) {
-        this._reloadFromDisk();
-      }
+      if (changedPath === this._watchedPath) this._reloadFromDisk();
     };
     if (window.api.onFileChanged) {
       window.api.onFileChanged(this._onFileChanged);
@@ -159,8 +175,11 @@ class ViewerPanel {
   open(title, filePath, content, options = {}) {
     this._unwatchFile();
     this._clearMedia();
+    this.notice.hide();
+    this._opened++;
 
     this.filePath = filePath;
+    this._base = window.TextBase.plainText(content);
     this.toolbar.setTitle(title);
     this.toolbar.setPath(filePath);
     this._jsonState = null;
@@ -445,7 +464,23 @@ class ViewerPanel {
     this.toolbar.setWrapMode(this.wrapMode);
   }
 
-  async _save() {
+  /** True when the editor holds text that is not in the file. */
+  isDirty() {
+    return !!(this.filePath && this.editorView && !this._mediaMode)
+      && window.TextBase.plainText(this.getContent()) !== this._base;
+  }
+
+  /** One save at a time: the second one needs the base the first one sets. */
+  _save() {
+    const opened = this._opened;
+    const run = () => (opened === this._opened ? this._saveNow() : undefined);
+    const saving = this._saving = this._saving ? this._saving.then(run) : run();
+    saving.then(() => { if (this._saving === saving) this._saving = null; });
+    return saving;
+  }
+
+  /** Never rejects: a save that failed is said in the notice, and the text stays. */
+  async _saveNow() {
     if (!this.opts.onSave || !this.filePath) return;
     // In media mode the editor still holds the PREVIOUS file's text while
     // this.filePath already points at the image or PDF. The save button is
@@ -453,16 +488,22 @@ class ViewerPanel {
     // and writing the old document over the new path would be silent data
     // loss. Refuse rather than rely on the button being out of reach.
     if (this._mediaMode) return;
-    this._saving = true;
+    const opened = this._opened;
     const content = this.getContent();
-    try {
-      const result = await this.opts.onSave(this.filePath, content);
-      if (result && result.ok !== false) {
-        this.toolbar.flashSave();
-      }
-    } finally {
-      setTimeout(() => { this._saving = false; }, 500);
+    this._saves++;
+    let result;
+    try { result = await this.opts.onSave(this.filePath, content); } catch (err) {
+      result = { ok: false, error: err.message };
     }
+    if (opened !== this._opened) return;
+    if (!result || result.ok === false) {
+      this.notice.show('failed', result?.error || 'the file could not be written.');
+      return;
+    }
+    this._base = window.TextBase.plainText(content);
+    this.notice.hide();
+    this.toolbar.flashSave();
+    if (typeof result.content === 'string') this._diskHolds(result.content);
   }
 
   getContent() {
@@ -471,6 +512,9 @@ class ViewerPanel {
 
   destroy() {
     this._unwatchFile();
+    this._opened++;
+    this.filePath = '';
+    this.notice.hide();
     if (this.editorView) {
       this.editorView.destroy();
       this.editorView = null;
@@ -501,22 +545,47 @@ class ViewerPanel {
   }
 
   async _reloadFromDisk() {
-    if (!this.filePath || !window.api.readFileForPanel) return;
-    const result = await window.api.readFileForPanel(this.filePath);
-    if (!result.ok) return;
+    const { filePath, _opened: opened } = this;
+    if (!filePath || !window.api.readFileForPanel) return;
+    let saves;
+    let result;
+    do {
+      // A save that runs while the file is read would make the answer older
+      // than the base, and the text before the save would come back.
+      await this._saving;
+      saves = this._saves;
+      result = await window.api.readFileForPanel(filePath);
+    } while (saves !== this._saves && opened === this._opened);
 
     // read-file-for-panel now answers with project-files.js's shapes, and an
     // image or PDF has no `content` at all. Without this guard a watcher event
     // on a binary would dispatch `undefined` into the editor.
-    if (typeof result.content !== 'string') return;
+    if (opened !== this._opened || this._mediaMode || !result.ok || typeof result.content !== 'string') return;
+    this._diskHolds(result.content);
+  }
 
-    const newContent = result.content;
-    const currentContent = this.getContent();
-    if (newContent === currentContent) return;
+  /** The file holds `text` now. Show it if nothing was typed, else ask. */
+  _diskHolds(text) {
+    const { plainText, diskChange } = window.TextBase;
+    const disk = plainText(text);
+    const change = diskChange({ base: this._base, current: plainText(this.getContent()), disk });
+    if (change === 'load') this._loadDisk(text);
+    else if (change === 'conflict') {
+      this._disk = text;
+      this.notice.show('changed');
+    } else {
+      this._base = disk;
+      if (this.notice.kind === 'changed') this.notice.hide();
+    }
+  }
 
+  /** Put the file's text in the editor. An edit like any other, so undo brings the old text back. */
+  _loadDisk(text) {
+    this._base = window.TextBase.plainText(text);
+    this.notice.hide();
     if (this.editorView) {
       this.editorView.dispatch({
-        changes: { from: 0, to: this.editorView.state.doc.length, insert: newContent },
+        changes: { from: 0, to: this.editorView.state.doc.length, insert: text },
       });
     }
 
@@ -530,7 +599,7 @@ class ViewerPanel {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
         // anyone clicking anything. renderMarkdownSafe: markdown-sanitize.js.
-        this.previewEl.innerHTML = renderMarkdownSafe(newContent);
+        this.previewEl.innerHTML = renderMarkdownSafe(text);
       }
     }
   }
