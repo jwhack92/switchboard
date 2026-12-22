@@ -33,6 +33,7 @@ const { parentPort, isMainThread } = require('worker_threads');
 const { findGit } = require('../git-program');
 const { GLOBAL_ARGS, GIT_ENV } = require('../git');
 const { resolveProjectEntry } = require('../project-files');
+const { kindOf } = require('../entry-kind');
 const { LIMITS } = require('./find-in-files-limits');
 const { listMatches } = require('../replace-in-files-match');
 const { Problem, unsavedBelow, readForReplace, sumOf, sumOfText } = require('../replace-in-files-disk');
@@ -131,10 +132,11 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
       try { entries = fs.readdirSync(path.join(search.root, below), { withFileTypes: true }); } catch { entries = []; }
       for (const entry of entries) {
         const name = below + entry.name;
-        if (entry.isDirectory()) {
+        const kind = kindOf(entry, path.join(search.root, name));
+        if (kind === 'folder') {
           if (SKIPPED.has(entry.name)) continue;
           if (depth < max.depth) queue.push({ below: name + '/', depth: depth + 1 }); else cut = true;
-        } else if (entry.isFile()) {
+        } else if (kind === 'file') {
           if (files.length >= max.files) return { files, cut: true };
           files.push(name);
         }

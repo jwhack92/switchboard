@@ -9,11 +9,12 @@
 // same transaction, so that Undo is there after a restart too. Undo leaves alone what was
 // changed again since.
 
+const { isRecord: isObject } = require('./values');
+
 const UNDO_KEY = 'settingsCarryUndo';
 const TABLES = { prompt: 'saved_prompts', schedule: 'schedules' };
 // A run in between is no change of the task.
 const RUNS = ['lastRunAt', 'lastSessionId'];
-const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function settingsCarryStore(db, { writing }) {

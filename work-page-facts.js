@@ -18,7 +18,9 @@ const isShare = (name) => /^[\\/]{2}/.test(name);
 const inside = (name, folder) => name.startsWith(folder) && /^[\\/]/.test(name.slice(folder.replace(/[\\/]+$/, '').length));
 
 /** changedFiles(id, dir): [{ path, changedMs }] of what the session changed. */
-function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
+function createWorkFacts({ changedFiles, exists = fs.existsSync, platform = process.platform }) {
+  /** A transcript can hold C:\app and c:\app. */
+  const spell = (dir) => (dir && platform === 'win32' ? dir.toLowerCase() : dir);
   const kept = new Map(); // dir -> Map(transcript -> reader), the one used last at the end
 
   function readersOf(dir) {
@@ -74,14 +76,17 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
     for (const { path: name } of await changedSince(id, dir, main.copiedUntil)) {
       if (silent && inside(name, silent)) { shares++; continue; }
       const top = isShare(name) ? own && isShare(own) && inside(name, own) && own : topOf(path.dirname(name), tops);
-      if (top) repos.set(top, (repos.get(top) || 0) + 1);
+      if (top) {
+        const { root, files } = repos.get(spell(top)) || { root: top, files: 0 };
+        repos.set(spell(top), { root, files: files + 1 });
+      }
       else if (isShare(name)) shares++;
       else if (exists(name) || !exists(path.dirname(name))) outside.push(name); // else it was deleted
     }
     const spans = joined([main, ...agents].flatMap((reader) => reader.spans));
     return {
       transcript: true, spans, ownRoot,
-      repos: [...repos].map(([root, files]) => ({ root, files })),
+      repos: [...repos.values()],
       outside: { count: outside.length, paths: outside.slice(0, OUTSIDE_LISTED) }, shares,
       commits: [...new Set([main, ...agents].flatMap((reader) => [...reader.commits]))],
       pulls: [...new Map([main, ...agents].flatMap((reader) => [...reader.pulls])).values()].reverse(),
@@ -96,7 +101,7 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
   function nameBelow(root, file, tops) {
     try {
       const name = path.relative(fs.realpathSync.native(root), fs.realpathSync.native(file));
-      return name && !/^\.\.([\\/]|$)/.test(name) && !path.isAbsolute(name) && topOf(path.dirname(file), tops) === topOf(root, tops) ? name.split(path.sep).join('/') : null;
+      return name && !/^\.\.([\\/]|$)/.test(name) && !path.isAbsolute(name) && spell(topOf(path.dirname(file), tops)) === spell(topOf(root, tops)) ? name.split(path.sep).join('/') : null;
     } catch { return null; }
   }
 

@@ -235,7 +235,10 @@ function usageProblem(usage) {
   switch (usage._reason) {
     case 'no_token': return 'The limits belong to a Claude subscription, and nobody is signed in to one here. Type /login in a session to sign in.';
     case 'http_401': return 'The sign-in to Claude has expired. The next session you use renews it.';
-    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection and try again.';
+    case 'http_429': return 'The limits were asked for too often, so the service answers later.';
+    case 'no_five_hour': case 'no_reset_instant': case 'bad_json':
+      return 'The answer about your limits has a form that this version of Switchboard cannot read.';
+    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection.';
     default: return 'The limits could not be read. Try again later.';
   }
 }
@@ -249,7 +252,7 @@ function usageItems(usage) {
   const items = Array.isArray(usage.limits) && usage.limits.length
     ? usage.limits.map(l => ({ label: l.label, pct: l.percent, reset: l.reset }))
     : [
-      { key: 'session', label: 'Current session', resetKey: 'sessionReset' },
+      { key: 'session', label: 'Five hours', resetKey: 'sessionReset' },
       { key: 'weekAll', label: 'Week (all models)', resetKey: 'weekAllReset' },
       { key: 'weekSonnet', label: 'Week (Sonnet)', resetKey: 'weekSonnetReset' },
       { key: 'weekOpus', label: 'Week (Opus)', resetKey: 'weekOpusReset' },

@@ -5,12 +5,14 @@
 
 const STARS_KEY = 'starredProjects';
 
+/** One folder, however it is written. */
+function folderKey(folder, platform = process.platform) {
+  const plain = platform === 'win32' ? folder.replace(/\\/g, '/').toLowerCase() : folder;
+  return plain.length > 1 ? plain.replace(/\/+$/, '') : plain;
+}
+
 function createProjectStars({ getSetting, setSetting, broadcast, platform = process.platform }) {
-  // One folder, however it is written.
-  const key = (folder) => {
-    const plain = platform === 'win32' ? folder.replace(/\\/g, '/').toLowerCase() : folder;
-    return plain.length > 1 ? plain.replace(/\/+$/, '') : plain;
-  };
+  const key = (folder) => folderKey(folder, platform);
 
   function get() {
     const stored = getSetting(STARS_KEY);
@@ -31,4 +33,4 @@ function createProjectStars({ getSetting, setSetting, broadcast, platform = proc
   return { get, set };
 }
 
-module.exports = { STARS_KEY, createProjectStars };
+module.exports = { STARS_KEY, createProjectStars, folderKey };

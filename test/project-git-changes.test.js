@@ -135,7 +135,7 @@ test('fileDiff refuses what git does not list and what is outside', needsGit, as
   const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': 'secret.txt\n' });
   write(repo, 'secret.txt', 'secret\n');
   for (const name of ['secret.txt', 'old.txt', '.git/config', 'nope.txt']) {
-    await assert.rejects(git.fileDiff(repo, name), /not currently changed/, name);
+    await assert.rejects(git.fileDiff(repo, name), /no changes any more/, name);
   }
   for (const name of ['..', '../x', path.join(os.tmpdir(), 'x'), '', null, 5, ['old.txt'], 'a\0b']) {
     await assert.rejects(git.fileDiff(repo, name), /path/, String(name));
@@ -353,6 +353,15 @@ test('a folder "app." does not show the repository of "app" beside it', { skip: 
   assert.match(history.problem, /ends with a dot or a space/);
 });
 
+test('an attached folder that is gone is told apart from one that is no repository', async (t) => {
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-plain-'));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  t.mock.method(git, 'isGitRepo', async () => false);
+  const lost = path.join(plain, 'lost');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: plain }, { path: lost }] }, log: {} });
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [plain]: { git: false }, [lost]: { git: false, gone: true } });
+});
+
 test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
   const good = makeRepo(t);
   const bad = makeRepo(t);
@@ -399,9 +408,10 @@ function page(changes, ignore) {
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
     setAttribute() {}
+    addEventListener() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
-    append(...els) { this.children.push(...els); }
+    append(...els) { this.children.push(...els.filter((el) => typeof el !== 'string')); }
     replaceChildren(...els) { this.children = els; }
     querySelector(selector) { return (this.found ||= {})[selector] ||= new El('div'); }
     querySelectorAll() { return []; }
@@ -424,7 +434,7 @@ function page(changes, ignore) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'project-git-view.js'), 'utf8'), ctx);
+  for (const file of ['plain-words.js', 'project-git-view.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx);
   const repo = { path: '/work/repo', git: true, changes };
   Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path });
   ctx.paintGitFileList(body.querySelector('#git-file-list'), changes, { onPick() {}, onIgnore: (change, button) => ctx.addGitIgnore({ id: 'p1' }, repo, change, button) });
@@ -446,7 +456,7 @@ test('the page shows the message of the one that cannot be read, and opens with 
     return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
   };
   assert.match(paint(null), /Working tree clean/);
-  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*Git says: index file corrupt[^]*Details/);
   assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
   repositories[1].missing = 'no-git';
   assert.match(paint('/work/plain'), /Git was not found on this computer[^]*Get Git/);

@@ -44,6 +44,8 @@ test('a setting is found by the beginning of its words, in any order', () => {
   assert.equal(settingMatches('Terminal font size', 'size term'), true);
   assert.equal(settingMatches('Terminal font size', 'size theme'), false);
   assert.equal(settingMatches('the message', 'age'), false, 'not in the middle of one');
+  assert.equal(settingMatches('Terminal font', 'fonts'), true);
+  assert.equal(settingMatches('Do it', 'its'), false);
   assert.equal(settingMatches('Pre-launch command', 'pre-launch'), true);
   assert.equal(settingMatches('anything', ' / '), true, 'no word says nothing');
 });
@@ -51,7 +53,8 @@ test('a setting is found by the beginning of its words, in any order', () => {
 test('what people call a setting finds it', () => {
   const find = (query) => SETTINGS.filter((one) => settingMatches(`${one.label} ${one.words}`, query)).map((one) => one.id);
   for (const [query, id] of [['zoom', 'sv-ui-scale'], ['dark', 'sv-terminal-theme'], ['badge', 'sv-taskbarCount'], ['sound', 'sv-speech-voice'],
-    ['bash', 'sv-shell-profile'], ['yolo', 'sv-perm-mode'], ['restore', 'sv-restore-startup'], ['confirm exit', 'sv-ask-quit'], ['popup', 'sv-notifyNeedsYou']]) {
+    ['bash', 'sv-shell-profile'], ['yolo', 'sv-perm-mode'], ['restore', 'sv-restore-startup'], ['confirm exit', 'sv-ask-quit'], ['popup', 'sv-notifyNeedsYou'],
+    ['themes', 'sv-look'], ['fonts', 'sv-terminal-font'], ['mute', 'sv-questionSound'], ['darkmode', 'sv-look'], ['shortcut', 'sv-keys'], ['keybinding', 'sv-keys'], ['autostart', 'sv-start-set'], ['minimize', 'sv-trayIcon']]) {
     assert.ok(find(query).includes(id), `${query} finds ${find(query)}`);
   }
 });
@@ -59,7 +62,7 @@ test('what people call a setting finds it', () => {
 test('the quick switcher finds global settings by their label, at most five, and "settings" alone finds none', () => {
   const labels = (query) => settingsByLabel(query).map((one) => one.label);
   assert.deepEqual(labels('terminal theme'), ['Terminal theme']);
-  assert.deepEqual(labels('setting theme'), ['Terminal theme']);
+  assert.deepEqual(labels('setting themes'), ['Terminal theme']);
   assert.deepEqual(labels('settings'), []);
   assert.deepEqual(labels('badge'), [], 'the other words are for the filter');
   assert.deepEqual(labels('handoff limit'), [], 'that one belongs to a project');

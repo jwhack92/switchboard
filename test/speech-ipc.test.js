@@ -40,7 +40,7 @@ function wire({ root, folder }) {
     PROJECTS_DIR: root,
     getCachedFolder: (id) => (id === 'missing' ? null : folder),
     driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
-    custody: { register() {}, unregister() {}, killTree() {} },
+    custody: { register() {}, unregister() {}, killTree() {}, endChild() {} },
   });
   if (originalElectron) require.cache[electronPath] = originalElectron;
   else delete require.cache[electronPath];
@@ -162,7 +162,7 @@ test('the summarizer refuses to spawn while HALT is engaged', async () => {
     },
     custody: {
       register() { throw new Error('must not be reached — nothing should spawn'); },
-      unregister() {}, killTree() {},
+      unregister() {}, killTree() {}, endChild() {},
     },
   });
   if (original) require.cache[electronPath] = original; else delete require.cache[electronPath];

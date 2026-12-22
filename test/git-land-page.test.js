@@ -79,7 +79,7 @@ function openDialog(answers) {
   const [dialog, actions] = [new Part(), new Part()];
   dialog.append(makeEl('h3'));
   const context = vm.createContext({
-    console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', samePathKey: (name) => name, pathBasename: (name) => name,
+    ...require('../public/plain-words'), console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', samePathKey: (name) => name, pathBasename: (name) => name,
     window: {
       api: { gitLand: async (action) => answers[action]() },
       WorktreeDialogs: { openDialog: () => ({ dialog, actions, closed: false, close() {} }), field: (host, label, input) => { const wrap = new Part(); wrap.append(input); host.append(makeEl('label', '', label), wrap); return input; } },

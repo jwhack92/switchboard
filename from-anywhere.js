@@ -11,6 +11,7 @@ const path = require('path');
 const { askingIds, wordsOf } = require('./taskbar');
 const { works } = require('./keep-awake');
 const { plainLine } = require('./session-notify');
+const { bringToFront } = require('./window-front');
 
 /** A key held down calls again after up to 750 ms, and then many times a second. */
 const HELD_MS = 800;
@@ -102,9 +103,7 @@ function createFromAnywhere({
   function comeToFront() {
     const win = lastUsed();
     if (!win) { newWindow(); return null; }
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    bringToFront(win);
     return win;
   }
 

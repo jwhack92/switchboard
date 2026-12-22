@@ -910,7 +910,7 @@ function writeHistory(result, agents, read, part = null) {
   body.scrollTop = body.scrollHeight;
   const atBeginning = () => {
     if (page.failed) {
-      row.querySelector('.jsonl-earlier-text').textContent = 'Earlier messages could not be loaded: ' + page.failed;
+      tellIn(row.querySelector('.jsonl-earlier-text'), 'Earlier messages could not be loaded. ' + page.failed);
       row.querySelector('.jsonl-earlier-start').remove();
       row.className += ' failed';
       return;

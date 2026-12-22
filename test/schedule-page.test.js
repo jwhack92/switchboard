@@ -43,7 +43,7 @@ function page(launched) {
   const context = load(cut(FILE, '// --- Launching ---', 'async function toggleScheduleEnabled(schedule) {') + cut(FILE, '// --- Wiring ---'), {
     file: FILE,
     globals: {
-      SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), openSessions: new Map([['session-id', h.entry]]), alert: (text) => h.said.push(text), console: { error() {} },
+      SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), openSessions: new Map([['session-id', h.entry]]), sayFailure: (what, err) => h.said.push(`${what}. ${err.message}`), console: { error() {} },
       window: { api: {
         getEffectiveSettings: async () => ({}), startScheduleRun: async (...args) => { h.asked.push(args); return LAUNCH; },
         onScheduleDue: (fn) => { h.due = fn; }, reportScheduleNotStarted: (...args) => h.reported.push(args),

@@ -36,12 +36,7 @@
 
   const call = (...args) => window.api.settingsCarry(...args).catch((err) => ({ error: err.message }));
 
-  function make(tag, className, text) {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    if (text !== undefined) el.textContent = text;
-    return el;
-  }
+  const make = (...args) => makeEl(...args); // utils.js
   function button(className, text, run) {
     const el = make('button', className, text);
     el.type = 'button';
@@ -358,7 +353,9 @@
     if (!line || !back) return;
     const say = (text) => {
       const now = document.getElementById('sv-carry-says');
-      if (now) now.textContent = text;
+      if (!now) return;
+      now.textContent = text;
+      if (text) window.SettingsSay?.show(now);
     };
     line.textContent = last;
     if (last) {

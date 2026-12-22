@@ -339,5 +339,5 @@ test('a schedule whose folder is gone is refused with its name', () => {
 test('a minute that does not exist is refused in words of the dialog', () => {
   withRows([mkRow({})]);
   const { error } = projects.updateSchedule('sched', { every: 'hour', atMinute: 75 });
-  assert.equal(error, 'The minute must be between 0 and 59');
+  assert.equal(error, 'The minute must be a whole number from 0 to 59.');
 });

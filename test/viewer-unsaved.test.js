@@ -193,13 +193,13 @@ test('a save that failed says so and keeps the text', async () => {
   page.disk.delete(A);
   await panel._save();
   assert.equal(notice(panel), 'failed');
-  assert.match(panel.notice.el.textContent, /Not saved: File does not exist/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. File does not exist/);
   assert.equal(panel.getContent(), 'one\nv2');
   assert.equal(panel.isDirty(), true);
 
   panel.opts.onSave = async () => { throw new Error('no answer'); };
   await panel._save();
-  assert.match(panel.notice.el.textContent, /Not saved: no answer/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. no answer/);
 
   page.disk.set(A, 'one\n');
   panel.opts.onSave = page.api.saveFileForPanel;
@@ -387,7 +387,7 @@ test('a save that fails after the file was left: the text is not lost', async ()
   assert.equal(notice(panel), null, 'nothing about a.md over b.md');
   panel.open('a.md', A, 'one\n');
   assert.equal(panel.getContent(), 'one\nv2');
-  assert.match(panel.notice.el.textContent, /Not saved: File does not exist/, 'said when it is back');
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. File does not exist/, 'said when it is back');
   panel.open('b.md', B, 'two\n');
   panel.open('a.md', A, 'one\n');
   assert.equal(notice(panel), 'restored', 'said once');
@@ -404,7 +404,7 @@ test('a save that fails when its file is back on screen says so there', async ()
   assert.equal(notice(panel), 'restored');
   answer({ ok: false, error: 'EBUSY' });
   await saving;
-  assert.match(panel.notice.el.textContent, /Not saved: EBUSY/);
+  assert.match(panel.notice.el.textContent, /Not saved\. Your text is still here\. EBUSY/);
 });
 
 test('a failed save does not hide that the file changed meanwhile', async () => {

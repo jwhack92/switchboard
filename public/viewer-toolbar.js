@@ -239,7 +239,6 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .setNav({ back, forward, folder })
  *   .setTitle(text)
  *   .setPath(text)
- *   .setPreviewMode(active)
  *   .setWrapMode(active)
  *   .flashSave()
  *   .on(event, handler)  - Attach event handlers
@@ -438,12 +437,6 @@ function createViewerToolbar(opts = {}) {
       pathEl.textContent = pathEl.title = text;
       pathEl.classList.remove('crumbs', 'crumbs-tight');
       el.classList.remove('has-crumbs');
-    },
-
-    setPreviewMode(active) {
-      if (!previewBtn) return;
-      previewBtn.classList.toggle('active', active);
-      previewBtn.title = active ? 'Back to editor' : 'Preview';
     },
 
     setWrapMode(active) {

@@ -17,6 +17,8 @@
 const fs = require('fs');
 const path = require('path');
 const { meaningOf } = require('./db-trouble');
+const { two } = require('./values');
+const { renameHeld } = require('./write-whole');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
@@ -50,7 +52,6 @@ function damageError(message) {
 
 /** 2026-12-21-143005, in local time. */
 function stamp(at) {
-  const two = (n) => String(n).padStart(2, '0');
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
 }
 
@@ -91,7 +92,7 @@ function writeBackupFile(dir, tables, reason, at) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(part, file);
+    renameHeld(part, file); // a scanner looks at a new file at once
   } catch (err) {
     try { fs.unlinkSync(part); } catch {}
     throw err;

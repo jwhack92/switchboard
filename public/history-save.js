@@ -40,7 +40,7 @@ if (typeof document !== 'undefined') {
       historySavePanel.close();
       let answer;
       try { answer = await window.api.exportHistory(sessionId, wanted); } catch (err) { answer = { error: err.message }; }
-      if (answer.error) await alertDialog(`The conversation was not saved. ${answer.error}`, { title: 'Export' });
+      if (answer.error) await alertDialog(answer.error, { title: 'The conversation was not saved' });
       else if (!answer.canceled) historySay(`Saved as ${answer.name}`);
     });
     return only.length ? some.input : all.input;

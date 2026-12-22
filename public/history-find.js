@@ -134,7 +134,7 @@ const historyFind = (() => {
   if (typeof document === 'undefined') return null;
   let bar = null, input, count;
   let index = null, matches = { starts: [], ends: [] }, now = -1;
-  let typing = null, scrolling = null;
+  let typing = null, scrolling = null, linked = null;
   let waitsFor = null; // the page a search waits for
   let askedFor = null; // the uuid of the message a search from elsewhere was about
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
@@ -182,6 +182,14 @@ const historyFind = (() => {
       while (end < index.nodes.length && !index.nodes[end].isConnected) end++;
       historyReplaceNodes(index, old, end - old, [...e.target.children].map((span) => span.firstChild).filter(Boolean));
       if (matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView());
+    });
+    // A name that became a link split its text (text-refs.js).
+    jsonlViewerBody.addEventListener('text-linked', (e) => {
+      const at = index ? index.nodes.indexOf(e.detail.node) : -1;
+      if (at < 0) return;
+      historyReplaceNodes(index, at, 1, e.detail.nodes);
+      clearTimeout(linked);
+      linked = setTimeout(() => { if (isOpen() && matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView()); });
     });
     jsonlViewerBody.addEventListener('scroll', () => {
       if (!isOpen() || scrolling || !matches.starts.length) return;

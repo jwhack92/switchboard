@@ -12,6 +12,7 @@
 // twice, what a library gives) is left out. As source-cut.js this asserts nothing.
 
 const acorn = require('acorn');
+const { patternNames } = require('./script-names');
 
 const isFunction = (node) => !!node && /Function/.test(node.type);
 const SCOPES = new Set(['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause', 'SwitchStatement', 'StaticBlock']);
@@ -25,15 +26,6 @@ function* kids(node) {
 function visit(node, see) {
   see(node);
   for (const child of kids(node)) visit(child, see);
-}
-
-function patternNames(node, add) {
-  if (!node) return;
-  if (node.type === 'Identifier') add(node.name);
-  else if (node.type === 'ObjectPattern') node.properties.forEach((p) => patternNames(p.type === 'RestElement' ? p.argument : p.value, add));
-  else if (node.type === 'ArrayPattern') node.elements.forEach((e) => patternNames(e, add));
-  else if (node.type === 'AssignmentPattern') patternNames(node.left, add);
-  else if (node.type === 'RestElement') patternNames(node.argument, add);
 }
 
 /** Gives every node its scope: { names: name => { value, scope } or null for one that is not known, outer }. */

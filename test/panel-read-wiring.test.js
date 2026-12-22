@@ -85,7 +85,7 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
 test('a save to a path main never opened is refused and writes nothing', async () => {
   const { result, written, warned } = await save('/work/other.md', 'x', { allowed: ['/resolved/work/a.md', '/work/other.md'] });
   assert.equal(result.ok, false);
-  assert.match(result.error, /did not open this file/);
+  assert.match(result.error, /only files that it has opened/);
   assert.deepEqual(written, []);
   assert.equal(warned.length, 1);
 });

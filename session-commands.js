@@ -218,12 +218,15 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     return (await Promise.all(parts)).flat();
   }
 
+  /** Windows: a terminal of VS Code says c:\app, others C:\app. */
+  const keyOf = (folder) => { const full = path.resolve(folder); return platform === 'win32' ? full.toLowerCase() : full; };
+
   async function installedPlugins(folders, on) {
     const { plugins } = await json(path.join(configDir, 'plugins', 'installed_plugins.json'));
-    const here = new Set(folders.map((one) => path.resolve(one)));
+    const here = new Set(folders.map(keyOf));
     const found = Object.entries(plugins && typeof plugins === 'object' ? plugins : {}).map(([id, value]) => {
       const installs = (Array.isArray(value) ? value : [value]).filter((one) => typeof one?.installPath === 'string' && path.isAbsolute(one.installPath)
-        && (!one.projectPath || here.has(path.resolve(String(one.projectPath)))));
+        && (!one.projectPath || here.has(keyOf(String(one.projectPath)))));
       const install = installs.find((one) => one.projectPath) || installs[0];
       return install && plugin(path.resolve(install.installPath), id.split('@')[0], (manifest) => on[id] ?? manifest.defaultEnabled !== false);
     });
@@ -249,7 +252,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
   async function read(folder) {
     links.clear();
     const folders = folder && path.isAbsolute(folder) ? await foldersUp(folder) : [];
-    const own = folders.map((one) => path.join(one, '.claude')).filter((one) => path.resolve(one) !== path.resolve(configDir));
+    const own = folders.map((one) => path.join(one, '.claude')).filter((one) => keyOf(one) !== keyOf(configDir));
     const settings = await Promise.all([path.join(configDir, 'settings.json'),
       ...(own.length ? [path.join(own.at(-1), 'settings.json'), path.join(own.at(-1), 'settings.local.json'), path.join(own[0], 'settings.json'), path.join(own[0], 'settings.local.json')] : [])].map(json));
     const merged = (key) => Object.assign({}, ...settings.map((one) => (one[key] && typeof one[key] === 'object' ? one[key] : {})));

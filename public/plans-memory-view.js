@@ -10,7 +10,6 @@ let currentPlanFilePath = "";
 let currentPlanFilename = "";
 let cachedMemoryData = { global: { files: [] }, projects: [] };
 let currentMemoryFilePath = null;
-let currentMemoryContent = "";
 const memoryCollapsedState = new Map();
 
 // --- Plans ---
@@ -82,7 +81,7 @@ async function openPlan(plan) {
 
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return;
-  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
+  if (noEditor || result.error) { await alertDialog(noEditor || result.error, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
@@ -252,7 +251,7 @@ function buildMemoryItem(file) {
         playBtn.innerHTML = playIcon;
         playBtn.title = 'Run now';
         console.error('Schedule run failed:', result.error);
-        await alertDialog(result.error);
+        await alertDialog(result.error, { title: `“${file.name || file.filename}” was not run` });
         return;
       }
       playBtn.classList.add('done');
@@ -286,9 +285,8 @@ async function openMemory(file) {
   const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (!stillWanted()) return;
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
-  if (error) { await alertDialog(error, { title: file.filename }); return; }
+  if (error) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return; }
   currentMemoryFilePath = file.filePath;
-  currentMemoryContent = content;
 
   // Show memory viewer in main area
   hideAllViewers();

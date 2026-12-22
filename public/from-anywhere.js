@@ -99,13 +99,14 @@ const anywhereSettings = {
       e.stopPropagation();
       if (e.repeat) return;
       const turn = ++asked;
-      if (pressed.why) { say(pressed.why, true); return; }
+      const answer = (...args) => { say(...args); window.SettingsSay?.show(line); };
+      if (pressed.why) { answer(pressed.why, true); return; }
       const free = await window.api.everywhereKeyFree(pressed.key).catch(() => false);
       if (turn !== asked) return; // another one was pressed since
-      if (!free) { say(EVERYWHERE_TAKEN(pressed.key), true); return; }
+      if (!free) { answer(EVERYWHERE_TAKEN(pressed.key), true); return; }
       field.value = pressed.key;
       field.dispatchEvent(new Event('input', { bubbles: true })); // for the mark beside it
-      say(`${pressed.key} is free. It works once you save.`, false);
+      answer(`${pressed.key} is free. It works once you save.`, false);
     });
   },
 

@@ -205,7 +205,7 @@ function isSafeScalar(s) {
 
 function assertSafe(field, value) {
   if (!isSafeScalar(value)) {
-    throw new Error(`Schedule field "${field}" contains unsafe characters`);
+    throw new Error(`“${field}” in the settings at the top of the file has a character that cannot be seen or typed. Write this line again.`);
   }
   return value;
 }
@@ -227,7 +227,7 @@ function buildScheduleCommand(sessionId, schedule) {
   if (cli['max-budget-usd']) {
     const budget = String(cli['max-budget-usd']).trim();
     if (!/^\d+(\.\d+)?$/.test(budget)) {
-      throw new Error(`Schedule field "max-budget-usd" must be a number, got: ${cli['max-budget-usd']}`);
+      throw new Error(`“max-budget-usd” in the settings at the top of the file must be a number such as 2.50. It is: ${cli['max-budget-usd']}`);
     }
     args.push('--max-budget-usd', budget);
   }
@@ -236,7 +236,7 @@ function buildScheduleCommand(sessionId, schedule) {
     // Allow newlines in prompt text, but not control chars other than \n, \r, \t
     const prompt = String(cli['append-system-prompt']);
     if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(prompt)) {
-      throw new Error('Schedule field "append-system-prompt" contains unsafe characters');
+      throw new Error('“append-system-prompt” in the settings at the top of the file has a character that cannot be seen or typed. Write this line again.');
     }
     args.push('--append-system-prompt', prompt);
   }

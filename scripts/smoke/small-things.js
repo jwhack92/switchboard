@@ -105,7 +105,8 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
         await page.escape();
         await press();
       }
-      await page.waitFor('its menu with the repository', `/Folder settings…,Open repository in the browser,Open folder,Copy path,(Stop all sessions…,)?Archive all sessions…$/.test(${menuLabels} || '')`);
+      // "Stop all sessions…" is there while a session of a check before runs in it.
+      await page.waitFor('its menu with the repository', `(${menuLabels} || '').replace('Stop all sessions…,', '').endsWith('Folder settings…,Open repository in the browser,Open folder,Copy path,Archive all sessions…')`);
       const url = await page.eval(`window.api.getRepoWebUrl(${JSON.stringify(run.dashed)})`);
       if (url !== 'https://github.com/example/harbor') throw new Error(`the address: ${url}`);
       await picture();

@@ -30,7 +30,7 @@ function helpHasNews(news, stored) {
   return !Array.isArray(seen) || helpNewsIds(news).some((id) => !seen.includes(id));
 }
 
-/** Every typed word has to be somewhere in the text. */
+/** Every typed word has to be somewhere in the text; "ctrl+shift+g" is one word. */
 function helpMatches(text, query) {
   const lower = text.toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
@@ -117,7 +117,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       run() {
         // Asked for again: the session can have ended, or have another id now.
         const action = findAction(id, sessionOnScreen());
-        if (!action) { showQuickSwitchNote('That is not possible right now'); return undefined; }
+        if (!action) { showQuickSwitchNote('Not possible now: the session has ended or is not on screen'); return undefined; }
         return action.run();
       },
     };

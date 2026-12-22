@@ -58,7 +58,7 @@
   }
 
   const say = (text, action = null) => showStatusNote({ key: NOTE, text, ms: NOTE_MS, action });
-  async function refuse(title, text) { await alertDialog(text || 'This did not work.', { title }); }
+  async function refuse(title, text) { await alertDialog(text || 'There was no answer. Refresh the files to see what is there now.', { title }); }
 
   /** Reads the folders again and draws them. */
   async function reread(project) {

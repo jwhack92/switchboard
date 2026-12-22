@@ -5,6 +5,7 @@ const { createPreviewAssetUrl } = require('./preview-assets');
 const { readTextFile, readTextEnd } = require('./text-file');
 const { isOnlineOnly } = require('./cloud-file');
 const networkLink = require('./network-link');
+const { isInside } = require('./values');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 32 * 1024 * 1024;
@@ -55,15 +56,6 @@ const BINARY_EXTENSIONS = new Set([
   '.webm', '.webp', '.woff', '.woff2', '.xls', '.xlsx', '.xz', '.zip',
 ]);
 
-function isWithinRoot(root, target) {
-  const relative = path.relative(root, target);
-  return relative === '' || (
-    relative !== '..' &&
-    !relative.startsWith('..' + path.sep) &&
-    !path.isAbsolute(relative)
-  );
-}
-
 function resolveProjectEntry(projectPath, relativePath = '') {
   if (typeof projectPath !== 'string' || !path.isAbsolute(projectPath)) {
     throw new Error('Project path must be absolute');
@@ -74,14 +66,14 @@ function resolveProjectEntry(projectPath, relativePath = '') {
 
   const root = fs.realpathSync(projectPath);
   const candidate = path.resolve(root, relativePath);
-  if (!isWithinRoot(root, candidate)) {
-    throw new Error('Path is outside the project folder');
+  if (!isInside(root, candidate)) {
+    throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   }
   // Before the disk is asked where it leads: that would ask the other computer.
-  if (networkLink.leadsToNetwork(root, path.relative(root, candidate))) throw new Error('Path is outside the project folder');
+  if (networkLink.leadsToNetwork(root, path.relative(root, candidate))) throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   const resolved = fs.realpathSync(candidate);
-  if (!isWithinRoot(root, resolved)) {
-    throw new Error('Path is outside the project folder');
+  if (!isInside(root, resolved)) {
+    throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   }
   return { root, resolved };
 }

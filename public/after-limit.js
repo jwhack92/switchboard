@@ -120,11 +120,7 @@
     const rows = el('div', 'al-list');
     rows.setAttribute('role', 'group');
     rows.setAttribute('aria-label', 'Sessions');
-    const nameOf = ({ sessionId, title }) => {
-      const session = sessionMap.get(sessionId);
-      return cleanDisplayName(session?.name || title || session?.aiTitle || session?.summary) || 'A session';
-    };
-    const ticks = list.map((one) => ({ one, name: nameOf(one), state: rowState(one) }))
+    const ticks = list.map((one) => ({ one, name: window.PlanUse.nameOf(one), state: rowState(one) }))
       .sort((a, b) => b.state.ticked - a.state.ticked || b.state.can - a.state.can || a.name.localeCompare(b.name))
       .map(({ one, name, state }) => {
         const row = el('label', `al-row${state.can ? '' : ' is-off'}`);
