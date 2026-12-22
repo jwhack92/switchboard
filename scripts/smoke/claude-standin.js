@@ -102,9 +102,9 @@ if (isStats) {
   let running = null;
   let lines = 0;
   let box = null;
-  process.stdin.on('data', (chunk) => {
-    if (box) { box(String(chunk)); return; }
-    for (const ch of String(chunk)) {
+  const take = (text) => {
+    if (box) { box(text); return; }
+    for (const ch of text) {
       // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
@@ -119,13 +119,14 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
-      if (typed === 'box') box = drawBox(() => { box = null; });
+      if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }
-  });
+  };
+  process.stdin.on('data', (chunk) => take(String(chunk)));
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */
@@ -220,12 +221,15 @@ function drawBox(done) {
       return;
     }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
-    for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
+    const parts = input.split(/(\x1b\[200~[^]*?\x1b\[201~)/);
+    for (const [at, part] of parts.entries()) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
+      let read = 0;
       for (const ch of part) {
+        read += ch.length;
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(); return; }
+        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(part.slice(read) + parts.slice(at + 1).join('')); return; } // what came with the Enter is for the prompt
         if (draft === 'menu' || draft === 'permit') {
           menu = true;
           waits = draft === 'permit';

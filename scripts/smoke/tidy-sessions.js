@@ -145,6 +145,7 @@ async function checkTidySessions({ run, out, outside, page, picture }) {
 
   await page.escape();
   await page.waitFor('the page to close', '!document.querySelector(".ts-view")');
+  await page.eval(`window.api.toggleStar(${JSON.stringify(idOf(PINNED))})`); // of a pinned one a copy would stay in the lists
   for (const n of there) fs.unlinkSync(fileOf(n));
   await page.waitFor('the lists to know', `![...sessionMap.keys()].some((id) => id.startsWith('7e57ab1e'))`, 15000);
 }
