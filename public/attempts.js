@@ -169,7 +169,7 @@ const Attempts = (() => {
   async function keep(id, n) {
     const task = byId(id);
     if (!task?.attempts.some((attempt) => attempt.n === n)) return false;
-    const rest = task.attempts.filter((attempt) => attempt.n !== n);
+    let rest = task.attempts.filter((attempt) => attempt.n !== n);
     const running = () => rest.flatMap(sessionsOf).filter((session) => isSessionRunning(session.sessionId));
     const now = running();
     const busy = now.filter((session) => ['running', 'long'].includes(stateForSession(session).state)).length;
@@ -180,6 +180,13 @@ const Attempts = (() => {
     ].filter(Boolean).join('\n\n');
     const title = `Keep attempt ${n} of “${task.name}”?`;
     if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;
+    // Another window can have decided meanwhile, and the one that was kept there must not be stopped.
+    const still = byId(id);
+    if (!still?.attempts.some((attempt) => attempt.n === n)) {
+      await alertDialog('Another window has decided about these attempts meanwhile. Nothing was stopped here.', { title: 'Keep this one' });
+      return false;
+    }
+    rest = still.attempts.filter((attempt) => attempt.n !== n);
 
     // Asked again: one can have started, or have another id, while the question was open.
     const failed = [];
