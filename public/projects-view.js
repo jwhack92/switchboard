@@ -3264,6 +3264,8 @@ function buildMenu(items, depth = 0) {
         const rect = row.getBoundingClientRect();
         let left = rect.right + 2;
         if (left + sub.offsetWidth > window.innerWidth - 8) left = rect.left - sub.offsetWidth - 2;
+        // No room on either side: over the menu, whole.
+        if (left < 8) left = Math.max(8, window.innerWidth - sub.offsetWidth - 8);
         let top = rect.top - 5;
         if (top + sub.offsetHeight > window.innerHeight - 8) top = Math.max(8, window.innerHeight - sub.offsetHeight - 8);
         sub.style.left = `${left}px`;

@@ -19,7 +19,9 @@
 .session-item.active:not(:hover, .has-keyboard) .session-actions button:not(.session-more-btn) { display: none; }
 /* Buttons in a row or on a card. */
 .grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus,
-.ws-frow .ws-ghost, .ws-item .ws-item-open, .ws-item .ws-item-x { opacity: 0.55; }
+.ws-item .ws-item-x { opacity: 0.55; }
+/* These are words, and have to be read. */
+.ws-frow .ws-ghost, .ws-item .ws-item-open { opacity: 0.8; }
 :is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
   :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
 :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }
@@ -33,7 +35,7 @@
    Two sizes. At the foot of a dialog: 32 high (looks.css). Everywhere else, in a
    row, a bar or beside a field: 26 high. */
 .ao-btn, .sp-btn, .gg-btn, .token-btn, .help-show, .help-jump, .process-view-end, .process-view-close, .gg-panel-top > .gg-btn,
-.sf-more, .ks-btn, .viewer-notice-action, #file-panel-actions button,
+.sf-more, .ks-btn, .message-all-btn, .sa-btn, .viewer-notice-action, #file-panel-actions button,
 #history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
   padding: 4px 12px;
   border-radius: var(--button-radius);
@@ -41,14 +43,14 @@
   font-weight: 500;
   line-height: 16px;
 }
-.sa-foot .sa-btn, .first-start-btn, .start-box-start:is(.new-session-start-btn, .new-session-cancel-btn) { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
+.sa-foot .sa-btn, .message-all-actions .message-all-btn, .first-start-btn, .start-box-start:is(.new-session-start-btn, .new-session-cancel-btn) { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
 
 /* ---- Where the keyboard is: one ring ----
    Around what stands by itself; inside the edge where something is cut off there (lists, menus, bars of a diff). */
 :is(.ao-btn, .sp-btn, .gg-btn, .token-btn, .first-start-btn, .process-view-end, .process-view-close,
   .sf-more, .viewer-notice-action, #file-panel-actions button,
   #history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
-button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+button:is(#sidebar-expand-btn, .settings-group-btn, .ts-sort, .process-view-toggle, .crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 #search-input:focus-visible, #search-bar #search-input:focus-visible, select.gg-ref:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; box-shadow: none; }
 :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .sp-search, .cm-editor *) {
   outline: 2px solid var(--c-accent-82);
