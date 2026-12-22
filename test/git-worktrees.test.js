@@ -1,0 +1,375 @@
+'use strict';
+// git-worktrees.js and its channel: which worktree can go, against real
+// repositories in a temporary folder. The page in the real app: scripts/smoke/worktrees.js.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+require('../test-support/patient-git'); // before git.js
+const git = require('../git');
+const { createGitWorktrees, parseList } = require('../git-worktrees');
+const { registerGitWorktreesIpc } = require('../git-worktrees-ipc');
+const { walk } = require('../workers/walk-folder');
+const { branchNameProblem, folderNameOf } = require('../public/branch-name');
+const { gitIn, configure, initRepo, commitAll, repoWith } = require('../test-support/git-repo');
+
+const log = { info() {}, warn() {} };
+
+function setUp(t, options = {}) {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktrees-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const repo = repoWith({ 'a.txt': 'one\n', 'sub/b.txt': 'two\n', '.gitignore': 'node_modules/\n*.log\n' }, path.join(base, 'repo'));
+  const at = (name) => path.join(base, name);
+  const make = (name, ...more) => { gitIn(repo, 'worktree', 'add', '-q', ...(more.length ? more : ['-b', name]), at(name)); return at(name); };
+  const write = (file, text = 'new\n') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  return { base, repo, at, make, write, trees: createGitWorktrees({ log, ...options }) };
+}
+
+/** A link to a folder. On Windows a junction, which needs no right of its own. */
+const linkTo = (target, link) => fs.symlinkSync(target, link, 'junction');
+
+/** Says no in check() and in remove() for this reason, and the folder is still there. */
+async function stays(trees, repo, place, reason) {
+  const seen = await trees.check(repo, place);
+  assert.equal(seen.stays.length, 1, seen.stays.join(' | '));
+  assert.match(seen.stays[0], reason);
+  await assert.rejects(trees.remove(repo, place, seen), (err) => reason.test(err.message));
+  assert.ok(fs.existsSync(path.join(place, 'a.txt')), 'the folder is still there');
+  assert.ok(gitIn(repo, 'worktree', 'list').includes(path.basename(place)));
+}
+
+async function removes(trees, repo, place) {
+  const seen = await trees.check(repo, place);
+  assert.deepEqual(seen.stays, []);
+  await trees.remove(repo, place, seen);
+  assert.ok(!fs.existsSync(place));
+  return seen;
+}
+
+test.describe('worktrees', { concurrency: 4 }, () => {
+
+test('a clean one goes, its branch stays, and what Git ignores is named before', async (t) => {
+  const removed = [];
+  const { repo, make, write, trees } = setUp(t, { onRemoved: async (place) => { removed.push(place); } });
+  const place = make('fix');
+  write(path.join(place, 'c.txt'));
+  const head = commitHere(place);
+  write(path.join(place, 'node_modules', 'x', 'index.js'));
+  write(path.join(place, 'debug.log'));
+  const seen = await removes(trees, repo, place);
+  assert.deepEqual([seen.branch, seen.head, seen.only, seen.ignored, seen.ignoredNames.sort()], ['fix', head, 1, 2, ['debug.log', 'node_modules/']]);
+  assert.equal(gitIn(repo, 'rev-parse', 'refs/heads/fix'), head);
+  assert.deepEqual(removed, [place]);
+});
+
+test('the main folder stays', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  make('fix');
+  await stays(trees, repo, repo, /^This is the main folder of the repository\.$/);
+  // Asked from a worktree it is the main one all the same.
+  await stays(trees, path.join(path.dirname(repo), 'fix'), repo, /main folder/);
+});
+
+test('one with a running session or task stays, also when the session is in a subfolder', async (t) => {
+  let used = [];
+  let tasks = [];
+  const { repo, make, at, trees } = setUp(t, { uses: () => used, tasks: () => tasks });
+  const place = make('fix');
+  used = [{ folder: path.join(place, 'sub'), running: true, at: 5 }];
+  await stays(trees, repo, place, /^A session is running in it\.$/);
+  used = [{ folder: place, running: true, at: 5 }, { folder: place, running: true, at: 6 }, { folder: at('fix-2'), running: true, at: 9 }];
+  await stays(trees, repo, place, /^2 sessions are running in it\.$/);
+  used = [{ folder: place, running: false, at: 7 }];
+  tasks = [{ label: 'dev', projectPath: place }];
+  await stays(trees, repo, place, /^A task is running in it: dev\.$/);
+  tasks = [];
+  assert.deepEqual((await trees.list(repo))[1].sessions, { count: 1, running: 0, at: 7, tasks: [] });
+  // One that starts after the question.
+  const seen = await trees.check(repo, place);
+  used = [{ folder: place, running: true, at: 8 }];
+  await assert.rejects(trees.remove(repo, place, seen), /session is running/);
+  used = [];
+  await removes(trees, repo, place);
+});
+
+test('a session that starts while the folder is looked through keeps it', async (t) => {
+  let asked = 0;
+  const { repo, make, trees } = setUp(t, { uses: () => (++asked < 3 ? [] : [{ folder: place, running: true, at: 1 }]) });
+  const place = make('fix');
+  const seen = await trees.check(repo, place); // 1; remove() asks at its beginning, 2, and after the look, 3
+  await assert.rejects(trees.remove(repo, place, seen), /session is running/);
+  assert.equal(asked, 3);
+  assert.ok(fs.existsSync(place));
+});
+
+test('a locked one stays, with the reason', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  gitIn(repo, 'worktree', 'lock', '--reason', 'on a stick', place);
+  await stays(trees, repo, place, /^It is locked: “on a stick”/);
+  gitIn(repo, 'worktree', 'unlock', place);
+  gitIn(repo, 'worktree', 'lock', place);
+  await stays(trees, repo, place, /^It is locked\. /);
+});
+
+test('one with files not committed stays: changed, staged, deleted', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('fix');
+  write(path.join(place, 'a.txt'), 'other\n');
+  await stays(trees, repo, place, /^1 file is not committed: a\.txt\.$/);
+  write(path.join(place, 'new.txt'));
+  gitIn(place, 'add', '-A');
+  fs.rmSync(path.join(place, 'sub', 'b.txt'));
+  await stays(trees, repo, place, /^3 files are not committed: /);
+});
+
+test('one with files Git does not track stays, also where the config hides them', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('fix');
+  configure(repo, { 'status.showUntrackedFiles': 'no' });
+  for (const name of ['1.txt', '2.txt', '3.txt', '4.txt', '5.txt']) write(path.join(place, 'notes', name));
+  await stays(trees, repo, place, /^5 files are not tracked by Git: notes\/1\.txt, notes\/2\.txt, notes\/3\.txt and 2 more\.$/);
+});
+
+test('one with changes that Git was told not to look for stays', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('fix');
+  gitIn(place, 'update-index', '--assume-unchanged', 'a.txt');
+  write(path.join(place, 'a.txt'), 'only here\n');
+  await stays(trees, repo, place, /^Git was told not to look for changes in 1 file: a\.txt\.$/);
+  gitIn(place, 'update-index', '--no-assume-unchanged', 'a.txt');
+  gitIn(place, 'checkout', '-q', '--', 'a.txt');
+  gitIn(place, 'update-index', '--skip-worktree', 'sub/b.txt');
+  await stays(trees, repo, place, /told not to look .* sub\/b\.txt/);
+  fs.rmSync(path.join(place, 'sub'), { recursive: true }); // as a sparse checkout leaves it out
+  await removes(trees, repo, place);
+});
+
+test('one with a link that leads out of it stays, and what is behind the link too', async (t) => {
+  const { repo, make, at, write, trees } = setUp(t);
+  const place = make('fix');
+  write(path.join(at('shared'), 'keep.js'));
+  linkTo(at('shared'), path.join(place, 'node_modules')); // "node_modules/" ignores a folder only
+  write(path.join(repo, '.git', 'info', 'exclude'), 'node_modules\n');
+  await stays(trees, repo, place, /^It has a link that leads out of it: node_modules\./);
+  fs.unlinkSync(path.join(place, 'node_modules'));
+  linkTo(at('shared'), path.join(place, 'debug.log'));
+  await stays(trees, repo, place, /leads out of it: debug\.log/);
+  fs.unlinkSync(path.join(place, 'debug.log'));
+  // Deep inside, and to a folder that is not there.
+  fs.mkdirSync(path.join(place, 'node_modules', 'x'), { recursive: true });
+  linkTo(at('nowhere'), path.join(place, 'node_modules', 'x', 'y'));
+  await stays(trees, repo, place, /leads out of it: node_modules.x.y/);
+  fs.unlinkSync(path.join(place, 'node_modules', 'x', 'y'));
+  // One that stays inside is no reason, and is not followed in a circle either.
+  linkTo(place, path.join(place, 'node_modules', 'x', 'top'));
+  await removes(trees, repo, place);
+  assert.ok(fs.existsSync(path.join(at('shared'), 'keep.js')));
+});
+
+test('one that holds another worktree or repository stays, also where Git ignores it', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('fix');
+  write(path.join(repo, '.git', 'info', 'exclude'), 'inner/\nvendor/\n');
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'inner', path.join(place, 'inner'));
+  await stays(trees, repo, place, /^Another worktree is inside it: inner\.$/);
+  await removes(trees, repo, path.join(place, 'inner'));
+  initRepo(path.join(place, 'vendor', 'lib'));
+  await stays(trees, repo, place, /^Another repository is inside it: vendor.lib\.$/);
+});
+
+test('one that is on no branch stays while its commits are nowhere else', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('loose', '--detach');
+  write(path.join(place, 'c.txt'));
+  gitIn(place, 'add', '-A');
+  gitIn(place, 'commit', '-q', '-m', 'on no branch');
+  await stays(trees, repo, place, /^1 commit is on no branch and would be lost\.$/);
+  gitIn(repo, 'branch', 'saved', gitIn(place, 'rev-parse', 'HEAD'));
+  await removes(trees, repo, place);
+});
+
+test('one in the middle of a merge or with submodules stays', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const place = make('fix');
+  write(path.join(gitIn(place, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'), gitIn(repo, 'rev-parse', 'HEAD') + '\n');
+  await stays(trees, repo, place, /^A merge is not finished in it\.$/);
+  const other = make('subs');
+  write(path.join(other, '.gitmodules'), '');
+  gitIn(other, 'add', '-A');
+  gitIn(other, 'commit', '-q', '-m', 'modules');
+  await stays(trees, repo, other, /^It has submodules/);
+});
+
+test('one that changed since the question stays, and one that is no worktree is not touched', async (t) => {
+  const { repo, at, make, write, trees } = setUp(t);
+  const place = make('fix');
+  const seen = await trees.check(repo, place);
+  write(path.join(place, 'c.txt'));
+  gitIn(place, 'add', '-A');
+  gitIn(place, 'commit', '-q', '-m', 'later');
+  await assert.rejects(trees.remove(repo, place, seen), /another branch or commit now/);
+  await assert.rejects(trees.remove(repo, place), /another branch or commit now/);
+  write(path.join(at('plain'), 'a.txt'));
+  await assert.rejects(trees.remove(repo, at('plain'), seen), /not in the list/);
+  assert.ok(fs.existsSync(path.join(at('plain'), 'a.txt')) && fs.existsSync(place));
+  // Its folder was replaced by another repository's.
+  fs.rmSync(place, { recursive: true });
+  repoWith({ 'a.txt': 'one\n' }, place);
+  await stays(trees, repo, place, /^The folder belongs to another repository\.$/);
+});
+
+test('the list: last commit, sessions, files not committed, commits that are only there', async (t) => {
+  const { repo, at, make, write, trees } = setUp(t, { uses: () => [{ folder: repoPath, running: true, at: 3 }] });
+  const repoPath = repo;
+  const place = make('größe/fix', '-b', 'größe/fix');
+  write(path.join(place, 'c.txt'));
+  gitIn(place, 'add', '-A');
+  gitIn(place, 'commit', '-q', '-m', 'Mend the gate');
+  write(path.join(place, 'd.txt'));
+  write(path.join(place, 'a.txt'), 'x');
+  const list = await trees.list(repo);
+  assert.deepEqual(list.map((one) => [one.path, one.branch, one.main, one.gone, one.sessions.running]), [[repo, 'main', true, false, 1], [at('größe/fix'), 'größe/fix', false, false, 0]]);
+  assert.equal(list[1].commit.subject, 'Mend the gate');
+  assert.ok(Math.abs(Date.now() - list[1].commit.at) < 600_000);
+  const facts = await trees.details(repo, place);
+  assert.deepEqual([facts.changed, facts.untracked, facts.only, facts.stays.length], [1, 1, 1, 2]);
+  // On another branch as well, or pushed: not only there.
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/fix', 'refs/heads/größe/fix');
+  assert.equal((await trees.details(repo, place)).only, 0);
+  assert.ok(trees.knows(repo, place) && !trees.knows(repo, at('elsewhere')));
+  const { bytes } = await trees.size(repo, place, 1);
+  assert.ok(bytes > 0, String(bytes));
+});
+
+test('clean up offers those that can go and are merged, and names the merged ones that stay', async (t) => {
+  const { repo, make, write, trees } = setUp(t);
+  const commit = (place) => { write(path.join(place, `${path.basename(place)}.txt`)); gitIn(place, 'add', '-A'); gitIn(place, 'commit', '-q', '-m', 'work'); };
+  const [merged, open, dirty] = [make('merged'), make('open'), make('dirty')];
+  make('loose', '--detach');
+  for (const place of [merged, open, dirty]) commit(place);
+  gitIn(repo, 'merge', '-q', '--no-edit', 'merged', 'dirty');
+  write(path.join(dirty, 'more.txt'));
+  const found = await trees.mergedOnes(repo);
+  assert.deepEqual([found.main, found.safe.map((one) => one.path), found.staying.map((one) => [one.path, one.stays])],
+    ['main', [merged], [[dirty, ['1 file is not tracked by Git: more.txt.']]]]);
+  assert.equal(found.safe[0].commit.subject, 'work');
+});
+
+test('those whose folder is gone are forgotten only as they were named', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const [one, two, kept] = [make('one'), make('two'), make('kept')];
+  gitIn(repo, 'worktree', 'lock', kept);
+  for (const place of [one, two, kept]) fs.rmSync(place, { recursive: true });
+  assert.deepEqual((await trees.list(repo)).filter((entry) => entry.gone).map((entry) => entry.path).sort(), [one, two]);
+  await assert.rejects(trees.prune(repo, [one]), /has changed meanwhile/);
+  assert.equal((await trees.list(repo)).length, 4);
+  assert.deepEqual(await trees.prune(repo, [two, one]), { count: 2 });
+  assert.deepEqual((await trees.list(repo)).map((entry) => entry.path), [repo, kept]);
+  assert.ok(gitIn(repo, 'branch', '--list', 'one'));
+});
+
+test('a new one begins where it was told to, and follows no branch it could push to', async (t) => {
+  const { repo, base, at, write, trees } = setUp(t);
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/side', 'HEAD');
+  configure(repo, { 'remote.origin.url': 'x', 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*' });
+  const start = gitIn(repo, 'rev-parse', 'HEAD');
+  write(path.join(repo, 'c.txt'));
+  commitAll(repo, 'later');
+  const plan = await trees.plan(repo);
+  assert.deepEqual([plan.refs, plan.from, plan.base], [['refs/heads/main', 'refs/remotes/origin/side'], 'refs/heads/main', path.join(base, 'repo-worktrees')]);
+  write(path.join(repo, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
+  assert.equal((await trees.plan(repo)).base, path.join(repo, '.claude', 'worktrees'));
+
+  const good = { name: 'feat/new', from: 'refs/remotes/origin/side', target: at('new') };
+  const no = (change, reason) => assert.rejects(trees.add(repo, { ...good, ...change }), reason);
+  await no({ name: 'a b' }, /cannot have spaces/);
+  await no({ name: 'MAIN' }, /There is a branch “MAIN” already/);
+  await no({ from: 'refs/heads/none' }, /not there any more/);
+  await no({ from: '--help' }, /not there any more/);
+  await no({ target: 'new' }, /full path/);
+  await no({ target: repo }, /something at this path/);
+  await no({ target: path.join(repo, '.git', 'x') }, /where Git keeps the repository/);
+  assert.equal(gitIn(repo, 'worktree', 'list').split('\n').length, 1);
+  assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new' });
+  assert.equal(gitIn(at('new'), 'rev-parse', 'HEAD'), start);
+  assert.equal(gitIn(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/feat/new'), '');
+  await no({ name: 'inner', target: path.join(at('new'), 'inner') }, /inside another worktree/);
+});
+
+test('a folder that cannot be deleted whole is said so', async (t) => {
+  const { repo, make } = setUp(t);
+  const place = make('fix');
+  const removed = [];
+  const failing = { ...git, async run(args, cwd) { gitIn(cwd, 'worktree', 'remove', args.at(-1)); throw new Error('Permission denied'); } };
+  const trees = createGitWorktrees({ log, git: failing, onRemoved: async (gone) => { removed.push(gone); } });
+  await assert.rejects(trees.remove(repo, place, await trees.check(repo, place)), /could not delete all of its folder[\s\S]*Permission denied/);
+  assert.deepEqual(removed, [place]);
+});
+
+test('the channel: folders come from main, and a removed worktree leaves the projects it is attached to', async (t) => {
+  const { repo, at, make } = setUp(t);
+  const [place, sibling] = [make('fix'), make('fix-2')];
+  const detached = [];
+  let live = [{ id: 's1', folder: repo }];
+  let handler;
+  const folders = [{ projectId: 'p', path: repo }, { projectId: 'q', path: path.join(place, 'sub') }, { projectId: 'q', path: sibling }];
+  const channel = registerGitWorktreesIpc({
+    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log, allFolders: () => folders, projectName: (id) => `Project ${id}`,
+    projects: {
+      attachedFolder(id, folder) { const found = folders.find((one) => one.projectId === id && one.path === folder); if (!found) throw new Error('not attached'); return found; },
+      detachFolder: async (...args) => { detached.push(args); },
+    },
+    // Claude went from the main folder into a worktree of its own.
+    allSessions: () => [{ sessionId: 's1', projectPath: place, modified: '2026-01-01T00:00:00Z' }],
+    liveSessions: () => live, elsewhereIds: () => [], tasks: () => [], withoutWatches: (_top, act) => act(),
+  });
+  const ask = (...args) => handler({ sender: { id: 1 } }, ...args);
+  assert.deepEqual(await ask('list', 'p', at('other')), { ok: false, error: 'not attached' });
+  assert.deepEqual(await ask('constructor', 'p', repo), { ok: false, error: 'Unknown action' });
+  assert.throws(() => channel.folderOf('p', place), /not attached/);
+  const { entries } = await ask('list', 'p', repo);
+  assert.deepEqual(entries.map((one) => one.sessions.running), [1, 1, 0]);
+  assert.equal(channel.folderOf('p', place), place);
+  assert.throws(() => channel.folderOf('q', repo), /not attached/);
+  live = [];
+  const seen = await ask('check', 'p', repo, place);
+  assert.deepEqual([seen.ok, seen.stays, seen.attached], [true, [], ['Project q']]);
+  assert.equal((await ask('remove', 'p', repo, place, seen)).ok, true);
+  assert.deepEqual(detached, [['q', path.join(place, 'sub')]]);
+});
+
+});
+
+test('one on another network share is listed and never touched', () => {
+  const entries = parseList('worktree /r\0HEAD 1\0branch refs/heads/main\0\0worktree /x\0HEAD 000\0detached\0locked a b\0prunable gone\0\0', '\0');
+  assert.deepEqual(entries.map(({ path: at, branch, head, locked, gone, main }) => [at, branch, head, locked, gone, main]),
+    [[path.resolve('/r'), 'main', '1', null, false, true], [path.resolve('/x'), '', '', 'a b', true, false]]);
+  const { reasonsToStay } = require('../git-worktrees');
+  assert.match(reasonsToStay({ foreign: true, locked: null })[0], /another network folder/);
+});
+
+test('looking through a folder: a file with two names counts once', (t) => {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-walk-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(base, 'a'), Buffer.alloc(100_000, 1));
+  const one = walk(base, { sizes: true }).bytes;
+  fs.linkSync(path.join(base, 'a'), path.join(base, 'b'));
+  assert.ok(one >= 100_000);
+  assert.equal(walk(base, { sizes: true }).bytes, one);
+});
+
+test('what a branch can be called', () => {
+  for (const name of ['fix', 'feat/größe-2', 'a.b', 'x@y', "it's"]) assert.equal(branchNameProblem(name), '', name);
+  for (const name of ['', ' ', 'a b', '-x', 'a..b', 'a~1', 'a:b', 'a?', 'a*', 'a[', 'a\\b', 'a^', '@', 'HEAD', 'a@{1}', '/a', 'a/', 'a//b', '.a', 'a/.b', 'a.', 'a.lock', 'con', 'x/nul.txt', 'a\x01', 'a\nb', null, 'x'.repeat(201)]) assert.ok(branchNameProblem(name), JSON.stringify(name));
+  assert.deepEqual(['feat/new', '../x', 'a:b'].map(folderNameOf), ['feat-new', 'x', 'a-b']);
+});
+
+function commitHere(place) {
+  gitIn(place, 'add', '-A');
+  gitIn(place, 'commit', '-q', '-m', 'work');
+  return gitIn(place, 'rev-parse', 'HEAD');
+}

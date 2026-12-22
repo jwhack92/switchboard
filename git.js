@@ -238,13 +238,17 @@ async function branchExists(repo, name) {
 
 /**
  * Check the branch out at targetPath, creating the branch from HEAD if needed.
+ * from: a full ref to begin a new branch at. It is then an error when the branch exists.
  * The user's own order, and so is worktreeRemove: hooks and filters run, and a
  * partial clone fetches the files it needs.
  */
-async function worktreeAdd(repo, targetPath, branch) {
+async function worktreeAdd(repo, targetPath, branch, { from } = {}) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
   const slow = { timeout: WORKTREE_TIMEOUT_MS };
-  if (await branchExists(repo, branch)) {
+  if (from) {
+    // Not tracked: a push would otherwise go to the branch it begins at.
+    await run(['worktree', 'add', '--no-track', '-b', branch, targetPath, from], repo, slow);
+  } else if (await branchExists(repo, branch)) {
     await run(['worktree', 'add', targetPath, branch], repo, slow);
   } else {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
@@ -773,6 +777,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, gitOperation, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };
