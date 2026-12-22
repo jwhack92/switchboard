@@ -2908,7 +2908,11 @@ sessionTransitions.init({
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
   // A question that is open while the id changes stays marked, under the new id.
-  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
+  // So does the session a window shows: its page may be down, and never say so.
+  waitingRekeyed: (session) => {
+    sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
+    sessionWaiting.rekeyed(session);
+  },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),
