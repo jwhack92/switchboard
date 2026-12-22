@@ -28,7 +28,7 @@ function loadModule({ halted = false, startFails = false } = {}) {
       this.written = [];
       this.stdout = new EventEmitter();
       this.stderr = new EventEmitter();
-      this.stdin = { write: (d) => { this.written.push(d); return true; }, end() {} };
+      this.stdin = Object.assign(new EventEmitter(), { write: (d) => { this.written.push(d); return true; }, end() {} });
     }
     /** Emit the stream-json a real turn produces. */
     reply(text) {

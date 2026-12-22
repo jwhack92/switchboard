@@ -2531,7 +2531,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
     ptyLaunches.onStarted(ptyProcess, (started) => {
-      if (!started) return;
+      if (!started) {
+        // Too late for the answer below, and nobody looks at a terminal that opened unseen.
+        if (!session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        return;
+      }
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
         log.error('[schedule] could not record the run', err);
       }
@@ -3375,7 +3379,7 @@ if (!gotSingleInstanceLock) {
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
-    // Returns null when the run has started, else the reason, for whoever asked for it.
+    // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3413,13 +3417,16 @@ if (!gotSingleInstanceLock) {
       });
 
       // First of all: a program that cannot be started reports it here, a moment
-      // later, and without a listener that is an uncaught error.
+      // later, and without a listener that is an uncaught error. The caller waits for the reason.
+      let sayWhy = () => {};
+      const reason = new Promise((resolve) => { sayWhy = resolve; });
       child.on('error', (err) => {
         if (child.pid !== undefined) custody.unregister(child.pid);
         log.error(`[schedule] ${name} error:`, err.message);
         if (onDone) onDone();
+        sayWhy(`${plan.file} could not be started: ${err.message}`);
       });
-      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
+      if (child.pid === undefined) return reason;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what

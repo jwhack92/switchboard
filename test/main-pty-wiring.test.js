@@ -3526,6 +3526,8 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   stopped.session.stopRequested = true;
   answer(stopped, false);
   assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+  assert.deepEqual(h.globals.mainFaults.calls.map(([, kind, text, info]) => [kind, text, info.sessionId]),
+    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's2']]);
 });
 
 test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {
