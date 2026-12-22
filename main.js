@@ -15,7 +15,8 @@ const clipboard = require('./clipboard-write').checkedClipboard(electronClipboar
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
-const sessionHandover = require('./session-handover').createSessionHandover();
+const { createSessionHandover, MOVING_MAX } = require('./session-handover');
+const sessionHandover = createSessionHandover();
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
@@ -176,7 +177,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput } = require('./output-tail');
+const { keepPiece } = require('./resize-redraw');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -1012,7 +1013,7 @@ function createWindow(opts = {}) {
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
-    sessionHandover.windowGone(win.id);
+    sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
@@ -3484,9 +3485,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
-    // Buffer output (skip resize-triggered redraws for plain terminals)
+    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
     if (session.cloud) cloudSessions.printed(session, data);
-    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
+    keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
 
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).
@@ -3682,6 +3683,17 @@ ipcMain.handle('hold-output', (_event, sessionId) => {
   if (session) sessionHandover.hold(session);
 });
 
+// A page goes, by a reload or with its window, and hands over the text of the terminals of
+// which main has not kept all (public/leave-text.js). None at a quit: the programs end.
+ipcMain.on('text-wanted', (event) => {
+  event.returnValue = sessionRestore.isFrozen() ? []
+    : registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && sessionHandover.hasLess(activeSessions.get(id)));
+});
+ipcMain.on('leave-text', (event, sessionId, snapshot) => {
+  const { id, session } = resolveLiveSession(sessionId);
+  event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
 // `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
@@ -3750,7 +3762,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // (3) The gate. One rule stays in this file on purpose: a plain terminal's
   // 200 ms buffer hold. It is set before the resize and cleared 200 ms later
   // whatever the guard answers, so prompt redraws do not pile up in the
-  // reattach replay.
+  // reattach replay (resize-redraw.js: anything else is kept).
   if (session.isPlainTerminal) session._suppressBuffer = true;
   ptyGuard.resize(session, cols, rows);
   if (session.isPlainTerminal) {

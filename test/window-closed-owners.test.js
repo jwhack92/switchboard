@@ -18,7 +18,8 @@ test('main: closing a window tells the others of each session it showed, then of
     globals: {
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
       releaseFileWatchers() {}, messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
-      sessionHandover: { windowGone: (id) => { gone.push(id); } },
+      sessionHandover: { windowGone: (id, sessions) => { gone.push(id); assert.deepEqual([...sessions], ['A', 'B'], 'nobody shows them now'); } },
+      activeSessions: new Map([['a', 'A'], ['b', 'B']]),
       sessionRestore: { windowGone: (id) => { gone.push(id); }, activeIn: () => 'b' },
       windowReturn: { closed: (id, record) => { kept.push([id, { ...record, sessions: [...record.sessions] }]); }, last: () => 2 },
       lastPlace: { x: 5 },

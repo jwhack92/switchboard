@@ -15,6 +15,7 @@ function keepOutput(session, data, max) {
   session.outputBufferSize += data.length;
   while (session.outputBufferSize > max && outputBuffer.length > 1) {
     const gone = outputBuffer.shift();
+    session.outputDropped = true; // a page that shows it has more than main (session-handover.js leave())
     // It can end in the middle of a colour, and the other half would show up as text.
     const begun = unfinishedEscape(gone);
     const kept = begun.length <= MAX_BEGUN ? begun : '';
