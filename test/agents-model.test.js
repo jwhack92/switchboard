@@ -13,7 +13,8 @@ const state = (more, facts = {}) => M.stateText(M.stateOf(agent('a', more), { al
 test('the state of an agent whose session runs', () => {
   assert.equal(state(), 'Running 10m');
   assert.equal(state({ lastMs: NOW - 5 * MIN }), 'Silent for 5 minutes');
-  assert.equal(state({ lastMs: NOW - 200 * MIN, startedMs: NOW - 201 * MIN }), 'Silent for 3 hours');
+  assert.equal(state({ lastMs: NOW - 119 * MIN, startedMs: NOW - 121 * MIN }), 'Silent for 119 minutes');
+  assert.equal(state({ lastMs: NOW - 120 * MIN, startedMs: NOW - 121 * MIN }), 'Stopped after 1m', 'it died, and nothing said so');
   assert.equal(state({ end: 'said' }), 'Running 10m', 'more can come');
   assert.equal(state({ end: 'answered' }), 'Done in 9m');
   assert.equal(state({ end: 'error' }), 'Failed after 9m');
@@ -69,4 +70,13 @@ test('one whose parent is left out by the filter stands by itself, and files tha
 test('models and tokens in short', () => {
   assert.equal(M.modelText('claude-opus-4-20250514'), 'opus-4');
   assert.deepEqual([0, 950, 45210, 1250000].map(M.tokensText), ['', '950 tokens', '45k tokens', '1.3M tokens']);
+});
+
+test('an agent that waits for one it started is not silent, and is once that one is', () => {
+  const quiet = { startedMs: NOW - 300 * MIN, lastMs: NOW - 200 * MIN };
+  const of = (lastMs) => [agent('p', quiet), agent('c', { parent: 'p', ...quiet }), agent('g', { parent: 'c', lastMs })];
+  const states = (agents) => Object.fromEntries(M.rowsOf(agents, { aliveSince: 0, now: NOW }).rows.map((row) => [row.id, M.stateText(row.state)]));
+  assert.deepEqual(states(of(NOW - MIN)), { p: 'Running 5h 0m', c: 'Running 5h 0m', g: 'Running 10m' });
+  assert.equal(states(of(NOW - 9 * MIN)).p, 'Silent for 9 minutes');
+  assert.equal(M.rowsOf(of(NOW - MIN), { aliveSince: NOW - 100 * MIN, now: NOW }).counts.running, 1, 'not when its program has ended');
 });

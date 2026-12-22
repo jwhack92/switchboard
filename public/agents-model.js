@@ -11,19 +11,24 @@
   const SILENT_MS = 3 * 60 * 1000;
   /** The last lines of an agent can be written a moment after its end was told. */
   const TOLD_MS = 5000;
+  /** Nothing says that one died while its session went on. As long as in the rows of the sessions (workflow-scanner.js). */
+  const DIED_MS = 2 * 60 * 60 * 1000;
   const RUNS = new Set(['running', 'silent']);
 
-  /** { state: 'running' | 'silent' | 'done' | 'failed' | 'stopped', ms: how long it took, or takes, quietMs }. aliveSince: see agents-page.js in the root. */
-  function stateOf(agent, { aliveSince, now, runEnded = false }) {
+  /**
+   * { state: 'running' | 'silent' | 'done' | 'failed' | 'stopped', ms: how long it took, or takes, quietMs }.
+   * aliveSince: see agents-page.js in the root. heardMs: when an agent it started wrote last.
+   */
+  function stateOf(agent, { aliveSince, now, runEnded = false, heardMs = 0 }) {
     const took = { ms: Math.max(0, agent.lastMs - agent.startedMs), quietMs: 0 };
     // What it wrote later, it wrote after it was given more to do.
     if (agent.ended && (agent.ended.ms === null || agent.lastMs <= agent.ended.ms + TOLD_MS)) return { state: agent.ended.status, ...took };
     if (agent.end === 'answered') return { state: 'done', ...took };
     if (agent.end === 'error') return { state: 'failed', ...took };
     if (agent.end === 'interrupted') return { state: 'stopped', ...took };
+    const wroteMs = Math.max(agent.lastMs, agent.startedMs), quietMs = Math.max(0, now - Math.max(wroteMs, heardMs));
     // Nothing says that it died with its program.
-    if (aliveSince === null || agent.lastMs < aliveSince || runEnded) return { state: agent.end === 'said' ? 'done' : 'stopped', ...took };
-    const quietMs = Math.max(0, now - agent.lastMs);
+    if (aliveSince === null || wroteMs < aliveSince || runEnded || quietMs >= DIED_MS) return { state: agent.end === 'said' ? 'done' : 'stopped', ...took };
     return { state: quietMs >= SILENT_MS ? 'silent' : 'running', ms: Math.max(0, now - agent.startedMs), quietMs };
   }
 
@@ -34,7 +39,7 @@
     return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
-  const minutesText = (ms) => { const n = Math.floor(ms / 60000); return n < 120 ? `${n} ${n === 1 ? 'minute' : 'minutes'}` : `${Math.floor(n / 60)} hours`; };
+  const minutesText = (ms) => { const n = Math.floor(ms / 60000); return `${n} ${n === 1 ? 'minute' : 'minutes'}`; };
 
   function stateText({ state, ms, quietMs }) {
     if (state === 'running') return `Running ${lengthText(ms)}`;
@@ -53,6 +58,19 @@
 
   const nameOf = (agent) => agent.name || agent.type || `Agent ${agent.agentId}`;
 
+  /** key -> when one of the agents it started, or theirs, wrote last: it may only wait for them. */
+  function heardOf(agents) {
+    const byKey = new Map(agents.map((agent) => [agent.key, agent])), heard = new Map();
+    for (const { key, parent, lastMs } of agents) {
+      const seen = new Set([key]); // the files can lead back to itself
+      for (let at = byKey.get(parent); at && !seen.has(at.key); at = byKey.get(at.parent)) {
+        seen.add(at.key);
+        heard.set(at.key, Math.max(heard.get(at.key) || 0, lastMs));
+      }
+    }
+    return heard;
+  }
+
   /**
    * The rows from top to bottom: what runs first, and the newest first.
    *   { kind: 'agent', id, depth, agent, state }
@@ -62,7 +80,8 @@
    * is left out by them is left out too, but the headings above a row stay.
    */
   function rowsOf(agents, { runs = {}, aliveSince = null, now, filter = 'all', found = null }) {
-    const stated = agents.map((agent) => ({ agent, state: stateOf(agent, { aliveSince, now, runEnded: !!runs[agent.run]?.ended }) }));
+    const heard = heardOf(agents);
+    const stated = agents.map((agent) => ({ agent, state: stateOf(agent, { aliveSince, now, heardMs: heard.get(agent.key), runEnded: !!runs[agent.run]?.ended }) }));
     const counts = { all: stated.length, running: 0, failed: 0 };
     for (const { state } of stated) if (RUNS.has(state.state)) counts.running++; else if (state.state === 'failed') counts.failed++;
     const isShown = ({ agent, state }) => (!found || found.has(agent.key))
