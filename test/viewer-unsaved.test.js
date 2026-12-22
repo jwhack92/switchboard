@@ -357,6 +357,45 @@ test('a failed save does not hide that the file changed meanwhile', async () => 
   assert.equal(notice(panel), 'changed');
 });
 
+// --- Previews: an image, a PDF, an HTML page ---
+
+test('an image that is written again is shown again, and its watch ends with it', async () => {
+  const { page, panel } = opened();
+  const P = 'C:\\w\\p.png';
+  const watched = [];
+  page.api.watchFile = (filePath) => watched.push(filePath);
+  page.api.unwatchFile = (filePath) => watched.splice(watched.indexOf(filePath), 1);
+  page.api.readFileForPanel = async () => ({ ok: true, filePath: P, previewType: 'image', mimeType: 'image/png', base64: 'BBBB' });
+  const src = () => panel.mediaEl.children.map((e) => e.src);
+  panel.open('p.png', P, undefined, { previewType: 'image', mimeType: 'image/png', base64: 'AAAA' });
+  assert.deepEqual(watched, [P]);
+  await page.write(P, '');
+  assert.deepEqual(src(), ['data:image/png;base64,BBBB']);
+  assert.deepEqual(watched, [P]);
+  page.api.readFileForPanel = async () => ({ ok: false, error: 'EBUSY' });
+  await page.write(P, '');
+  assert.deepEqual(src(), ['data:image/png;base64,BBBB'], 'no new one to show: the old one stays');
+  panel.destroy();
+  assert.deepEqual(watched, []);
+  panel.open('x.bin', 'x.bin', undefined, { unavailable: 'File type cannot be previewed' });
+  assert.deepEqual(watched, [], 'nothing on screen that could change');
+});
+
+test('an HTML page that is written again is loaded anew from the address it was opened with', async () => {
+  const { page, panel } = opened();
+  const P = 'C:\\w\\out\\r.html';
+  // The address read-file-for-panel makes is for the file's own folder only; the
+  // one from the project's file list lets the page use the project's files too.
+  page.api.readFileForPanel = async () => ({ ok: true, filePath: P, previewType: 'html', previewUrl: 'preview://folder/r.html', content: '<p>2' });
+  panel.open('r.html', P, '<p>1', { previewType: 'html', previewUrl: 'preview://project/out/r.html' });
+  const before = panel.mediaEl.children[0];
+  await page.write(P, '<p>2');
+  const [after] = panel.mediaEl.children;
+  assert.notEqual(after, before);
+  assert.equal(after.src, 'preview://project/out/r.html');
+  assert.equal(after.attributes.sandbox, '');
+});
+
 test('Ctrl+S over an image writes nothing', async () => {
   const { page, panel } = opened();
   panel.open('p.png', 'C:\\w\\p.png', undefined, { previewType: 'image', mimeType: 'image/png', base64: '' });

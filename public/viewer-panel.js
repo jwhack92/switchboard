@@ -105,6 +105,7 @@ class ViewerPanel {
     this._objectUrls = [];
     // True while a non-text preview is on screen. Read by _save().
     this._mediaMode = false;
+    this._previewUrl = undefined; // of the HTML page on screen
     // Expansion state for the JSON reader, kept per open file so collapsing a
     // big tree is not undone by a save.
     this._jsonState = null;
@@ -201,6 +202,7 @@ class ViewerPanel {
     // text-only control is hidden and we stop here.
     if (options.unavailable || (options.previewType && options.previewType !== 'text')) {
       this._openMedia(filePath, options);
+      if (!options.unavailable) this._watchFile(filePath);
       return;
     }
 
@@ -376,6 +378,7 @@ class ViewerPanel {
     this.mediaEl.style.display = 'block';
     this.mediaEl.innerHTML = '';
     this._mediaMode = true;
+    this._previewUrl = options.previewUrl;
 
     // None of the text controls mean anything here.
     for (const btn of [toolbar.previewBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
@@ -613,10 +616,18 @@ class ViewerPanel {
       result = await window.api.readFileForPanel(filePath);
     } while (saves !== this._saves && opened === this._opened);
 
+    if (opened !== this._opened || !result.ok) return;
+    if (this._mediaMode) {
+      // Nothing is typed in a preview, so it is simply opened again. An HTML page
+      // keeps its address: the one it was opened with may reach the whole
+      // project, the one in this answer only the folder of the file.
+      this.open(this._title, filePath, result.content, { ...result, previewUrl: this._previewUrl });
+      return;
+    }
     // read-file-for-panel now answers with project-files.js's shapes, and an
     // image or PDF has no `content` at all. Without this guard a watcher event
     // on a binary would dispatch `undefined` into the editor.
-    if (opened !== this._opened || this._mediaMode || !result.ok || typeof result.content !== 'string') return;
+    if (typeof result.content !== 'string') return;
     // It became UTF-8, or stopped being it. Typed text is not taken away for
     // that; main refuses to save it over such a file.
     if (!!result.notUtf8 !== this._readOnly && !this.isDirty()) {

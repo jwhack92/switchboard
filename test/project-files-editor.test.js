@@ -49,7 +49,7 @@ function filesTab() {
     await page.window.renderFilesTab(page.selected, body);
     await page.settle();
   };
-  page.open = async (rel) => { await page.window.openFileInProjectEditor(page.selected, rel); await page.settle(); };
+  page.open = async (rel, opts) => { await page.window.openFileInProjectEditor(page.selected, rel, opts); await page.settle(); };
   page.editor = () => page.eval('projectEditor');
   return page;
 }
@@ -66,6 +66,26 @@ test('rendering the page again keeps the typed text and does not read the file',
   assert.equal(page.editor().host.isConnected, true, 'and the editor is on the page');
   undoIn(page.editor().panel);
   assert.equal(page.editor().panel.getContent(), 'one\n', 'with its undo history');
+});
+
+test('a click on a preview that is open reads it again, a render does not', async () => {
+  const page = filesTab();
+  const read = page.api.readProjectFile;
+  page.api.readProjectFile = async (...args) => ({ ...await read(...args), ok: true, previewType: 'image', mimeType: 'image/png', base64: 'AAAA', content: undefined });
+  await page.render();
+  const click = { allowExternal: true };
+  await page.open('chart.png', click);
+  await page.render();
+  assert.deepEqual(page.opened, ['chart.png']);
+  await page.open('chart.png', click);
+  assert.deepEqual(page.opened, ['chart.png', 'chart.png']);
+
+  page.api.readProjectFile = read;
+  await page.open('plan.md', click);
+  type(page.editor().panel, 'TYPED');
+  await page.open('plan.md', click);
+  assert.equal(page.editor().panel.getContent(), 'one\nTYPED');
+  assert.deepEqual(page.opened, ['chart.png', 'chart.png', 'plan.md']);
 });
 
 test('another file and another project are read', async () => {

@@ -2077,7 +2077,10 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   // Same file already open: keep the editor and whatever is typed in it.
   // Compared with the path that was asked for: panel.filePath is main's answer,
   // a real path, which on Windows has backslashes and so never equals this one.
-  if (ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
+  // A click on a preview reads it again: nothing is typed there, and the watch
+  // does not see it when only the pictures or styles of an HTML page change.
+  const again = allowExternal && ed.panel._mediaMode;
+  if (!again && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
     return;
   }
