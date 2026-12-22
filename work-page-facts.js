@@ -57,7 +57,7 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
    *   spans       [[from, to]], when the session or an agent of it worked
    *   ownRoot     the repository of its own folder; a share is not asked here, and is its own
    *   repos       [{ root, files }], those it changed files in, the last one first
-   *   outside     files in no repository: { count, paths }; shares: how many are on a share, or in the silent folder
+   *   outside     files in no repository that are there, or whose folder is not: { count, paths }; shares: how many are on a share, or in the silent folder
    */
   async function work({ id, dir, own, silent = null }) {
     const tops = new Map();
@@ -76,7 +76,7 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
       const top = isShare(name) ? own && isShare(own) && inside(name, own) && own : topOf(path.dirname(name), tops);
       if (top) repos.set(top, (repos.get(top) || 0) + 1);
       else if (isShare(name)) shares++;
-      else outside.push(name);
+      else if (exists(name) || !exists(path.dirname(name))) outside.push(name); // else it was deleted
     }
     const spans = joined([main, ...agents].flatMap((reader) => reader.spans));
     return {

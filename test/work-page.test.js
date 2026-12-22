@@ -152,6 +152,7 @@ test('one repository: its commits by time and by hash, what is pushed, its files
   put(repo, 'a.txt', 'one\nthree\nfour\n');
   put(repo, 'new name.txt', 'x\ny');
   put(repo, 'b.txt', 'shell\n');
+  put(h.root, 'notes.md', 'x\n');
   const facts = await h.work.facts(A);
   assert.deepEqual([facts.transcript, facts.folderState, facts.repos, facts.ownRoot, facts.outside.count], [true, 'ok', [repo], repo, 1]);
   const answer = await h.work.repository(A, repo);
@@ -421,6 +422,11 @@ test('what is not known to be of the session, and only here, is no "nothing foun
     h.write(B, result(NOW - 35 * MIN, 'x', `[main ${hash.slice(0, 7)}] Of B`));
   });
   assert.deepEqual([other.answer.otherCommits, other.only.state], [0, 'none']);
+});
+
+test('a file in no repository that was deleted is not on this computer; one whose folder is gone is not passed over', needsGit, async (t) => {
+  const { facts } = await found(t, (repo, h) => { put(h.root, 'there.md', 'x\n'); }, { says: (_, repo) => ['there.md', 'deleted.md', 'away/unknown.md'].map((name, i) => edit(NOW - 36 * MIN, `o${i}`, path.join(repo, '..', name))).join('') });
+  assert.deepEqual([facts.outside.count, facts.outside.paths.map((name) => path.basename(name)).sort()], [2, ['there.md', 'unknown.md']]);
 });
 
 // --- The page: when it asks, and the order in which it fills ---
