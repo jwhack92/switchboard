@@ -88,7 +88,7 @@ async function openPlan(plan) {
   settingsViewer.style.display = 'none';
   planViewer.style.display = 'flex';
 
-  planPanel.open(plan.title, currentPlanFilePath, currentPlanContent);
+  planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
 }
 
 function hideAllViewers() {

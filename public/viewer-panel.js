@@ -47,6 +47,7 @@ class ViewerPanel {
     this.wrapMode = false;
     this._watchedPath = null;
     this._base = '';       // the file's text as last loaded or saved here (plainText)
+    this._readOnly = false; // not UTF-8: reading it already lost letters, so it is never written
     this._disk = '';       // the file's text the notice is about
     this._drafts = new Map(); // path -> { text, base }: typed, not saved, not on screen
     this._opened = 0;      // counts open() and destroy(), to drop answers that come too late
@@ -173,6 +174,7 @@ class ViewerPanel {
    * @param {string} [options.previewUrl]  switchboard-preview:// URL, html/pptx
    * @param {string} [options.unavailable] message for a real file that cannot
    *                                       be previewed (PREVIEW_UNAVAILABLE)
+   * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
    * @param {Object} [options.target]      { line, column } to scroll to
    */
   open(title, filePath, content, options = {}) {
@@ -183,6 +185,8 @@ class ViewerPanel {
 
     this.filePath = filePath;
     this._base = window.TextBase.plainText(content);
+    this._readOnly = !!options.notUtf8;
+    this._title = title;
     this.toolbar.setTitle(title);
     this.toolbar.setPath(filePath);
     this._jsonState = null;
@@ -224,8 +228,8 @@ class ViewerPanel {
     // A new editor for every file. The text used to be swapped in the old one,
     // which is an edit like any other: undo brought the file before back under
     // this file's path, and a save wrote it there.
-    const draft = this._drafts.get(filePath);
-    this._drafts.delete(filePath);
+    const draft = this._readOnly ? null : this._drafts.get(filePath);
+    if (draft) this._drafts.delete(filePath);
     this._createEditor(draft ? draft.text : content, filePath);
     if (draft) {
       this._base = draft.base;
@@ -234,6 +238,7 @@ class ViewerPanel {
       // Not when the file was on screen a moment ago: the user never left it.
       if (!again && !this.notice.kind && this.isDirty()) this.notice.show('restored');
     }
+    if (this._readOnly) this.notice.show('readOnly');
 
     // Set wrap default based on file type
     this.wrapMode = isMd;
@@ -266,10 +271,10 @@ class ViewerPanel {
   _createEditor(content, filePath) {
     if (this.opts.language === 'auto') {
       this.editorView = window.createEditableViewer(
-        this.editorEl, content, filePath, { wrap: this.wrapMode },
+        this.editorEl, content, filePath, { wrap: this.wrapMode, readOnly: this._readOnly },
       );
     } else {
-      this.editorView = window.createPlanEditor(this.editorEl, content);
+      this.editorView = window.createPlanEditor(this.editorEl, content, { readOnly: this._readOnly });
     }
   }
 
@@ -445,7 +450,7 @@ class ViewerPanel {
     const { toolbar, opts } = this;
     if (toolbar.wrapBtn) toolbar.wrapBtn.style.display = '';
     if (toolbar.gotoLineBtn) toolbar.gotoLineBtn.style.display = '';
-    if (toolbar.saveBtn) toolbar.saveBtn.style.display = opts.onSave ? '' : 'none';
+    if (toolbar.saveBtn) toolbar.saveBtn.style.display = opts.onSave && !this._readOnly ? '' : 'none';
     // The markdown preview restores its own class; the JSON reader borrows the
     // same element and renames it.
     this.previewEl.className = this._isJson(this.filePath) ? 'json-reader' : 'markdown-preview';
@@ -489,7 +494,7 @@ class ViewerPanel {
     // The save button is hidden there, but the container also listens for
     // 'cm-save' (Cmd/Ctrl+S), and writing that over the file would be silent
     // data loss. Refuse rather than rely on the button being out of reach.
-    if (this._mediaMode || !this.editorView) return;
+    if (this._mediaMode || this._readOnly || !this.editorView) return;
     const { filePath, _opened: opened } = this;
     const content = this.getContent();
     this._saves++;
@@ -584,6 +589,12 @@ class ViewerPanel {
     // image or PDF has no `content` at all. Without this guard a watcher event
     // on a binary would dispatch `undefined` into the editor.
     if (opened !== this._opened || this._mediaMode || !result.ok || typeof result.content !== 'string') return;
+    // It became UTF-8, or stopped being it. Typed text is not taken away for
+    // that; main refuses to save it over such a file.
+    if (!!result.notUtf8 !== this._readOnly && !this.isDirty()) {
+      this.open(this._title, filePath, result.content, { notUtf8: result.notUtf8 });
+      return;
+    }
     this._diskHolds(result.content);
   }
 
@@ -605,7 +616,7 @@ class ViewerPanel {
   /** Put the file's text in the editor. An edit like any other, so undo brings the old text back. */
   _loadDisk(text) {
     this._base = window.TextBase.plainText(text);
-    this.notice.hide();
+    if (!this._readOnly) this.notice.hide();
     if (this.editorView) {
       this.editorView.dispatch({
         changes: { from: 0, to: this.editorView.state.doc.length, insert: text },

@@ -8,6 +8,7 @@
 const VIEWER_NOTICES = {
   changed: { text: 'This file changed on disk. Your unsaved text is still here.', buttons: ['load', 'keep'] },
   restored: { text: 'Your unsaved text from before is back.', buttons: ['load'] },
+  readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
   failed: { text: 'Not saved: ', buttons: [] },
 };
 

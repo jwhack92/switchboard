@@ -315,6 +315,7 @@ function openFileTab(sessionId, data) {
     base64: data.base64,
     previewUrl: data.previewUrl,
     unavailable: data.unavailable,
+    notUtf8: data.notUtf8,
     // Where to land: { line, column } from a terminal link or the file tree.
     target: data.target,
     // The folder to reopen the browser at, when this file came from it.
@@ -662,6 +663,7 @@ function renderTabContent(sessionId, tab) {
       base64: tab.base64,
       previewUrl: tab.previewUrl,
       unavailable: tab.unavailable,
+      notUtf8: tab.notUtf8,
       target: tab.target,
     });
     // One-shot: re-rendering the same tab (a resize, a session switch back)

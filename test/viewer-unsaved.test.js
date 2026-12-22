@@ -281,7 +281,7 @@ test('the plan editor starts with the text it is given', () => {
   const context = load(cut('public/codemirror-setup.js', 'function createPlanEditor(', '// ── Language Detection'), {
     file: 'public/codemirror-setup.js',
     globals: {
-      EditorState: { create: (c) => { config = c; return {}; }, readOnly: { of: () => {} } },
+      EditorState: { create: (c) => { config = c; return {}; }, readOnly: { of: (on) => ({ readOnly: on }) } },
       EditorView: class { static lineWrapping = {}; },
       Compartment: class { of() {} },
       keymap: { of() {} },
@@ -295,4 +295,37 @@ test('the plan editor starts with the text it is given', () => {
   });
   context.createPlanEditor({}, '# plan A');
   assert.equal(config.doc, '# plan A');
+  assert.ok(config.extensions.some((e) => e?.readOnly === false));
+  context.createPlanEditor({}, '', { readOnly: true });
+  assert.ok(config.extensions.some((e) => e?.readOnly === true));
+});
+
+// --- A file that is not UTF-8 ---
+
+test('a file that is not UTF-8 is shown, and can be neither edited nor saved', async () => {
+  for (const language of ['markdown', 'auto']) {
+    const { page, panel } = opened('one\n', { language });
+    panel.open('a.md', A, 'F\uFFFD\n', { notUtf8: true });
+    assert.equal(notice(panel), 'readOnly');
+    assert.equal(panel.toolbar.saveBtn.style.display, 'none');
+    type(panel, 'x');
+    assert.equal(panel.getContent(), 'F\uFFFD\n');
+    await panel._save();
+    assert.deepEqual(page.saves, []);
+
+    panel.open('b.md', B, 'two\n');
+    assert.equal(notice(panel), null);
+    assert.equal(panel.toolbar.saveBtn.style.display, '');
+    type(panel, 'x');
+    assert.equal(panel.getContent(), 'two\nx');
+  }
+});
+
+test('the file becomes UTF-8 while it is open: it can be edited then', async () => {
+  const { page, panel } = opened();
+  panel.open('a.md', A, 'F\uFFFD\n', { notUtf8: true });
+  await page.write(A, 'F\u00fc\n');
+  assert.equal(notice(panel), null);
+  type(panel, 'x');
+  assert.equal(panel.getContent(), 'F\u00fc\nx');
 });
