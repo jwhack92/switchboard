@@ -1087,9 +1087,8 @@ async function runChecks(run, out, results) {
     // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
     // Its buttons show for the keyboard, which is there once a key has been pressed in the list.
     await page.eval(`document.querySelector(${JSON.stringify(plus)}).parentElement.focus()`);
-    // Down and back: the folder can be the first line of the list.
     await down();
-    await page.key('ArrowUp', { keyCode: 38 });
+    await page.key('ArrowUp', { keyCode: 38 }); // in this order: the folder can be the first of the list
     if (!await page.tabTo(plus, 'the + of the header')) throw new Error('a terminal took the keyboard from the header');
     await page.enter();
     await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');

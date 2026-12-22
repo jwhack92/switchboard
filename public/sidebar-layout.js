@@ -183,10 +183,13 @@ function fitRows({ hold = false } = {}) {
   let foldsPx = 0;
   let headersSoFar = 0;
   for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
+    // First, for it asks nothing of the layout: a row in the Older fold counts for nothing.
+    const isRow = el.classList.contains('session-item');
+    if (isRow && el.closest('#older-fold')) continue;
     if (!el.getClientRects().length) continue;    // inside a closed group
     if (el.classList.contains('older-fold-head')) foldsPx += el.offsetHeight;
-    else if (!el.classList.contains('session-item')) headersSoFar++;
-    else if (!el.closest('#older-fold')) { rows++; headers = headersSoFar; }
+    else if (!isRow) headersSoFar++;
+    else { rows++; headers = headersSoFar; }
   }
   const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers, foldsPx }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;

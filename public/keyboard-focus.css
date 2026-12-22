@@ -2,16 +2,16 @@
    Loaded after style.css. */
 
 /* Rows and signs that are pressed like a button (press-keys.js). */
-[data-press]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 5px; }
+[data-press]:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 5px; }
 
 /* The title or name of a row is what is pressed: the ring goes round the row. */
 .pane-session:has(.pane-title:focus-visible),
-.memory-item:has(.session-summary:focus-visible) { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.memory-item:has(.session-summary:focus-visible) { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .pane-session .pane-title:focus-visible,
 .memory-item .session-summary:focus-visible { outline: none; }
 
 /* The menus of the + buttons and of moving a session, and the buttons of a panel. */
-.popover-option:focus-visible, .session-move-menu-item:focus-visible, .gg-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.popover-option:focus-visible, .session-move-menu-item:focus-visible, .gg-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 
 /* The page or a dialog itself, not something to press. */
 #settings-viewer-body:focus, [role="dialog"][tabindex="-1"]:focus { outline: none; }
@@ -32,7 +32,7 @@
 #file-panel-actions:has(:focus-visible) { opacity: 1; pointer-events: auto; }
 
 /* The box of a switch has no size: its slider shows the focus. */
-.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid #8ccbff; outline-offset: 2px; }
+.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
 
 /* A list to choose from has no text cursor, and its border turned from one dark blue into another. */
-select:focus-visible, .gg-list:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+select:focus-visible, .gg-list:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }

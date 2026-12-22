@@ -74,6 +74,11 @@ test('an empty pane gets the session shown before, but not over another page, in
     assert.equal(other.recent.fill('c'), false);
     assert.deepEqual(other.shown, []);
   }
+  // One that was told to stop can take a while to end, and what is typed into it is lost.
+  const stopping = boot();
+  stopping.recent.leave('a');
+  stopping.recent.fill('c');
+  assert.deepEqual(stopping.shown, ['keys held', 'b']);
   h.recent.leave('x');
   assert.deepEqual([h.recent.wasLeft('x'), h.recent.wasLeft('x')], [true, false]);
 });

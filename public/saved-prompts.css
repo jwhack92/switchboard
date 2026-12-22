@@ -1,9 +1,9 @@
 /* Saved prompts (saved-prompts.js): the list over the terminal, and the place
    to edit it. The colours are the quick switcher's and the dialogs'. */
-#saved-prompts-btn:hover { color: #8ccbff; border-color: rgba(140,203,255,0.55); }
+#saved-prompts-btn:hover { color: var(--c-accent-82); border-color: rgb(var(--c-accent-tint5) / 0.55); }
 
 /* Dark scroll bars. */
-.sp-list, .sp-editor { color-scheme: dark; }
+.sp-list, .sp-editor { color-scheme: var(--scheme); }
 
 /* --- The list --- */
 .new-session-overlay.sp-list { align-items: flex-start; padding: 8vh 24px 24px; }
@@ -14,10 +14,10 @@
   max-width: 100%;
   max-height: 100%;
   overflow: hidden;
-  background: #1e1e2e;
-  border: 1px solid rgba(255,255,255,0.1);
+  background: var(--c-raised-24c);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
   border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  box-shadow: 0 8px 32px rgb(var(--c-shadow) / 0.5);
 }
 .sp-list-box [hidden] { display: none; }
 .sp-title {
@@ -26,33 +26,33 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #a4a4ba;
+  color: var(--c-quiet-73c);
   font-size: 11px;
 }
 .sp-main { display: flex; min-height: 0; height: 340px; }
 .sp-rows { flex: 0 0 42%; min-width: 0; overflow-y: auto; padding: 6px; }
 .sp-row { padding: 7px 10px; border-radius: 6px; cursor: pointer; }
-.sp-row:hover { background: rgba(255,255,255,0.04); }
-.sp-row.selected { background: rgba(79,195,247,0.16); }
+.sp-row:hover { background: rgb(var(--c-veil) / 0.04); }
+.sp-row.selected { background: rgb(var(--c-busy-tint) / 0.16); }
 .sp-name, .sp-for { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-name { color: #d0d0e0; font-size: 13px; }
-.sp-for { color: #a4a4ba; font-size: 11px; }
-.sp-empty { padding: 10px; color: #a4a4ba; font-size: 12px; }
+.sp-name { color: var(--c-text-86b); font-size: 13px; }
+.sp-for { color: var(--c-quiet-73c); font-size: 11px; }
+.sp-empty { padding: 10px; color: var(--c-quiet-73c); font-size: 12px; }
 .sp-preview {
   flex: 1;
   min-width: 0;
   margin: 0;
   padding: 12px 16px;
   overflow: auto;
-  border-left: 1px solid rgba(255,255,255,0.06);
-  color: #c4c4d4;
+  border-left: 1px solid rgb(var(--c-veil) / 0.06);
+  color: var(--c-text-83b);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sp-preview:focus-visible, .sp-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
-.sp-status { flex-shrink: 0; padding: 0 16px; color: #f0a050; font-size: 12px; }
+.sp-preview:focus-visible, .sp-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.sp-status { flex-shrink: 0; padding: 0 16px; color: var(--c-waiting-77); font-size: 12px; }
 .sp-status:not(:empty) { padding: 8px 16px; }
 .sp-footer {
   display: flex;
@@ -61,30 +61,30 @@
   gap: 12px;
   flex-shrink: 0;
   padding: 8px 10px 8px 16px;
-  border-top: 1px solid rgba(255,255,255,0.06);
+  border-top: 1px solid rgb(var(--c-veil) / 0.06);
 }
-.sp-hint { color: #a4a4ba; font-size: 11px; }
+.sp-hint { color: var(--c-quiet-73c); font-size: 11px; }
 .sp-btn {
   flex-shrink: 0;
   padding: 4px 10px;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.12);
+  background: rgb(var(--c-veil) / 0.04);
+  border: 1px solid rgb(var(--c-veil) / 0.12);
   border-radius: 6px;
-  color: #ceceda;
+  color: var(--c-text-86);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.sp-btn:hover { background: rgba(255,255,255,0.09); }
+.sp-btn:hover { background: rgb(var(--c-veil) / 0.09); }
 .sp-btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .sp-form { padding: 14px 16px; overflow-y: auto; }
-.sp-form-name { margin-bottom: 12px; color: #d0d0e0; font-size: 14px; }
+.sp-form-name { margin-bottom: 12px; color: var(--c-text-86b); font-size: 14px; }
 .sp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .sp-field { display: block; margin-bottom: 12px; }
 .sp-field .settings-label { display: block; margin-bottom: 4px; }
 .sp-field .settings-input, .sp-field .settings-select { box-sizing: border-box; width: 100%; max-width: 100%; }
 .sp-field .settings-description { display: block; margin-top: 4px; }
-.sp-error:not(:empty) { margin: 0 0 10px; color: #f1afbd; font-size: 12px; }
+.sp-error:not(:empty) { margin: 0 0 10px; color: var(--c-failed-82); font-size: 12px; }
 .sp-note { max-width: min(640px, calc(100vw - 48px)); box-sizing: border-box; }
 
 /* --- The place to edit it --- */
@@ -96,25 +96,25 @@
   max-height: 100%;
   box-sizing: border-box;
   padding: 20px 24px;
-  background: #1e1e2a;
-  border: 1px solid rgba(255,255,255,0.1);
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
   border-radius: 12px;
-  box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  box-shadow: 0 16px 48px rgb(var(--c-shadow) / 0.4);
 }
-.sp-editor-box h3 { margin-bottom: 14px; color: #d0d0e8; font-size: 15px; font-weight: 600; }
+.sp-editor-box h3 { margin-bottom: 14px; color: var(--c-text-87); font-size: 15px; font-weight: 600; }
 .sp-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .sp-toolbar { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; margin-bottom: 10px; }
-.sp-notice:not(:empty) { flex-shrink: 0; margin-bottom: 10px; color: #c4c4d4; font-size: 12px; }
+.sp-notice:not(:empty) { flex-shrink: 0; margin-bottom: 10px; color: var(--c-text-83b); font-size: 12px; }
 .sp-items { min-height: 80px; overflow-y: auto; }
-.sp-group { margin: 10px 0 4px; color: #a4a4ba; font-size: 11px; font-weight: 600; }
+.sp-group { margin: 10px 0 4px; color: var(--c-quiet-73c); font-size: 11px; font-weight: 600; }
 .sp-group:first-child { margin-top: 0; }
 .sp-item {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(255,255,255,0.05);
-  background: rgba(255,255,255,0.02);
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.05);
+  background: rgb(var(--c-veil) / 0.02);
 }
 .sp-item-text { flex: 1; min-width: 0; }
 .sp-tool { padding: 3px 8px; font-size: 11px; }
@@ -124,13 +124,13 @@
 /* --- Under a text field --- */
 .settings-field-control:has(> .sp-field-row) { flex-wrap: wrap; }
 .sp-field-row { flex: 1 0 100%; display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
-.sp-field-note { color: #f0a050; font-size: 11px; }
+.sp-field-note { color: var(--c-waiting-77); font-size: 11px; }
 .sp-first-message { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; }
 
 @media (max-width: 640px) {
   .sp-main { flex-direction: column; height: 380px; }
   .sp-rows { flex: 0 1 50%; }
-  .sp-preview { border-left: 0; border-top: 1px solid rgba(255,255,255,0.06); }
+  .sp-preview { border-left: 0; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
   .sp-item { flex-wrap: wrap; }
   .sp-item-text { flex: 1 0 100%; }
 }

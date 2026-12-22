@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   mermaidConfig, checkDiagramSource, checkDiagramStyles, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
-  loadDiagramBundle, renderDiagrams: render, showDiagramSource,
+  loadDiagramBundle, renderDiagrams: render, redrawDiagrams, showDiagramSource,
 } = require('../public/markdown-diagrams');
 const { HOSTILE, KINDS } = require('../scripts/smoke/diagrams');
 
@@ -415,6 +415,28 @@ test('the Source button shows the text of the diagram and hides it again', async
   assert.deepEqual([pre.hidden, view.hidden], [true, false]);
   showDiagramSource(root.querySelector('.md-diagram'), true);
   assert.equal(pre.hidden, false);
+});
+
+test('a change of the look draws every diagram again in its colors, and once for each look', async (t) => {
+  t.after(() => { delete globalThis.matchMedia; });
+  const source = src(), root = preview(source), made = bundle(), themes = [];
+  made.mermaid.initialize = ({ theme }) => { themes.push(theme); };
+  const doc = root.ownerDocument;
+  doc.querySelectorAll = (selector) => doc.body.querySelectorAll(selector);
+  doc.defaultView = { SwitchboardDiagrams: made };
+  const loading = loadDiagramBundle(doc);
+  doc.head.children[0].on.load();
+  await loading;
+  await renderDiagrams(root);
+  showDiagramSource(root.querySelector('.md-diagram'), true);
+  const change = async (light) => { globalThis.matchMedia = () => ({ matches: light }); await redrawDiagrams(doc, { sight: everywhere }); };
+  await change(true);
+  assert.equal(root.querySelectorAll('.md-diagram-view').length, 1, 'in the place of the old one');
+  assert.equal(root.querySelectorAll('button').length, 1);
+  assert.equal(root.querySelector('pre').hidden, false, 'who read the text goes on reading it');
+  assert.deepEqual(themes, ['dark', 'default']);
+  await change(false);
+  assert.equal(made.mermaid.log.length, 2, 'the dark one was kept');
 });
 
 // --- The message history ---

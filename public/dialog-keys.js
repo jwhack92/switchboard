@@ -34,13 +34,14 @@ const KEY_LAYERS = [
 
 const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 
-let dialogNameId = 0;
-
-/** Whether nothing lies over this layer. Of two that hear one Escape, only the one on top is meant. */
+/** Does this one lie on top? Only that one is meant by an Escape, and only it may
+ *  take the keyboard back: two that both do pass it to each other for ever. */
 function isTopLayer(overlay) {
   const layers = document.querySelectorAll(KEY_LAYERS);
   return layers[layers.length - 1] === overlay;
 }
+
+let dialogNameId = 0;
 
 function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true, leave, start } = {}) {
   const previous = document.activeElement;
@@ -109,4 +110,4 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true
   return { release };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { holdDialogKeys };
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdDialogKeys, isTopLayer };

@@ -1,4 +1,4 @@
 /* What can be read in a field before anything is typed. Chromium makes it from
    the color of the text, half as strong: 2.8 to 3.6 to 1 on the fields here.
    Loaded after style.css; a field with a color of its own keeps it. */
-::placeholder { color: #9a9ab0; opacity: 1; }
+::placeholder { color: var(--c-quiet-69b); opacity: 1; }

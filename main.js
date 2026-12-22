@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -422,6 +422,8 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
 });
+// Dark, light, or as the system is.
+const appLook = require('./app-look').createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
 // Notifications of the system.
 const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, Notification }, registry, log,
@@ -673,6 +675,7 @@ function createWindow(opts = {}) {
     minWidth: 800,
     minHeight: 500,
     title: 'Switchboard',
+    backgroundColor: appLook.ground(), // until the page has drawn
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2141,6 +2144,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     taskbar.update(sessionSignals.snapshot());
   }
   if (key === 'global') keepAwake.settingsSaved(now);
+  if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
@@ -2231,6 +2235,7 @@ const SETTING_DEFAULTS = {
   visibleSessionCount: 10,
   sessionMaxAgeDays: 3,
   sidebarWidth: 340,
+  look: 'dark',             // 'dark', 'light' or 'system' (app-look.js)
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,

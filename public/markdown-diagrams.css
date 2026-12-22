@@ -26,13 +26,13 @@
   /* Nothing in the drawing can be placed outside. */
   contain: content;
   padding: 36px 18px 14px; /* the button is above the drawing, not on it */
-  background: #1c1c26;
-  border: 1px solid rgba(255,255,255,0.08);
+  background: var(--c-raised-23c);
+  border: 1px solid rgb(var(--c-veil) / 0.08);
   border-radius: 6px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,0.2) transparent;
+  scrollbar-color: rgb(var(--c-veil) / 0.2) transparent;
 }
-.md-diagram-view:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.md-diagram-view:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 
 /* In the message history the height is set before the drawing is there, and stays. */
 .md-diagram-fixed { display: flex; flex-direction: column; }
@@ -49,18 +49,18 @@
 .md-diagram-source {
   padding: 2px 8px;
   font-size: 11px;
-  color: #ceceda;
-  background: #2b2b38;
-  border: 1px solid rgba(255,255,255,0.14);
+  color: var(--c-text-86);
+  background: var(--c-raised-29);
+  border: 1px solid rgb(var(--c-veil) / 0.14);
   border-radius: 4px;
   cursor: pointer;
 }
 .md-diagram-source:hover,
-.md-diagram-source[aria-pressed="true"] { background: #3a3a4c; color: #fff; }
-.md-diagram-source:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+.md-diagram-source[aria-pressed="true"] { background: var(--c-raised-36); color: var(--c-text-100); }
+.md-diagram-source:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
 .md-diagram-note {
   margin: 0 0 4px;
   font-size: 12px;
-  color: #b9b9c5;
+  color: var(--c-quiet-79);
 }

@@ -465,17 +465,21 @@ test('showRestoredSession shows nothing when the session is not open here any mo
 
 test('app.js reports the session it shows, and asks again when the windows or the owners change', () => {
   const sent = [];
+  const marked = new Set(['active']); // the row in the list
   const ctx = load(cut('public/app.js', 'function setActiveSession(id) {', '// Persist slug group expand state'), {
     file: 'public/app.js',
     globals: {
       activeSessionId: null,
       sessionStorage: { setItem() {}, removeItem() {} },
+      document: { querySelectorAll: () => [{ classList: { remove: (name) => marked.delete(name) } }] },
       window: { api: { noteActiveSession: (id) => sent.push(id) } },
     },
   });
   ctx.setActiveSession('a');
+  assert.equal(marked.size, 1);
   ctx.setActiveSession(null);
   assert.deepEqual(sent, ['a', null]);
+  assert.equal(marked.size, 0, 'without a session no row is marked as the one on screen');
 
   let checks = 0;
   const listeners = {};

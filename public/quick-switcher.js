@@ -415,7 +415,7 @@ function openQuickSwitcher() {
   // A session that finishes opening behind the list takes the focus; the next
   // letters would go to its shell. A dialog may have it.
   function onFocusIn(e) {
-    if (!overlay.contains(e.target) && !e.target.closest(QUICK_SWITCH_DIALOGS)) input.focus();
+    if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
   }
 
   function close() {

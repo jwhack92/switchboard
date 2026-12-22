@@ -132,6 +132,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
+    isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
     viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { KeyE: did('prompts'), KeyO: did('move'), KeyN: did('new window'), KeyB: did('start field') },

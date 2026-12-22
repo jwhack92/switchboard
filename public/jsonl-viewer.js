@@ -114,7 +114,7 @@ function renderToolUse(block) {
     try { return renderMcpAction(name, input, block); } catch {}
   }
   // Default: collapsible JSON
-  return toolBlock('#8888a0', name, '', makeCollapsible('jsonl-tool-result', 'Input', input, true));
+  return toolBlock('var(--c-quiet-64d)', name, '', makeCollapsible('jsonl-tool-result', 'Input', input, true));
 }
 
 function renderMcpAction(name, input, block) {
@@ -156,7 +156,7 @@ function renderMcpAction(name, input, block) {
     content = pre;
   }
 
-  return toolBlock('#c090e0', label, summary, content);
+  return toolBlock('var(--c-violet-74)', label, summary, content);
 }
 
 function shortPath(p) {
@@ -178,7 +178,7 @@ const toolRenderers = {
       const start = input.offset || 0;
       range = input.limit ? `:${start}-${start + input.limit}` : `:${start}`;
     }
-    return markFileRef(toolBlock('#8888a0', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null),
+    return markFileRef(toolBlock('var(--c-quiet-64d)', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null),
       path, input.offset);
   },
 
@@ -198,7 +198,7 @@ const toolRenderers = {
       diff.innerHTML = html;
       content = diff;
     }
-    return markFileRef(toolBlock('#e0a040', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content), path);
+    return markFileRef(toolBlock('var(--c-waiting-76)', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content), path);
   },
 
   Write(input) {
@@ -209,7 +209,7 @@ const toolRenderers = {
     if (input.content) {
       content = makeCollapsible('jsonl-tool-result', 'Content', input.content, true);
     }
-    return markFileRef(toolBlock('#60c060', 'Write', detail, content), path);
+    return markFileRef(toolBlock('var(--c-running-73)', 'Write', detail, content), path);
   },
 
   Bash(input) {
@@ -217,7 +217,7 @@ const toolRenderers = {
     const pre = document.createElement('pre');
     pre.className = 'jsonl-tool-cmd-block';
     pre.textContent = cmd;
-    return toolBlock('#80c0e0', 'Bash', null, historyCodeBox(pre));
+    return toolBlock('var(--c-busy-78)', 'Bash', null, historyCodeBox(pre));
   },
 
   Grep(input) {
@@ -225,12 +225,12 @@ const toolRenderers = {
     const path = input.path || '';
     const sp = path ? shortPath(path) : '';
     const summary = '<code>' + escapeHtml(pattern) + (sp ? ' in ' + escapeHtml(sp) : '') + '</code>';
-    return toolBlock('#c090e0', 'Grep', summary, null);
+    return toolBlock('var(--c-violet-74)', 'Grep', summary, null);
   },
 
   Glob(input) {
     const pattern = input.pattern || '';
-    return toolBlock('#c090e0', 'Glob', '<code>' + escapeHtml(pattern) + '</code>', null);
+    return toolBlock('var(--c-violet-74)', 'Glob', '<code>' + escapeHtml(pattern) + '</code>', null);
   },
 
   Agent(input) {
@@ -238,7 +238,7 @@ const toolRenderers = {
     const type = input.subagent_type || '';
     const summary = (type ? '<span class="jsonl-tool-detail">' + escapeHtml(type) + '</span> ' : '')
       + escapeHtml(desc);
-    return toolBlock('#f0a050', 'Agent', summary, null);
+    return toolBlock('var(--c-waiting-77)', 'Agent', summary, null);
   },
 };
 
@@ -248,7 +248,7 @@ function renderLocalCommand({ cmd, output }) {
   pre.className = 'jsonl-tool-cmd-block';
   pre.textContent = cmd;
 
-  const el = toolBlock('#80c0e0', 'Bash', '<span class="jsonl-tool-detail">local</span>', historyCodeBox(pre));
+  const el = toolBlock('var(--c-busy-78)', 'Bash', '<span class="jsonl-tool-detail">local</span>', historyCodeBox(pre));
 
   if (output) {
     let contentEl = el.querySelector('.jsonl-tool-content');

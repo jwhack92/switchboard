@@ -6,11 +6,11 @@
   white-space: nowrap;
   padding: 0 5px;
   border-radius: 3px;
-  color: #b5cce0;
-  background: rgba(140,190,230,0.14);
+  color: var(--c-accent-83);
+  background: rgb(var(--c-accent-tint7) / 0.14);
 }
 /* Amber as the needs-you pill: it is the same question, only not in a terminal here. */
-.elsewhere-chip[data-state="waiting"] { color: #f0a050; background: rgba(240,160,80,0.14); }
+.elsewhere-chip[data-state="waiting"] { color: var(--c-waiting-77); background: rgb(var(--c-waiting-tint) / 0.14); }
 .elsewhere-chip:empty, #elsewhere-note:empty { display: none; }
 
 #elsewhere-note {
@@ -21,7 +21,7 @@
   white-space: nowrap;
   border-radius: 4px;
   padding: 2px 7px;
-  background: rgba(140,190,230,0.12);
-  color: #b5cce0;
+  background: rgb(var(--c-accent-tint7) / 0.12);
+  color: var(--c-accent-83);
   font-size: 11px;
 }

@@ -81,7 +81,7 @@ function render(projects, globals = {}) {
     globals: {
       document: { createElement: () => new El(), activeElement: null },
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showArchived: false,
-      activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(), projectOrder: [], isScratchFolder: () => false,
+      projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),

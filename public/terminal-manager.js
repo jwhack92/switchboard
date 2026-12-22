@@ -904,6 +904,7 @@ function createTerminalEntry(session) {
   const terminal = new Terminal({
     ...terminalFont.options(),
     theme: TERMINAL_THEME,
+    minimumContrastRatio: TERMINAL_THEME.contrast || 1,
     cursorBlink: false,
     scrollback: 10000,
     // NOT convertEol. That option turns every bare LF into CR+LF — a
@@ -1027,7 +1028,13 @@ function createTerminalEntry(session) {
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
   const searchCount = searchBar.querySelector('.terminal-search-count');
-  const searchOpts = { decorations: { matchBackground: '#515C6A', activeMatchBackground: '#EAA549', matchOverviewRuler: '#515C6A', activeMatchColorOverviewRuler: '#EAA549' } };
+  // Asked for at each search: the theme can have changed.
+  const searchOpts = {
+    get decorations() {
+      const { matchBackground = '#515C6A', activeMatchBackground = '#EAA549' } = TERMINAL_THEME;
+      return { matchBackground, activeMatchBackground, matchOverviewRuler: matchBackground, activeMatchColorOverviewRuler: activeMatchBackground };
+    },
+  };
 
   let unmarkMatch = () => {};
   searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
@@ -1300,6 +1307,8 @@ function showSession(sessionId) {
       fitAndScroll(entry);
     }
   }
+  // On the Projects tab the project goes around it, or makes room for it (projects-view.js).
+  if (typeof onSessionShown === 'function') onSessionShown(sessionId);
 }
 
 function setupDragAndDrop(container, entry) {

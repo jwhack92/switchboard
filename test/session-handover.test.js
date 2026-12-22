@@ -303,6 +303,25 @@ test('a snapshot has everything that has arrived in it, and says how far it reac
   assert.equal(entry.outputMark, 3);
 });
 
+test('a long line that was wrapped before the window got wider reads the same in a window of any width', async () => {
+  const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ') + ' ----';
+  const from = page({ cols: 100, rows: 20 });
+  const { terminal } = from.open('s');
+  from.receive('s', `${words}\r\nnext \u6f22\u5b57 ${'\u5bbd'.repeat(70)}\r\n`, 1);
+  await from.lines('s');
+  terminal.resize(131, 20); // the old lines keep their length
+  from.receive('s', `${words}\r\n`, 2);
+  const { text } = await from.context.snapshotSession('s');
+  const whole = (lines) => lines.join('').replace(/\s/g, '');
+  const wanted = whole(await from.lines('s'));
+  for (const cols of [131, 100, 150, 83, 60]) {
+    const to = page({ cols, rows: 24 });
+    to.open('s');
+    to.receive('s', text, 1);
+    assert.equal(whole(await to.lines('s')), wanted, `${cols} columns`);
+  }
+});
+
 test('no snapshot of a session this page does not show, of one that has ended, or before the first output', async () => {
   const p = page();
   assert.equal(await p.context.snapshotSession('s'), null);

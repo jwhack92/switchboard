@@ -32,4 +32,29 @@ async function checkNarrow({ page, session, file, picture }) {
   }
 }
 
-module.exports = { checkNarrow };
+/** Light and back in Settings, with every window open: no page loads again, and the terminals and the title bar go along. */
+async function checkLook({ pages, picture }) {
+  const [page] = pages;
+  const choose = async (look) => {
+    await page.eval('document.getElementById("sv-look")?.remove()'); // the form of the last time is still there
+    await page.click('#global-settings-btn', 'the Settings button');
+    await page.waitFor('the settings', '!!document.getElementById("sv-look")');
+    await page.eval(`(() => { const el = document.getElementById('sv-look'); el.value = ${JSON.stringify(look)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await page.click('#sv-save-btn', 'Save');
+    await page.waitFor('the settings to close', 'document.getElementById("settings-viewer").style.display === "none"');
+  };
+  const isLook = async (ground, terminal) => {
+    for (const one of pages) {
+      await one.waitFor(`the ground ${ground}`, `getComputedStyle(document.body).backgroundColor === ${JSON.stringify(ground)}`);
+      await one.waitFor(`the terminals on ${terminal}`, `window.smokeSamePage && [...openSessions.values()].every((entry) => entry.terminal.options.theme.background === ${JSON.stringify(terminal)})`);
+    }
+  };
+  for (const one of pages) await one.eval('window.smokeSamePage = true');
+  await choose('light');
+  await isLook('rgb(251, 251, 253)', '#ffffff');
+  await picture();
+  await choose('dark');
+  await isLook('rgb(17, 17, 24)', '#1a1a1a');
+}
+
+module.exports = { checkNarrow, checkLook };

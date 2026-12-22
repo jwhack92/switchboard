@@ -152,6 +152,18 @@ test('a session that a schedule started is listed with that schedule', (t) => {
   assert.equal(plain.scheduleId, null);
 });
 
+test('a session that was filed is listed with its project and track, a plain terminal too', (t) => {
+  // Without them "Move to project" changed nothing on screen, and a session of an attached folder left its project.
+  cacheOf(t, {
+    rows: [row('plain', '/a', 10), row('filed', '/a', 30)],
+    metas: [{ sessionId: 'filed', projectId: 'p1', trackId: 't1', formerTrackName: 'Old' }],
+    terminals: [['t', { isPlainTerminal: true, projectPath: '/a', projectId: 'p1', trackId: null, _openedAt: Date.parse('2026-01-01T00:40:00Z') }]],
+  });
+  const [{ sessions }] = sessionCache.buildProjectLists().projects;
+  assert.deepEqual(sessions.map((s) => [s.sessionId, s.projectId, s.trackId]), [['t', 'p1', null], ['filed', 'p1', 't1'], ['plain', null, null]]);
+  assert.equal(sessions[1].formerTrackName, 'Old');
+});
+
 test('the stamp moves with a database write, an announced change and a plain terminal, and with nothing else', (t) => {
   const h = cacheOf(t, {});
   const stamps = [sessionCache.listStamp()];

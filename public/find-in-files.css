@@ -1,50 +1,50 @@
 /* Find in the files of a folder (find-in-files.js): in the Files panel next to
    a terminal, and in the Files tab of a project. */
 
-.ff { display: flex; flex: none; flex-direction: column; min-height: 0; color: #ceceda; font-size: 12.5px; }
+.ff { display: flex; flex: none; flex-direction: column; min-height: 0; color: var(--c-text-86); font-size: 12.5px; }
 .ff.finding { flex: 1 1 0; }
 /* What is found stands where the folder was. */
 .ff.finding ~ .file-browser-list, .ff.finding ~ .file-browser-foot,
 .ff.finding ~ .ws-files-list, .ff.finding ~ .ws-files-hint { display: none; }
 
 .ff-bar { display: flex; flex: none; align-items: center; gap: 4px; padding: 6px 8px; }
-.ff-input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 9px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.13); border-radius: 6px; color: #e0e0ee; font-size: 12.5px; }
-.ff-input::placeholder { color: #9a9aa8; opacity: 1; }
-.ff-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; background: none; border: 1px solid transparent; border-radius: 6px; color: #b9b9c5; cursor: pointer; }
-.ff-btn:hover { background: rgba(255,255,255,0.08); color: #e0e0ee; }
+.ff-input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 9px; background: rgb(var(--c-veil) / 0.05); border: 1px solid rgb(var(--c-veil) / 0.13); border-radius: 6px; color: var(--c-text-91); font-size: 12.5px; }
+.ff-input::placeholder { color: var(--c-quiet-69); opacity: 1; }
+.ff-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--c-quiet-79); cursor: pointer; }
+.ff-btn:hover { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-91); }
 .ff-regex { font-family: monospace; font-size: 13px; }
-.ff-regex[aria-pressed="true"] { background: rgba(120,130,255,0.26); border-color: rgba(120,130,255,0.6); color: #e0e0ff; }
+.ff-regex[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.26); border-color: rgb(var(--c-accent-tint2) / 0.6); color: var(--c-text-92); }
 .ff:not(.finding) .ff-clear, .ff:not(.finding) .ff-status, .ff:not(.finding) .ff-list { display: none; }
 
-.ff-status { flex: none; padding: 0 12px 6px; color: #a8a8bc; font-size: 11.5px; overflow-wrap: anywhere; }
-.ff-status.ff-failed { color: #f0a0a0; }
-.ff-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 6px; border-top: 1px solid rgba(255,255,255,0.06); }
+.ff-status { flex: none; padding: 0 12px 6px; color: var(--c-quiet-74); font-size: 11.5px; overflow-wrap: anywhere; }
+.ff-status.ff-failed { color: var(--c-failed-78); }
+.ff-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 6px; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
 .ff-group { padding: 4px 0; }
 .ff-group:empty { display: none; }
-.ff-group + .ff-group, .ff-group:not(:empty) + .ff-lines:not(:empty) { border-top: 1px solid rgba(255,255,255,0.06); }
+.ff-group + .ff-group, .ff-group:not(:empty) + .ff-lines:not(:empty) { border-top: 1px solid rgb(var(--c-veil) / 0.06); }
 /* The groups out of sight are not laid out: there can be hundreds. */
 .ff-lines > .ff-group { content-visibility: auto; contain-intrinsic-size: auto 80px; }
 
 .ff-row, .ff-head { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 24px; padding: 2px 12px; white-space: nowrap; }
 .ff-row { cursor: pointer; }
-.ff-row:hover { background: rgba(255,255,255,0.04); }
-.ff-row.selected { background: rgba(120,130,255,0.2); }
-.ff:focus-within .ff-row.selected { outline: 1px solid #8ccbff; outline-offset: -1px; }
-.ff-icon { display: inline-flex; flex: none; width: 14px; color: #b9b9c5; }
+.ff-row:hover { background: rgb(var(--c-veil) / 0.04); }
+.ff-row.selected { background: rgb(var(--c-accent-tint2) / 0.2); }
+.ff:focus-within .ff-row.selected { outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
+.ff-icon { display: inline-flex; flex: none; width: 14px; color: var(--c-quiet-79); }
 .ff-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ff-head .ff-name { color: #e0e0ee; font-weight: 600; }
-.ff-folder { flex: 1 1 0; min-width: 0; overflow: hidden; color: #9a9aa8; font-size: 11.5px; text-overflow: ellipsis; }
-.ff-count { flex: none; margin-left: auto; color: #9a9aa8; font-size: 11px; font-variant-numeric: tabular-nums; }
-.ff-more { padding-left: 34px; color: #a9d4ff; }
-.ff-more[aria-disabled="true"] { color: #9a9aa8; cursor: default; }
-.ff-number { flex: none; min-width: 34px; color: #9a9aa8; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.ff-head .ff-name { color: var(--c-text-91); font-weight: 600; }
+.ff-folder { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--c-quiet-69); font-size: 11.5px; text-overflow: ellipsis; }
+.ff-count { flex: none; margin-left: auto; color: var(--c-quiet-69); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ff-more { padding-left: 34px; color: var(--c-accent-85); }
+.ff-more[aria-disabled="true"] { color: var(--c-quiet-69); cursor: default; }
+.ff-number { flex: none; min-width: 34px; color: var(--c-quiet-69); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .ff-text { min-width: 0; overflow: hidden; font-family: var(--mono-font, ui-monospace, Consolas, Menlo, monospace); font-size: 12px; text-overflow: ellipsis; white-space: pre; }
-.ff-cut { padding: 2px 12px 2px 54px; color: #9a9aa8; font-size: 11.5px; }
-.ff mark { background: rgba(255,200,80,0.28); border-radius: 2px; color: #ffe2a0; }
+.ff-cut { padding: 2px 12px 2px 54px; color: var(--c-quiet-69); font-size: 11.5px; }
+.ff mark { background: rgb(var(--c-waiting-tint3) / 0.28); border-radius: 2px; color: var(--c-waiting-92); }
 
 /* Above a file that was opened from it, the list keeps a part of the height. */
 #file-panel-content > .ff.finding { flex: 0 0 40%; min-height: 130px; }
-#file-panel-content > .ff { border-bottom: 1px solid rgba(255,255,255,0.13); }
+#file-panel-content > .ff { border-bottom: 1px solid rgb(var(--c-veil) / 0.13); }
 
 /* The lines need more room than the names of the folder. */
 .ws-files:has(.ff.finding) { grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr); }

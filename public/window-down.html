@@ -15,6 +15,11 @@
     button { padding: 6px 16px; border: 1px solid rgba(120,130,255,0.45); border-radius: 6px;
       background: rgba(120,130,255,0.18); color: #8ccbff; font: inherit; cursor: pointer; }
     button:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+    @media (prefers-color-scheme: light) {
+      body { background: #fbfbfd; color: #2f2e39; }
+      button { border-color: rgba(70,80,200,0.45); background: rgba(70,80,200,0.1); color: #005d94; }
+      button:focus-visible { outline-color: #005d94; }
+    }
   </style>
 </head>
 <body>

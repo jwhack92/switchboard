@@ -671,24 +671,25 @@ test("main-fault-notice: the notice's layer is below the in-page box layer, and 
   assert.ok(box, 'style.css no longer has the in-page box layer');
   assert.equal(M.NOTICE_LAYER, 98000);
   assert.ok(M.NOTICE_LAYER < Number(box[1]), 'the notice must stay under the in-page box');
+  const styles = require('../test-support/colors').resolve(M.NOTICE_STYLES);
   const rule = (selector) => {
-    const at = M.NOTICE_STYLES.indexOf(selector + ' {');
+    const at = styles.indexOf(selector + ' {');
     assert.notEqual(at, -1, 'no rule ' + selector);
-    return M.NOTICE_STYLES.slice(at, M.NOTICE_STYLES.indexOf('}', at));
+    return styles.slice(at, styles.indexOf('}', at));
   };
   const panel = rule('#main-fault-notice');
   for (const part of ['position: fixed', 'left: 12px', 'bottom: 32px', 'z-index: 98000', 'box-sizing: border-box',
-    'color: #e8e8ea', 'background: #22232a', 'border: 1px solid rgba(255,255,255,0.14)', 'border-left: 3px solid #ffd166',
+    'color: #e8e8ea', 'background: #22232a', 'border: 1px solid rgb(255 255 255 / 0.14)', 'border-left: 3px solid #ffd166',
     'border-radius: 8px']) assert.ok(panel.includes(part), part);
   const button = rule('#main-fault-notice button');
-  for (const part of ['color: #e8e8ea', 'background: #32343d', 'border: 1px solid rgba(255,255,255,0.14)', 'border-radius: 5px']) assert.ok(button.includes(part), part);
+  for (const part of ['color: #e8e8ea', 'background: #32343d', 'border: 1px solid rgb(255 255 255 / 0.14)', 'border-radius: 5px']) assert.ok(button.includes(part), part);
   const details = rule('#main-fault-notice .mfn-details');
   for (const part of ['max-height: 40vh', 'overflow: auto', 'font-family: monospace', 'white-space: pre-wrap']) assert.ok(details.includes(part), part);
   // A first line with no space to break at (a Windows path, up to 300 characters) or a long row title must wrap inside
   // the notice, which is never wider than the sidebar: the toast's own break rule (public/terminal-diagnostics.js:477).
   assert.ok(rule('#main-fault-notice .mfn-line').includes('word-break: break-all'), 'a long line must not run out over the terminal');
   const chip = rule('#status-bar-notices');
-  for (const part of ['color: #ffd166', 'border: 1px solid rgba(255,209,102,0.6)', 'background: rgba(255,209,102,0.14)']) assert.ok(chip.includes(part), part);
+  for (const part of ['color: #ffd166', 'border: 1px solid rgb(255 209 102 / 0.6)', 'background: rgb(255 209 102 / 0.14)']) assert.ok(chip.includes(part), part);
   assert.ok(!M.NOTICE_STYLES.includes('text-transform'), 'the chip is in normal case');
   assert.ok(!M.NOTICE_STYLES.includes('right:'), 'bottom-left only: the diagnostics toast keeps bottom-right');
 });

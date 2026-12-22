@@ -13,11 +13,11 @@
   padding: 8px 12px;
   font-size: 12px;
   line-height: 1.4;
-  color: #d3d3de;
-  background: #1a1a2e;
-  border: 1px solid rgba(128, 136, 255, 0.3);
+  color: var(--c-text-87b);
+  background: var(--c-raised-23d);
+  border: 1px solid rgb(var(--c-accent-tint6) / 0.3);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 16px rgb(var(--c-shadow) / 0.4);
 }
 #program-notice:empty { display: none; }
 /* Above the one of a downloaded update. */
@@ -26,13 +26,13 @@
 #program-notice button, .program-place-restart {
   padding: 4px 12px;
   font: inherit;
-  color: #e8e8ea;
-  background: #32343d;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--c-text-93b);
+  background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.18);
   border-radius: 4px;
   cursor: pointer;
 }
-#program-notice button:hover, .program-place-restart:hover { background: #3c3f4a; }
-#program-notice .program-notice-restart { color: #0e0e14; background: #6bb7ff; border-color: #6bb7ff; }
-#program-notice .program-notice-restart:hover { background: #8ccbff; }
+#program-notice button:hover, .program-place-restart:hover { background: var(--c-raised-37); }
+#program-notice .program-notice-restart { color: var(--c-on-bright-17); background: var(--c-accent-fill-76); border-color: var(--c-accent-76); }
+#program-notice .program-notice-restart:hover { background: var(--c-accent-fill-82); }
 #sv-program { overflow-wrap: anywhere; }

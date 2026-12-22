@@ -61,7 +61,10 @@ function setActiveSession(id) {
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
-  else sessionStorage.removeItem('activeSessionId');
+  else {
+    sessionStorage.removeItem('activeSessionId');
+    document.querySelectorAll('.session-item.active').forEach((el) => el.classList.remove('active'));
+  }
   // A session and a task log are two modes of the SAME pane, and
   // #terminal-stop-btn carries one handler per mode: this file's, guarded by
   // activeSessionId, and task-runner.js's, guarded by activeTaskView. That is
@@ -147,6 +150,7 @@ window._applyTerminalTheme = (themeName) => {
   TERMINAL_THEME = getTerminalTheme();
   for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
     entry.terminal.options.theme = TERMINAL_THEME;
+    entry.terminal.options.minimumContrastRatio = TERMINAL_THEME.contrast || 1;
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
 };
@@ -375,7 +379,7 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
-  unreadByHand.delete(sessionId);
+  const byHand = unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   window.sessionAlerts?.seen(sessionId);
@@ -385,6 +389,8 @@ function clearUnread(sessionId) {
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
   if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
+  // Its mark goes, and one that has ended goes below the fold.
+  if (byHand && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
 }
 
 // User-initiated: put a session back into the response-ready state, as if
@@ -1129,7 +1135,7 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item');
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
   filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
   showSearchStatus(filterLine);
 }
@@ -1318,6 +1324,8 @@ async function confirmAndStopSession(sessionId) {
     setActiveSession(null);
     terminalHeader.style.display = 'none';
     placeholder.style.display = '';
+    // It can take seconds to end. Until then its terminal stood there without a name, and took what was typed.
+    openSessions.get(id)?.element.classList.remove('visible');
     if (typeof SessionRecent !== 'undefined') SessionRecent.fill(id);
   }
   refreshSidebar();
@@ -2110,9 +2118,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         for (const entry of openSessions.values()) {
           if (!entry.closed) fitAndScroll(entry);
         }
+        markGridCardAgain();
       } else if (activeSessionId && openSessions.has(activeSessionId)) {
         showSession(activeSessionId);
-      } else {
+      } else if (activeTaskView || !SessionRecent.fill(null)) { // the one from before the project; a task log stays
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
@@ -2151,6 +2160,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {
@@ -2327,6 +2337,7 @@ const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentit
   } else if (activeSessionId && !openSessions.has(activeSessionId)) {
     if (isOwnedElsewhere(activeSessionId)) {
       setActiveSession(null);
+      refreshSidebar(); // the list was drawn with its row marked
     } else {
       const session = sessionMap.get(activeSessionId);
       if (session) opening = openSession(session);

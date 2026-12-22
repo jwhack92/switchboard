@@ -3,20 +3,20 @@
    style sheets of the parts, so that one rule here can stand for many there. */
 
 :root {
-  color-scheme: dark; /* checkboxes, lists to choose from, time fields */
-  accent-color: #8ccbff;
-  --ring: #8ccbff;
-  --overlay: rgba(0,0,0,0.6);
+  color-scheme: var(--scheme); /* checkboxes, lists to choose from, time fields */
+  accent-color: var(--c-accent-82);
+  --ring: var(--c-accent-82);
+  --overlay: rgb(var(--c-overlay) / 0.6);
   /* The one button a dialog or an empty view wants you to press. */
-  --main-bg: rgba(120,130,255,0.16);
-  --main-bg-hover: rgba(120,130,255,0.26);
-  --main-line: rgba(120,130,255,0.42);
-  --main-text: #a9d4ff;
+  --main-bg: rgb(var(--c-accent-tint2) / 0.16);
+  --main-bg-hover: rgb(var(--c-accent-tint2) / 0.26);
+  --main-line: rgb(var(--c-accent-tint2) / 0.42);
+  --main-text: var(--c-accent-85);
   /* The others. */
-  --plain-bg: rgba(255,255,255,0.05);
-  --plain-bg-hover: rgba(255,255,255,0.1);
-  --plain-line: rgba(255,255,255,0.13);
-  --plain-text: #ceceda;
+  --plain-bg: rgb(var(--c-veil) / 0.05);
+  --plain-bg-hover: rgb(var(--c-veil) / 0.1);
+  --plain-line: rgb(var(--c-veil) / 0.13);
+  --plain-text: var(--c-text-86);
   --button-radius: 6px;
 }
 /* A file shown in a frame decides for itself: with the scheme of the page around it, it stays see-through. */
@@ -34,8 +34,8 @@ button, input, select, textarea { font-family: inherit; }
   *:not(#file-panel-tabs)::-webkit-scrollbar { width: 8px; height: 8px; }
   *:not(#file-panel-tabs)::-webkit-scrollbar-track,
   ::-webkit-scrollbar-corner { background: transparent; }
-  *:not(#file-panel-tabs)::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 4px; }
-  *:not(#file-panel-tabs)::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
+  *:not(#file-panel-tabs)::-webkit-scrollbar-thumb { background: rgb(var(--c-veil) / 0.16); border-radius: 4px; }
+  *:not(#file-panel-tabs)::-webkit-scrollbar-thumb:hover { background: rgb(var(--c-veil) / 0.3); }
 }
 /* The rows keep their width when a filter makes the list short, or a project has less to show. */
 #sidebar-content, #plans-content, #memory-content, .ws-body { scrollbar-gutter: stable; }
@@ -72,8 +72,8 @@ button, input, select, textarea { font-family: inherit; }
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
 .gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .keys-close:hover, .process-view-close:hover {
   background: var(--plain-bg-hover);
-  border-color: rgba(255,255,255,0.2);
-  color: #e4e4f0;
+  border-color: rgb(var(--c-veil) / 0.2);
+  color: var(--c-text-92b);
 }
 /* The buttons at the foot of a dialog or a page, and those of an empty view. */
 .add-project-dialog .add-project-actions button, .add-project-browse-btn, .new-session-actions > button, .settings-btn-row > button,
@@ -137,7 +137,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 /* ---- Message history ---- */
 .jsonl-entry > .jsonl-ts-msg { top: 9px; }
 .jsonl-tool-detail { font-size: 11px; }
-.jsonl-text blockquote { margin: 0.5em 0; padding: 0.1em 0.9em; border-left: 3px solid #6272a4; color: #ceceda; }
+.jsonl-text blockquote { margin: 0.5em 0; padding: 0.1em 0.9em; border-left: 3px solid var(--c-code-mark); color: var(--c-text-86); }
 
 /* ---- Pages that scroll: room under the last line ---- */
 .settings-form { flex: 0 1 680px; min-width: 0; height: max-content; padding-bottom: 32px; }
@@ -147,9 +147,9 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .tcard-name { display: block; flex-shrink: 0; max-width: 60%; }
 /* "Saved" stands on the end of the field, which is as wide without it. */
 .ws-row-v { position: relative; }
-.ws-row-v > .ws-saved:last-child { position: absolute; right: 8px; padding: 0 4px; background: #23232c; pointer-events: none; }
+.ws-row-v > .ws-saved:last-child { position: absolute; right: 8px; padding: 0 4px; background: var(--c-raised-26); pointer-events: none; }
 #projects-content .projects-empty { border: 0; }
-#projects-content .projects-empty-text { text-align: center; color: #b9b9c5; font-size: 13px; }
+#projects-content .projects-empty-text { text-align: center; color: var(--c-quiet-79); font-size: 13px; }
 
 /* ---- Usage ---- */
 .token-share-pct { display: inline-block; margin-left: 6px; }

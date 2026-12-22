@@ -137,7 +137,8 @@ test('a preview drawn again after a change on disk is drawn as a file too', () =
 
 // ── style.css ───────────────────────────────────────────────────────
 
-const css = (source('style.css') + source('viewer-notice.css') + source('viewer-more.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+const colors = require('../test-support/colors');
+const css = (source('colors.css') + source('style.css') + source('viewer-notice.css') + source('viewer-more.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]).join('\n');
 const hasRule = name => new RegExp(`\\.${name}(?![\\w-])`).test(selectors);
 
@@ -204,7 +205,7 @@ test('every class of a code token has a color', () => {
   assert.deepEqual(classes.filter(name => !hasRule(name)), []);
 });
 
-test('the file viewer block uses no variable that style.css does not define', () => {
+test('the file viewer block uses no variable that style.css and colors.css do not define', () => {
   const full = source('style.css');
   const at = full.indexOf('/* ========== FILE VIEWER ========== */');
   assert.ok(at > 0);
@@ -228,19 +229,20 @@ function contrast(a, b) {
 test('small text of the viewer reads against what it lies on', () => {
   const menu = valueOf('.ctx-menu', 'background');
   const pairs = [
-    ['.code-comment', '#282a36'],
+    ['.code-comment', 'var(--c-code-ground)'],
     ['.file-choice-menu .ctx-item.disabled', menu],
     ['.file-choice-menu .ctx-hint', menu],
     ['.file-choice-menu .ctx-head', menu],
   ];
-  for (const [selector, background] of pairs) {
-    const color = valueOf(selector, 'color');
+  for (const look of [colors.dark, colors.light]) for (const [selector, ground] of pairs) {
+    const color = colors.resolve(valueOf(selector, 'color'), look);
+    const background = colors.resolve(ground, look);
     assert.match(color || '', /^#[\da-f]{6}$/i, selector);
     assert.ok(contrast(color, background) >= 4.5, `${selector}: ${contrast(color, background).toFixed(2)}`);
   }
   // The editor takes its own comments and line numbers from the same color.
-  const setup = source('codemirror-setup.js');
-  assert.equal(/const QUIET_CODE = '(#[\da-f]{6})'/i.exec(setup)[1].toLowerCase(), valueOf('.code-comment', 'color').toLowerCase());
+  assert.match(source('editor-colors-setup.js'), /tag: \[tags\.comment, tags\.meta\], color: color\('comment'\)/);
+  assert.equal(valueOf('.code-comment', 'color'), 'var(--c-code-comment)');
 });
 
 test('the buttons of a diff show for the keyboard too, and its rules name the classes of the package', () => {

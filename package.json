@@ -9,6 +9,7 @@
     "start": "npm run bundle:codemirror && electron .",
     "test": "node --test",
     "smoke": "npm run bundle:codemirror && node scripts/smoke/run.js",
+    "random-user": "npm run bundle:codemirror && node scripts/random-user.js",
     "bench": "npm run bundle:codemirror && node scripts/bench/run.js",
     "electron": "npm run bundle:codemirror && electron .",
     "electron-dev": "npm run bundle:codemirror && SWITCHBOARD_DATA_DIR=\"$HOME/.switchboard-dev\" electron .",

@@ -112,12 +112,13 @@ class Page {
    */
   async click(selector, what = selector) {
     const mouse = (type, more) => this.send('Input.dispatchMouseEvent', { type, ...more });
+    let over = 'it is not in the page';
     const at = await waitFor(`${what} to be there and not covered`, async () => {
       const place = await this.eval(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) return null;
-        // The row itself: it knows how much room the count line over the list takes.
-        (el.closest('#sidebar-content [role="treeitem"]') || el).scrollIntoView({ block: 'nearest' });
+        // The whole row: it knows what lies over the edges of the list (scroll-margin).
+        (el.closest('.session-item') || el).scrollIntoView({ block: 'nearest' });
         const box = el.getBoundingClientRect();
         const middle = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
         if (box.width) return middle(box);
@@ -127,9 +128,12 @@ class Page {
       if (!place) return null;
       await mouse('mouseMoved', { x: place.x, y: place.y });
       if (place.first) return null; // it shows now, and the next look finds it
-      const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
-      return isOnTop && place;
-    });
+      over = await this.eval(`(() => {
+        const el = document.elementFromPoint(${place.x}, ${place.y});
+        return document.querySelector(${JSON.stringify(selector)})?.contains(el) ? '' : 'over it at ${Math.round(place.x)}, ${Math.round(place.y)}: ' + (el ? el.outerHTML.slice(0, 120) : 'nothing');
+      })()`);
+      return !over && place;
+    }).catch((err) => { throw new Error(`${err.message}: ${over}`); });
     this.clicks++;
     await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });

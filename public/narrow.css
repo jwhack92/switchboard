@@ -36,7 +36,7 @@
 .add-project-dialog.np-dialog { overflow-y: auto; }
 @media (max-width: 760px) {
   .add-project-dialog.np-dialog { grid-template-columns: minmax(0, 1fr); }
-  .np-preview { border-left: 0; border-top: 1px solid rgba(255,255,255,0.06); }
+  .np-preview { border-left: 0; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
   .np-ask-opts, .np-inline { flex-wrap: wrap; }
 }
 
@@ -46,7 +46,7 @@
   #project-viewer > .ws-header, #project-viewer > .ws-body { flex: none; }
   #project-viewer > .ws-body { min-height: 240px; }
 }
-.ws-files, .add-project-dialog.np-dialog, #project-viewer { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent; }
+.ws-files, .add-project-dialog.np-dialog, #project-viewer { scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
 
 /* The bar at the foot of the window takes a second line, not half of each button. */
 @media (max-width: 640px) {

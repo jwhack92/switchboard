@@ -1,0 +1,302 @@
+/* Every color of the app, by what it says. Loaded before the other style sheets,
+   which name no color themselves (test/colors.test.js).
+
+   --c-<meaning>-<number>  the number is how bright it is in the dark look. A
+                           letter after it tells shades of the same brightness apart.
+   --c-<meaning>-tint      red, green and blue, for a color that lets the ground
+                           through: rgb(var(--c-veil) / 0.08). veil is the general one,
+                           for lines and for what lies under the pointer.
+   --c-<meaning>-fill      a filled dot, bar or button; the one without is for text.
+
+   A new color: take one of these that says the same. */
+:root {
+  --scheme: dark;
+  /* The ground, what lies on it, and the lines around it. */
+  --c-ground: #111118;
+  --c-raised-17: #0e0e14; --c-raised-19: #14141a; --c-raised-19b: #131319; --c-raised-20: #14141c;
+  --c-raised-20b: #15151d; --c-raised-20c: #15151c; --c-raised-21: #18181f; --c-raised-21b: #17171e;
+  --c-raised-21c: #17171f; --c-raised-22: #191923; --c-raised-23: #1b1b23; --c-raised-23b: #1c1c25;
+  --c-raised-23c: #1c1c26; --c-raised-23d: #1a1a2e; --c-raised-23e: #1b1b26; --c-raised-24: #1e1e2a;
+  --c-raised-24b: #1e1e28; --c-raised-24c: #1e1e2e; --c-raised-24d: #1f1f26; --c-raised-25: #20202a;
+  --c-raised-26: #23232c; --c-raised-26b: #24242e; --c-raised-26c: #23232f; --c-raised-26d: #22232a;
+  --c-raised-27: #26262f; --c-raised-27b: #262626; --c-raised-27c: #252530; --c-raised-27d: #26262e;
+  --c-raised-28: #262638; --c-raised-29: #2b2b38; --c-raised-31: #2f2f3c; --c-raised-32: #333333;
+  --c-raised-33: #33333e; --c-raised-33b: #32343d; --c-raised-35: #3a3a3a; --c-raised-36: #3a3a4c;
+  --c-raised-37: #3c3f4a;
+  --c-line-29: #2a2a2a; --c-line-35: #3a3a3a; --c-line-41: #494957;
+  --c-ground-tint: 24 24 31; --c-ground-tint2: 25 25 35;
+  --c-veil: 255 255 255;
+  --c-well: 0 0 0;
+  --c-overlay: 0 0 0;
+  --c-shadow: 0 0 0;
+  --c-page: #ffffff;
+  --c-knob: #ffffff;
+  /* Text, quiet text, and text on a filled button. */
+  --c-text-80: #bcbccc; --c-text-80b: #bdbdd0; --c-text-80c: #bdbdc8; --c-text-80e: #bcbcc8; --c-text-80f: #bebebe;
+  --c-text-81: #c2c2c2; --c-text-81b: #c1c1cd; --c-text-81c: #bfbfcb; --c-text-81d: #bfbfc7; --c-text-81e: #c0c0d0;
+  --c-text-82: #c3c3d2; --c-text-82b: #c4c4d0; --c-text-82c: #c2c2cd; --c-text-82d: #c4c4c8; --c-text-82e: #c1c1d1;
+  --c-text-82f: #c0c0d8; --c-text-83: #c4c4d6; --c-text-83b: #c4c4d4; --c-text-83c: #c7c7c7; --c-text-83d: #c6c6d3;
+  --c-text-84: #c8c8da; --c-text-84b: #c9c9dc; --c-text-84c: #c8c8d6; --c-text-84d: #d0c7da; --c-text-84e: #c8c8dc;
+  --c-text-84f: #c9c9d8; --c-text-85: #cdcde1; --c-text-86: #ceceda; --c-text-86b: #d0d0e0; --c-text-86c: #cdd0e0;
+  --c-text-86d: #d0d0dd; --c-text-86e: #cbd1db; --c-text-87: #d0d0e8; --c-text-87b: #d3d3de; --c-text-87c: #d3d3e4;
+  --c-text-87d: #d2d3e3; --c-text-87e: #d2d2e2; --c-text-88: #cdd6f4; --c-text-88b: #d6d6e8; --c-text-88c: #d7d7e8;
+  --c-text-89: #d8d8e4; --c-text-89b: #d8d8e8; --c-text-89c: #d8d8f0; --c-text-90: #dcdcec; --c-text-90b: #dcdcf0;
+  --c-text-91: #e0e0ee; --c-text-91b: #e0e0ea; --c-text-91c: #e0e0f0; --c-text-91d: #e0e0e0; --c-text-92: #e0e0ff;
+  --c-text-92b: #e4e4f0; --c-text-92c: #e4e4ee; --c-text-92d: #e6e6e6; --c-text-92e: #e4e4ed; --c-text-92f: #e2e2f4;
+  --c-text-93: #e8e8f4; --c-text-93b: #e8e8ea; --c-text-93c: #e6e6f2; --c-text-93d: #e6e6f4; --c-text-95: #ececf4;
+  --c-text-100: #ffffff;
+  --c-quiet-43: #4e4e62; --c-quiet-45: #555555; --c-quiet-46: #555570; --c-quiet-48: #5a5a72; --c-quiet-51: #666666;
+  --c-quiet-51b: #636378; --c-quiet-53: #6a6a80; --c-quiet-53b: #6a6a7a; --c-quiet-55: #6f6f7c; --c-quiet-59: #7a7a90;
+  --c-quiet-61: #7d8494; --c-quiet-62: #85859a; --c-quiet-64: #8a8a9e; --c-quiet-64b: #8a8aa2; --c-quiet-64c: #8a8aa0;
+  --c-quiet-64d: #8888a0; --c-quiet-64e: #8a8a99; --c-quiet-64f: #8989a0; --c-quiet-64g: #8a8a9a;
+  --c-quiet-65: #8f8f9c; --c-quiet-66: #9090a6; --c-quiet-66b: #9090a8; --c-quiet-67: #9494aa; --c-quiet-69: #9a9aa8;
+  --c-quiet-69b: #9a9ab0; --c-quiet-69c: #9a9aac; --c-quiet-69d: #9a9aab; --c-quiet-71: #a0a0b4;
+  --c-quiet-71b: #a0a0b8; --c-quiet-72: #a3a3b8; --c-quiet-72b: #a4a4b6; --c-quiet-72c: #a4a4b4;
+  --c-quiet-73: #a4a4b8; --c-quiet-73b: #a5a5b4; --c-quiet-73c: #a4a4ba; --c-quiet-74: #a8a8bc;
+  --c-quiet-74b: #a8a8bd; --c-quiet-74c: #a8a8b8; --c-quiet-74d: #a9a9b8; --c-quiet-74e: #a9abb5;
+  --c-quiet-76: #b0b0c4; --c-quiet-76b: #a9b0bd; --c-quiet-76c: #b0b0be; --c-quiet-77: #b4b4c2;
+  --c-quiet-77c: #b4b4b4; --c-quiet-77d: #b4b4c0; --c-quiet-78: #b4b4c8; --c-quiet-78b: #b8b8b8;
+  --c-quiet-78c: #b6b6c4; --c-quiet-78d: #b4b9c3; --c-quiet-78e: #b4b4c6; --c-quiet-79: #b9b9c5;
+  --c-quiet-79b: #babac6; --c-quiet-79c: #b9b9b9; --c-quiet-79d: #b8b8cc; --c-quiet-79e: #b7b7ca;
+  --c-text-faint-45: rgba(255,255,255,0.45); --c-text-faint-50: rgba(255,255,255,0.5);
+  --c-on-bright-17: #0e0e14; --c-on-bright-19: #14141a; --c-on-bright-19b: #1d1206;
+  --c-on-solid: #ffffff;
+  --c-find-text-18: #111118; --c-find-text-100: #ffffff;
+  --c-hue-light: 72%;
+  /* Accent: links, what is chosen, the ring of the keyboard. */
+  --c-accent-62: #6f78e8; --c-accent-62b: #3987e5; --c-accent-63: #4a8fc2; --c-accent-64: #7f86c8;
+  --c-accent-67: #9085e9; --c-accent-68: #8b97c4; --c-accent-68b: #8088ff; --c-accent-71: #8c95ff;
+  --c-accent-71b: #9aa3af; --c-accent-72: #959de0; --c-accent-73: #9fa8c7; --c-accent-74: #9aa4ec;
+  --c-accent-74b: #8fa7e8; --c-accent-74c: #8fa3ff; --c-accent-75: #a0a8ea; --c-accent-76: #6bb7ff;
+  --c-accent-77: #a9b0e6; --c-accent-77b: #a6abff; --c-accent-77c: #8eb8e8; --c-accent-78: #a9b0f0;
+  --c-accent-78b: #8ebbe8; --c-accent-79: #b4b8da; --c-accent-80: #b4b8f0; --c-accent-82: #8ccbff;
+  --c-accent-83: #b5cce0; --c-accent-83b: #bfc3f0; --c-accent-83c: #bcc2ff; --c-accent-84: #b3cafa;
+  --c-accent-84b: #c0c4ff; --c-accent-85: #a9d4ff; --c-accent-85c: #a6d3ff; --c-accent-87: #acdaff;
+  --c-accent-88: #b6dcff; --c-accent-88b: #d0d3ff; --c-accent-90: #c3e4ff; --c-accent-93: #dcebf7;
+  --c-accent-tint: 122 132 255; --c-accent-tint2: 120 130 255; --c-accent-tint3: 100 112 215;
+  --c-accent-tint4: 137 146 220; --c-accent-tint5: 140 203 255; --c-accent-tint6: 128 136 255;
+  --c-accent-tint7: 140 190 230; --c-accent-tint9: 182 220 255; --c-accent-tint10: 160 166 255;
+  --c-accent-tint11: 140 150 255; --c-accent-tint12: 181 204 224;
+  --c-accent-fill-52: #2f6f9f; --c-accent-fill-58: #3a80b4; --c-accent-fill-60: #6a72e0; --c-accent-fill-65: #7c84ec;
+  --c-accent-fill-68: #8088ff; --c-accent-fill-76: #6bb7ff; --c-accent-fill-82: #8ccbff;
+  --c-primary: #3b5bdb;
+  --c-primary-hover: #4c6ef5;
+  --c-on-primary: #e8e8ea;
+  --c-brand-67: #d97757;
+  --c-brand-tint: 217 119 87;
+  /* Busy: working, or an answer nobody has read. */
+  --c-busy-77: #4fc3f7; --c-busy-78: #80c0e0; --c-busy-82: #7fd0f5; --c-busy-85: #91dafa; --c-busy-86: #aed7eb;
+  --c-busy-tint: 79 195 247;
+  --c-busy-fill-77: #4fc3f7;
+  /* Waiting: needs an answer, or care. */
+  --c-waiting-62: #d95926; --c-waiting-62b: #b07a4a; --c-waiting-67: #c98500; --c-waiting-75: #d6a45e;
+  --c-waiting-76: #e0a040; --c-waiting-77: #f0a050; --c-waiting-77b: #e0aa63; --c-waiting-77c: #d6ad59;
+  --c-waiting-78: #e0b060; --c-waiting-78b: #e3ad67; --c-waiting-78c: #d6b078; --c-waiting-79: #e0b354;
+  --c-waiting-79b: #e8b04a; --c-waiting-80: #d5bc81; --c-waiting-80b: #f0b060; --c-waiting-82: #f0bc5c;
+  --c-waiting-83: #f0c069; --c-waiting-84: #f0c288; --c-waiting-84b: #f0c090; --c-waiting-85: #ffc080;
+  --c-waiting-85b: #eccb82; --c-waiting-85c: #edc786; --c-waiting-88: #ffd166; --c-waiting-88b: #f8d174;
+  --c-waiting-89: #ffd28a; --c-waiting-92: #ffe2a0; --c-waiting-92b: #ffe3a3;
+  --c-waiting-tint: 240 160 80; --c-waiting-tint2: 224 176 96; --c-waiting-tint3: 255 200 80;
+  --c-waiting-tint4: 224 170 99; --c-waiting-tint5: 232 176 74; --c-waiting-tint6: 227 173 103;
+  --c-waiting-tint7: 224 179 84; --c-waiting-tint8: 255 209 102; --c-waiting-tint10: 234 165 73;
+  --c-waiting-tint11: 248 209 116; --c-waiting-tint12: 255 200 50; --c-waiting-tint13: 224 160 48;
+  --c-waiting-tint15: 255 190 60; --c-waiting-tint16: 233 166 76; --c-waiting-tint17: 240 176 96;
+  --c-waiting-tint18: 255 180 60;
+  --c-waiting-fill-62: #b07a4a; --c-waiting-fill-76: #e8a030; --c-waiting-fill-77: #f0a050;
+  --c-waiting-fill-79: #e8b04a; --c-waiting-fill-79b: #e0b354; --c-waiting-fill-88: #ffd166;
+  /* Failed, and what deletes. */
+  --c-failed-62: #d55181; --c-failed-63: #e05070; --c-failed-67: #e36a78; --c-failed-67b: #e66767;
+  --c-failed-68: #df7180; --c-failed-69: #df7987; --c-failed-69b: #f06a6a; --c-failed-71: #f07090;
+  --c-failed-73: #f08098; --c-failed-74: #e89090; --c-failed-74b: #d994a5; --c-failed-75: #e2939e;
+  --c-failed-75b: #ee8f9a; --c-failed-77: #ff8f85; --c-failed-78: #f0a0a0; --c-failed-78b: #dba9b6;
+  --c-failed-78c: #e0a3b0; --c-failed-80: #e9adad; --c-failed-82: #f1afbd; --c-failed-82b: #f0b3b3;
+  --c-failed-83: #ffb0b0; --c-failed-83b: #ecb9a9; --c-failed-84: #ffb5b5;
+  --c-failed-tint: 185 63 82; --c-failed-tint2: 255 143 133; --c-failed-tint3: 255 100 100;
+  --c-failed-tint4: 224 80 112; --c-failed-tint5: 240 106 106; --c-failed-tint6: 255 80 80;
+  --c-failed-tint7: 227 106 120;
+  --c-failed-fill-56: #c23a58; --c-failed-fill-63: #e05070; --c-failed-fill-67: #e36a78; --c-failed-fill-69: #f06a6a;
+  /* Running, done, on. */
+  --c-running-53: #008300; --c-running-62: #199e70; --c-running-63: #6f9477; --c-running-73: #60c060;
+  --c-running-74: #5ec46a; --c-running-75: #69c47c; --c-running-75b: #3ecf5a; --c-running-76: #72c986;
+  --c-running-78: #74cf86; --c-running-78b: #83cd92; --c-running-78c: #59d46d; --c-running-79: #6fd39b;
+  --c-running-80: #91d19d; --c-running-80b: #5fdc78; --c-running-82: #8fd8ae; --c-running-84: #8ce39d;
+  --c-running-84b: #9fdca6; --c-running-85: #9fe0a8; --c-running-86: #8ce8a5;
+  --c-running-tint: 116 207 134; --c-running-tint2: 58 155 76; --c-running-tint3: 111 211 155;
+  --c-running-tint4: 62 207 90; --c-running-tint5: 100 220 120; --c-running-tint6: 63 185 80;
+  --c-running-tint7: 74 190 96; --c-running-tint8: 140 227 157;
+  --c-running-fill-63: #2ea043; --c-running-fill-75: #3ecf5a; --c-running-fill-78: #83cd92;
+  --c-running-fill-78b: #6fcf97;
+  /* Diffs. */
+  --c-added-29: #1e2e2b; --c-added-35: #26413a; --c-added-75: #69c47c; --c-added-76: #72c986; --c-added-84: #a3daa3;
+  --c-added-84b: #8ce39d;
+  --c-added-tint: 58 155 76; --c-added-tint2: 70 190 95; --c-added-tint3: 62 207 90;
+  --c-removed-27: #2b2230; --c-removed-32: #43283a; --c-removed-68: #df7180; --c-removed-75: #ee8b99;
+  --c-removed-82: #f0b3b3; --c-removed-82b: #f1afbd;
+  --c-removed-tint: 200 63 82; --c-removed-tint2: 230 80 100; --c-removed-tint3: 248 81 73;
+  --c-removed-tint4: 224 80 112;
+  /* Kinds of things, without a meaning of their own. */
+  --c-violet-74: #c090e0; --c-violet-75: #b7a0df; --c-violet-77: #b9a2ff; --c-violet-78: #c9a2fb;
+  --c-violet-85: #d9c0fc; --c-violet-86: #dbcbea; --c-violet-87: #d9ccff; --c-violet-92: #e6ddff;
+  --c-violet-tint2: 200 176 224; --c-violet-tint3: 180 140 255; --c-violet-tint4: 160 130 255;
+  --c-violet-fill-72: #b48cff; --c-violet-fill-86: #dbcbea;
+  --c-teal-79: #86cbb5; --c-teal-82: #92d3c8;
+  --c-lane-1: #74cf86; --c-lane-2: #8992dc; --c-lane-3: #e0aa63; --c-lane-4: #df7180; --c-lane-5: #5fb3d9;
+  --c-lane-6: #c77dd4; --c-lane-7: #d9c15f; --c-lane-8: #5fd9c0; --c-lane-9: #d98f5f; --c-lane-10: #8fd95f;
+  --c-lane-11: #b58fe8; --c-lane-12: #e85f8f;
+  /* The editor and code blocks. */
+  --c-code-active: #53576c22; --c-code-added: #88ff88; --c-code-bar: #000000; --c-code-comment: #9aa7d0;
+  --c-code-constant: #bd93f9; --c-code-edge: #191a21; --c-code-find: #515c6a; --c-code-find-now: #eaa549;
+  --c-code-find-text: #f8f8f2; --c-code-fold: #222222; --c-code-fold-text: #dddddd; --c-code-function: #50fa7b;
+  --c-code-ground: #282a36; --c-code-invalid: #ff5555; --c-code-keyword: #ff79c6; --c-code-mark: #6272a4;
+  --c-code-removed: #ffaa99; --c-code-selection: #44475a; --c-code-string: #f1fa8c; --c-code-text: #f8f8f2;
+  --c-code-type: #8be9fd;
+}
+
+/* The light look. main sets which one it is, for all windows at once (app-look.js),
+   and the system's choice comes the same way. Every variable above has a value here. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --scheme: light;
+    /* The ground, what lies on it, and the lines around it. */
+    --c-ground: #fbfbfd;
+    --c-raised-17: #eeeef4; --c-raised-19: #f3f3f8; --c-raised-19b: #f3f3f8; --c-raised-20: #f3f3f8;
+    --c-raised-20b: #f3f3f8; --c-raised-20c: #f3f3f8; --c-raised-21: #f3f3f8; --c-raised-21b: #f3f3f8;
+    --c-raised-21c: #f3f3f8; --c-raised-22: #ffffff; --c-raised-23: #ffffff; --c-raised-23b: #ffffff;
+    --c-raised-23c: #ffffff; --c-raised-23d: #ffffff; --c-raised-23e: #ffffff; --c-raised-24: #ffffff;
+    --c-raised-24b: #ffffff; --c-raised-24c: #ffffff; --c-raised-24d: #eaeaf1; --c-raised-25: #f0f0f6;
+    --c-raised-26: #f0f0f6; --c-raised-26b: #f0f0f6; --c-raised-26c: #f0f0f6; --c-raised-26d: #f0f0f6;
+    --c-raised-27: #f0f0f6; --c-raised-27b: #f0f0f6; --c-raised-27c: #f0f0f6; --c-raised-27d: #f0f0f6;
+    --c-raised-28: #f0f0f6; --c-raised-29: #e7e7ef; --c-raised-31: #e7e7ef; --c-raised-32: #e7e7ef;
+    --c-raised-33: #dfdfe9; --c-raised-33b: #dfdfe9; --c-raised-35: #dfdfe9; --c-raised-36: #dfdfe9;
+    --c-raised-37: #dfdfe9;
+    --c-line-29: #dcdce5; --c-line-35: #d0d0db; --c-line-41: #b9b9c8;
+    --c-ground-tint: 243 243 248; --c-ground-tint2: 255 255 255;
+    --c-veil: 20 20 60;
+    --c-well: 130 130 175;
+    --c-overlay: 40 40 60;
+    --c-shadow: 70 70 110;
+    --c-page: #ffffff;
+    --c-knob: #ffffff;
+    /* Text, quiet text, and text on a filled button. */
+    --c-text-80: #484854; --c-text-80b: #484854; --c-text-80c: #494852; --c-text-80e: #484853; --c-text-80f: #494949;
+    --c-text-81: #464647; --c-text-81b: #46454f; --c-text-81c: #464550; --c-text-81d: #46454c; --c-text-81e: #464551;
+    --c-text-82: #43434e; --c-text-82b: #43434d; --c-text-82c: #43434d; --c-text-82d: #444347; --c-text-82e: #43434e;
+    --c-text-82f: #43434e; --c-text-83: #41404c; --c-text-83b: #41404c; --c-text-83c: #414142; --c-text-83d: #41404b;
+    --c-text-84: #3e3e4a; --c-text-84b: #3e3e4a; --c-text-84c: #3e3e4a; --c-text-84d: #423d48; --c-text-84e: #3e3e4a;
+    --c-text-84f: #3e3e4a; --c-text-85: #3c3b47; --c-text-86: #3a3943; --c-text-86b: #3a3945; --c-text-86c: #383a45;
+    --c-text-86d: #3a3944; --c-text-86e: #363b42; --c-text-87: #383743; --c-text-87b: #383740; --c-text-87c: #383743;
+    --c-text-87d: #373743; --c-text-87e: #383743; --c-text-88: #323641; --c-text-88b: #363541; --c-text-88c: #363541;
+    --c-text-89: #34333d; --c-text-89b: #33333f; --c-text-89c: #33333f; --c-text-90: #31313d; --c-text-90b: #31313d;
+    --c-text-91: #2f2f3a; --c-text-91b: #302f37; --c-text-91c: #2f2f3b; --c-text-91d: #303031; --c-text-92: #2d2d39;
+    --c-text-92b: #2e2d37; --c-text-92c: #2e2d35; --c-text-92d: #2e2e2f; --c-text-92e: #2e2d34; --c-text-92f: #2e2d38;
+    --c-text-93: #2c2b34; --c-text-93b: #2c2c2d; --c-text-93c: #2c2b34; --c-text-93d: #2c2b36; --c-text-95: #28272d;
+    --c-text-100: #1e1e1f;
+    --c-quiet-43: #858693; --c-quiet-45: #868787; --c-quiet-46: #858693; --c-quiet-48: #858693; --c-quiet-51: #757576;
+    --c-quiet-51b: #747482; --c-quiet-53: #747482; --c-quiet-53b: #747482; --c-quiet-55: #747482;
+    --c-quiet-59: #535360; --c-quiet-61: #4e545f; --c-quiet-62: #52525f; --c-quiet-64: #51515e;
+    --c-quiet-64b: #51515e; --c-quiet-64c: #51515e; --c-quiet-64d: #51515e; --c-quiet-64e: #52515e;
+    --c-quiet-64f: #51515e; --c-quiet-64g: #52515e; --c-quiet-65: #51515d; --c-quiet-66: #50505d;
+    --c-quiet-66b: #50505d; --c-quiet-67: #50505d; --c-quiet-69: #504f5c; --c-quiet-69b: #4f4f5c;
+    --c-quiet-69c: #504f5c; --c-quiet-69d: #504f5c; --c-quiet-71: #4f4e5b; --c-quiet-71b: #4e4e5b;
+    --c-quiet-72: #4f4e5b; --c-quiet-72b: #4f4e5b; --c-quiet-72c: #4f4e5b; --c-quiet-73: #4e4d5a;
+    --c-quiet-73b: #4e4d5a; --c-quiet-73c: #4e4d5a; --c-quiet-74: #4e4d5a; --c-quiet-74b: #4e4d5a;
+    --c-quiet-74c: #4e4d5a; --c-quiet-74d: #4e4d5a; --c-quiet-74e: #4d4e57; --c-quiet-76: #4d4c59;
+    --c-quiet-76b: #484e5a; --c-quiet-76c: #4d4c59; --c-quiet-77: #4d4c58; --c-quiet-77c: #4d4d4e;
+    --c-quiet-77d: #4d4c57; --c-quiet-78: #4c4c58; --c-quiet-78b: #4d4d4d; --c-quiet-78c: #4c4c58;
+    --c-quiet-78d: #494d56; --c-quiet-78e: #4c4c58; --c-quiet-79: #4c4b56; --c-quiet-79b: #4c4b56;
+    --c-quiet-79c: #4c4c4d; --c-quiet-79d: #4c4b58; --c-quiet-79e: #4c4b58;
+    --c-text-faint-45: #62626f; --c-text-faint-50: #5c5c69;
+    --c-on-bright-17: #0e0e14; --c-on-bright-19: #14141a; --c-on-bright-19b: #1d1206;
+    --c-on-solid: #ffffff;
+    --c-find-text-18: #111118; --c-find-text-100: #1b1c26;
+    --c-hue-light: 22%;
+    /* Accent: links, what is chosen, the ring of the keyboard. */
+    --c-accent-62: #4d3aec; --c-accent-62b: #257de0; --c-accent-63: #046095; --c-accent-64: #4f50b0;
+    --c-accent-67: #6a4ce2; --c-accent-68: #4755a6; --c-accent-68b: #5035f2; --c-accent-71: #4e40e0;
+    --c-accent-71b: #565d68; --c-accent-72: #4f51af; --c-accent-73: #4b5478; --c-accent-74: #4d50b5;
+    --c-accent-74b: #3b55b0; --c-accent-74c: #424ad0; --c-accent-75: #4f51ad; --c-accent-76: #005ea0;
+    --c-accent-77: #5053a6; --c-accent-77b: #534ac2; --c-accent-77c: #165da3; --c-accent-78: #5052aa;
+    --c-accent-78b: #015ea1; --c-accent-79: #5252a5; --c-accent-80: #5452a5; --c-accent-82: #005486;
+    --c-accent-83: #035486; --c-accent-83b: #494698; --c-accent-83c: #474798; --c-accent-84: #2d4c99;
+    --c-accent-84b: #4a4698; --c-accent-85: #01538d; --c-accent-85c: #06538c; --c-accent-87: #045483;
+    --c-accent-88: #035388; --c-accent-88b: #4a4698; --c-accent-90: #045483; --c-accent-93: #005582;
+    --c-accent-tint: 93 99 219; --c-accent-tint2: 93 99 220; --c-accent-tint3: 91 102 214;
+    --c-accent-tint4: 96 100 213; --c-accent-tint5: 3 122 191; --c-accent-tint6: 96 100 215;
+    --c-accent-tint7: 6 123 188; --c-accent-tint9: 11 121 194; --c-accent-tint10: 100 99 212;
+    --c-accent-tint11: 96 100 213; --c-accent-tint12: 5 122 191;
+    --c-accent-fill-52: #2296e3; --c-accent-fill-58: #1f96e3; --c-accent-fill-60: #7c85f5;
+    --c-accent-fill-65: #7e86ef; --c-accent-fill-68: #7c84fb; --c-accent-fill-76: #3694e6;
+    --c-accent-fill-82: #2396e3;
+    --c-primary: #3b5bdb;
+    --c-primary-hover: #4c6ef5;
+    --c-on-primary: #ffffff;
+    --c-brand-67: #a63504;
+    --c-brand-tint: 195 69 20;
+    /* Busy: working, or an answer nobody has read. */
+    --c-busy-77: #026386; --c-busy-78: #026386; --c-busy-82: #065773; --c-busy-85: #035772; --c-busy-86: #085773;
+    --c-busy-tint: 13 127 169;
+    --c-busy-fill-77: #019ace;
+    /* Waiting: needs an answer, or care. */
+    --c-waiting-62: #f47230; --c-waiting-62b: #884d09; --c-waiting-67: #f2a600; --c-waiting-75: #7e5307;
+    --c-waiting-76: #7e5305; --c-waiting-77: #874e08; --c-waiting-77b: #7f5206; --c-waiting-77c: #775600;
+    --c-waiting-78: #7a5506; --c-waiting-78b: #805201; --c-waiting-78c: #7c5406; --c-waiting-79: #75570a;
+    --c-waiting-79b: #795506; --c-waiting-80: #735809; --c-waiting-80b: #80520a; --c-waiting-82: #6a4b05;
+    --c-waiting-83: #6a4b00; --c-waiting-84: #704802; --c-waiting-84b: #744607; --c-waiting-85: #754506;
+    --c-waiting-85b: #664c01; --c-waiting-85c: #6a4b06; --c-waiting-88: #664c05; --c-waiting-88b: #654d00;
+    --c-waiting-89: #6c4a01; --c-waiting-92: #654d07; --c-waiting-92b: #654d06;
+    --c-waiting-tint: 209 122 1; --c-waiting-tint2: 190 135 15; --c-waiting-tint3: 185 137 8;
+    --c-waiting-tint4: 197 130 13; --c-waiting-tint5: 189 135 14; --c-waiting-tint6: 197 130 14;
+    --c-waiting-tint7: 185 138 8; --c-waiting-tint8: 182 139 5; --c-waiting-tint10: 199 129 0;
+    --c-waiting-tint11: 181 140 5; --c-waiting-tint12: 182 139 5; --c-waiting-tint13: 193 133 2;
+    --c-waiting-tint15: 188 135 13; --c-waiting-tint16: 198 130 16; --c-waiting-tint17: 200 128 2;
+    --c-waiting-tint18: 195 131 8;
+    --c-waiting-fill-62: #d37a0f; --c-waiting-fill-76: #c4820c; --c-waiting-fill-77: #d17b03;
+    --c-waiting-fill-79: #bc860c; --c-waiting-fill-79b: #b88804; --c-waiting-fill-88: #b58901;
+    /* Failed, and what deletes. */
+    --c-failed-62: #ee7fac; --c-failed-63: #b70648; --c-failed-67: #b8043d; --c-failed-67b: #ec4647;
+    --c-failed-68: #b80442; --c-failed-69: #b41244; --c-failed-69b: #ba0127; --c-failed-71: #b60151;
+    --c-failed-73: #b7014f; --c-failed-74: #ad2737; --c-failed-74b: #aa2658; --c-failed-75: #ac264b;
+    --c-failed-75b: #ae2346; --c-failed-77: #ba0218; --c-failed-78: #ad2738; --c-failed-78b: #a9275c;
+    --c-failed-78c: #aa2655; --c-failed-80: #ad263a; --c-failed-82: #9c154a; --c-failed-82b: #9f152f;
+    --c-failed-83: #9f152e; --c-failed-83b: #942c01; --c-failed-84: #9f152e;
+    --c-failed-tint: 195 61 84; --c-failed-tint2: 196 64 59; --c-failed-tint3: 204 51 59; --c-failed-tint4: 198 55 91;
+    --c-failed-tint5: 196 62 68; --c-failed-tint6: 212 31 45; --c-failed-tint7: 195 61 84;
+    --c-failed-fill-56: #ec617b; --c-failed-fill-63: #ef5e7c; --c-failed-fill-67: #e26978;
+    --c-failed-fill-69: #ea6565;
+    /* Running, done, on. */
+    --c-running-53: #008a17; --c-running-62: #00b894; --c-running-63: #056a32; --c-running-73: #006b0f;
+    --c-running-74: #056b21; --c-running-75: #066a2c; --c-running-75b: #066b22; --c-running-76: #086a2f;
+    --c-running-78: #066a2c; --c-running-78b: #096a2f; --c-running-78c: #076a24; --c-running-79: #056940;
+    --c-running-80: #026a2d; --c-running-80b: #066a28; --c-running-82: #015d38; --c-running-84: #005d26;
+    --c-running-84b: #015e21; --c-running-85: #005e22; --c-running-86: #055d2d;
+    --c-running-tint: 2 140 59; --c-running-tint2: 1 141 50; --c-running-tint3: 10 138 85;
+    --c-running-tint4: 3 141 47; --c-running-tint5: 7 141 51; --c-running-tint6: 0 141 41;
+    --c-running-tint7: 12 140 52; --c-running-tint8: 11 140 61;
+    --c-running-fill-63: #1f7a33; --c-running-fill-75: #0da63a; --c-running-fill-78: #36a357;
+    --c-running-fill-78b: #0da463;
+    /* Diffs. */
+    --c-added-29: #dff3e4; --c-added-35: #c6e8cf; --c-added-75: #066a2c; --c-added-76: #086a2f; --c-added-84: #075e16;
+    --c-added-84b: #005d26;
+    --c-added-tint: 1 141 50; --c-added-tint2: 60 180 90; --c-added-tint3: 3 141 47;
+    --c-removed-27: #fbe6ea; --c-removed-32: #f5ccd5; --c-removed-68: #b80442; --c-removed-75: #b11c48;
+    --c-removed-82: #9f152f; --c-removed-82b: #9c154a;
+    --c-removed-tint: 197 60 79; --c-removed-tint2: 235 105 125; --c-removed-tint3: 210 40 40;
+    --c-removed-tint4: 198 55 91;
+    /* Kinds of things, without a meaning of their own. */
+    --c-violet-74: #8437ad; --c-violet-75: #6e49a1; --c-violet-77: #6e3dc4; --c-violet-78: #7c38ba;
+    --c-violet-85: #643e8e; --c-violet-86: #693c8b; --c-violet-87: #5d4092; --c-violet-92: #5e4092;
+    --c-violet-tint2: 143 82 192; --c-violet-tint3: 131 88 201; --c-violet-tint4: 122 89 210;
+    --c-violet-fill-72: #a37aec; --c-violet-fill-86: #af78da;
+    --c-teal-79: #0d6854; --c-teal-82: #055b52;
+    --c-lane-1: #39a355; --c-lane-2: #7e86ec; --c-lane-3: #c4820d; --c-lane-4: #e2697b; --c-lane-5: #0b9bca;
+    --c-lane-6: #bf73cc; --c-lane-7: #a98e01; --c-lane-8: #15a18b; --c-lane-9: #d9752a; --c-lane-10: #5aa120;
+    --c-lane-11: #a77be0; --c-lane-12: #e96090;
+    /* The editor and code blocks. */
+    --c-code-active: #53576c14; --c-code-added: #2e9e4f; --c-code-bar: #c9c9d6; --c-code-comment: #5a6482;
+    --c-code-constant: #6b3fc0; --c-code-edge: #c9c9d6; --c-code-find: #c3cfe6; --c-code-find-now: #eaa549;
+    --c-code-find-text: #1b1c26; --c-code-fold: #e3e3ec; --c-code-fold-text: #4e4e5a; --c-code-function: #17692b;
+    --c-code-ground: #f6f6fa; --c-code-invalid: #c01f2e; --c-code-keyword: #b0206a; --c-code-mark: #8791b5;
+    --c-code-removed: #d8505f; --c-code-selection: #cdd3ec; --c-code-string: #735600; --c-code-text: #2b2c3a;
+    --c-code-type: #0b6783;
+  }
+}

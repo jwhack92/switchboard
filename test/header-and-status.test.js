@@ -1020,7 +1020,7 @@ test('header-and-status: the running check asks which sessions did not stop, rep
 });
 
 test('header-and-status: style.css gives the "Did not stop" status two rules, its amber colour and an amber dot', () => {
-  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  const css = require('../test-support/colors').resolve(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'style.css'), 'utf8'));
   assert.equal(css.split('did-not-stop').length - 1, 2, 'two rules and nothing else: the text and the dot');
   assert.match(css, /#terminal-header-status\.did-not-stop\s*\{\s*color:\s*#ffd166;\s*\}/);
   assert.match(css, /#terminal-header-status\.did-not-stop::before\s*\{\s*background:\s*#ffd166;\s*\}/);
