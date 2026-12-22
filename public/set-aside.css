@@ -29,7 +29,12 @@
 .sa-sooner { display: flex; align-items: center; gap: 8px; }
 .sa-sooner input { margin: 0; }
 .sa-choices { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
-.sa-choice, .sa-btn {
+.sa-btn { cursor: pointer; }
+.sa-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
   padding: 7px 12px;
   background: rgb(var(--c-veil) / 0.06);
   border: 1px solid rgb(var(--c-veil) / 0.14);
@@ -38,24 +43,24 @@
   font: inherit;
   cursor: pointer;
 }
-.sa-choice { display: flex; justify-content: space-between; gap: 12px; text-align: left; }
 .sa-when { color: var(--c-quiet-73); }
-.sa-choice:hover, .sa-btn:hover { background: rgb(var(--c-veil) / 0.13); }
+.sa-choice:hover { background: rgb(var(--c-veil) / 0.13); }
 .sa-box :is(button, input):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 .sa-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sa-time {
   flex: 1;
   min-width: 180px;
   padding: 6px 8px;
-  background: var(--c-raised-20);
-  border: 1px solid rgb(var(--c-veil) / 0.14);
-  border-radius: 7px;
+  background: rgb(var(--c-veil) / 0.05);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  border-radius: 8px;
   color: inherit;
   font: inherit;
 }
 .sa-wrong { margin-top: 7px; color: var(--c-failed-73); }
 .sa-wrong:empty { display: none; }
-.sa-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+/* In view in a low window too, where the rest scrolls under it. */
+.sa-foot { position: sticky; bottom: -16px; display: flex; justify-content: flex-end; margin: 4px 0 -16px; padding: 10px 0 16px; background: var(--c-raised-24); }
 
 #sidebar-content [data-state="aside"] .session-state { color: var(--c-quiet-69d); }
 #sidebar-content [data-state="aside"] .session-summary { color: var(--c-quiet-73); font-weight: 400; }

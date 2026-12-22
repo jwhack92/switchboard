@@ -138,7 +138,7 @@
     wrong.setAttribute('role', 'alert');
     const foot = make('div', 'sa-foot label-foot', box);
     make('button', 'sa-btn', foot, 'Cancel').addEventListener('click', () => close());
-    make('button', 'sa-btn', foot, 'Save').addEventListener('click', save);
+    make('button', 'sa-btn sa-btn--main', foot, 'Save').addEventListener('click', save);
 
     function paint() {
       const now = cleanLabels(input.value);

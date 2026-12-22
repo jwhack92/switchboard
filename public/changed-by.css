@@ -4,8 +4,7 @@
 
 .gd-by-hint { padding: 7px 12px; border-right: 1px solid rgb(var(--c-veil) / 0.055); border-bottom: 1px solid rgb(var(--c-veil) / 0.055); background: rgb(var(--c-well) / 0.08); color: var(--c-quiet-64); font-size: 10.5px; line-height: 1.4; }
 
-.gd-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; padding: 0 10px 7px 36px; color: var(--c-quiet-62); font-size: 10.5px; line-height: 1.5; }
-.gd-by.none { color: var(--c-quiet-59); }
+.gd-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; padding: 0 10px 7px 36px; color: var(--c-quiet-69); font-size: 10.5px; line-height: 1.5; }
 .gd .git-file-line .git-file-row { padding-bottom: 2px; }
 .gd .git-file-line:not(:has(.gd-by)) .git-file-row { padding-bottom: 7px; }
 /* The row and what is below it look like one. */
