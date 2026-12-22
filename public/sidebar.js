@@ -283,7 +283,7 @@ function renderProjects(projects, resort) {
 
   const byPath = new Map(projects.map((project) => [project.projectPath, project]));
   const paths = [...byPath.keys()];
-  projects = SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }).map((path) => byPath.get(path));
+  projects = ProjectStars.first(SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }), (path) => path).map((path) => byPath.get(path));
 
   const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
   const newSortedOrder = [];
@@ -341,7 +341,7 @@ function renderProjects(projects, resort) {
     const older = [];
     for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
     // One with no session at all goes there too: it stands nowhere else.
-    if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    if (older.length || (!filtered.length && !anyFilterActive && !ProjectStars.has(project.projectPath))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: allItems.map(item => item.id) });
     const lastUsedMs = Math.max(0, ...allItems.map((item) => item.sortTime || 0));
@@ -363,10 +363,14 @@ function renderProjects(projects, resort) {
     const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
     const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
       path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
+      starred: [group, ...(group.worktrees || [])].some((one) => ProjectStars.has(one.project.projectPath)),
       // All that a filter or a search finds is shown in its group.
       hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
     })), Date.now());
-    return [...open.map((path) => ({ ...byPath.get(path), closed: false })), ...recent.map((path) => ({ ...byPath.get(path), closed: true }))];
+    const placed = new Map([...open.map((path) => [path, { ...byPath.get(path), closed: false }]), ...recent.map((path) => [path, { ...byPath.get(path), closed: true }])]);
+    // One with a star keeps its place when its last session is closed.
+    const starred = groups.map((group) => group.project.projectPath).filter((path) => ProjectStars.has(path));
+    return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
   }
 
   function buildProjectGroup({ project, filtered, visible, worktrees, closed }) {
@@ -876,6 +880,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
     settings: () => openSettingsViewer('project', project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
+    star: ProjectStars.item(project.projectPath),
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }

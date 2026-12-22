@@ -83,6 +83,11 @@ contextBridge.exposeInMainWorld('api', {
   getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
+  setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  onProjectStars: (callback) => {
+    ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
+  },
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
   // { ok: true, path } or { ok: false, error }
   ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
@@ -129,12 +134,12 @@ contextBridge.exposeInMainWorld('api', {
   browseFolder: () => ipcRenderer.invoke('browse-folder'),
   addProject: (projectPath) => ipcRenderer.invoke('add-project', projectPath),
   removeProject: (projectPath) => ipcRenderer.invoke('remove-project', projectPath),
+  unhideProject: (projectPath) => ipcRenderer.invoke('unhide-project', projectPath),
 
   // ── Projects (a piece of work with a folder on disk; see projects.js) ─
   // Every one of these goes through main's `guarded` wrapper, so a failure
   // arrives as a resolved { error: message } rather than a rejected promise.
   createProject: (spec) => ipcRenderer.invoke('create-project', spec),
-  unhideProject: (projectPath) => ipcRenderer.invoke('unhide-project', projectPath),
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   deleteProject: (id) => ipcRenderer.invoke('delete-project', id),
   attachProjectFolder: (id, spec) => ipcRenderer.invoke('attach-project-folder', id, spec),

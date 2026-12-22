@@ -63,14 +63,14 @@
 
   /**
    * Where each project or worktree goes, the order kept: open ones first, below
-   * them a header for each closed one still near at hand, or with a task that
-   * runs or failed: the header is what shows it. The rest are only in the Older
+   * them a header for each closed one still near at hand, with a star, or with a
+   * task that runs or failed: the header is what shows it. The rest are only in the Older
    * fold. lastUsedMs: of its newest session, 0 for none.
    */
   function classifyGroups(groups, nowMs) {
     const places = { open: [], recent: [], rest: [] };
-    for (const { path, hasAboveFold, hasTaskBadge, lastUsedMs } of groups) {
-      const place = hasAboveFold ? 'open' : hasTaskBadge || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
+    for (const { path, hasAboveFold, hasTaskBadge, starred, lastUsedMs } of groups) {
+      const place = hasAboveFold ? 'open' : hasTaskBadge || starred || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
       places[place].push(path);
     }
     return places;

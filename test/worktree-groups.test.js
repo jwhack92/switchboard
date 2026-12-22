@@ -86,6 +86,7 @@ function render(projects, globals = {}) {
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
       buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, addHeaderButtons() {},
+      ProjectStars: { has: () => false, first: (list) => list },
       SidebarModel: require('../public/sidebar-model'), SidebarMotion: { isHeld: () => false }, SidebarDetails: { refresh() {} },
       SidebarKeys: { remember: () => () => false, dress() {}, sync() {} },
       morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {}, layoutSidebar() {},

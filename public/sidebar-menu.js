@@ -94,9 +94,10 @@
       { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
       { label: 'Create scheduled task…', icon: icon.schedule, onClick: act.schedule },
       { label: 'Project settings…', icon: icon.settings, onClick: act.settings },
+      act.star, // a row of project-stars.js
       { sep: true },
       { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
-    ];
+    ].filter(Boolean);
   }
 
   const api = { BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };

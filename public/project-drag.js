@@ -17,10 +17,11 @@
     }
   }
 
-  /** Where it would go. Open projects stand above closed ones whatever the order, so each stays among its own. */
+  /** Where it would go. Those with a star stand first, then the open ones, whatever the order, so each stays among its own. */
+  const partOf = (group) => (ProjectStars.has(group.dataset.projectPath) ? 'starred' : group.classList.contains('closed') ? 'closed' : 'open');
   function dropAt(e) {
     const group = dragged && e.target.closest('.project-group');
-    if (!group || group === dragged || group.classList.contains('closed') !== dragged.classList.contains('closed')) return null;
+    if (!group || group === dragged || partOf(group) !== partOf(dragged)) return null;
     const box = group.getBoundingClientRect();
     return { group, after: e.clientY > box.top + box.height / 2 };
   }

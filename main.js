@@ -2206,6 +2206,11 @@ ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
+// --- IPC: project stars ---
+const projectStars = require('./project-stars').createProjectStars({ getSetting, setSetting, broadcast: registry.broadcast });
+ipcMain.handle('get-project-stars', () => projectStars.get());
+ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
+
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());

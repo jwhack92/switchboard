@@ -885,7 +885,7 @@ function renderProjectList() {
   const byEvent = (a, b) => times.get(b) - times.get(a);
   const active = [], snoozed = [], done = [];
   for (const p of projects) (p.status === 'done' ? done : isProjectSnoozed(p) ? snoozed : active).push(p);
-  active.sort(byEvent);
+  active.sort((a, b) => ProjectStars.has(b.root) - ProjectStars.has(a.root) || byEvent(a, b));
   done.sort(byEvent);
   // The shelf reads as "what comes back first".
   snoozed.sort((a, b) => Date.parse(a.snoozedUntil) - Date.parse(b.snoozedUntil));
@@ -3392,6 +3392,7 @@ function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
     { label: 'Open project folder', icon: PICONS.open(14), onClick: () => window.api.openPath(project.root) },
     ...repo,
     { sep: true },
+    ProjectStars.item(project.root),
     ...snoozeMenuItems(project),
     ...stopAllMenuItems(project),
     { label: isDone ? 'Reopen project' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleProjectDone(project) },
