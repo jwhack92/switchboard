@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const { EventEmitter } = require('events');
 const { ROOT, cut, load } = require('../test-support/source-cut');
 
 function boot({ env = {}, global = {} } = {}) {
@@ -66,6 +67,28 @@ test('who asks: the box of a window, or the page of a project in it', async () =
   all.push(from(1, 'search-session-ids', 'xy', ['a'], 'p1'));
   assert.equal(cancelled(), '10110');
   await Promise.all(all);
+});
+
+test('the searches of a window end when it is closed, reloaded or crashed', () => {
+  const windowOf = (id) => Object.assign(new EventEmitter(), { id: id * 10, webContents: Object.assign(new EventEmitter(), { id }) });
+  const left = [];
+  const open = (win) => load(cut('main.js', "const pageId = win.webContents.id;", '// Override window.open so xterm'), {
+    file: 'main.js',
+    globals: {
+      win, conversationSearch: { leave: (...args) => left.push(args) }, activeSessions: new Map(), releaseFileWatchers() {},
+      sessionMove: { cancelFrom() {} }, sessionHandover: { pageGone() {} }, registry: { sessionsOwnedBy: () => [] },
+    },
+  });
+  const [closed, reloaded, crashed] = [1, 2, 3].map(windowOf);
+  [closed, reloaded, crashed].forEach(open);
+  assert.deepEqual(left, []);
+  reloaded.webContents.emit('did-navigate');
+  assert.deepEqual(left.splice(0), [[2]]);
+  crashed.webContents.emit('render-process-gone');
+  assert.deepEqual(left.splice(0), [[3]]);
+  delete closed.webContents;   // Electron has none for a closed window
+  closed.emit('closed');
+  assert.deepEqual(left, [[1]]);
 });
 
 test('the lines in main that nothing runs in a test', () => {
