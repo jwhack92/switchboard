@@ -90,10 +90,10 @@ test('prompt-screen: promptScreen reads the recorded screens (rebuilt to 55 rows
   for (const [name, s] of [['02c', S02C], ['04b', S04B], ['04d', S04D], ['06d', S06D]]) assert.equal(stateOf(s), 'empty', name);
   assert.equal(stateOf(S02SAY), 'question');
   assert.equal(stateOf(S01STATUS), 'draft');
-  assert.equal(stateOf(S06A), 'unknown');
+  assert.equal(stateOf(S06A), 'working');
   const COMPACTING = '\u273b Compacting conversation\u2026 (esc to interrupt)';
-  assert.equal(stateOf(change(S06A, { 47: COMPACTING })), 'unknown');
-  assert.equal(stateOf(change(S06A, { 47: '', 48: '', 33: COMPACTING })), 'unknown', '18 rows above the box');
+  assert.equal(stateOf(change(S06A, { 47: COMPACTING })), 'working');
+  assert.equal(stateOf(change(S06A, { 47: '', 48: '', 33: COMPACTING })), 'working', '18 rows above the box');
   // It is the working row that decides: without it the same screen is an empty prompt.
   assert.equal(stateOf(change(S06A, { 47: '', 48: '' })), 'empty');
   // 22 rows above the box is outside the 20 rows that are searched.
@@ -173,7 +173,7 @@ test('prompt-screen: a short screen is read like a tall one: the two walks above
   const SMALL = { 1: BANNER[1], 2: BANNER[2], 3: BANNER[3], 5: echo('Reply with the single word ok'), 7: TURN_1[8],
     10: RULE, 11: P + NB, 12: RULE, 13: STATUS[53] };
   assert.equal(stateOf(short(SMALL, 11)), 'empty');
-  assert.equal(stateOf(short({ ...SMALL, 9: S06A.rows[47] }, 11)), 'unknown', 'the working row of the recording, two rows above the box');
+  assert.equal(stateOf(short({ ...SMALL, 9: S06A.rows[47] }, 11)), 'working', 'the working row of the recording, two rows above the box');
   assert.equal(stateOf(short({ ...SMALL, 11: P + NB + 'fix the tests' }, 11)), 'draft');
   // Nothing but blank rows above the box: both walks run to the top of the screen and stop there.
   assert.equal(stateOf({ rows: ['', '', RULE, P + NB, RULE, STATUS[53]], cursorY: 3 }), 'empty');
@@ -279,3 +279,117 @@ function withText(read, text) {
   rows[read.cursorY] = P + NB + text;
   return { ...read, rows };
 }
+
+// ── a running turn, a suggestion, and what the box holds (message all) ─────
+const { solidRows, boxState } = require('../public/prompt-screen');
+
+// The box of S02C / S06A holding `box`; with `solid`, that row as solidRows would give it.
+const boxed = (s, box, solid) => {
+  const read = change(s, { 51: box });
+  if (solid !== undefined) read.solid = { 51: solid };
+  return read;
+};
+
+test('a running turn with text in the box stays unknown', () => {
+  assert.equal(stateOf(boxed(S06A, P + NB + 'fix it')), 'unknown');
+});
+
+test('only a suggestion is an empty box, and working above a running turn', () => {
+  assert.equal(stateOf(boxed(S02C, P + NB + 'keep going', P)), 'empty');
+  assert.equal(stateOf(boxed(S06A, P + NB + 'keep going', P)), 'working');
+});
+
+test('letters typed before the suggestion are a draft', () => {
+  assert.equal(stateOf(boxed(S02C, P + NB + 'keep going', P + NB + 'ke')), 'draft');
+  assert.equal(stateOf(boxed(S06A, P + NB + 'keep going', P + NB + 'ke')), 'unknown');
+});
+
+test('a reference is a draft however it is drawn', () => {
+  for (const box of [P + NB + '[Image #1]', P + NB + '[Pasted text #2 +4 lines]']) {
+    assert.equal(stateOf(boxed(S02C, box, P)), 'draft', box);
+  }
+});
+
+test('without solid the box is read as before', () => {
+  assert.equal(stateOf(boxed(S02C, P + NB + 'keep going')), 'draft');
+});
+
+// A terminal line from [text, look] parts; a wide character takes a second cell of width 0.
+const WIDE = '\u6f22';
+function cellLine(...parts) {
+  const cells = [];
+  for (const [text, look = {}] of parts) {
+    for (const chars of text) {
+      const wide = chars === WIDE;
+      cells.push({ getChars: () => chars, getWidth: () => (wide ? 2 : 1), isDim: () => (look.dim ? 1 : 0), isFgRGB: () => look.rgb !== undefined, getFgColor: () => look.rgb ?? -1 });
+      if (wide) cells.push({ getChars: () => '', getWidth: () => 0, isDim: () => 0, isFgRGB: () => false, getFgColor: () => -1 });
+    }
+  }
+  return { length: cells.length, getCell: (x) => cells[x] };
+}
+
+test('solidRows blanks dim cells and nothing else', () => {
+  const line = cellLine([P + NB + 'ab'], ['cd', { dim: true }], [WIDE], ['ef', { rgb: 0x888888 }]);
+  assert.deepEqual(solidRows(S02C.rows, 51, (y) => (y === 51 ? line : null)), { 51: P + NB + 'ab  ' + WIDE + 'ef' });
+});
+
+test('solidRows gives every row of a box of several, and stops at the box width', () => {
+  const rows = ['', RULE, P + NB + 'one', '  two', RULE];
+  const lines = { 2: cellLine([P + NB + 'one'], ['  beside']), 3: cellLine(['  '], ['two', { dim: true }], ['  beside']) };
+  assert.deepEqual(solidRows(rows, 3, (y) => lines[y], 6), { 2: P + NB + 'one', 3: '' });
+});
+
+test('solidRows: no box, no cell reader, a missing cell', () => {
+  const line = cellLine([P + NB + 'ab']);
+  assert.deepEqual(solidRows(S02C.rows, 53, () => line), {}, 'the cursor outside a box');
+  assert.deepEqual(solidRows(S02C.rows, 51, () => ({ length: 4, translateToString: () => '' })), {}, 'a line without getCell');
+  assert.deepEqual(solidRows(S02C.rows, 51, () => ({ length: 4, getCell: () => undefined })), {}, 'a missing cell');
+  assert.deepEqual(solidRows(S02C.rows, 51, () => undefined), {}, 'no line');
+});
+
+const boxRead = (...rows) => ({ rows: ['\u25cf ok', '', RULE, ...rows, RULE, '  status'], cursorY: 2 + rows.length });
+
+test('boxState: ours', () => {
+  assert.equal(boxState(boxRead(P + NB + 'run the tests'), 'run the tests'), 'ours');
+  assert.equal(boxState(boxRead(P + NB + 'one', '  two', '  three'), 'one\ntwo\nthree'), 'ours');
+  assert.equal(boxState(boxRead(P + NB + '[Pasted text #3 +5 lines]'), 'a\nb\nc\nd\ne\nf'), 'ours');
+  assert.equal(boxState(boxRead(P + NB + 'a long li', '  ne of text'), 'a long line of text'), 'ours', 'wrapped inside a word');
+  assert.equal(boxState({ ...boxRead(P + NB + 'one', '  two'), cursorY: 3 }, 'one\ntwo'), 'ours', 'the cursor on the first row');
+});
+
+test('boxState: anything more is other', () => {
+  const text = 'run the tests';
+  for (const held of [text + ' and', text + text, text.slice(0, 7), '[Pasted text #1 +3 lines] and', '[Pasted text #1 +3 lines][Pasted text #2 +3 lines]']) {
+    assert.equal(boxState(boxRead(P + NB + held), text), 'other', held);
+  }
+});
+
+test('boxState: a draft beside our text is other, also when it is drawn like a suggestion', () => {
+  const text = 'run the tests';
+  const after = boxRead(P + NB + text + ' mine');
+  after.solid = { 3: P + NB + text };
+  assert.equal(boxState(after, text), 'other');
+  const before = boxRead(P + NB + 'mine ' + text);
+  before.solid = { 3: P + NB + '     ' + text };
+  assert.equal(boxState(before, text), 'other');
+});
+
+test('boxState: empty', () => {
+  assert.equal(boxState(boxRead(P + NB), 'run the tests'), 'empty');
+  assert.equal(boxState({ ...boxRead(P + NB + 'keep going'), solid: { 3: P } }, 'run the tests'), 'empty');
+  assert.equal(boxState({ ...boxRead(P + NB + 'Try "how does <filepath> work?"'), cursorX: 2 }, 'run the tests'), 'empty');
+});
+
+test('boxState: no box is none', () => {
+  const text = '/effort ultracode';
+  assert.equal(boxState({ rows: ['\u25cf ok', P + NB + text, ''], cursorY: 1 }, text), 'none', 'no rule rows');
+  assert.equal(boxState({ ...boxRead(P + NB + text), cursorY: null }, text), 'none', 'no cursor');
+  const panel = ['\u273b Worked for 6s', RULE, '  Do you want to proceed?', '  ' + P + ' 1. Yes', '    2. No', '',
+    '  Enter to confirm \u00b7 Esc to cancel', RULE, P + NB + text, RULE, '  status'];
+  assert.equal(boxState({ rows: panel, cursorY: 8 }, text), 'none', 'a question panel above the box');
+  const menu = boxRead(P + NB + 'run the tests');
+  menu.rows.push('  Enter to confirm \u00b7 Esc to cancel');
+  assert.equal(boxState(menu, 'run the tests'), 'none', 'the line of a menu under the box');
+  assert.equal(boxState(boxRead('! ' + text), text), 'none', 'a box for the shell');
+  assert.equal(boxState(null, text), 'none');
+});

@@ -2346,7 +2346,11 @@ function handoffScreenRead(id) {
     // What the program draws beside its input box is no text in the box.
     const width = window.PromptScreen?.boxWidth?.(rows);
     const number = (value) => (typeof value === 'number' ? value : null);
-    return { rows: width ? read(0, width) : rows, cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
+    const seen = { rows: width ? read(0, width) : rows, cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
+    // Which text in the input box is only suggested shows in its look, not in the rows.
+    const solidRows = window.PromptScreen?.solidRows;
+    if (solidRows) seen.solid = solidRows(seen.rows, seen.cursorY, (y) => buffer.getLine(buffer.baseY + y), width);
+    return seen;
   } catch {
     return null;
   }
