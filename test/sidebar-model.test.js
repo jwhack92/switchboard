@@ -195,7 +195,7 @@ function bootRow(states, counted = Object.values(states)) {
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
-      SidebarModel: M, SessionState: S, isMac: false,
+      SidebarModel: M, SessionState: S, isMac: false, window: {}, stampHtml: (el, html) => { el.innerHTML = html; },
       stateForId: (id) => states[id],
       countedStates: () => counted.map((st, i) => ({ id: String(i), st })),
       document: {
@@ -301,7 +301,7 @@ function bootAlarms({ signals, sessions = [] }) {
   const ctx = load(read('public/sidebar-layout.js'), {
     file: 'public/sidebar-layout.js',
     globals: {
-      SidebarModel: M, SessionState: S,
+      SidebarModel: M, SessionState: S, stampHtml: (el, html) => { el.innerHTML = html; },
       ...rowCtx,
       sessionSignals: new Map(Object.entries(signals)),
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),

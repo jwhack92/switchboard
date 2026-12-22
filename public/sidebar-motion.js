@@ -44,6 +44,19 @@
     return renamed;
   }
 
+  /**
+   * The elements of a list that match, in their order, but none from inside a row or a head. Nine
+   * tenths of the list are in there, and a render asks for its rows and heads many times.
+   */
+  function outline(root, selector, found = []) {
+    for (const el of root.children) {
+      if (el.matches(selector)) found.push(el);
+      if (el.firstElementChild && !CLOSED_PARTS.has(el.classList[0])) outline(el, selector, found);
+    }
+    return found;
+  }
+  const CLOSED_PARTS = new Set(['session-item', 'project-header', 'worktree-header', 'older-fold-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
+
   // --- the hold ---
 
   let over = false;     // the pointer is over the sidebar
@@ -168,7 +181,7 @@
     if (document.hidden) return found;    // nothing slides there
     const origin = list.getBoundingClientRect().top - list.scrollTop;
     const tops = new Map([[null, origin]]);
-    for (const el of list.querySelectorAll(BLOCKS)) {
+    for (const el of outline(list, BLOCKS)) {
       // Out of view in the Older fold, where nothing is laid out (sidebar-marks.css): it is not asked where it is.
       if (!el.checkVisibility({ contentVisibilityAuto: true })) continue;
       const around = el.parentElement.closest(BLOCKS);
@@ -177,6 +190,12 @@
       found.set((around ? around.id : '') + ' ' + el.id, { el, around, top: top - tops.get(around) });
     }
     return found;
+  }
+
+  /** Whether both lists have the same blocks in the same order: then nothing slides. */
+  function sameBlocks(list, next) {
+    const [a, b] = [outline(list, BLOCKS), outline(next, BLOCKS)];
+    return a.length === b.length && a.every((el, i) => el.id === b[i].id && el.classList.contains('closed') === b[i].classList.contains('closed'));
   }
 
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -212,7 +231,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;

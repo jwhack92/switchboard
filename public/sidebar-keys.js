@@ -50,14 +50,15 @@
   api.dress = (root) => {
     const lit = list.querySelector('.has-keyboard');
     const litKey = lit && keyOf(lit);
-    for (const stop of root.querySelectorAll(STOPS)) {
+    for (const stop of SidebarMotion.outline(root, STOPS)) {
+      const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
-      if (keyOf(stop) === litKey) stop.classList.add('has-keyboard');
-      stop.setAttribute('tabindex', keyOf(stop) === currentKey ? '0' : '-1');
+      if (key === litKey) stop.classList.add('has-keyboard');
+      stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
       stop.setAttribute('aria-level', stop.matches('.project-header, .older-fold-head') ? '1' : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? '3' : '2');
       if (stop.matches('.session-item')) continue;
-      reach(stop, keyOf(stop) === litKey);
+      reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
@@ -65,11 +66,11 @@
 
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */
   api.sync = () => {
-    for (const head of list.querySelectorAll(HEADS)) {
+    for (const head of SidebarMotion.outline(list, HEADS)) {
       const open = isOpen(head);
       if (open !== null) set(head, 'aria-expanded', String(open));
     }
-    let current = [...list.querySelectorAll('[tabindex="0"]')].find((el) => el.matches(STOPS));
+    let current = SidebarMotion.outline(list, STOPS).find((el) => el.tabIndex === 0);
     if (current && seen(current)) return;
     current?.setAttribute('tabindex', '-1');
     current = list.querySelector('.session-item.active');
