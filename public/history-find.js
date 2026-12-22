@@ -152,7 +152,7 @@ const historyFind = (() => {
     input = document.createElement('input');
     input.type = 'text';
     input.className = 'terminal-search-input';
-    input.placeholder = 'Find...';
+    input.placeholder = 'Find…';
     input.setAttribute('aria-label', 'Find in the message history');
     count = document.createElement('span');
     count.className = 'terminal-search-count';

@@ -179,7 +179,7 @@ test('main keeps only what was changed, refuses a key twice, and tells every win
   assert.deepEqual(m.get(), {});
   assert.deepEqual(m.set('grid', 'Ctrl+Shift+KeyU'), { ok: true });
   assert.deepEqual(m.told, [['app-keys-changed', { grid: 'Ctrl+Shift+KeyU' }]]);
-  assert.match(m.set('scratch', 'Ctrl+Shift+KeyU').error, /“Show or leave the grid” has this key/, 'two windows at once');
+  assert.match(m.set('scratch', 'Ctrl+Shift+KeyU').error, /“Show or leave the session grid” has this key/, 'two windows at once');
   m.set('scratch', 'Ctrl+Shift+KeyG');
   assert.match(m.set('grid', null).error, /Scratch/, 'its default is taken by now');
   m.set('scratch', '');
@@ -226,7 +226,7 @@ function table(platform = 'win32', layout = null) {
 
 test('a row takes the next key; one that is taken is refused by name, and one with a warning asks', async () => {
   const { page, m, AppKeys, row, settle } = table();
-  const grid = row('Show or leave the grid');
+  const grid = row('Show or leave the session grid');
   const main = grid.querySelector('.ks-main');
   main.click();
   assert.match(grid.textContent, /Press the new key/);
@@ -285,7 +285,7 @@ test('the words for another layout say what is on the key', async () => {
   assert.equal(place('Help'), 'on your keyboard: ß');
   assert.equal(place('New Scratch session'), 'on your keyboard: ı');
   assert.equal(place('Quick switcher'), 'on your keyboard: З');
-  assert.equal(place('Show or leave the grid'), '');
+  assert.equal(place('Show or leave the session grid'), '');
   assert.ok(page);
 });
 
@@ -299,7 +299,7 @@ test('a row that lost the keyboard without a blur lets every key go again', () =
 });
 
 test('the table is searched by the action and by the key', () => {
-  assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
-  assert.equal(keyRowMatches('Show or leave the grid\nCtrl+Shift+G\n', 'grid F1'), false);
+  assert.equal(keyRowMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
+  assert.equal(keyRowMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid F1'), false);
   assert.equal(keyRowMatches('x', '  '), true);
 });

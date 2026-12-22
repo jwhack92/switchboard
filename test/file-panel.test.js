@@ -205,7 +205,7 @@ test('a file shows at once as loading, then as text', async () => {
   const opened = page.context.openFileInPanel('A', A);
   assert.equal(page.visible(), true);
   assert.equal(page.shown('file-panel-viewer'), false);
-  assert.deepEqual(page.messageText(), ['Loading...', A]);
+  assert.deepEqual(page.messageText(), ['Loading…', A]);
   page.held.get(A).shift()();
   await opened;
   assert.equal(page.shown('file-panel-viewer'), true);
@@ -214,7 +214,7 @@ test('a file shows at once as loading, then as text', async () => {
   assert.deepEqual(page.stripTabs(), [], 'no strip for one tab');
 });
 
-test('a file that cannot be read gets an error tab, and Retry reads it again', async () => {
+test('a file that cannot be read gets an error tab, and Try again reads it again', async () => {
   const page = panelPage();
   page.show('A');
   await page.open('A', A);
@@ -222,7 +222,7 @@ test('a file that cannot be read gets an error tab, and Retry reads it again', a
   assert.equal(page.shown('file-panel-viewer'), false);
   assert.equal(page.messageText()[0], 'This file does not exist any more.');
   const retry = page.message().querySelector('.fp-message-retry');
-  assert.equal(retry.textContent, 'Retry');
+  assert.equal(retry.textContent, 'Try again');
 
   page.files[A] = 'now it is there';
   retry.click();
@@ -461,7 +461,7 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
+  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files…']
     .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');
@@ -558,7 +558,7 @@ test('the menu of a folder opens and copies that folder', async () => {
   await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
   page.context.document.getElementById('file-panel-browser').querySelector('.viewer-more-btn').click();
   await tick();
-  await choose(page, 'Open this folder outside');
+  await choose(page, 'Open folder');
   await choose(page, 'Copy relative path');
   assert.deepEqual(page.outside, [['folder', 'C:\\work\\app\\src\\lib']]);
   assert.deepEqual(page.copied, ['src\\lib']);

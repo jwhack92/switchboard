@@ -199,8 +199,8 @@ function initFilePanel() {
 
   diffToggleBtn = document.createElement('button');
   diffToggleBtn.className = 'fp-toolbar-btn';
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side-by-Side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Switch to side-by-side diff' : 'Switch to inline diff';
+  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
+  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
   diffToggleBtn.addEventListener('click', handleDiffModeToggle);
   diffControls.appendChild(diffToggleBtn);
 
@@ -270,7 +270,7 @@ function createPanelToolbar(extra) {
 /** The menu of the "..." button, for the file or the folder on screen. */
 function showPanelMenu(anchor, before = []) {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-  const recent = { label: 'Recent files...', hint: AppKeys.label('recent-files'),
+  const recent = { label: 'Recent files…', hint: AppKeys.label('recent-files'),
     onClick: () => window.RecentFiles.toggle() };
   if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
 }
@@ -280,7 +280,7 @@ function showTabMenu(tab, position, before = [], after = []) {
   if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after, line: tab === filePanelState.get(currentPanelSessionId).tabs.active ? fpViewerPanel.lineInView() : null });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
-    { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+    { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
     { sep: true },
     ...window.FileMenu.copyItems(folder, roots),
     after.length ? { sep: true } : null, ...after,
@@ -626,14 +626,14 @@ async function handleDiffSave() {
   }
   tab.savedContent = content;
   const btn = diffToolbarEl.querySelector('.fp-save-btn');
-  if (btn) flashButtonText(btn, 'Saved!');
+  if (btn) flashButtonText(btn, 'Saved');
 }
 
 function handleDiffModeToggle() {
   diffMode = diffMode === 'inline' ? 'side-by-side' : 'inline';
   localStorage.setItem(DIFF_MODE_KEY, diffMode);
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side-by-Side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Switch to side-by-side diff' : 'Switch to inline diff';
+  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
+  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
   renderPanel();
 }
 
@@ -1139,7 +1139,7 @@ function renderMessage(tab) {
   // The system's own message ends in the path, which has a line of its own.
   const reason = /^ENOENT\b/.test(tab.error || '') ? 'This file does not exist any more.'
     : tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
-  for (const text of [reason || 'Loading...', tab.filePath]) {
+  for (const text of [reason || 'Loading…', tab.filePath]) {
     const line = document.createElement('div');
     line.className = 'fp-message-line';
     line.textContent = text;
@@ -1149,7 +1149,7 @@ function renderMessage(tab) {
   const retry = document.createElement('button');
   retry.type = 'button';
   retry.className = 'fp-toolbar-btn fp-message-retry';
-  retry.textContent = 'Retry';
+  retry.textContent = 'Try again';
   retry.addEventListener('click', () => {
     tab.error = null;
     renderPanel();
@@ -1333,7 +1333,7 @@ async function handleDiffAction(tab, action) {
   if (filePanelState.get(currentPanelSessionId)?.tabs.active === tab) diffActionsEl.style.display = 'none';
 }
 
-// ── IDE Emulation Indicator ─────────────────────────────────────────
+// ── IDE emulation Indicator ─────────────────────────────────────────
 
 let mcpIndicatorEl = null;
 
@@ -1345,7 +1345,7 @@ function addMcpToggle() {
   // panel is otherwise only ever pushed open by the MCP bridge.
   filesToggleEl = document.createElement('button');
   filesToggleEl.className = 'fp-toolbar-btn header-icon-btn fp-files-btn';
-  filesToggleEl.title = 'Browse project files';
+  filesToggleEl.title = 'Browse the folder of the session';
   filesToggleEl.setAttribute('aria-label', 'Files');
   const label = document.createElement('span');
   label.className = 'header-btn-label'; // hidden in a narrow header
@@ -1356,8 +1356,8 @@ function addMcpToggle() {
 
   mcpIndicatorEl = document.createElement('span');
   mcpIndicatorEl.className = 'mcp-toggle enabled';
-  mcpIndicatorEl.title = 'IDE Emulation is active. Go to Global Settings to disable.';
-  mcpIndicatorEl.textContent = 'IDE Emulation';
+  mcpIndicatorEl.title = 'IDE emulation is on. Global settings turns it off.';
+  mcpIndicatorEl.textContent = 'IDE emulation';
   mcpIndicatorEl.style.display = 'none';
 
   const stopBtn = document.getElementById('terminal-stop-btn');

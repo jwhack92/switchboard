@@ -24,9 +24,9 @@
   /** The groups by state, as they stand in the list. */
   const STATE_GROUPS = [
     { key: 'calls', title: 'Needs you', about: 'Sessions that ask you something, or that broke' },
-    { key: 'works', title: 'Works', about: 'Sessions that work, or whose agents do' },
-    { key: 'unread', title: 'Finished and not read', about: 'Sessions that finished something you have not looked at' },
-    { key: 'quiet', title: 'Open and quiet', about: 'Sessions that run and wait for what you type' },
+    { key: 'works', title: 'Working', about: 'Sessions that work, or whose agents do' },
+    { key: 'unread', title: 'Finished, not read yet', about: 'Sessions that finished something you have not looked at' },
+    { key: 'quiet', title: 'Idle', about: 'Sessions that run and wait for what you type' },
     { key: 'aside', title: 'Set aside', about: 'Sessions you set aside until later' },
     { key: 'closed', title: 'Not running', about: 'Pinned sessions, and what a search or a filter found' },
   ];

@@ -550,7 +550,7 @@ class ViewerPanel {
       this.previewEl.style.display = 'none';
       this.editorEl.style.display = '';
       toolbar.previewBtn.classList.remove('active');
-      toolbar.previewBtn.title = 'Toggle JSON reader';
+      toolbar.previewBtn.title = 'Show as a tree';
       return false;
     }
 
@@ -979,7 +979,7 @@ class ViewerPanel {
     // for its type: rendered markdown, or the JSON reader tree.
     if (toolbar.previewBtn) {
       toolbar.previewBtn.style.display = (isJson || this._isMarkdown(this.filePath)) ? '' : 'none';
-      toolbar.previewBtn.title = isJson ? 'Toggle JSON reader' : 'Toggle markdown preview';
+      toolbar.previewBtn.title = isJson ? 'Show as a tree' : 'Preview';
     }
     if (toolbar.outlineBtn) toolbar.outlineBtn.style.display = this._isMarkdown(this.filePath) ? '' : 'none';
     if (toolbar.findBtn) toolbar.findBtn.style.display = '';

@@ -136,7 +136,7 @@
     if (remote?.address) {
       return [
         { id: 'remote-open', name: 'Open in the browser', also: 'remote control phone claude.ai', run: () => open(id) },
-        { id: 'remote-copy', name: 'Copy the link', also: 'remote control address url clipboard', run: () => copy(id) },
+        { id: 'remote-copy', name: 'Copy link', also: 'remote control address url clipboard', run: () => copy(id) },
       ];
     }
     const entry = openSessions.get(id);

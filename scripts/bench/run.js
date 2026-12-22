@@ -249,7 +249,7 @@ async function runAll(run, options, data, numbers) {
       let button = `${row(transcript)} .session-jsonl-btn`; // of an app without a menu in the row
       if (!await page.value(`!!document.querySelector(${quoted(button)})`)) {
         await page.click(`${row(transcript)} .session-more-btn`);
-        await page.value(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.includes('View messages')).id = 'bench-messages'`);
+        await page.value(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.includes('Message history')).id = 'bench-messages'`);
         button = '#bench-messages';
       }
       await numbers.measure(`click to the message history of ${options.bigMb} MB`, 'ms', () => clickUntil(button,

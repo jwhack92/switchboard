@@ -236,8 +236,8 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
     asks: ['attention', 'Needs you', 'session-pill attention', 'needs you'],
     died: ['error', 'Error: exited 1', 'session-pill error', 'exited 1'],
     long: ['long', 'Long turn', 'session-pill long', 'long turn 41m'],
-    wf: ['idle', 'Open', 'session-pill workflow', 'wf 3/8'],
-    idle: ['idle', 'Open', 'session-pill', null],
+    wf: ['idle', 'Idle', 'session-pill workflow', 'wf 3/8'],
+    idle: ['idle', 'Idle', 'session-pill', null],
     closed: ['', 'Not running', 'session-pill', null],
   });
 });

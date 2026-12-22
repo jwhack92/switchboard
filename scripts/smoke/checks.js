@@ -21,10 +21,16 @@ const screenOf = (id) => `(() => {
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
 
-/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. */
+/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. One behind another entry too. */
 async function choose(page, label) {
   await page.waitFor(`"${label}" in the menu`, `(() => {
-    const item = [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    const find = () => [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    // Behind an entry of the menu: under "More", or how the list is put together.
+    for (const behind of ['More', 'Group and order']) {
+      if (find()) break;
+      [...document.querySelectorAll('.ctx-menu:not(.ctx-submenu) .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
+    }
+    const item = find();
     item?.setAttribute('data-smoke', 'chosen');
     return !!item;
   })()`);
@@ -36,11 +42,18 @@ async function rowMenu(page, session, label) {
   await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
   await choose(page, label);
 }
-const viewMessages = (page, session) => rowMenu(page, session, 'View messages');
+const viewMessages = (page, session) => rowMenu(page, session, 'Message history');
 
 async function newWindow(page) {
   await page.click('#view-menu-btn', 'the View menu');
   await choose(page, 'New window');
+}
+
+/** Escape closes the menu on top: one more for a line behind "More" or "Group and order". */
+async function closeMenu(page) {
+  await page.escape();
+  if (await page.eval('!!document.querySelector(".ctx-menu")')) await page.escape();
+  await page.waitFor('the menu to close', '!document.querySelector(".ctx-menu")');
 }
 
 /** Running, Pinned, Today, Archived, Scripted runs. The menu stays open for the next one, so it is closed here. */
@@ -48,8 +61,7 @@ async function toggleFilter(page, label) {
   await page.click('#view-menu-btn', 'the View menu');
   await choose(page, label);
   await page.waitFor('the menu again', '!!document.querySelector(".ctx-menu") && !document.querySelector(\'.ctx-item[data-smoke="chosen"]\')');
-  await page.escape();
-  await page.waitFor('the menu to close', '!document.querySelector(".ctx-menu")');
+  await closeMenu(page);
 }
 
 /** What does not run is behind one line at the end of the list, and past some per folder behind "show all". */
@@ -138,4 +150,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };

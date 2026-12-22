@@ -1,7 +1,7 @@
 'use strict';
 // When a question is over. Main has one word for it, needsYou of
 // session-signals.js: here with what feeds it (cli-status.js, a key, an answer
-// from "Waiting for you", the screen) and what reads it. Once with a Claude Code
+// from "Needs you", the screen) and what reads it. Once with a Claude Code
 // that writes a status file, once with one that does not.
 
 const test = require('node:test');

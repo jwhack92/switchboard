@@ -80,7 +80,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
         await page.waitFor('its row to know', `!isSessionRunning(${JSON.stringify(read.id)})`);
       };
       await stop();
-      await rowMenu(page, read, 'Resume with config');
+      await rowMenu(page, read, 'Resume with options');
       await page.click('.permission-option[data-permission="plan"]', 'Plan Mode');
       await page.click('.session-config-more-toggle', 'More options');
       await page.fill('[data-config-field="model"] input', 'opus', 'the model');

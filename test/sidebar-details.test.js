@@ -29,15 +29,15 @@ test('details: every line for a long turn with context, workflows and a schedule
     st: st({ state: 'long', longMinutes: 34, workflows }), name: 'Fix the total', tokens: 412345, scheduleName: 'Nightly audit', marks: ['Pinned', 'Ultracode'],
   }), [
     ['Name', 'Fix the total'],
-    ['Project', 'C:/work/apps/storefront'],
+    ['Folder', 'C:/work/apps/storefront'],
     ['State', 'Long turn · 34m'],
     ['Context', '412,345 tokens'],
     ['Last activity', at('2026-12-01T10:30:00.000Z')],
     ['Started', at('2026-12-01T08:00:00.000Z')],
     ['Messages', '212'],
-    ['Session id', '0a1b2c3d-1111'],
+    ['Session ID', '0a1b2c3d-1111'],
     ['Workflows', 'wf_03b9574f-911 11/12, wf_199d7286-51c 3/8'],
-    ['Schedule', 'Nightly audit'],
+    ['Scheduled task', 'Nightly audit'],
     ['Marks', 'Pinned, Ultracode'],
   ]);
 });
@@ -45,14 +45,14 @@ test('details: every line for a long turn with context, workflows and a schedule
 test('details: a line with nothing to say is left out', () => {
   const bare = { sessionId: 's1', projectPath: 'C:/work', messageCount: 0, modified: '2026-12-01T10:30:00.000Z' };
   assert.deepEqual(D.detailsLines(bare, { st: st({ state: '' }), name: 'Terminal' }).map(([label]) => label),
-    ['Name', 'Project', 'State', 'Last activity', 'Session id']);
+    ['Name', 'Folder', 'State', 'Last activity', 'Session ID']);
 });
 
 test('details: the state in words, with why it is an error and that it waits for its workflows', () => {
-  assert.equal(stateLine({}), 'Open');
+  assert.equal(stateLine({}), 'Idle');
   assert.equal(stateLine({ state: '' }), 'Not running');
   assert.equal(stateLine({ state: 'error', word: 'exited 1' }), 'Error: exited 1');
-  assert.equal(stateLine({ waiting: true, workflows }), 'Open · waiting on workflows');
+  assert.equal(stateLine({ waiting: true, workflows }), 'Idle · waiting on workflows');
   assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Finished, not read yet · waiting on workflows');
 });
 

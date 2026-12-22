@@ -60,14 +60,14 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await page.waitFor('it at the top', `(${groups})[0] === ${JSON.stringify(last)}`);
       await picture();
       await menuOf(page, last);
-      await choose(page, 'Remove the star');
+      await choose(page, 'Remove star');
       await page.waitFor('it below again', `(${groups})[0] !== ${JSON.stringify(last)}`);
 
       await menuOf(page, last);
-      await choose(page, 'Project settings');
-      await page.click('#sv-remove-btn', 'Hide Project');
+      await choose(page, 'Folder settings');
+      await page.click('#sv-remove-btn', 'Hide folder');
       await page.waitFor('it to leave the list', `!cachedAllProjects.some((p) => p.projectPath === ${JSON.stringify(last)})`);
-      await undo(page, 'Hid the project');
+      await undo(page, 'Hid the folder');
       await page.waitFor('it back in the list', `cachedAllProjects.some((p) => p.projectPath === ${JSON.stringify(last)})`);
     }],
 
@@ -99,7 +99,7 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await key(page, 'P');
       await page.waitFor('the quick switcher', shown('.quick-switch'));
       await type(page, `"${folder}"`);
-      await page.waitFor('the row for it', `document.querySelector('.quick-switch-row.selected .quick-switch-name')?.textContent === 'Add project'`);
+      await page.waitFor('the row for it', `document.querySelector('.quick-switch-row.selected .quick-switch-name')?.textContent === 'Add folder'`);
       await page.enter();
       const started = await page.waitFor('a session in it', `cachedAllProjects.some((p) => p.projectPath === ${JSON.stringify(folder)}) && sessionMap.get(activeSessionId)?.projectPath === ${JSON.stringify(folder)} && activeSessionId`);
       await programOf(run, started);

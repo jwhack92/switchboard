@@ -176,7 +176,7 @@ test('the menus: turn on, or open and copy, or show the link when only the progr
   h.signals.get('a').remote = { address: null };
   assert.deepEqual(h.names(), ['Show the Remote Control link']);
   h.signals.get('a').remote = { address: ADDRESS };
-  assert.deepEqual(h.names(), ['Open in the browser', 'Copy the link']);
+  assert.deepEqual(h.names(), ['Open in the browser', 'Copy link']);
   const [open, copy] = h.remote.actionsFor('a');
   await open.run();
   await copy.run();

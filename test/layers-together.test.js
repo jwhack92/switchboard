@@ -62,7 +62,7 @@ test('a notification takes the list of recent files away with the session it is 
   assert.ok(calls.includes('open b'));
 });
 
-test('a notification takes Waiting for you and the New session field away too', () => {
+test('a notification takes Needs you and the New session field away too', () => {
   const { app, window, calls } = boot();
   window.AnswerOutside = { close: () => calls.push('answers') };
   window.StartBox = { close: () => calls.push('start box') };

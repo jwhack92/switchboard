@@ -3,11 +3,11 @@
 // it below the voice and saves what read() returns with the rest.
 
 const NOTIFY_FIELDS = [
-  { key: 'notifyNeedsYou', label: 'Notify When a Session Needs You', text: 'Show a system notification when a session asks you something and you are not looking at it. Click it to go to the session.' },
-  { key: 'notifyFinished', label: 'Notify When a Session Finishes', text: 'The same when a session has finished its turn' },
-  { key: 'questionSound', label: 'Sound When a Session Needs You', text: 'Play a short sound when a session asks you something and you are not looking at it. It is not played when the voice says it.' },
-  { key: 'taskbarCount', label: 'Count on the Taskbar Button', text: 'Show on the app’s icon how many sessions need you', on: true },
-  { key: 'planNotice', label: 'Note When a Limit Will Be Met Early', text: 'One line in the status bar when, at your pace, a limit of your plan is met more than 45 minutes before it begins anew', on: true },
+  { key: 'notifyNeedsYou', label: 'Notify when a session needs you', text: 'A notification of the system when a session asks you something and you are not looking at it.' },
+  { key: 'notifyFinished', label: 'Notify when a session finishes', text: 'The same when a session has finished its turn.' },
+  { key: 'questionSound', label: 'Sound when a session needs you', text: 'Play a short sound when a session asks you something and you are not looking at it. It is not played when the voice says it.' },
+  { key: 'taskbarCount', label: 'Count on the taskbar button', text: 'Show on the app’s icon how many sessions need you.', on: true },
+  { key: 'planNotice', label: 'Note when a limit will be met early', text: 'One line in the status bar when, at your pace, a limit of your plan is met more than 45 minutes before it begins anew.', on: true },
 ];
 const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
 const NOTIFY_ANSWERS = {
@@ -37,7 +37,7 @@ const notifySettings = {
     rows.splice(2, 0, `
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Try a Notification</span>
+            <span class="settings-label">Try a notification</span>
             <div class="settings-description" id="sv-notify-answer" role="status">See what one looks like. It works with the two settings above off.</div>
           </div>
           <div class="settings-field-control">

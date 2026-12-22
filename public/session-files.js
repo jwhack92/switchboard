@@ -94,7 +94,7 @@ function createSessionFilesView(sessionId) {
   only.type = 'checkbox';
   only.checked = true;
   label.append(only, 'Changed only');
-  const count = sessionFilesEl('span', 'sf-count', 'Reading the transcript\u2026');
+  const count = sessionFilesEl('span', 'sf-count', 'Reading the conversation\u2026');
   count.setAttribute('role', 'status');
   const review = sessionFilesEl('button', 'gg-btn sf-review', 'Review changes');
   review.title = 'Show what this session changed in the Changes view of its project';

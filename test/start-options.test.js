@@ -42,7 +42,7 @@ test('a damaged row is none, and a value that is no longer offered is left out',
 
 test('the words of the menu: short in one line, whole in the title', () => {
   const { short, long } = S.describe({ permissionMode: 'plan', dangerouslySkipPermissions: false, model: 'opus', effort: 'high', addDirs: '/a, /b', chrome: false });
-  assert.equal(short, 'Plan Mode, opus, High effort, no Chrome, 2 more folders');
+  assert.equal(short, 'Plan mode, opus, High effort, no Chrome, 2 more folders');
   assert.match(long, /^Permission mode: Plan Mode\nModel: opus\nEffort: High\nChrome: off\nAdditional Directories: \/a, \/b$/);
   assert.equal(S.describe({ dangerouslySkipPermissions: true }).short, 'no permission questions');
   assert.equal(S.describe(null), null);

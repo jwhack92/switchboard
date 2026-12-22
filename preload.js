@@ -312,7 +312,7 @@ contextBridge.exposeInMainWorld('api', {
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
   },
-  // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
+  // "Needs you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
   getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),
   answerQuestion: (answer) => ipcRenderer.invoke('answer-question', answer),
   onQuestionsChanged: (callback) => { ipcRenderer.on('questions-changed', () => callback()); },

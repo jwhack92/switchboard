@@ -128,7 +128,6 @@
 
   window.SetAside = {
     open, takeBack, factsOf, actionsOf,
-    menuItems: (session) => SidebarMenu.asideItems(factsOf(session), actionsOf(session)),
   };
 
   window.api.onSessionReturned(returned);

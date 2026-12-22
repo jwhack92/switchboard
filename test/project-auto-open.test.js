@@ -10,7 +10,7 @@ const { encodeProjectPath } = require('../encode-project-path');
 //
 // Jason: "When you start a new project a session should automatically open in
 // that project". There are two ways to make one:
-//   - Add project on the sidebar (public/dialogs.js showAddProjectDialog). It
+//   - Add folder on the sidebar (public/dialogs.js showAddProjectDialog). It
 //     also brings back a folder Switchboard already knows, listed or hidden,
 //     and Jason's answer for that one is "No session": a session opens only
 //     when the Add created the project entry. Main says which it was
@@ -65,7 +65,7 @@ function fakeEl() {
   };
 }
 
-// --- The sidebar's Add project dialog (public/dialogs.js) ---
+// --- The sidebar's Add folder dialog (public/dialogs.js) ---
 
 /**
  * dialogs.js in a context of its own.
@@ -117,7 +117,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     ctx, calls,
     /** How many keydown listeners the page still holds (the dialog's is removed on close). */
     listeners: () => keydown.size,
-    /** Open the Add project dialog with a path typed in it. */
+    /** Open the Add folder dialog with a path typed in it. */
     open(typed) {
       ctx.showAddProjectDialog();
       const dialog = created[created.length - 1];   // overlay first, dialog second
@@ -130,7 +130,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     press(key) {
       for (const fn of [...keydown]) fn({ key, target: { matches: () => false } });
     },
-    /** Open the Add project dialog, type a path and press Add. */
+    /** Open the Add folder dialog, type a path and press Add. */
     async add(typed) {
       const dialog = app.open(typed);
       await dialog.querySelector('.add-project-add-btn').onclick();
@@ -184,7 +184,7 @@ test('a path from the quick switcher is added at once; when it is wrong the dial
   assert.deepEqual(clicked.calls.addProject, []);
 });
 
-test('Add project, created: the list is reloaded, then exactly one session opens in the path main returned', async () => {
+test('Add folder, created: the list is reloaded, then exactly one session opens in the path main returned', async () => {
   const app = boot({
     // Main put the typed path right: other slashes, no trailing separator.
     addReply: { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true },
@@ -200,7 +200,7 @@ test('Add project, created: the list is reloaded, then exactly one session opens
   assert.equal(app.listeners(), 0, 'the dialog took its key listener with it');
 });
 
-test('Add project, created: the project list is not consulted', async () => {
+test('Add folder, created: the project list is not consulted', async () => {
   // Whatever the reloaded list holds, `created` decides: the list was the guess
   // that got this wrong.
   for (const afterLoad of [
@@ -214,7 +214,7 @@ test('Add project, created: the project list is not consulted', async () => {
   }
 });
 
-test('Add project, not created: a folder Switchboard already knows is shown again and gets no session', async () => {
+test('Add folder, not created: a folder Switchboard already knows is shown again and gets no session', async () => {
   // Jason: "No session". With no sessions, with sessions, and missing from the
   // reloaded list (the hidden project typed in another spelling) alike.
   for (const afterLoad of [
@@ -230,7 +230,7 @@ test('Add project, not created: a folder Switchboard already knows is shown agai
   }
 });
 
-test('Add project: only created === true opens a session', async () => {
+test('Add folder: only created === true opens a session', async () => {
   for (const created of [undefined, null, 1, 'true', 'yes']) {
     const app = boot({ addReply: { ok: true, folder: 'C--work-old', projectPath: 'C:\\work\\old', created } });
     await app.add('C:\\work\\old');
@@ -239,7 +239,7 @@ test('Add project: only created === true opens a session', async () => {
   }
 });
 
-test('Add project that fails starts nothing, and a second attempt still works', async () => {
+test('Add folder that fails starts nothing, and a second attempt still works', async () => {
   const replies = [
     { error: 'Path is not a directory' },
     { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true },
@@ -262,7 +262,7 @@ test('Add project that fails starts nothing, and a second attempt still works', 
   assert.equal(app.calls.launches[0].project.projectPath, 'C:\\work\\alpha');
 });
 
-test('Add project: a call that rejects, or answers nothing, is an error and not a dead dialog', async () => {
+test('Add folder: a call that rejects, or answers nothing, is an error and not a dead dialog', async () => {
   const replies = [
     () => { throw new Error('ipc is gone'); },
     () => undefined,
@@ -283,7 +283,7 @@ test('Add project: a call that rejects, or answers nothing, is an error and not 
   assert.equal(app.calls.launches.length, 1);
 });
 
-test('Add project with an empty path asks for one and does not use up the one attempt', async () => {
+test('Add folder with an empty path asks for one and does not use up the one attempt', async () => {
   const app = boot({ addReply: { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true } });
   const dialog = app.open('   ');
   const addBtn = dialog.querySelector('.add-project-add-btn');
@@ -299,7 +299,7 @@ test('Add project with an empty path asks for one and does not use up the one at
   assert.equal(app.calls.launches.length, 1);
 });
 
-test('Add project pressed twice while the first is out: one add-project call and one session', async () => {
+test('Add folder pressed twice while the first is out: one add-project call and one session', async () => {
   const reply = deferred();
   const app = boot({ addReply: () => reply.promise });
   const dialog = app.open('C:\\work\\alpha');
@@ -362,19 +362,19 @@ async function dismissedWhileOut(how) {
   assert.deepEqual(app.calls.order, ['add', 'load']);
 }
 
-test('Add project, Cancel while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, Cancel while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app, dialog) => dialog.querySelector('.add-project-cancel-btn').onclick());
 });
 
-test('Add project, Escape while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, Escape while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app) => app.press('Escape'));
 });
 
-test('Add project, a click outside the dialog while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, a click outside the dialog while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app) => app.overlay().fire('click', { target: app.overlay() }));
 });
 
-test('Add project that is not dismissed while the request is out still opens exactly one session', async () => {
+test('Add folder that is not dismissed while the request is out still opens exactly one session', async () => {
   const { app, dialog, pending, reply } = await addStillOut();
   // Neither of these sends the dialog away: a click inside it, and another key.
   app.overlay().fire('click', { target: dialog });

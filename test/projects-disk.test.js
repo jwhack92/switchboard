@@ -83,7 +83,7 @@ test('a worktree deleted outside the app can be attached again, by its project a
 test('a branch name git would refuse is not saved', async (t) => {
   const { db, make } = setUp(t);
   const { id } = await make({ name: 'Harbor' });
-  assert.match(projects.updateProject(id, { branchName: 'new pier' }).error, /Invalid branch name/);
+  assert.match(projects.updateProject(id, { branchName: 'new pier' }).error, /cannot be the name of a branch/);
   assert.equal(db.getProject(id).branchName, null);
   assert.equal(projects.updateProject(id, { branchName: 'feat/pier' }).ok, true);
   assert.equal(projects.updateProject(id, { branchName: '' }).ok, true);

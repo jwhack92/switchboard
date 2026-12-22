@@ -1015,7 +1015,7 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>

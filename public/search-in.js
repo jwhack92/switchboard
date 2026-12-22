@@ -1,7 +1,7 @@
-// --- The search box limited to one project ------------------------------------------
+// --- The search box limited to one folder or project --------------------------------
 //
-// "Search in this project" in the menu of a folder in the Sessions list, and in that
-// of a project on the Projects tab. The name of it then stands in the search box as a
+// "Search in this folder" in the menu of a folder in the Sessions list, "Search in this
+// project" in that of a project on the Projects tab. The name of it then stands in the search box as a
 // word that a click takes away, as Backspace and Escape do in the empty box. It is a
 // limit of the search over sessions alone: the other tabs do not show it, and without
 // a text in the box the list is whole.
@@ -44,7 +44,7 @@
     if (!word) return;
     word.hidden = !on;
     searchBar.classList.toggle('has-scope', on);
-    if (activeTab === 'sessions') searchInput.placeholder = on ? 'Search in it...' : 'Search sessions...';
+    if (activeTab === 'sessions') searchInput.placeholder = on ? 'Search in it…' : 'Search sessions…';
     if (!on) { searchInput.style.paddingLeft = ''; return; }
     word.firstChild.textContent = scope.name;
     word.title = `Only sessions of ${scope.title} are searched. Click to search all.`;

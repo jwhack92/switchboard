@@ -289,13 +289,13 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" aria-label="Prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
     </div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">CLI</span></div>
+      <div class="settings-field-info"><span class="settings-label">Program</span></div>
       <div class="settings-field-control">
-        <select class="settings-select" id="sd-cli" aria-label="CLI"></select>
+        <select class="settings-select" id="sd-cli" aria-label="Program"></select>
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Session Settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
+      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
       <div class="settings-field-control"><select class="settings-select" id="sd-config-mode" aria-label="Session settings" disabled>
         <option value="defaults">Use folder defaults</option><option value="custom">Customize</option>
       </select></div>
@@ -419,7 +419,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       saveButton.disabled = false;
     } catch (err) {
       if (version !== configVersion || !dialog.isConnected) return;
-      defaultsFolder.textContent = 'Could not load session settings';
+      defaultsFolder.textContent = 'The settings of the folder could not be read. Close this and open it again.';
       showError(err.message);
     }
   }

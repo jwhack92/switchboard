@@ -61,7 +61,7 @@
     const workflows = (st.workflows?.list || []).map((wf) => `${wf.id} ${wf.finished}/${wf.started}`);
     return [
       ['Name', name],
-      ['Project', session.projectPath],
+      ['Folder', session.projectPath],
       ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
@@ -76,9 +76,9 @@
       ['Started', timeText(session.created)],
       ...keepLines,
       ['Messages', session.messageCount ? String(session.messageCount) : ''],
-      ['Session id', session.sessionId],
+      ['Session ID', session.sessionId],
       ['Workflows', workflows.join(', ')],
-      ['Schedule', scheduleName],
+      ['Scheduled task', scheduleName],
       ['Marks', marks.join(', ')],
       ...links,
     ].filter(([, value]) => value?.length);

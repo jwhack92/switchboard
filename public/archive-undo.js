@@ -7,7 +7,7 @@
 const ARCHIVE_UNDO_MS = 6000;
 
 /** After a session that was to be archived did not stop. */
-const ARCHIVE_NEXT = 'Look at its terminal, press Stop, and archive it when it has ended. If it does not end, end its program under Processes in the status bar.';
+const ARCHIVE_NEXT = 'Look at its terminal, press Stop, and archive it when it has ended. If it does not end, stop its program under Processes in the status bar.';
 
 function archivedName(session) {
   const title = typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session);

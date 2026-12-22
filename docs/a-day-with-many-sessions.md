@@ -4,10 +4,10 @@ How to work with 10 to 20 sessions in three windows. All keys are in Help (`Ctrl
 
 ## Set up once
 
-- In **Global Settings**, turn on **Notify When a Session Needs You**. It is off at first.
+- In **Global settings**, turn on **Notify when a session needs you**. It is off at first.
 - Only running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list.
 - Drag the folders into the order you want. It stays.
-- If you think of your work by what waits rather than by folder, choose **State** under **Group by** in the **View** menu above the list. Each window has its own choice.
+- If you think of your work by what waits rather than by folder, choose **State** under **Group and order** in the **View** menu above the list. Each window has its own choice.
 - Open two more windows with `Ctrl+Shift+N` and give each a purpose, for example one project each. Each running session is in one window. Its handle, at the left of the row, moves it: drag it onto another window, or right-click it for a list of the windows.
 
 A window is named after the session it shows, so the taskbar and the window list tell them apart.
@@ -31,13 +31,13 @@ Names help more than anything else here. Choose **Rename…** in the menu of a r
 
 After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
 
-Pinning and archiving the row is for the whole work. An earlier part has a row of its own while it runs, asks, is not read or is set aside, or when it is pinned and the newest is not. Such a part is not archived with the row of the newest. A fork always has its own row. To see every session, turn off **One row for work that goes on in a new session** in **View**.
+Pinning and archiving the row is for the whole work. An earlier part has a row of its own while it runs, asks, is not read or is set aside, or when it is pinned and the newest is not. Such a part is not archived with the row of the newest. A fork always has its own row. To see every session, turn off **One row for work that goes on in a new session** under **Group and order** in the **View** menu.
 
 ## Answer what waits
 
 You do not have to look through the windows for questions:
 
-- The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Waiting for you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
+- The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Needs you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
 
@@ -57,7 +57,7 @@ Before a commit, open the Git tab of the project and choose **By session** in **
 
 ## Let work start by itself
 
-**Create scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
+**New scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
 
 ## When the computer gets slow
 
@@ -67,7 +67,7 @@ The status bar shows the memory of all sessions together. **Processes** beside i
 
 Closing one of several windows ends nothing: its sessions run on, and **Open the closed window again** in the quick switcher brings them back.
 
-Quitting ends every session. So does closing the last window on Windows and Linux. If something would be lost, one question names it first; **Cancel** goes back. **Ask before quitting** in **Global Settings** turns the question off.
+Quitting ends every session. So does closing the last window on Windows and Linux. If something would be lost, one question names it first; **Cancel** goes back. **Ask before quitting** in **Global settings** turns the question off.
 
 | After a restart | |
 |---|---|

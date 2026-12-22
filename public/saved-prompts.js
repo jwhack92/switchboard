@@ -183,7 +183,7 @@
       listEl.replaceChildren(...rows.flatMap((prompt, i) => {
         const row = el('div', prompt.kind ? 'sp-row is-command' : 'sp-row', { id: 'sp-row-' + i, role: 'option' },
           el('div', 'sp-name', { textContent: prompt.kind ? prompt.text : prompt.name }),
-          el('div', 'sp-for', { textContent: prompt.kind ? prompt.what : prompt.projectPath ? 'This project' : 'All projects' }));
+          el('div', 'sp-for', { textContent: prompt.kind ? prompt.what : prompt.projectPath ? 'This folder' : 'All folders' }));
         row.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the keyboard
         row.addEventListener('click', () => { if (i === selected) choose(false); else select(i); });
         if (!commands || (i > 0 && headingOf(rows[i - 1]) === headingOf(prompt))) return [row];
@@ -448,7 +448,7 @@
 
   // --- The list to edit ---
 
-  const forLabel = (projectPath) => (projectPath ? shortProjectPath(projectPath) : 'All projects');
+  const forLabel = (projectPath) => (projectPath ? shortProjectPath(projectPath) : 'All folders');
 
   /** The project folders a prompt can be for, each once. */
   function projectFolders(prompts, place) {
@@ -591,7 +591,7 @@
       notice.replaceChildren();
       const name = el('input', 'settings-input', { type: 'text', value: prompt?.name || '', maxLength: T.LIMITS.name });
       const own = prompt?.projectPath || '';
-      const scope = el('select', 'settings-select', {}, el('option', '', { value: '', textContent: 'All projects' }),
+      const scope = el('select', 'settings-select', {}, el('option', '', { value: '', textContent: 'All folders' }),
         ...projectFolders(prompts, place).map((folder) => el('option', '', {
           value: folder, textContent: forLabel(folder), title: folder, selected: !!own && T.promptProjectKey(folder) === T.promptProjectKey(own),
         })));

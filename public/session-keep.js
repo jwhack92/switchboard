@@ -69,16 +69,17 @@
   /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. */
   function items(session) {
     return [
-      { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) },
+      { label: 'Message history', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) },
       { label: 'Put back', icon: SidebarMenu.BACK_ICON, hint: 'for Claude Code', onClick: () => putBack(session) },
       { sep: true },
       { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => askSessionName(sessionMap.get(session.sessionId) || session) },
-      { label: 'Labels…', icon: SidebarMenu.LABEL_ICON, onClick: () => window.SessionLabels.open(session) },
       { label: session.starred ? 'Unpin' : 'Pin', icon: ICONS.pin(14), onClick: () => toggleSessionStar(session) },
+      { label: 'Labels…', icon: SidebarMenu.LABEL_ICON, onClick: () => window.SessionLabels.open(session) },
+      { sep: true },
       { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
       { sep: true },
       { label: session.archived ? 'Unarchive' : 'Archive', icon: ICONS.archive(14), onClick: () => toggleArchiveSession(session) },
-      { label: 'Delete the copy…', danger: true, onClick: () => deleteCopy(session) },
+      { label: 'Delete copy…', danger: true, onClick: () => deleteCopy(session) },
     ];
   }
 

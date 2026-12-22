@@ -23,9 +23,9 @@ const TRY_AGAIN = 'Try it again. If it fails again, start Switchboard anew.';
 function attachNext(error) {
   const reason = String(error || '');
   if (/git worktree add failed/.test(reason)) return 'Put right in the repository what git says, then attach the folder again. Or attach it "As it is": that needs no worktree.';
-  if (/already attached/.test(reason)) return 'It is in the list of folders in the settings of the project. Detach it there first to attach it in another way.';
+  if (/attached already/.test(reason)) return 'It is in the list of folders in the settings of the project. Detach it there first to attach it in another way.';
   if (/already exists/.test(reason)) return 'Move or rename that folder, then attach this one again.';
-  if (/branch name/.test(reason)) return 'Attach it again with another name for the branch.';
+  if (/the name of a branch/.test(reason)) return 'Attach it again with another name for the branch.';
   if (/not the root/.test(reason)) return 'Attach the folder at the root of the repository, or this one "As it is".';
   return 'Look whether the folder is still there, then attach it again.';
 }

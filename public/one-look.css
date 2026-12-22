@@ -1,0 +1,62 @@
+/* What is of one kind looks the same everywhere, and nothing waits for the
+   pointer to be seen. Loaded after the sheets of the pages, before forced-colors.css. */
+
+/* ---- Status bar: sentence case, one kind of button ---- */
+.stop-btn, .quota-chip, .stop-banner { font-size: 11px; letter-spacing: 0; text-transform: none; }
+.stop-btn { padding: 0 7px; line-height: 16px; border-radius: 4px; }
+.quota-chip, .stop-banner { line-height: 16px; padding-block: 0; border-radius: 4px; }
+/* Red says that something ends. Only one of these does that. */
+.stop-btn:not(#stop-tasks-btn, .stop-btn-resume, .speech-on, .speech-fails):hover:not(:disabled) {
+  color: var(--c-text-92b);
+  border-color: rgb(var(--c-veil) / 0.3);
+}
+
+/* ---- What only the pointer showed ---- */
+/* "+" and the menu of a folder, and the menu of the session on screen: in their place at rest too, so nothing moves. */
+:is(.project-header, .worktree-header) :is(.project-new-btn, .project-more-btn) { display: flex; opacity: 0.6; }
+:is(.project-header, .worktree-header):is(:hover, .has-keyboard) :is(.project-new-btn, .project-more-btn) { opacity: 1; }
+.session-item.active:not(:hover, .has-keyboard, :has(.session-rename-input)) .session-actions { display: flex; opacity: 0.6; }
+.session-item.active:not(:hover, .has-keyboard) .session-actions button:not(.session-more-btn) { display: none; }
+/* Buttons in a row or on a card. */
+.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus,
+.ws-frow .ws-ghost, .ws-item .ws-item-open, .ws-item .ws-item-x { opacity: 0.55; }
+:is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
+  :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
+:is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }
+/* Edit and Start stand together at the end of the line. */
+.ws-item-edit ~ .ws-item-start { margin-left: 0; }
+.ws-item-edit:hover { color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.1); }
+/* Accept and Reject of a proposed change. */
+#file-panel-actions { opacity: 1; pointer-events: auto; }
+
+/* ---- Buttons ----
+   Two sizes. At the foot of a dialog: 32 high (looks.css). Everywhere else, in a
+   row, a bar or beside a field: 26 high. */
+.ao-btn, .sp-btn, .gg-btn, .token-btn, .help-show, .help-jump, .process-view-end, .process-view-close, .gg-panel-top > .gg-btn,
+#history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
+  padding: 4px 12px;
+  border-radius: var(--button-radius);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.sa-foot .sa-btn, .new-session-start-btn.start-box-start { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
+
+/* ---- Where the keyboard is: one ring ----
+   Around what stands by itself; inside the edge where something is cut off there (lists, menus, bars of a diff). */
+:is(.ao-btn, .sp-btn, .gg-btn, .token-btn, .first-start-btn, .process-view-end, .process-view-close,
+  #history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+#search-input:focus-visible, #search-bar #search-input:focus-visible, select.gg-ref:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; box-shadow: none; }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .sp-search, .cm-editor *) {
+  outline: 2px solid var(--c-accent-82);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+/* The names are longer than their icons: in a narrow window the space around them gives way first. */
+@media (max-width: 900px) {
+  #status-bar { gap: 7px; padding-inline: 8px; }
+  .ws-header .ws-btn:not(.ws-btn--icon) { padding-inline: 8px; }
+  .ws-header :has(> .ws-btn) { gap: 5px; }
+}

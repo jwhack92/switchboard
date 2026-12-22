@@ -170,7 +170,7 @@
 
   /** The link that xterm has underlined under the pointer. There is no public way to ask for it. */
   const linkUnderPointer = (terminal) => terminal._core?.linkifier?.currentLink?.link || null;
-  const LINK_ROWS = { file: 'Open the file', folder: 'Open the folder', command: 'Put this command at the prompt' };
+  const LINK_ROWS = { file: 'Open file', folder: 'Open folder', command: 'Put this command at the prompt' };
 
   /** link, event: only for a click with the mouse. */
   function itemsFor(entry, { link = null, event = null } = {}) {
@@ -183,7 +183,7 @@
     // The place is for the list of files with one name. fromMenu: the selection was not made by this click.
     const at = event && { clientX: event.clientX, clientY: event.clientY, target: event.target, fromMenu: true };
     const groups = [
-      [link && { label: LINK_ROWS[link.kind] || 'Open the link', onClick: () => link.activate(at, link.text) }],
+      [link && { label: LINK_ROWS[link.kind] || 'Open link', onClick: () => link.activate(at, link.text) }],
       [
         text && { label: 'Copy', hint: key('C'), onClick: () => copy(entry, text) },
         whole !== null && { label: 'Copy without line breaks', onClick: () => copy(entry, whole) },
@@ -197,6 +197,7 @@
       ],
       [
         !isAtBottom(terminal) && { label: 'Scroll to the end', onClick: () => terminal.scrollToBottom() },
+        { label: 'Repaint and save a report', hint: `${isMac ? 'Cmd' : 'Ctrl'}+Shift+D`, onClick: () => window.TermDiag?.reportAndRepair() },
         terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
       ],
     ].map((group) => group.filter(Boolean)).filter((group) => group.length);

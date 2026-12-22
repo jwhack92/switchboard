@@ -29,7 +29,7 @@ function boot(block, more = {}) {
 test('projects: moving a raw terminal session to a track files it there and refreshes the list', async () => {
   const session = { sessionId: 't1', type: 'terminal', projectId: 'p1', trackId: null };
   const project = { id: 'p1', name: 'App', tracks: [{ id: 'tr1', name: 'Build', status: 'active' }] };
-  const { context, calls } = boot(cut(FILE, 'function sessionMoveItems(session) {', 'function sessionMenuItems(session) {'), {
+  const { context, calls } = boot(cut(FILE, 'function sessionMoveItems(session) {', 'function sessionMenuItems(session, position) {'), {
     projectForSession: () => ({ project }), cachedProjectTreeAll: { projects: [project] }, PICONS: { x: () => '' }, sessionTitle: () => 'Terminal',
   });
   await context.sessionMoveItems(session).find((item) => item.label === 'Build').onClick();

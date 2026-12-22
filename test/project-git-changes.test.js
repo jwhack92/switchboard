@@ -318,7 +318,7 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   const repo = makeRepo(t);
   write(repo, 'x.log', 'x\n');
   projects.init({ db: { getProject: (id) => (id === 'p1' ? { id } : null), listProjectFolders: () => [{ path: repo }] }, log: {} });
-  await assert.rejects(projects.projectGitIgnore('p2', repo, 'x.log'), /Project not found/);
+  await assert.rejects(projects.projectGitIgnore('p2', repo, 'x.log'), /This project is not there any more/);
   await assert.rejects(projects.projectGitIgnore('p1', path.dirname(repo), 'x.log'), /not attached/);
   assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false);
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });

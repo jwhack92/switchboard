@@ -1,6 +1,6 @@
 'use strict';
 // The answers in a card of the grid (public/grid-answers.js), with the buttons
-// and the way of an answer of "Waiting for you" (public/answer-outside.js).
+// and the way of an answer of "Needs you" (public/answer-outside.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

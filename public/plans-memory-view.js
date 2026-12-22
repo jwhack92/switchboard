@@ -240,7 +240,7 @@ function buildMemoryItem(file) {
       e.stopPropagation();
       playBtn.classList.add('running');
       playBtn.innerHTML = spinnerIcon;
-      playBtn.title = 'Running...';
+      playBtn.title = 'Starting…';
       const result = await window.api.runScheduleNow(file.filePath);
       playBtn.classList.remove('running');
       if (result && !result.ok) {
@@ -253,7 +253,7 @@ function buildMemoryItem(file) {
       }
       playBtn.classList.add('done');
       playBtn.innerHTML = checkIcon;
-      playBtn.title = 'Launched!';
+      playBtn.title = 'Started';
       setTimeout(() => {
         playBtn.classList.remove('done');
         playBtn.innerHTML = playIcon;
