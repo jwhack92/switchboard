@@ -139,15 +139,25 @@ function createSessionAttempts({
     // A folder inside the repository is the same folder inside each worktree.
     const inside = await read(['rev-parse', '--show-prefix'], folder);
     const made = [];
+    const id = newId();
+    const at = now();
     try {
+    // Each is written down when it is there: when the app is closed before the last, they stand in the list.
+    const withMade = () => [...list().filter((one) => one.id !== id), { id, name: title, folder, at, attempts: made }];
+    let task;
       for (const [i, branch] of names.entries()) {
         const { path: tree } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) });
         made.push({ n: i + 1, tree, folder: tree, branch, base: '', model: word(attempts[i]?.model), effort: word(attempts[i]?.effort) });
         made[i].base = await read(['rev-parse', '--verify', 'HEAD^{commit}'], tree);
         if (inside && await isFolder(path.join(tree, inside))) made[i].folder = path.join(tree, inside).replace(/[\\/]+$/, '');
       }
+        if (made.length < names.length) save({ v: 1, tasks: withMade() });
     } catch (err) {
+      const tasks = withMade();
+      task = tasks.at(-1);
+      store(tasks);
       const left = [];
+      try { if (list().some((one) => one.id === id)) save({ v: 1, tasks: list().filter((one) => one.id !== id) }); } catch (error) { log.warn(`[attempts] ${id} is still written down: ${error.message}`); }
       for (const { tree } of made.reverse()) {
         const why = await worktrees.undo(tree).catch((error) => error.message);
         if (why) left.push(`${tree}\n${why}`);
@@ -155,8 +165,6 @@ function createSessionAttempts({
       throw left.length ? new Error(`${err.message}\n\nThis was made before that and is still there:\n${left.join('\n')}`) : err;
     }
     for (const { tree } of made) worktrees.settle(tree);
-    const task = { id: newId(), name: title, folder, at: now(), attempts: made };
-    store([...list(), task]);
     log.info(`[attempts] ${task.id}: ${made.length} worktrees made`);
     return task;
   }

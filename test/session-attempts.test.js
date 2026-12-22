@@ -61,7 +61,7 @@ test('each attempt gets a branch and a folder of its own from one commit, and th
 });
 
 test('when one cannot be made none is left, and nothing is kept', async (t) => {
-  const { base, repo, attempts, branches, stored } = setUp(t);
+  const { base, repo, attempts, branches } = setUp(t);
   // Git makes the first and says no to the second.
   const hooks = path.join(repo, '.git', 'hooks');
   fs.mkdirSync(hooks, { recursive: true });
@@ -69,7 +69,29 @@ test('when one cannot be made none is left, and nothing is kept', async (t) => {
   await assert.rejects(attempts.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: TWO }));
   assert.deepEqual(branches(), ['main']);
   assert.ok(!fs.existsSync(path.join(base, 'repo-worktrees')));
-  assert.equal(stored(), undefined);
+  assert.deepEqual(attempts.list(), []);
+});
+
+test('when they cannot be written down none is left', async (t) => {
+  let full = true;
+  const { repo, attempts, parts, branches } = setUp(t);
+  const refusing = createSessionAttempts({ ...parts, save: (value) => { if (full) throw new Error('database is locked'); parts.save(value); } });
+  await assert.rejects(refusing.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: TWO }), /database is locked/);
+  assert.deepEqual(branches(), ['main']);
+  assert.deepEqual(attempts.list(), []);
+  full = false;
+  assert.equal((await refusing.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: TWO })).attempts.length, 2);
+});
+
+test('those that are made are written down at once, for an app that is closed before the last', async (t) => {
+  const { repo, attempts, parts, told } = setUp(t);
+  const { worktrees } = parts;
+  const seen = [];
+  const watched = createSessionAttempts({ ...parts, worktrees: { ...worktrees, add: (...args) => { seen.push(attempts.list().map((task) => task.attempts.length)); return worktrees.add(...args); } } });
+  const task = await watched.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: [{}, {}, {}] });
+  assert.deepEqual(seen, [[], [1], [2]]);
+  assert.deepEqual(attempts.list(), [task]);
+  assert.equal(told.length, 1, 'the windows hear of it once');
 });
 
 test('what is asked for is looked at first', async (t) => {
