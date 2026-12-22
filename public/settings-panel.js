@@ -464,7 +464,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Max Visible Sessions</span>
-            <div class="settings-description">How many sessions a folder shows. The rest is behind "+N older".</div>
+            <div class="settings-description">Under "Older", show up to this many sessions of a folder before "show all"</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">
@@ -474,7 +474,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Session Max Age (days)</span>
-            <div class="settings-description">Older sessions are behind "+N older", however few there are</div>
+            <div class="settings-description">Under "Older", sessions older than this wait behind "show all" too, unless the folder has nothing newer</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-max-age" min="1" max="365" value="${maxAgeValue}">
@@ -522,7 +522,7 @@
       <div class="settings-btn-row">
         <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
         <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
-        ${isProject ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
+        ${isProject && !(typeof isScratchFolder === 'function' && isScratchFolder(projectPath)) ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
       </div>
     </div>
   `;

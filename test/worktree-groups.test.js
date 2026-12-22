@@ -64,34 +64,40 @@ class El {
   constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; }
   get classList() { return { add: (c) => { this.className += ' ' + c; }, contains: (c) => this.className.split(' ').includes(c) }; }
   appendChild(el) { this.children.push(el); return el; }
+  append(...els) { this.children.push(...els); }
+  after() {}
+  before() {}
   setAttribute() {}
   set innerHTML(html) { this.html = html; }
   querySelectorAll() { return []; }
-  querySelector() { return null; }
+  querySelector() { return new El(); }
 }
 
-/** What the sidebar shows: [{ path, worktrees: [name], rows: [session ids] }]. */
+/** What the sidebar shows: [{ path, worktrees: [name, ...rows], rows: [session ids] }]. closed: a header alone. */
 function render(projects, globals = {}) {
   let page;
-  const context = load(cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
+  const context = load(cut('public/sidebar.js', 'let shownView = null;', '/**\n * What the two "archive all" buttons ask.'), {
     file: 'public/sidebar.js',
     globals: {
       document: { createElement: () => new El(), activeElement: null },
-      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
-      visibleSessionCount: 10, sessionMaxAgeDays: 3, activeSessionId: null, activePtyIds: new Set(), sidebarContent: null,
-      ICONS: { schedule: () => '', gear: () => '', archive: () => '' },
-      isSessionRunning: () => false, escapeHtml: (s) => s, shortProjectPath: (p) => p, folderId: (p) => p,
+      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showArchived: false,
+      activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
+      isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
+      escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
-      morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {},
+      buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, addHeaderButtons() {},
+      SidebarModel: require('../public/sidebar-model'), SidebarMotion: { isHeld: () => false }, SidebarDetails: { refresh() {} },
+      SidebarKeys: { remember: () => () => false, dress() {}, sync() {} },
+      morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {}, layoutSidebar() {},
       nestWorktrees, worktreeName, ...globals,
     },
   });
   context.renderProjects(projects, true);
   const all = (el, cls) => [...(el.classList.contains(cls) ? [el] : []), ...el.children.flatMap((c) => all(c, cls))];
   const rows = (el) => [...(el.row ? [el.row] : []), ...el.children.filter((c) => !c.classList.contains('worktree-group')).flatMap(rows)];
-  return page.children.map((group) => ({
+  return all(page, 'project-group').map((group) => ({
     path: group.id,
-    ...(group.children[0].classList.contains('collapsed') ? { collapsed: true } : {}),
+    ...(group.classList.contains('closed') ? { closed: true } : {}),
     rows: rows(group),
     worktrees: all(group, 'worktree-group').map((wt) => [/worktree-name">([^<]*)/.exec(wt.children[0].html)[1], ...rows(wt)]),
   }));
@@ -114,9 +120,8 @@ test('sidebar: a worktree whose project is not drawn is drawn by itself', () => 
     [{ path: SHOP, rows: ['s1'], worktrees: [] }]);
 });
 
-test('sidebar: an old project is drawn closed, but not when a worktree inside it was used lately', () => {
-  const old = project(SHOP, 's1');
-  old.sessions[0].modified = '2026-01-01T00:00:00.000Z';
-  assert.equal(render([old])[0].collapsed, true);
-  assert.equal(render([old, project(TREE, 's2')])[0].collapsed, undefined);
+test('sidebar: a project with nothing open is a header alone, but not when something in a worktree inside it is', () => {
+  const isListedAbove = (session) => session.sessionId === 's2';
+  assert.deepEqual(render([project(SHOP, 's1')], { isListedAbove }), [{ path: SHOP, closed: true, rows: [], worktrees: [] }]);
+  assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { isListedAbove }), [{ path: SHOP, rows: [], worktrees: [['fix-1', 's2']] }]);
 });

@@ -1,0 +1,64 @@
+/* The Sessions list, on top of its block in style.css: the marks that came with
+   other features, the second line of a search hit, the keyboard in the list
+   (sidebar-keys.js) and contrast themes. Loaded after style.css. */
+
+.session-outside,
+.session-unread,
+.session-unopened {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.session-outside { color: #b5cce0; }
+/* Amber as the needs-you pill: the same question, only not in a terminal here. */
+.session-outside[data-state="waiting"] { color: #f0a050; font-weight: 600; }
+.session-unread { color: #8ccbff; }
+.session-unopened { color: #f08098; }
+
+/* Where a session matches a search: one line under its row. */
+#sidebar-content .session-item.has-passage { height: auto; padding-bottom: 4px; }
+#sidebar-content .has-passage .session-row { height: var(--row-h, 32px); }
+#sidebar-content .session-passage {
+  width: calc(100% - 30px);
+  margin: -3px 0 0 30px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The list keeps room for its scrollbar (looks.css). At its narrowest that comes off the edge, not off the names. */
+@container sidebar (max-width: 200px) {
+  #sidebar-content .session-item { padding: 0 1px 0 0; }
+  #sidebar-content .session-row { padding-right: 2px; }
+  #sidebar-content .session-pill { padding: 0 3px; }
+  #sidebar-content .session-data { gap: 3px; }
+}
+
+/* ---- The keyboard ---- */
+#sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
+#sidebar-content [role="treeitem"]:focus { outline: none; }
+#sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 6px; }
+#sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid #8ccbff; outline-offset: -1px; }
+
+/* What is under the pointer only is there for the keyboard too. */
+.session-item:is(:focus-visible, :has(:focus-visible)):not(:has(.session-rename-input)) .session-actions { display: flex; }
+#sidebar-content .session-item:is(:focus-visible, :has(:focus-visible)):not(:has(.session-rename-input)) .session-data { display: none; }
+:is(.project-header, .worktree-header):is(:focus-visible, :has(:focus-visible)) :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+#older-fold .slug-group-header:is(:focus-visible, :has(:focus-visible)) .slug-group-archive-btn { display: flex; }
+#older-fold .slug-group-header:is(:focus-visible, :has(:focus-visible)) .slug-group-age { display: none; }
+
+/* ---- Contrast themes take every background and shadow away ---- */
+@media (forced-colors: active) {
+  .session-pill:not([hidden]),
+  .edge-chip { border: 1px solid CanvasText; }
+  .ctx-bar { forced-color-adjust: none; }
+  #sidebar-content .session-item.jumped .session-row,
+  .sessions-more-toggle.jumped { outline: 2px solid Highlight; outline-offset: -2px; }
+  #sidebar-content [role="treeitem"]:focus-visible { outline-color: Highlight; }
+  #sidebar-content .session-item.active:focus-visible { outline-color: CanvasText; }
+  #view-menu-btn.active { border-color: Highlight; }
+}

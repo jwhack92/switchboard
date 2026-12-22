@@ -26,6 +26,7 @@
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },
       { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyL', 'recent-files: KeyL'] },
       { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyN'] },
+      { id: 'scratch', key: '`Ctrl+Shift+T`', mac: '', what: 'New Scratch session, one that belongs to no project', where: NOT_OVER_A_DIALOG, global: true, from: ['view-menu: KeyT'] },
       { id: 'tear-off', key: '`Ctrl+Shift+O`', mac: '', what: 'Move the current session to a new window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyO'] },
       { id: 'next-session', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '', what: 'Previous, next open session', where: 'Everywhere except the editors, where they fold', global: true, from: ['grid-view: BracketLeft BracketRight'] },
       { id: 'up-down', key: '`Ctrl+Up`, `Ctrl+Down`', mac: '', what: 'Previous, next open session. In the grid: the card above, below', where: NOT_IN_TEXT, global: true, from: ['grid-view: ArrowUp ArrowDown'] },
@@ -67,6 +68,13 @@
       { id: 'file-refresh', key: '`F5`', mac: 'same', what: 'Read the folder again', where: 'The Files panel next to a terminal', from: ['file-browser: F5'] },
       { id: 'file-leave', key: '`Esc`', mac: 'same', what: 'Back to the terminal', where: 'The Files panel next to a terminal', from: ['file-browser: Escape'] },
       { id: 'file-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the file menu', where: 'Files tab of a project', from: ['file-actions: ContextMenu F10'] },
+    ] },
+    { place: 'Sessions list', keys: [
+      { id: 'list-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through sessions and folders. `Tab` goes to the buttons of a session', where: 'Sessions list', from: ['sidebar-keys: ArrowUp ArrowDown Home End'] },
+      { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder', where: 'Sessions list', from: ['sidebar-keys: Enter Space'] },
+      { id: 'list-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a session goes to its folder', where: 'Sessions list', from: ['sidebar-keys: ArrowRight ArrowLeft'] },
+      { id: 'list-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the menu of the session or folder', where: 'Sessions list', from: ['sidebar-keys: ContextMenu F10'] },
+      { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape'] },
     ] },
     { place: 'Editors and text fields', keys: [
       { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not diffs', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },

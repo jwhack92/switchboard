@@ -49,7 +49,7 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
       for (const [now, session] of h.sessions) if (session.priorIds?.includes(id)) return { id: now, session };
       return { id, session: null };
     },
-    waitingIds: () => [...h.sessions].filter(([, s]) => s._waiting).map(([id]) => id),
+    waitingIds: () => [...h.sessions].filter(([, s]) => s.sig?.needsYou).map(([id]) => id),
     signals: () => h.signals,
     settings: () => { h.reads++; return { ...h.settings }; },
     log: { info() {}, warn() {} },
@@ -60,14 +60,14 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
   h.pass = () => { for (const [id, run] of [...h.timers]) { h.timers.delete(id); run(); } };
   h.session = (id, owner = 1, fields = {}) => { h.sessions.set(id, { ...fields }); if (owner) h.owners.set(id, owner); };
   h.ask = (id, text = 'Claude needs your permission', from = h.owners.get(id) ?? 1) => {
-    h.sessions.get(id)._waiting = true;
+    h.sessions.get(id).sig = { needsYou: true };
     (h.sessions.get(id)._asked ||= new Set()).add(text);
-    outside.waitingChanged();
+    outside.changed();
     h.alert({ sessionId: id, kind: 'question', name: `Name ${id}`, project: 'harbor', text }, from);
   };
   h.finish = (id) => h.alert({ sessionId: id, kind: 'finished', name: `Name ${id}`, project: 'harbor', text: 'Finished its turn' }, h.owners.get(id));
   h.alert = (alert, from) => h.listeners['session-alert']({ from }, alert);
-  h.answer = (id) => { h.sessions.get(id)._waiting = false; outside.waitingChanged(); };
+  h.answer = (id) => { h.sessions.get(id).sig.needsYou = false; outside.changed(); };
   h.move = (id, to) => { if (to) h.owners.set(id, to); else h.owners.delete(id); ownersChanged(); };
   h.open = () => h.notes.filter((n) => n.open);
   return h;
@@ -196,7 +196,7 @@ test('a question of a session that no window shows is told by one window, once, 
   const h = boot();
   h.session('a', null);
   h.ask('a', 'Which port?');
-  h.outside.waitingChanged();
+  h.outside.changed();
   assert.deepEqual(h.sent, [[1, 'unshown-session-asks', 'a', 'Which port?']]);
   h.pass();
   h.notes[0].emit('click');

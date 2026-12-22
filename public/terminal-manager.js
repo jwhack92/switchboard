@@ -117,6 +117,9 @@ function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal
     // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
+    // Cmd/Ctrl+Shift+T → new Scratch session
+    if (window.ViewMenu?.handleScratchKey(e)) return false;
+
     // Cmd/Ctrl+Shift+G, N, O → grid view, new window, tear off
     if (handleWindowShortcut(e)) {
       e._handled = true;

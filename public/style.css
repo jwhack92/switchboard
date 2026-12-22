@@ -308,9 +308,12 @@ body { display: flex; flex-direction: column; }
 /* The sidebar and its handle take the app container's height, not 100vh: the
    status bar sits below the container, and 100vh ran 22px under it. */
 #sidebar {
+  /* As high as #app-container, not as the window: the status bar and the
+     restore bar take their share, and the list must not run on under them. */
   width: 340px;
-  min-width: 200px;
+  min-width: 185px;
   max-width: 600px;
+  container: sidebar / inline-size;    /* for the rules of its narrowest width */
   background: #18181f;
   display: flex;
   flex-direction: column;
@@ -336,10 +339,7 @@ body { display: flex; flex-direction: column; }
 }
 
 #sidebar-header {
-  padding: 16px 20px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  padding: 4px 12px 6px;
 }
 
 /* ---- Sidebar tabs ---- */
@@ -357,7 +357,11 @@ body { display: flex; flex-direction: column; }
   color: #bdbdc8;
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 12px;
+  /* Closer together in a narrow sidebar, so that the settings and hide buttons
+     after them stay in view. */
+  flex: 0 1 42px;
+  min-width: 20px;
+  padding: 4px 0;
   cursor: pointer;
   transition: all 0.15s;
   font-family: inherit;
@@ -368,6 +372,7 @@ body { display: flex; flex-direction: column; }
 }
 
 .sidebar-tab svg {
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
 }
@@ -381,16 +386,29 @@ body { display: flex; flex-direction: column; }
   border-bottom-color: #8ccbff;
 }
 
+/* The search, the View menu and what can be started, on one line. */
+#sidebar-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 6px;
+}
+
 #session-filters {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   align-items: center;
 }
 
+/* Over the list, which is empty while it shows: the line above has no room for it. */
 #loading-status {
   font-size: 11px;
   color: #c1c1cd;
-  margin-left: auto;
+  position: absolute;
+  top: 100%;
+  right: 14px;
+  z-index: 4;
   white-space: nowrap;
 }
 
@@ -403,58 +421,42 @@ body { display: flex; flex-direction: column; }
   animation: loading-pulse 1.2s ease-in-out infinite;
 }
 
-#star-toggle, #archive-toggle, #running-toggle, #today-toggle {
+#session-filters button {
   background: transparent;
   border: 1px solid rgba(255,255,255,0.08);
   color: #bdbdc8;
-  font-size: 11px;
   padding: 0;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
-  font-family: inherit;
-  font-weight: 500;
-  line-height: 1;
-  width: 26px;
+  width: 24px;
   height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-#star-toggle:hover, #archive-toggle:hover, #running-toggle:hover, #today-toggle:hover {
+#session-filters button:hover {
   background: rgba(255,255,255,0.04);
   border-color: rgba(255,255,255,0.12);
   color: #c2c2c2;
 }
 
-#star-toggle.active {
-  background: rgba(245,190,60,0.1);
-  border-color: rgba(245,190,60,0.25);
-  color: #f8d174;
-}
-
-#archive-toggle.active {
+/* The list leaves something out or adds something. */
+#view-menu-btn.active {
   background: rgba(120,130,255,0.1);
   border-color: rgba(120,130,255,0.25);
   color: #8ccbff;
 }
 
-#running-toggle.active {
-  background: rgba(62,207,90,0.1);
-  border-color: rgba(62,207,90,0.25);
-  color: #8ce39d;
-}
-
-#today-toggle.active {
-  background: rgba(80,180,255,0.1);
-  border-color: rgba(80,180,255,0.25);
-  color: #9ad4ff;
-}
+/* "+" and its menu are one control. */
+#session-filters #new-tmp-btn { border-radius: 6px 0 0 6px; }
+#session-filters #new-menu-btn { width: 16px; margin-left: -5px; border-radius: 0 6px 6px 0; }
 
 /* ---- Search ---- */
 #search-bar {
-  padding: 0 16px 14px;
+  flex: 1;
+  min-width: 0;
   position: relative;
 }
 
@@ -463,7 +465,8 @@ body { display: flex; flex-direction: column; }
   background: rgba(255,255,255,0.04);
   border: 1px solid rgba(255,255,255,0.06);
   border-radius: 8px;
-  padding: 8px 44px 8px 12px;
+  height: 26px;
+  padding: 0 26px 0 8px;
   font-size: 13px;
   color: #d3d3de;
   outline: none;
@@ -473,9 +476,9 @@ body { display: flex; flex-direction: column; }
 
 #search-clear {
   position: absolute;
-  right: 40px;
+  right: 24px;
   top: 0;
-  height: calc(100% - 14px);
+  height: 100%;
   display: none;
   align-items: center;
   background: none;
@@ -495,6 +498,7 @@ body { display: flex; flex-direction: column; }
 #search-bar.has-query #search-clear {
   display: flex;
 }
+#search-bar.has-query #search-input { padding-right: 42px; }
 
 #search-input:focus {
   background: rgba(255,255,255,0.06);
@@ -508,9 +512,9 @@ body { display: flex; flex-direction: column; }
 
 #search-titles-toggle {
   position: absolute;
-  right: 22px;
+  right: 4px;
   top: 0;
-  height: calc(100% - 14px);
+  height: 100%;
   display: flex;
   align-items: center;
   background: none;
@@ -565,7 +569,6 @@ body { display: flex; flex-direction: column; }
 #sidebar-content {
   flex: 1;
   overflow-y: auto;
-  padding: 0 0 12px;
 }
 
 /* ---- Project groups ---- */
@@ -620,55 +623,30 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 
-.project-archive-btn,
-.project-new-btn {
-  background: transparent;
-  color: #bfbfcb;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
-  display: flex;
+/* ---- The right end of a project's and a worktree's header ---- */
+.project-new-btn,
+.project-more-btn,
+.worktree-hide-btn {
+  display: none;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
-}
-
-.project-archive-btn {
   border: none;
-  margin-left: -2px;
+  border-radius: 5px;
+  background: none;
+  color: #c6c6d3;
+  cursor: pointer;
 }
+:is(.project-header, .worktree-header):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+.project-new-btn:hover { background: rgba(100,220,120,0.1); color: #9fdca6; }
+.project-more-btn:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
+.worktree-hide-btn:hover { background: rgba(255,100,100,0.1); color: #f0b3b3; }
 
-.project-new-btn {
-  border: 1px solid #555570;
-  width: 18px;
-  height: 18px;
-}
-
-.project-archive-btn svg,
-.project-new-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-archive-btn,
-.project-header:hover .project-new-btn,
-.project-header:hover .project-settings-btn {
-  opacity: 1;
-}
-
-.project-new-btn:hover {
-  background: rgba(100,220,120,0.1);
-  color: #9fdca6;
-}
-
-.project-archive-btn:hover {
-  background: rgba(120,130,255,0.1);
-  color: #8ccbff;
-}
+/* The task badge: only while a task runs or has failed. */
+:is(.project-header, .worktree-header) .project-task-btn:not(.running, .error) { display: none; }
 
 .project-header .arrow {
   font-size: 9px;
@@ -729,44 +707,6 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 
-.worktree-new-btn,
-.worktree-hide-btn {
-  width: 16px;
-  height: 16px;
-  opacity: 0;
-  transition: opacity 0.15s;
-  background: transparent;
-  border: none;
-  color: #bfbfcb;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: 4px;
-}
-
-.worktree-new-btn {
-  border: 1px solid #555570;
-}
-
-.worktree-header:hover .worktree-new-btn,
-.worktree-header:hover .worktree-hide-btn {
-  opacity: 0.7;
-}
-
-.worktree-new-btn:hover {
-  opacity: 1 !important;
-  background: rgba(100,220,120,0.1);
-  color: #9fdca6;
-}
-
-.worktree-hide-btn:hover {
-  opacity: 1 !important;
-  background: rgba(255,100,100,0.1);
-  color: #f0b3b3;
-}
-
 .worktree-sessions {
   padding: 0 0 2px;
 }
@@ -776,34 +716,14 @@ body { display: flex; flex-direction: column; }
   display: none;
 }
 
-.sessions-more-toggle {
-  padding: 4px 10px;
-  margin: 4px 12px 10px 40px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #bdbdc8;
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.15s;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(255,255,255,0.03);
-}
-
-.sessions-more-toggle:hover {
-  color: #8ccbff;
-  background: rgba(120,130,255,0.08);
-}
-
+/* A folder's line in the Older fold: its name, "show all" and "archive". */
 .sessions-older-archive-btn {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
-  margin: -3px -6px -3px 0;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -818,7 +738,6 @@ body { display: flex; flex-direction: column; }
   background: rgba(120,130,255,0.16);
 }
 
-/* ---- Slug groups ---- */
 .slug-group { }
 .slug-group-header {
   padding: 0 12px;
@@ -975,64 +894,353 @@ body { display: flex; flex-direction: column; }
   background: rgba(120,130,255,0.14);
 }
 
-/* ---- Pin ---- */
-.session-pin {
+/* ---- Marks beside a session's name: only what applies ---- */
+.session-pin,
+.session-mute,
+.session-elsewhere,
+.session-schedule-chip {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
+}
+.session-pin,
+.session-mute { cursor: pointer; }
+.session-pin { color: #f8d174; }
+.session-pin:hover { color: #ffe3a3; }
+.session-mute { color: #7d8494; }
+.session-mute:hover { color: #a9b0bd; }
+.session-elsewhere { color: #b5cce0; }
+
+/* A muted session's name reads as switched off, matching the mark. */
+.session-item:has(.session-mute) .session-summary { opacity: 0.72; }
+
+/* ========== SESSIONS TAB: ONE-LINE ROWS IN THIN GROUPS ==========
+   Left to right: state symbol, marks, name, pill, context and age. The Plans and
+   Memory lists use .session-item and .session-row too, so everything here is
+   under #sidebar-content. A group adds no height but its header's: 12 sessions
+   in 7 groups have to fit. */
+#sidebar-countline {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 22px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  line-height: 22px;
+  color: #b6b6c4;
+  background: #18181f;
+  /* At a UI scale of 135% its top falls between two pixels, and a line of the
+     row passing under it showed above it. */
+  box-shadow: 0 -1px 0 #18181f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sidebar-countline button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   cursor: pointer;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #bdbdcb;
-  transition: all 0.15s;
-  user-select: none;
+}
+#sidebar-countline button:hover { text-decoration: underline; }
+#sidebar-countline [data-part="attention"] { color: #f0a050; font-weight: 600; }
+#sidebar-countline [data-part="error"] { color: #f08098; font-weight: 600; }
+
+#sidebar-content .project-group {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+#sidebar-content .project-header {
+  height: 25px;
+  padding: 0 8px;
+  gap: 4px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: rgba(255,255,255,0.03);
+}
+#sidebar-content .project-header:hover { background: rgba(255,255,255,0.06); }
+#sidebar-content .project-parent { font-weight: 450; color: #9a9aab; }
+#sidebar-content .project-sessions { padding: 0; }
+#sidebar-content .worktree-group { margin-top: 0; margin-bottom: 0; }
+#sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
+#sidebar-content .worktree-sessions { padding: 0; }
+/* A project with nothing open: a header alone, whose click goes to its older sessions. */
+#sidebar-content .closed > .project-header { background: none; font-weight: 500; color: #a4a4b4; }
+#sidebar-content .closed > .project-header:hover { background: rgba(255,255,255,0.06); color: #d8d8f0; }
+.closed > .project-header .arrow { transform: rotate(-90deg); }
+#sidebar-content .closed > .worktree-header { font-weight: 500; color: #a4a4b4; }
+
+/* ---- The Older fold: one line for every session that has no row above ---- */
+.older-fold-head {
+  position: sticky;    /* it can be closed again from anywhere in it */
+  top: 22px;
+  z-index: 2;
   display: flex;
   align-items: center;
-  margin-top: 5px;
-}
-
-.session-pin:hover {
-  color: #f8d174;
-  transform: scale(1.15);
-}
-
-.session-pin.pinned {
-  color: #f8d174;
-}
-
-/* ---- Speech mute (per session) ---- */
-/* Invisible at rest and revealed on hover, like .session-actions — except when
-   the session IS muted, where it stays visible, because the whole reason for
-   putting it in the left gutter rather than the hover actions is being able to
-   see which sessions are silent without hovering each one. */
-.session-mute {
-  flex-shrink: 0;
+  gap: 4px;
+  height: 25px;    /* no margin: fitRows() counts the height */
+  padding: 0 8px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: #1f1f26;
+  color: #b6b6c4;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-  color: #7d8494;
-  transition: color 0.15s, transform 0.15s, opacity 0.15s;
   user-select: none;
+}
+.older-fold-head:hover { background: #26262e; color: #d8d8f0; }
+.older-fold-head .arrow { font-size: 9px; color: #8ccbff; transition: transform 0.2s; }
+.older-fold-head.collapsed .arrow { transform: rotate(-90deg); }
+.fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#older-fold { scroll-margin-top: 22px; }
+.older-folder { scroll-margin-top: 47px; }    /* the count line and the head of the fold */
+
+.sessions-more-toggle {
   display: flex;
   align-items: center;
-  margin-top: 5px;
-  opacity: 0;
+  gap: 6px;
+  height: 25px;
+  padding: 0 8px 0 20px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  color: #c6c6d3;
+  font-size: 12px;
+  user-select: none;
+}
+/* A plan's sessions as one line of a row's height. */
+#older-fold .slug-group-header { padding: 0 4px; }
+#older-fold .slug-group-row { align-items: center; height: var(--row-h, 32px); padding: 0 6px; gap: 0; }
+#older-fold .slug-group-expand { width: 24px; margin: 0; }
+#older-fold .slug-group-info { display: flex; align-items: center; gap: 8px; }
+#older-fold .slug-group-name { flex: 1; min-width: 0; font-size: 14px; }
+#older-fold .slug-group-meta { flex-shrink: 0; margin: 0; }
+#older-fold .slug-group-age { min-width: 24px; font-size: 12.5px; color: #a4a4b4; text-align: right; font-variant-numeric: tabular-nums; }
+/* In place of the age, as in a row. */
+#older-fold .slug-group-archive-btn { display: none; margin: 0 0 0 6px; opacity: 1; }
+#older-fold .slug-group-header:hover .slug-group-archive-btn { display: flex; }
+#older-fold .slug-group-header:hover .slug-group-age { display: none; }
+#older-fold .slug-group-sessions { margin-left: 16px; }
+.older-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sessions-more-label,
+.sessions-fewer-label,
+.older-folder-empty { flex-shrink: 0; font-size: 11.5px; color: #9a9aab; }
+.sessions-more-toggle:has(.sessions-more-label) { cursor: pointer; }
+.sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label) { color: #8ccbff; }
+.sessions-more-toggle.expanded .sessions-more-label,
+.sessions-more-toggle:not(.expanded) .sessions-fewer-label,
+.sessions-more-toggle:not(.expanded) + .sessions-older > .older-rest { display: none; }
+
+#sidebar-content .session-item {
+  height: var(--row-h, 32px);    /* fitRows() in sidebar-layout.js */
+  padding: 0 4px;
+  /* Not the height: the new places are measured at once, and sidebar-motion.js
+     slides the rows to them. */
+  transition: opacity 0.12s;
+}
+/* No longer in the list, but still there while the pointer is over the sidebar. */
+#sidebar-content .session-item.held-gone { opacity: 0.4; pointer-events: none; }
+#sidebar-content .session-row {
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 12px;
+  border-radius: 6px;
+}
+#sidebar-content .session-drag-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin: 0;
+}
+#sidebar-content .session-marks,
+#sidebar-content .session-data {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+/* The bolt is always in there and empty when it does not apply. */
+#sidebar-content .session-marks:not(:has(> :not(:empty))) { display: none; }
+#sidebar-content .session-summary,
+#sidebar-content .session-rename-input {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 14px;
+}
+#sidebar-content .session-rename-input { margin: 0; }
+#sidebar-content .session-data {
+  font-size: 12.5px;
+  color: #a4a4b4;
+  font-variant-numeric: tabular-nums;
+}
+#sidebar-content .session-time { min-width: 24px; text-align: right; }
+
+/* Alarms that have no row in this window (sidebar-layout.js). */
+#rowless-alarms .rowless-header {
+  height: 25px;
+  padding: 0 10px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: rgba(255,255,255,0.03);
+  color: #d3d3e4;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.rowless-dismiss {
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 5px;
+  background: none;
+  color: #c6c6d3;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.rowless-dismiss:hover { background: rgba(255,255,255,0.08); }
+
+/* The alarms inside a group, on its header while it is closed. */
+.project-rollup { display: none; flex-shrink: 0; font-size: 11.5px; font-weight: 700; }
+.collapsed > .project-rollup:not([hidden]) { display: inline; }
+.project-rollup.error { color: #f08098; }
+.project-rollup.attention { color: #f0a050; }
+
+/* Chips for the alarms out of view: over the rows, with no height of their own. */
+.edge-chips {
+  position: sticky;
+  z-index: 3;
+  height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.edge-chips-top { top: 22px; align-content: flex-start; }
+.edge-chips-bottom { bottom: 0; align-content: flex-end; }
+.edge-chips-top .edge-chip { margin-top: 4px; }
+.edge-chips-bottom .edge-chip { margin-bottom: 4px; }
+.edge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+}
+.edge-chip svg { width: 9px; height: 9px; }
+.edge-chip.error { background: #c23a58; color: #ffffff; }
+.edge-chip.attention { background: #f0a050; color: #1d1206; }
+.edge-chip:hover { filter: brightness(1.12); }
+
+/* The row a jump went to, for a moment. */
+#sidebar-content .session-item.jumped .session-row,
+.sessions-more-toggle.jumped { box-shadow: inset 0 0 0 1px #8ccbff; }
+
+/* The state: a shape, a color, and a word in its tooltip. Needs you pulses three
+   times and stands still then: a session can wait for hours, and an endless
+   animation is drawn every display frame. */
+#sidebar-content .session-state {
+  flex: 0 0 12px;
+  height: 12px;
+  color: #6a6a7a;
+}
+.session-state svg,
+.pill-sym svg { display: block; }
+#sidebar-content [data-state="error"] .session-state { color: #e05070; }
+#sidebar-content [data-state="attention"] .session-state { color: #f0a050; animation: pulse-dot 1.8s ease-in-out 3; }
+#sidebar-content [data-state="long"] .session-state { color: #f0a050; }
+#sidebar-content [data-state="running"] .session-state { color: #4fc3f7; }
+#sidebar-content [data-state="ready"] .session-state { color: #ffffff; }
+#sidebar-content [data-state="ready"] .session-summary { color: #ffffff; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  #sidebar-content [data-state="attention"] .session-state { animation: none; }
 }
 
-.session-item:hover .session-mute,
-.session-mute:focus-visible { opacity: 1; }
-.session-mute:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
-
-.session-mute:hover {
-  color: #8ccbff;
-  transform: scale(1.15);
+.session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
+.session-pill[hidden] { display: none; }
+.session-pill .pill-sym svg { width: 9px; height: 9px; }
+.session-pill.error { background: #c23a58; color: #ffffff; }
+.session-pill.attention { background: #f0a050; color: #1d1206; }
+.session-pill.long { border-color: #f0a050; color: #f0a050; }
+.session-pill.workflow { background: rgba(140,150,255,0.16); color: #bcc2ff; }
 
-.session-mute.muted {
-  opacity: 1;
-  color: #6f7686;
+/* ---- Details card beside the row under the pointer (sidebar-details.js) ---- */
+#sidebar-details-card {
+  position: fixed;
+  z-index: 10030;    /* under the row's menu */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  max-width: 420px;
+  padding: 9px 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 9px;
+  background: #1b1b26;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.48);
+  color: #d0d0dd;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
+#sidebar-details-card[hidden] { display: none; }
+#sidebar-details-card > :nth-child(odd) { color: #9a9aab; white-space: nowrap; }
 
-.session-mute.muted:hover { color: #a9b0bd; }
-
-/* A muted session's title reads as switched-off, matching the icon. */
-.session-item .session-mute.muted ~ .session-info .session-summary { opacity: 0.72; }
+/* ---- Sidebar at its narrowest: about 250 to 270 px on screen at a UI scale of 135% ----
+   What the rows and headers can spare makes room for the names. An alarm pill
+   keeps its color and shape, its word is in the tooltip; a long turn keeps its
+   minutes. */
+@container sidebar (max-width: 200px) {
+  #sidebar-content .project-parent,
+  #sidebar-content .ctx-bar,
+  #sidebar-content .mark-label,
+  #sidebar-content .session-archive-btn,
+  #sidebar-content .session-pill.error .pill-text,
+  #sidebar-content .session-pill.attention .pill-text,
+  #sidebar-content .session-pill.workflow .pill-sym,    /* its text begins with 'wf' */
+  #sidebar-content .pill-word { display: none; }
+  #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: #b07a4a; }
+  #sidebar-header { padding-left: 10px; padding-right: 10px; }
+  #sidebar-tools { padding-left: 8px; padding-right: 8px; }
+  /* The name goes first. A mark that no longer fits beside it wraps out of
+     sight, whole; the details card names them all. */
+  #sidebar-content .session-row { gap: 4px; }
+  #sidebar-content .session-summary { min-width: 32px; }
+  #sidebar-content .session-pill { padding: 0 4px; }
+  #sidebar-content .session-time { min-width: 0; }
+  #sidebar-content .session-marks {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-width: 0;
+    height: 14px;
+    overflow: hidden;
+  }
+  #sidebar-content .session-marks > * { height: 14px; }
+}
 
 /* ---- Speech toggle (status bar) ---- */
 .stop-btn.speech-fails { color: #f8d174; border-color: rgba(248,209,116,0.55); }
@@ -1064,20 +1272,6 @@ body { display: flex; flex-direction: column; }
   50% { opacity: 0.5; }
 }
 
-/* ---- CLI busy spinner (braille spinner detected) ---- */
-/* needs-attention takes precedence — when both are set, attention ripple shows */
-/* busy-spinner.png turns at ten frames a second. A CSS rotation, with steps()
-   or without, has the compositor draw every display frame while one session
-   works (see scripts/generate-busy-spinner.js). The title is a plain color for
-   the same reason: a gradient sweeping through text repaints it every frame. */
-.session-item.cli-busy:not(.needs-attention) .session-status-dot,
-.session-item.cli-busy:not(.needs-attention) .session-status-dot.running {
-  background: url("busy-spinner.png") center / contain no-repeat !important;
-  border-radius: 0;
-  box-shadow: none !important;
-}
-
-.session-item.cli-busy:not(.needs-attention) .session-summary { color: #4fc3f7; }
 
 /* ---- Session info ---- */
 .session-info {
@@ -1118,12 +1312,6 @@ body { display: flex; flex-direction: column; }
   margin-block: -2.5px;
 }
 
-/* While a row's name is being edited its hover buttons (stop, mark unread) are
-   put away. They are positioned over the right-hand end of the row, on top of
-   the box, and a click meant for the end of the name landed on them. */
-.session-item:has(.session-rename-input) .session-actions {
-  display: none;
-}
 
 .session-id {
   font-size: 11px;
@@ -1141,186 +1329,52 @@ body { display: flex; flex-direction: column; }
   margin-top: 3px;
 }
 
-/* Sidebar session items: time on the left, short session id on the right */
-.session-item .session-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.session-short-id {
-  font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
-  color: #b4b4c4;
-  flex-shrink: 0;
-}
-
-/* ---- Session action buttons ---- */
+/* ---- Session action buttons ----
+   Under the pointer they stand in the place of the context and the age. Not
+   while the name is being edited: a click meant for the end of it would land on
+   them. */
 .session-actions {
+  display: none;
+  align-items: center;
   flex-shrink: 0;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.12s;
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  background: linear-gradient(90deg, transparent, #18181f 10%);
-  padding-left: 8px;
-  padding-right: 4px;
-  z-index: 1;
+  margin-right: -4px;
 }
+.session-item:hover:not(:has(.session-rename-input)) .session-actions { display: flex; }
+#sidebar-content .session-item:hover:not(:has(.session-rename-input)) .session-data { display: none; }
 
-.session-item:hover .session-actions {
-  opacity: 1;
-}
-
-.session-stop-btn,
-.session-launch-config-btn,
-.session-fork-btn,
-.session-jsonl-btn,
-.session-unread-btn,
-.session-archive-btn {
-  cursor: pointer;
-  background: none;
-  border: none;
-  padding: 4px;
-  line-height: 1;
-  transition: all 0.15s;
-  border-radius: 5px;
+.session-actions button {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 4px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  line-height: 1;
+  cursor: pointer;
 }
+.session-stop-btn,
+.session-dismiss-btn { color: #dba9b6; }
+.session-archive-btn { color: #b4b8da; }
+.session-more-btn { color: #c6c6d3; }
+.session-stop-btn:hover,
+.session-dismiss-btn:hover { color: #f1afbd; background: rgba(224,80,112,0.1); }
+.session-archive-btn:hover { color: #8ccbff; background: rgba(120,130,255,0.1); }
+.session-more-btn:hover { color: #ffffff; background: rgba(255,255,255,0.1); }
 
-.session-stop-btn {
-  color: #dba9b6;
-}
-
-.session-launch-config-btn {
-  color: #aac1b5;
-  outline: none;
-}
-
-.session-fork-btn {
-  color: #aac1b5;
-}
-
-.session-unread-btn {
-  color: #a1c2d0;
-}
-
-.session-item.response-ready .session-unread-btn {
-  color: #91dafa;
-}
-
-.session-archive-btn {
-  color: #b4b8da;
-}
-
-.session-stop-btn:hover {
-  color: #f1afbd;
-  background: rgba(224,80,112,0.1);
-}
-
-.session-launch-config-btn:hover {
-  color: #8ce39d;
-  background: rgba(62,207,90,0.1);
-}
-
-.session-fork-btn:hover {
-  color: #8ce39d;
-  background: rgba(62,207,90,0.1);
-}
-
-.session-unread-btn:hover {
-  color: #91dafa;
-  background: rgba(79,195,247,0.1);
-}
-
-.session-archive-btn:hover {
-  color: #8ccbff;
-  background: rgba(120,130,255,0.1);
-}
-
-.session-stop-btn {
-  display: none;
-}
-
-.session-item.has-running-pty .session-stop-btn {
-  display: flex;
-}
-
-.session-item.has-running-pty .session-launch-config-btn {
-  display: none;
-}
-
-.session-item.is-terminal .session-fork-btn {
-  display: none;
-}
+/* The class follows the running sessions between two renders. */
+.session-actions .session-stop-btn { display: none; }
+.has-running-pty .session-actions .session-stop-btn { display: flex; }
 
 .session-item.archived-item {
   opacity: 0.55;
 }
 
-/* ---- Response ready indicator (Claude finished, unread output) ---- */
-.session-item.response-ready .session-status-dot {
-  background: #4fc3f7;
-  box-shadow: 0 0 8px rgba(79,195,247,0.7);
-  animation: none;
-}
-
-.session-item.response-ready .session-name {
-  color: #91dafa;
-  font-weight: 600;
-}
-
-.session-item.response-ready .session-summary {
-  color: #91dafa;
-}
-
-.session-item.response-ready .session-time {
-  color: rgba(79,195,247,0.6);
-}
-
-/* ---- Needs attention indicator (ripple) ---- */
-/* Three ripples to catch the eye, then the ring stands still: a session can
-   wait for hours, and an endless ripple is drawn every display frame. */
-.session-item.needs-attention .session-status-dot,
-.session-item.needs-attention .session-status-dot.running {
-  background: #f0a050;
-  box-shadow: none;
-  animation: none;
-  position: relative;
-}
-
-.session-item.needs-attention .session-status-dot::before,
-.session-item.needs-attention .session-status-dot::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(240,160,80,0.7);
-  animation: ripple-out 2s ease-out 3;
-}
-
-.session-item.needs-attention .session-status-dot::after {
-  animation-delay: 1s;
-}
-
+/* The ripple of the Projects tab's needs-you dot. */
 @keyframes ripple-out {
   0%   { transform: scale(1); opacity: 0.7; }
   100% { transform: scale(3.5); opacity: 0; }
 }
-
-.session-item.needs-attention .session-summary {
-  color: #f6c695;
-}
-
-.session-item.needs-attention .session-summary::before {
-  display: none;
-}
-
 
 /* ========== MAIN AREA ========== */
 #main {
@@ -3014,26 +3068,6 @@ body { display: flex; flex-direction: column; }
   margin-top: 2px;
 }
 
-/* JSONL button */
-.session-jsonl-btn {
-  cursor: pointer;
-  background: none;
-  border: none;
-  padding: 4px;
-  line-height: 1;
-  transition: all 0.15s;
-  border-radius: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #98c8c8;
-}
-
-.session-jsonl-btn:hover {
-  color: #8bdede;
-  background: rgba(64,200,200,0.1);
-}
-
 /* Memory sidebar content */
 #memory-content {
   flex: 1;
@@ -3159,48 +3193,6 @@ body { display: flex; flex-direction: column; }
 }
 #memory-content .project-group.collapsed .arrow {
   transform: rotate(-90deg);
-}
-
-/* ========== ADD PROJECT BUTTON ========== */
-#new-window-btn,
-#grid-toggle-btn,
-#resort-btn,
-#add-project-btn {
-  background: transparent;
-  border: 1px solid rgba(255,255,255,0.08);
-  color: #bdbdc8;
-  font-size: 11px;
-  padding: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-family: inherit;
-  font-weight: 500;
-  line-height: 1;
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#grid-toggle-btn { margin-left: auto; }
-#resort-btn { margin-left: 2px; }
-#add-project-btn { margin-left: 2px; }
-
-#new-window-btn:hover,
-#grid-toggle-btn:hover,
-#resort-btn:hover,
-#add-project-btn:hover {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.12);
-  color: #c2c2c2;
-}
-
-#grid-toggle-btn.active {
-  background: rgba(128,136,255,0.1);
-  border-color: rgba(128,136,255,0.3);
-  color: #8ccbff;
 }
 
 /* ========== ADD PROJECT DIALOG ========== */
@@ -3413,70 +3405,24 @@ body { display: flex; flex-direction: column; }
   color: #8ccbff;
 }
 
-/* Project header schedule button */
+/* The clock in a folder's header, there only when it has schedules */
 .project-schedule-btn {
-  background: transparent;
-  border: none;
-  color: #bdbdc8;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
-}
-
-.project-schedule-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-schedule-btn {
-  opacity: 1;
-}
-
-.project-schedule-btn:hover {
+  flex-shrink: 0;
+  gap: 3px;
+  height: 20px;
+  padding: 0 4px 0 3px;
+  border: none;
+  border-radius: 5px;
   background: rgba(255,180,50,0.1);
-  color: #edc786;
-}
-
-/* Project header gear button */
-.project-settings-btn {
-  background: transparent;
-  border: none;
-  color: #bdbdc8;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
+  color: #e0a030;
   line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
+  cursor: pointer;
 }
-
-.project-settings-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-settings-btn {
-  opacity: 1;
-}
-
-.project-settings-btn:hover {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.12);
-  color: #c2c2c2;
-}
+.project-schedule-btn.all-off { background: rgba(255,255,255,0.05); color: #8a8a9a; }
+.project-schedule-btn:hover { color: #edc786; }
 
 /* ========== SETTINGS VIEWER ========== */
 #settings-viewer {
@@ -4100,12 +4046,6 @@ body { display: flex; flex-direction: column; }
   top: -1px;
 }
 
-/* Terminal sessions: green status dot */
-.session-item.is-terminal .session-status-dot.running {
-  background: #3ecf5a;
-  box-shadow: 0 0 6px rgba(62,207,90,0.5);
-}
-
 /* ========== FILE PANEL (MCP Bridge) ========== */
 
 #terminal-split {
@@ -4332,8 +4272,6 @@ body { display: flex; flex-direction: column; }
 /* ========== SESSION TEAR-OFF ========== */
 
 /* ---- Drag handle on a sidebar row ---- */
-/* Left-hand gutter, matching .slug-group-expand's 26px so rows stay aligned.
-   It cannot go on the right: .session-actions is absolutely positioned there. */
 .session-drag-handle {
   flex: 0 0 auto;
   width: 14px;
@@ -4362,13 +4300,6 @@ body { display: flex; flex-direction: column; }
 
 /* ---- A session that is open in a different window ---- */
 .session-item.owned-elsewhere .session-summary { opacity: .72; }
-.session-elsewhere {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  color: #b5cce0;
-  vertical-align: -1px;
-}
 
 /* ---- While a drag is in flight ---- */
 /* The ghost that follows the cursor is a separate always-on-top window
@@ -4448,10 +4379,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   background: #3a3a3a;
 }
 
-/* ---- New window button (sidebar filter row) ---- */
-#new-window-btn { margin-left: auto; }
-#new-window-btn + #grid-toggle-btn { margin-left: 2px; }
-
 
 /* ========== READABILITY ==========
    Small text needs a little air between glyphs, and anything that can wrap
@@ -4478,12 +4405,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .slug-group-name,
 .grid-card-name {
   line-height: 1.45;
-}
-
-/* A session that never started shows a dismiss cross where the stop square
-   would be — there is no process to stop, only a row to clear. */
-.session-dismiss-btn:hover {
-  color: #e5714d;
 }
 
 
@@ -4613,12 +4534,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  opacity: 0.7;
   transition: all 0.15s;
 }
 
 .project-task-btn:hover {
-  opacity: 1;
   color: #8ccbff;
   border-color: rgba(120,130,255,0.5);
   background: rgba(120,130,255,0.13);
@@ -4643,21 +4562,11 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   line-height: 1;
 }
 
-/* A worktree row is denser and its button only appears on hover -- unless a
-   task is running there, which must be visible without hunting for it. */
+/* A worktree row is denser. */
 .worktree-task-btn {
   height: 18px;
   min-width: 20px;
   padding: 0 4px;
-  opacity: 0;
-}
-
-.worktree-header:hover .worktree-task-btn {
-  opacity: 0.7;
-}
-
-.worktree-header .worktree-task-btn.running {
-  opacity: 1;
 }
 
 /* ---- Task menu (popover) ---- */
@@ -5220,11 +5129,9 @@ body.session-drop-target #session-drop-overlay { display: flex; }
    PROJECT VIEW, SCHEDULING AND SNOOZE
    Ported from upstream d4a51aa's public/style.css, lines 4437-6995, in source
    order, appended in one contiguous block so it stays re-diffable against
-   upstream. Of the 601 selectors below, exactly one also appears earlier in
-   this file -- `.project-schedule-btn` -- and upstream's repeat of it adds
-   only `position: relative`, no colour, so it cannot undo the readability
-   pass on the base rule at style.css:3088. Cascade position therefore carries
-   no meaning here.
+   upstream. No selector below appears earlier in this file (upstream's repeat
+   of `.project-schedule-btn` is folded into the first one), so cascade position
+   carries no meaning here.
 
    That is a measurement, not a hope: all 636 unique selectors in upstream
    4437-7015 were compared against ours. 28 matched -- the 22 .json-reader
@@ -5729,7 +5636,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-btn--sm.ws-btn--icon { width: 26px; }
 .ws-btn--danger { color: #e05070; border-color: rgba(224,80,112,0.3); }
 .ws-btn--danger:hover { background: rgba(224,80,112,0.1); color: #f07090; }
-.ws-btn.project-task-btn { opacity: 1; min-width: 0; }
+.ws-btn.project-task-btn { min-width: 0; }
 .ws-btn.project-task-btn.running { color: #59d46d; border-color: rgba(62,207,90,0.34); background: rgba(62,207,90,0.09); }
 .ws-btn.project-task-btn.error { color: #e36a78; border-color: rgba(227,106,120,0.35); }
 
@@ -7574,8 +7481,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .pane-session.needs-attention .pane-dot::after { animation-delay: 1s; }
 .pane-session.needs-attention .pane-title { color: #f0a050; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
-  .session-item.cli-busy:not(.needs-attention) .session-status-dot,
-  .session-item.cli-busy:not(.needs-attention) .session-status-dot.running,
   .pane-session.cli-busy:not(.needs-attention) .pane-dot::after,
   .proj-dot.running::after {
     background: none !important;
@@ -7583,8 +7488,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
     border-top-color: transparent;
     border-radius: 50%;
   }
-  .session-item.needs-attention .session-status-dot::before,
-  .session-item.needs-attention .session-status-dot::after,
   .pane-session.needs-attention .pane-dot::before,
   .pane-session.needs-attention .pane-dot::after { animation: none; }
 }
@@ -7681,18 +7584,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .proj-dot--done { background: #3ecf5a; box-shadow: 0 0 6px rgba(62,207,90,0.5); }
 
 /* --- Scheduled tasks --- */
-/* The Sessions-tab clock: plain until the folder has schedules, then tinted
-   with a count. All-off keeps the count but drops the tint. */
-.project-schedule-btn { position: relative; }
-.project-schedule-btn.has-schedules {
-  opacity: 1;
-  color: #e0a030;
-  width: auto;
-  padding: 0 4px 0 3px;
-  gap: 3px;
-  background: rgba(255,180,50,0.1);
-}
-.project-schedule-btn.has-schedules.all-off { color: #8a8a9a; background: rgba(255,255,255,0.05); }
 .project-schedule-btn .schedule-count {
   font-size: 9px;
   font-weight: 700;
@@ -7717,10 +7608,9 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   max-width: 180px;
 }
 .pane-tag--schedule svg { flex-shrink: 0; }
-/* Icon only: the session list has no room for the task's name. */
-.pane-tag--icon { padding: 1px 3px; gap: 0; }
-.session-schedule-chip { display: inline-flex; margin-left: 6px; min-width: 0; }
-.session-schedule-chip .pane-tag { font-size: 9px; }
+/* Among the marks of a row in the session list. */
+.pane-tag--compact { padding: 1px 3px; font-size: 10.5px; }
+.pane-tag--compact .mark-label { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The dialog. */
 .schedule-dialog { width: 600px; }
@@ -7761,58 +7651,49 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 /* ========== CONTEXT HANDOFF (ctx-handoff.js) ==========
    How full a session's context window is, and whether its handoff is due or
-   written. Colour is the whole notice — nothing pops up — so it is semantic
-   only: dim below 300K tokens, amber from 300K, red from 400K and for a
-   handoff that is due, green for one that is written. */
+   written. Color is the whole notice in the terminal header (nothing pops up),
+   so it is semantic only there: dim below 300K tokens, amber from 300K, red from
+   400K and for a handoff that is due, green for one that is written. */
 
 /* ---- Token chip on a Sessions-sidebar row ----
-   Always in the row, empty unless the session is running and has a reading.
-   margin-left:auto takes the free space .session-meta's space-between would
-   otherwise put between the time and the short id, so the chip sits beside the
-   id on the right. */
+   Always in the row, empty unless the session is running and has a reading. */
 .handoff-chip {
-  margin-left: auto;
   flex-shrink: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .handoff-chip:empty { display: none; }
-.handoff-chip.handoff-warn { color: #e0b354; }
-.handoff-chip.handoff-danger,
-.handoff-chip.handoff-due { color: #e05070; }
-.handoff-chip.handoff-written { color: #3ecf5a; }
 
-/* A narrow sidebar: the time label gives way, not the chip or the id. */
-.session-item .session-meta:has(.handoff-chip:not(:empty)) .session-time,
-.session-item .session-meta:has(.handoff-bolt:not(:empty)) .session-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* ---- Bar beside the chip ----
+   Full at 1M tokens, with a tick at the handoff limit; what is over it is
+   orange. The number stays gray at every level: on a row, amber and red are for
+   a session that needs the user. */
+.ctx-bar {
+  position: relative;
+  flex-shrink: 0;
+  width: 24px;
+  height: 3px;
+  background: linear-gradient(to right, #8a8a9a calc(var(--ctx-fill) * 100%), rgba(255,255,255,0.14) 0);
 }
+.ctx-bar.over {
+  background: linear-gradient(to right, #8a8a9a calc(var(--ctx-tick) * 100%), #b07a4a 0 calc(var(--ctx-fill) * 100%), rgba(255,255,255,0.14) 0);
+}
+.ctx-bar::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--ctx-tick) * 100%);
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255,255,255,0.4);
+}
+.handoff-chip:empty + .ctx-bar { display: none; }
+.handoff-chip.handoff-stale + .ctx-bar { opacity: 0.45; }
 
 /* A reading that is no longer being updated (ctx-handoff.js staleReading; the
    visible case is a session after /clear). The number stays, dimmed, and the
    tooltip says since when. */
 .handoff-chip.handoff-stale { opacity: 0.45; }
-
-/* ---- "waiting": asked something, no answer yet (waiting-mark.js) ----
-   Sessions tab and Projects tab. Always in the row, empty unless it applies. */
-.waiting-chip {
-  flex-shrink: 0;
-  white-space: nowrap;
-  padding: 0 5px;
-  border-radius: 3px;
-  color: #f0a050;
-  background: rgba(240,160,80,0.14);
-}
-.waiting-chip:empty { display: none; }
-.session-item .session-meta:has(.waiting-chip:not(:empty)) .session-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ---- Ultracode bolt on a session row, Sessions tab and Projects tab ----
    Always in the row like the chip, and empty unless the session is running
@@ -7825,8 +7706,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   color: #b9a2ff;
 }
 .handoff-bolt:empty { display: none; }
-/* With no chip in front of it, the bolt is what takes the free space. */
-.session-item .session-meta .handoff-chip:empty + .handoff-bolt { margin-left: auto; }
 
 /* ---- Meter in the terminal header ----
    Built like the status bar's quota meter (.quota-track / .quota-fill). */

@@ -28,9 +28,9 @@ test('sessions that rest at their prompt, and nothing else, are no reason to ask
 
 test('a session counts by the rule of its row: works, waits, a workflow; an ended or stopped one does not', async () => {
   const h = make({
-    sessions: { works: {}, waits: {}, asked: { _waiting: true }, flow: {}, rests: {}, title: {}, ended: { exited: true }, stopped: { stopRequested: true } },
+    sessions: { works: {}, waits: {}, asked: {}, flow: {}, rests: {}, title: {}, ended: { exited: true }, stopped: { stopRequested: true } },
     signals: {
-      works: sig({ busy: true, busySinceMs: 5 }), waits: sig({ needsYou: true }), asked: sig(), rests: sig(),
+      works: sig({ busy: true, busySinceMs: 5 }), waits: sig({ needsYou: true }), asked: sig({ needsYou: true }), rests: sig(),
       flow: sig({ workflows: { count: 1 } }),
       // The title still says busy, the hook says that the turn has ended.
       title: sig({ busy: true, busySinceMs: 5, turn: { promptAtMs: 5, stopAtMs: 9000, readAtMs: 9500 } }),

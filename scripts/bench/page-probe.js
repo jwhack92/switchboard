@@ -57,12 +57,29 @@ function pageProbe() {
     const buffer = window._openSessions.get(id).terminal.buffer.active;
     return buffer.getLine(buffer.baseY + buffer.cursorY).translateToString(true);
   };
-  /** The sessions in the list, counted as it shows them: rows, and "+ 12 older" for those it has folded away. */
+  /**
+   * The sessions in the list, counted as it shows them: rows, and what it says of those it has folded
+   * away: "Older · 300 sessions in 40 folders", and in an app from before that "+ 12 older".
+   */
   probe.listed = () => {
     let count = document.querySelectorAll('.session-item:not(.sessions-older *)').length;
+    const fold = document.querySelector('#older-fold .fold-label');
+    if (fold) return count + Number(/(\d+) session/.exec(fold.textContent)?.[1] || 0);
     for (const label of document.querySelectorAll('.sessions-more-label')) count += Number(/\d+/.exec(label.textContent)?.[0] || 0);
     return count;
   };
+  /** Opens the fold of the older sessions, where there is one: only then they have rows. */
+  probe.openOlder = () => {
+    document.querySelector('.older-fold-head.collapsed')?.click();
+    for (const el of document.querySelectorAll('#older-fold .sessions-more-toggle:not(.expanded)')) el.click();
+  };
+  /** How long the list takes to be drawn again, with its layout, though nothing has changed. */
+  probe.redraws = (times) => Array.from({ length: times }, () => {
+    const from = performance.now();
+    refreshSidebar({ reason: 'sessions' });
+    document.body.getBoundingClientRect();
+    return performance.now() - from;
+  });
   probe.rowTitle = (id) => document.getElementById(`si-${id}`)?.querySelector('.session-summary')?.textContent;
 }
 

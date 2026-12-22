@@ -6,6 +6,7 @@
 
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
+let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 
 async function refreshSessionSignals() {
@@ -16,12 +17,14 @@ async function refreshSessionSignals() {
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
   checkOwnedScreens();
+  tellWhoNeedsYou();
   redrawIfStateChanged();
 }
 
 function applySessionSignal(sessionId, entry) {
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  tellWhoNeedsYou();
   redrawIfStateChanged();
 }
 
@@ -36,17 +39,38 @@ function stateForId(sessionId, nowMs = Date.now()) {
   });
 }
 
+/** The session asked something and has no answer yet, whichever window shows it. */
+function sessionNeedsYou(sessionId) {
+  return !!sessionSignals.get(sessionId)?.needsYou;
+}
+
+/** All of them, in every window: for the count in the status bar and the list behind it (answer-outside.js). */
+const idsNeedingYou = () => [...sessionSignals].filter(([, signals]) => signals.needsYou).map(([id]) => id);
+
+function tellWhoNeedsYou() {
+  const ids = idsNeedingYou();
+  const key = ids.join();
+  if (key === needsYouKey) return;
+  needsYouKey = key;
+  window.AnswerOutside?.waitingChanged(ids);    // it loads later, and asks once itself
+}
+
 function stateForSession(session, nowMs = Date.now()) {
   return stateForId(session.sessionId, nowMs);
 }
 
-/** Everything a surface shows from the signals, so a change in it means a redraw. */
+/**
+ * Everything a surface shows from the signals, so a change in it means a redraw.
+ * With the ids that still run here and have no signal any more: one that leaves
+ * them goes below the fold of the Sessions list.
+ */
 function signalsStateKey(nowMs = Date.now()) {
-  return [...sessionSignals.keys()].sort().map((id) => {
+  const ending = typeof activePtyIds === 'undefined' ? [] : [...activePtyIds].filter((id) => !sessionSignals.has(id));
+  return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
     return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
-  }).join('|');
+  })].join('|');
 }
 
 function redrawIfStateChanged() {

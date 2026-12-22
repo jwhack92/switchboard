@@ -28,7 +28,7 @@ const folderName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop
 
 /** What a Claude session does that a quit would cut off, or ''. By the rule of its row (public/session-state.js). */
 function doingOf(session, signals) {
-  if (session._waiting || signals?.needsYou) return 'waits for your answer';
+  if (signals?.needsYou) return 'waits for your answer';
   if (turnOf(signals).running) return 'works';
   if (signals?.workflows?.count > 0) return 'works in the background';
   return '';

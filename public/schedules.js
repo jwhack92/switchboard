@@ -191,8 +191,11 @@ function decorateScheduleButton(btn, schedules) {
 
 // --- The chip on a session row ---
 
-/** "clock Name · 9:00 AM" for a session a schedule started, else ''. */
-/** `compact` shows the clock alone; the task's name and time stay in the tooltip. */
+/**
+ * "clock Name · 9:00 AM" for a session a schedule started, else ''. `compact`
+ * has no time, and a narrow sidebar drops the name (.mark-label); the tooltip
+ * has both.
+ */
 function scheduleChipHtml(session, { compact = false } = {}) {
   if (!session?.scheduleId) return '';
   const schedule = scheduleById(session.scheduleId);
@@ -200,7 +203,7 @@ function scheduleChipHtml(session, { compact = false } = {}) {
   const at = Date.parse(session.scheduledAt || '');
   const when = Number.isFinite(at) ? new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
   const title = `Started by the scheduled task “${name}”` + (Number.isFinite(at) ? ` at ${new Date(at).toLocaleString()}` : '');
-  if (compact) return `<span class="pane-tag pane-tag--schedule pane-tag--icon" title="${escapeHtml(title)}">${PICONS.clock(11)}</span>`;
+  if (compact) return `<span class="pane-tag pane-tag--schedule pane-tag--compact" title="${escapeHtml(title)}">${PICONS.clock(11)}<span class="mark-label">${escapeHtml(name)}</span></span>`;
   return `<span class="pane-tag pane-tag--schedule" title="${escapeHtml(title)}">${PICONS.clock(9)}${escapeHtml(name)}${when ? ` · ${escapeHtml(when)}` : ''}</span>`;
 }
 

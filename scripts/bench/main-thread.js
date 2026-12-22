@@ -138,8 +138,9 @@ async function measureMain({ run, options, data, start, phase }) {
     await act('window.api.newWindow()');
     await sleep(3000);
   });
+  await page.value('__bench.openOlder()');
   await part('open a session', sessions.length, async (i) => {
-    await page.click(`.session-item[data-session-id="${sessions[i].id}"] .session-time`);
+    await page.click(`.session-item[data-session-id="${sessions[i].id}"] .session-summary`);
     await page.waitFor('its text', `__bench.showsText(${quoted(sessions[i].id)})`, 15000);
     if (i % 4 === 3) await tidyPages();
   });

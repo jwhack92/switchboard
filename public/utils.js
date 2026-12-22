@@ -1,7 +1,8 @@
 // --- Utility functions (shared across renderer modules) ---
 
 /**
- * Shorten a project path for display: its last two segments.
+ * Shorten a project path for display: its last two segments, or "Scratch"
+ * (scratch-session.js).
  *
  * Splits on both separators. projectPath comes from a session's `cwd`, which on
  * Windows is backslash-separated — splitting on '/' alone finds no separator, so
@@ -9,6 +10,7 @@
  */
 function shortProjectPath(projectPath) {
   if (!projectPath) return '';
+  if (typeof isScratchFolder === 'function' && isScratchFolder(projectPath)) return SCRATCH_LABEL;
   return projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 }
 

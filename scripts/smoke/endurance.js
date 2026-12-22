@@ -25,7 +25,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, programOf, says, hasKeyboard, isAlive } = require('./checks');
+const { row, shown, viewMessages, newWindow, openOlder, programOf, says, hasKeyboard, isAlive } = require('./checks');
 const { makeTranscript, LONG_BYTES } = require('./transcripts');
 const { preparePage, measurePage, measureMain, collectGarbage, trend, middle } = require('./measure');
 
@@ -66,7 +66,7 @@ function fill(run) {
 const switchTo = (page, id) => page.eval(`(async () => {
   const frame = () => new Promise(requestAnimationFrame);
   const id = ${JSON.stringify(id)};
-  const row = document.querySelector('.session-item[data-session-id="' + id + '"] .session-time');
+  const row = document.querySelector('.session-item[data-session-id="' + id + '"] .session-summary');
   const from = performance.now();
   row.click();
   while (activeSessionId !== id || !openSessions.get(id)?.element.getClientRects().length) {
@@ -133,7 +133,7 @@ function steps({ run, app, windows }) {
     }],
     ['history', async () => {
       const { page, sessions } = first;
-      await page.click(`${row(LONG)} .session-jsonl-btn`, 'View messages');
+      await viewMessages(page, LONG);
       await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`, WAIT_MS);
       await page.click('#history-find-btn', 'Find');
       await page.send('Input.insertText', { text: RARE_WORD });
@@ -275,9 +275,10 @@ function steps({ run, app, windows }) {
     ['window', async () => {
       const { page, sessions } = first;
       const { id } = sessions[2];
-      await page.click('#new-window-btn', 'the button for a new window');
+      await newWindow(page);
       const known = windows.map((w) => w.page);
       const extra = (await app.windows(windows.length + 1)).find((p) => !known.includes(p));
+      await openOlder(extra);
       await extra.waitFor('its list', `window._getMyWindowId() != null && (${shown(row(SESSIONS[0]))})`, WAIT_MS);
       const target = await extra.eval('window._getMyWindowId()');
       await page.eval(`moveSessionTo(${JSON.stringify(id)}, ${target})`);
@@ -340,10 +341,12 @@ async function runChecks(run, out, results) {
   const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
   const main = await app.main();
   await app.windows(1);
+  await openOlder(app.pages[0]);
   await app.pages[0].waitFor('the list', shown(row(SESSIONS[0])), WAIT_MS);
   for (let n = 2; n <= 3; n++) {
-    await app.pages[0].click('#new-window-btn', 'the button for a new window');
+    await newWindow(app.pages[0]);
     await app.windows(n);
+    await openOlder(app.pages.at(-1));
     await app.pages.at(-1).waitFor('the list', `window._getMyWindowId() != null && (${shown(row(SESSIONS[0]))})`, WAIT_MS);
   }
   const shares = [SESSIONS.slice(0, 8), SESSIONS.slice(8, 14), SESSIONS.slice(14)];

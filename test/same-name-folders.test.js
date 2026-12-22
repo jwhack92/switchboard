@@ -165,7 +165,7 @@ test('while all folders are scanned in the worker, none is read on the main thre
 });
 
 test('sidebar: such projects get element ids of their own, or the buttons of one would act on the other', () => {
-  const { folderId } = load(cut('public/sidebar.js', 'function folderId(projectPath) {', 'function buildSlugGroup(slug, sessions) {'), { file: 'public/sidebar.js' });
+  const { folderId } = load(cut('public/sidebar.js', 'function folderId(projectPath) {', 'function buildSlugGroup('), { file: 'public/sidebar.js' });
   const paths = [...PAIRS.flat(), ROOT + 'x_y', ROOT + 'x.y', ROOT + 'x_20_y', ROOT + 'x20y'];
   const ids = paths.map(folderId);
   assert.equal(new Set(ids).size, paths.length);

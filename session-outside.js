@@ -12,7 +12,7 @@ const SETTINGS = [...Object.values(SETTING_OF), 'taskbarCount'];
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
- * waitingIds()      the sessions that wait for an answer (session-waiting.js)
+ * waitingIds()      the sessions that wait for an answer (session-signals.js)
  * signals()         session-signals.js snapshot()
  * settings()        the global settings with the defaults filled in
  */
@@ -50,7 +50,8 @@ function createSessionOutside({
     holds(kind, id) {
       const { session } = findSession(id);
       if (!session || session.exited) return false;
-      return kind === 'question' ? !!session._waiting : !session._waiting && !session._cliBusy;
+      const asks = !!session.sig?.needsYou;
+      return kind === 'question' ? asks : !asks && !session._cliBusy;
     },
     enabled: (kind) => setting(SETTING_OF[kind]),
   });
@@ -105,10 +106,8 @@ function createSessionOutside({
   return {
     /** Brings the session on screen, in its window or in the one in front. */
     open,
-    /** A session's signals changed. */
-    changed() { notify.changed(); taskbar.update(); },
-    /** The list of the sessions that wait for an answer changed. */
-    waitingChanged() { tellUnshown(); notify.changed(); },
+    /** A session's signals changed: that it waits for an answer is one of them. */
+    changed() { tellUnshown(); notify.changed(); taskbar.update(); },
     /** Some global settings were saved; patch has the ones that were. */
     settingsSaved(patch) {
       if (!SETTINGS.some((key) => key in patch)) return;

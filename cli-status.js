@@ -164,6 +164,8 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
      * One in the background never does: a terminal can show it, and it goes on without.
      */
     outsiders: () => [...files].filter(([pid, data]) => inBackground(data) || (!owners.has(pid) && wereOurs.get(pid) !== data.startedAt)),
+    /** The screen says something else than the file: an event of the watcher may have been missed. */
+    look(record) { if (record._cli) read(record._cli.pid); },
     /** The terminal has ended. Its file can stay behind, its record should not. */
     ended(record) { if (record._cli) release(record._cli.pid); },
     /**
@@ -191,12 +193,11 @@ const ANY_QUESTION = 'Claude Code needs your attention';
 
 /**
  * What a status does to the app: the onStatus of createCliStatus.
- *   waiting   session-waiting.js
- *   signals   session-signals.js: the rows, the counts and the project page are drawn from it
+ *   signals   session-signals.js: who waits for an answer, and everything a window draws
  *   send(id, channel, ...args)   to the window that shows the session
  *   flash(id)                    that window's taskbar button
  */
-function createStatusEffects({ waiting, signals, send, flash }) {
+function createStatusEffects({ signals, send, flash }) {
   function setBusy(id, record, busy) {
     if (!!record._cliBusy === busy) return;
     record._cliBusy = busy;
@@ -208,7 +209,6 @@ function createStatusEffects({ waiting, signals, send, flash }) {
   return function statusChanged(id, record, status, waitingFor) {
     if (status !== 'waiting') {
       // Idle right after a question: it was dismissed.
-      waiting.working(record);
       setBusy(id, record, status === 'busy');
       signals.noteAnswered(record, id); // no new turn says so when it was dismissed
       return;
@@ -216,8 +216,7 @@ function createStatusEffects({ waiting, signals, send, flash }) {
     const notice = { kind: 'attention', text: QUESTION[waitingFor] || ANY_QUESTION };
     // The question first. The page takes the end of work for a finished turn otherwise.
     send(id, 'terminal-notification', id, notice.text, notice);
-    waiting.noticed(record, notice);
-    signals.noteNeedsYou(record, id);
+    signals.noteNeedsYou(record, id, notice.text);
     setBusy(id, record, false);
     flash(id);
   };

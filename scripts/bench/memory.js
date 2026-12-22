@@ -93,7 +93,7 @@ async function measure(app, main) {
 const switchTo = (page, id) => page.eval(`(async () => {
   const frame = () => new Promise(requestAnimationFrame);
   const id = ${q(id)};
-  const row = document.querySelector('.session-item[data-session-id="' + id + '"] .session-time');
+  const row = document.querySelector('.session-item[data-session-id="' + id + '"] .session-summary');
   if (!row) throw new Error('no row');
   const from = performance.now();
   row.click();
@@ -129,10 +129,16 @@ async function runAll(run, options) {
   });
   const main = await app.main();
   const [first] = await app.windows(1);
-  const ready = `window._getMyWindowId() != null && !!document.querySelector('.session-item[data-session-id="${run.sessions[0].id}"]')`;
+  // The older sessions have rows only once their fold is open; an app from before that has none.
+  const ready = `(() => {
+    if (window._getMyWindowId() == null) return false;
+    document.querySelector('.older-fold-head.collapsed')?.click();
+    document.querySelectorAll('#older-fold .sessions-more-toggle:not(.expanded)').forEach((el) => el.click());
+    return !!document.querySelector('.session-item[data-session-id="${run.sessions[0].id}"]');
+  })()`;
   await first.waitFor('the list', ready, 45000);
   for (let n = 2; n <= WINDOWS; n++) {
-    await first.click('#new-window-btn');
+    await first.eval('window.api.newWindow()');
     await app.windows(n);
     await app.pages.at(-1).waitFor('the list', ready, 45000);
   }

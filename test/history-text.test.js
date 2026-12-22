@@ -106,7 +106,8 @@ test('a selection is copied as it reads, without times, buttons and what is fold
     el('DIV', 'jsonl-text',
       el('P', '', 'One\u00a0', el('STRONG', '', 'bold'), ' word.'), '\n',
       el('UL', '', '\n', el('LI', '', 'a', el('OL', '', el('LI', '', 'x'), el('LI', '', 'y'))), '\n', el('LI', '', el('P', '', 'b'))), '\n',
-      el('PRE', '', el('CODE', '', 'if (a) {\n  b();\n}\n')),
+      el('DIV', 'code-block', el('DIV', 'code-block-head', el('BUTTON', 'code-block-copy', el('svg', { baseVal: '' })), 'js'),
+        el('PRE', '', el('CODE', '', 'if (a) {\n  b();\n}\n'))),
       el('TABLE', '', el('TR', '', el('TH', '', 'h1'), el('TH', '', 'h2')), el('TR', '', el('TD', '', '1'), el('TD', '', '2')))),
     el('DIV', 'jsonl-tool-result jsonl-folded', el('PRE', 'jsonl-tool-body', Array.from({ length: 20 }, (_, i) => `l${i}`).join('\n')), el('BUTTON', 'jsonl-fold-btn', '20 lines')));
   assert.equal(T.historyPlainText(message), [

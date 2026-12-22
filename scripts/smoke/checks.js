@@ -21,6 +21,37 @@ const screenOf = (id) => `(() => {
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
 
+/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. */
+async function choose(page, label) {
+  await page.waitFor(`"${label}" in the menu`, `(() => {
+    const item = [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    item?.setAttribute('data-smoke', 'chosen');
+    return !!item;
+  })()`);
+  await page.click('.ctx-item[data-smoke="chosen"]', `"${label}" in the menu`);
+}
+
+/** The menu of a session's row, by its button. */
+async function rowMenu(page, session, label) {
+  await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
+  await choose(page, label);
+}
+const viewMessages = (page, session) => rowMenu(page, session, 'View messages');
+
+async function newWindow(page) {
+  await page.click('#view-menu-btn', 'the View menu');
+  await choose(page, 'New window');
+}
+
+/** What does not run is behind one line at the end of the list, and past some per folder behind "show all". */
+async function openOlder(page) {
+  await page.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !!document.querySelector("#sidebar-content :is(.project-group, #older-fold)")', 20000);
+  await page.eval(`(() => {
+    document.querySelector('.older-fold-head.collapsed')?.click();
+    document.querySelectorAll('.sessions-more-toggle:not(.expanded):has(.sessions-more-label)').forEach((el) => el.click());
+  })()`);
+}
+
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
   () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
 
@@ -78,4 +109,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks };

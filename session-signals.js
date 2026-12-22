@@ -6,6 +6,17 @@
 // A live session's signals sit on its record (session.sig), so a re-key, which
 // moves the record to the new id, carries them. A kept exit has no record any
 // more and is held here by id.
+//
+// needsYou is the one place that says a session waits for an answer: every pill,
+// count, dot, notification, list and shortcut reads it. Looking at the session
+// does not end it. While Claude Code's status file speaks for the session
+// (cli-status.js), the file alone says when a question is over: a key may have
+// answered the first of two, and a screen may be behind. Without one, three things
+// end it: the CLI works again, the user presses a key that answers, or the owner
+// window reads a screen that asks nothing. _asked on the record holds the
+// texts of the questions since the CLI last worked: it repeats an open question
+// minutes later, when the time since the idle title no longer tells it from a
+// finished turn (harnesses/claude.js classifyNotification).
 
 const path = require('path');
 
@@ -13,6 +24,13 @@ const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The hook's reader contract: read its state file 500 ms apart or slower. */
 const READ_FLOOR_MS = 500;
 const ENTER_READ_MS = 1500;
+/**
+ * One key that answers or dismisses a question: Enter, Esc, Ctrl+C or the number
+ * of an option. Moving through the options is no answer. A permission that is
+ * refused starts no new work, so waiting for "busy" alone would leave it marked.
+ */
+const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
+const DISMISS_KEY = /^[\x1b\x03]$/;
 
 /** Same rule as wasIntentionalExit in public/terminal-manager.js. */
 function isIntentionalExit({ exitCode, signal, stopRequested }) {
@@ -49,7 +67,7 @@ function turnLagMs() {
 
 function sigOf(session) {
   if (!session.sig) {
-    session.sig = { busy: false, busySinceMs: null, needsYou: false, turn: null, lastReadAtMs: null, enterTimer: null };
+    session.sig = { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, turn: null, lastReadAtMs: null, enterTimer: null };
   }
   return session.sig;
 }
@@ -57,11 +75,13 @@ function sigOf(session) {
 /** The id the session has now: the key, until a re-key gives the record another. */
 const currentId = (session, key) => session.realSessionId || key;
 
+/** statusFile: cli-status.js. knows(session): its file decides; look(session): read it again. */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
+  statusFile = { knows: () => false, look() {} },
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -79,11 +99,12 @@ function createSessionSignals({
     return found ? found.id : null;
   }
 
-  function heldByLiveRecord(id) {
+  /** An earlier id of a live session, or of one whose exit is kept. */
+  function heldUnderNewerId(id) {
     for (const session of activeSessions.values()) {
       if (session.realSessionId === id || (session.priorIds || []).includes(id)) return true;
     }
-    return false;
+    return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
   function entryFrom(key, list) {
@@ -101,8 +122,8 @@ function createSessionSignals({
           faultId: faultIdFor([key, ...kept.priorIds], list),
         };
       }
-      // An id a live record had before shows on that record, not on its own.
-      const faultId = heldByLiveRecord(key) ? null : faultIdFor([key], list);
+      // The fault of an earlier id shows on the session's own entry, not a second time here.
+      const faultId = heldUnderNewerId(key) ? null : faultIdFor([key], list);
       return faultId === null ? null : { ...resting, faultId };
     }
     const sig = session.sig || {};
@@ -113,7 +134,7 @@ function createSessionSignals({
       live: !session.exited,
       busy: !!sig.busy,
       busySinceMs: sig.busy ? sig.busySinceMs : null,
-      needsYou: !!sig.needsYou,
+      needsYou: !!sig.needsYou && !session.exited,
       stop: stop === 'stalled' || stop === 'failed' ? stop : null,
       faultId: faultIdFor([key, session.realSessionId, ...(session.priorIds || [])], list),
       spawnedAtMs: session._openedAt ?? null,
@@ -190,34 +211,59 @@ function createSessionSignals({
     for (const id of dropped) if (id !== sessionId) changed(id);
   }
 
+  /** Sets or ends the question, and notes since when it is open. True when that is new. */
+  function setNeedsYou(session, needsYou) {
+    if (!!session.sig?.needsYou === needsYou) return false;
+    const sig = sigOf(session);
+    sig.needsYou = needsYou;
+    sig.needsYouSinceMs = needsYou ? now() : null;
+    return true;
+  }
+
+  const answered = (session) => setNeedsYou(session, false);
+
+  /** The ids of the sessions that wait for an answer, plain terminals too. */
+  const waitingIds = () => [...activeSessions].filter(([, session]) => session.sig?.needsYou && !session.exited).map(([id]) => id);
+
   function noteBusy(session, sessionId, busy) {
-    // A program in a plain terminal reports that it works, never reliably that it ended.
-    if (session.isPlainTerminal) return;
+    // A program in a plain terminal reports that it works, never reliably that it
+    // ended, so there it only answers a question.
+    if (session.isPlainTerminal) {
+      if (!busy) return;
+      session._asked = null;
+      if (answered(session)) changed(sessionId);
+      return;
+    }
     const sig = sigOf(session);
     if (sig.busy === !!busy) return;
     sig.busy = !!busy;
     sig.busySinceMs = sig.busy ? now() : null;
-    if (sig.busy) sig.needsYou = false;            // only a new turn of the spinner answers it
+    if (sig.busy) {
+      session._asked = null;
+      answered(session);
+    }
     if (readable(session)) refreshTurn(sessionId, session);
     changed(sessionId);
   }
 
-  function noteNeedsYou(session, sessionId) {
-    if (!readable(session)) return;
-    sigOf(session).needsYou = true;
-    changed(sessionId);
+  /** The session asked something; `text` is the harness's wording of the notice. */
+  function noteNeedsYou(session, sessionId, text) {
+    if (session.exited) return;
+    if (text) (session._asked || (session._asked = new Set())).add(text);
+    if (setNeedsYou(session, true)) changed(sessionId);
   }
 
   /** The question is gone, whether or not work goes on. */
   function noteAnswered(session, sessionId) {
-    if (!session.sig || !session.sig.needsYou) return;
-    session.sig.needsYou = false;
-    changed(sessionId);
+    session._asked = null;
+    if (answered(session)) changed(sessionId);
   }
 
   /**
    * What the owner window read off an idle session's screen. Only a positive
-   * answer counts: 'unknown' leaves needs-you as it was.
+   * answer counts: 'unknown' leaves needs-you as it was. While the status file
+   * decides, a screen that disagrees is only a reason to read the file again: the
+   * file tells of a question before its box is drawn.
    */
   function noteScreen(sessionId, state) {
     const session = activeSessions.get(sessionId);
@@ -226,13 +272,23 @@ function createSessionSignals({
     if (sig.busy || !['question', 'empty', 'draft'].includes(state)) return;
     const needsYou = state === 'question';
     if (sig.needsYou === needsYou) return;
-    sig.needsYou = needsYou;
-    changed(sessionId);
+    if (statusFile.knows(session)) { statusFile.look(session); return; }
+    if (setNeedsYou(session, needsYou)) changed(sessionId);
   }
 
-  /** An Enter is only a reason to read the marker soon, never a state of its own. */
-  function noteInput(session, _sessionId, data) {
-    if (!readable(session) || typeof data !== 'string' || !data.includes('\r')) return;
+  /**
+   * What the user typed. A key that answers ends needs-you at once, unless the
+   * status file decides, which says at once what the key did; when it only
+   * led to a next question, noteScreen brings it back at the next check. An Enter
+   * is also a reason to read the turn marker soon, never a state of its own.
+   */
+  function noteInput(session, sessionId, data) {
+    if (session.exited || typeof data !== 'string') return;
+    if (ANSWER_KEY.test(data) && !statusFile.knows(session)) {
+      if (DISMISS_KEY.test(data)) session._asked = null;
+      if (answered(session)) changed(sessionId);
+    }
+    if (session.isPlainTerminal || !data.includes('\r')) return;
     const sig = sigOf(session);
     if (sig.enterTimer) return;
     sig.enterTimer = setTimer(() => {
@@ -267,7 +323,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteInput, noteExit, dismissExit,
+    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, changed, entry, snapshot,
   };
 }
