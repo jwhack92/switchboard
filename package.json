@@ -26,6 +26,9 @@
   "allowScripts": {
     "better-sqlite3": false
   },
+  "overrides": {
+    "semver@~7.7.3": "~7.8.6"
+  },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
