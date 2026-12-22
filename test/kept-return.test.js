@@ -20,7 +20,7 @@ class Held extends EventEmitter {
 }
 
 function parts({ state = 'ready', left = true } = {}) {
-  const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [] };
+  const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [], servers: [] };
   const handover = createSessionHandover();
   p.handover = handover;
   p.listenTo = (id, session, terminal) => {
@@ -37,6 +37,7 @@ function parts({ state = 'ready', left = true } = {}) {
     makeRecord: (pty, fields) => ({ pty, exited: false, outputBuffer: [], outputBufferSize: 0, ...fields }),
     signals: { noteSpawn() {} }, cliStatus: { whenRead: async () => p.cli() }, runs: { resume: (_session, run) => p.resumed.push(run.id) },
     registry: { setOwner: (id, windowId) => p.owners.set(id, windowId) },
+    takeBackIde: async (id, _session, known) => { p.servers.push([id, known.port]); },
     onRead: ({ finished }) => p.read.push(finished),
     now: () => p.clock, setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
     readFolder: async () => (at) => new Set(at > 100 ? ['old.jsonl', 'newer.jsonl'] : ['old.jsonl']),
@@ -146,6 +147,16 @@ test('coming back: without a note it is a plain terminal in the home folder, und
   const session = p.sessions.get('key-x');
   assert.equal(session.isPlainTerminal, true);
   assert.equal(session.projectPath, '/home');
+});
+
+test('coming back: a session gets the server its program looks for; one that has ended does not', async () => {
+  const p = parts();
+  const session = { mcpServer: { port: 4100, authToken: 'secret' } };
+  p.leave('s', { session });
+  p.leave('gone', { session: { mcpServer: { port: 4200, authToken: 'secret' } }, exit: { exitCode: 0, endedAt: 1 } });
+  p.leave('none');
+  await come(p);
+  assert.deepEqual(p.servers, [['s', 4100]]);
 });
 
 test('coming back: the run of a schedule goes on', async () => {

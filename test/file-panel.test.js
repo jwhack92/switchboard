@@ -85,6 +85,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       onMcpOpenFile: fn => { page.mcp.openFile = fn; },
       onMcpCloseAllDiffs: fn => { page.mcp.closeAllDiffs = fn; },
       onMcpCloseTab: fn => { page.mcp.closeTab = fn; },
+      onMcpLost: fn => { page.mcp.lost = fn; },
     },
   };
   const stored = new Map(Object.entries(storage));

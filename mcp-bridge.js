@@ -16,6 +16,9 @@ const { readTextFile } = require('./text-file');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
 
+/** Claude Code was seen to connect again by itself for about this long after its server had gone. */
+const RECONNECT_MS = 20 * 1000;
+
 // sessionId → ServerEntry
 const servers = new Map();
 
@@ -323,13 +326,14 @@ async function handleGetDiagnostics(entry, rpcId) {
 
 /**
  * Start an MCP WebSocket server for a session.
+ * known: { port, authToken } its program already has; rejects when that port is taken.
  * @returns {{ port: number, authToken: string }}
  */
-async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
+async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, known = null) {
   ensureIdeDir();
 
-  const port = await findFreePort();
-  const authToken = crypto.randomUUID();
+  const port = known ? known.port : await findFreePort();
+  const authToken = known ? known.authToken : crypto.randomUUID();
 
   const wss = new WebSocketServer({
     port,
@@ -339,6 +343,9 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
       return false;
     },
   });
+
+  // Before the lock file: that of a port somebody else has is not ours to write.
+  if (known) await new Promise((resolve, reject) => { wss.once('listening', resolve); wss.once('error', reject); });
 
   const lockFilePath = path.join(IDE_DIR, `${port}.lock`);
   const lockData = JSON.stringify({
@@ -387,6 +394,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
       try { entry.ws.close(); } catch {}
     }
     entry.ws = ws;
+    setLost(entry, false);
 
     ws.on('message', (data) => {
       handleMessage(entry, data.toString(), log);
@@ -413,12 +421,50 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   return { port, authToken };
 }
 
+/** Tells the page whether its session has lost the connection to the app for good. */
+function setLost(entry, lost) {
+  if (!!entry.lost === lost) return;
+  entry.lost = lost;
+  if (entry.mainWindow && !entry.mainWindow.isDestroyed()) entry.mainWindow.webContents.send('mcp-lost', entry.sessionId, lost);
+}
+
+/**
+ * The server of a session that went on without the app, where its program looks for
+ * it. Claude Code connects again by itself, but only for a while. Where it does not,
+ * or the port has been taken, the session goes on without diffs and files in the app.
+ * Resolves to what startMcpServer() gives, or null.
+ */
+async function takeBackMcpServer(sessionId, workspaceFolders, log, known, waitMs = RECONNECT_MS) {
+  // There from the start: a window can open the session, and the session can end, before the port answers.
+  const early = { sessionId, pendingDiffs: new Map(), mainWindow: null, lost: false };
+  servers.set(sessionId, early);
+  let made;
+  try {
+    made = await startMcpServer(sessionId, workspaceFolders, null, log, known);
+  } catch (err) {
+    log.info(`[mcp] session=${sessionId} goes on without the app's files and diffs: ${err.message}`);
+    setLost(early, true);
+    return null;
+  }
+  if (early.over) { shutdownMcpServer(sessionId); return null; }
+  const entry = servers.get(sessionId);
+  entry.mainWindow = early.mainWindow;
+  setTimeout(() => {
+    if (entry.ws || entry.over) return;
+    log.info(`[mcp] session=${entry.sessionId} did not connect again`);
+    setLost(entry, true);
+  }, waitMs).unref();
+  return made;
+}
+
 /**
  * Shut down the MCP server for a session.
  */
 function shutdownMcpServer(sessionId) {
   const entry = servers.get(sessionId);
   if (!entry) return;
+  entry.over = true;
+  setLost(entry, false); // one that is started again has a new server
 
   // Resolve all pending diffs
   for (const [, pending] of entry.pendingDiffs) {
@@ -523,6 +569,7 @@ function setMcpWindow(sessionId, win) {
   entry.mainWindow = win || null;
   if (win && !win.isDestroyed()) {
     win.webContents.send('mcp-close-all-diffs', entry.sessionId);
+    if (entry.lost) win.webContents.send('mcp-lost', entry.sessionId, true);
     for (const diffId of entry.pendingDiffs.keys()) showDiff(entry, diffId);
   }
   return true;
@@ -530,6 +577,7 @@ function setMcpWindow(sessionId, win) {
 
 module.exports = {
   startMcpServer,
+  takeBackMcpServer,
   shutdownMcpServer,
   shutdownAll,
   resolvePendingDiff,

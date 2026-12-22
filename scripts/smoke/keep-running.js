@@ -63,6 +63,12 @@ async function runChecks(run, out, results) {
   const file = (name) => path.join(run.root, name);
   const pidsOf = () => Object.fromEntries(running(run).map((p) => [p.sessionId, p.pid]));
 
+  /** Where the sessions look for the app's file view: { port: the process that is there }. */
+  const servers = () => {
+    const dir = path.join(run.home, '.claude', 'ide');
+    return Object.fromEntries(fs.readdirSync(dir).map((name) => [name.split('.')[0], JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).pid]));
+  };
+
   /** Everything that has to be as it was. before: the programs of then; said: what each printed once, some of it while the app was away. */
   async function allIsThere(before, said) {
     for (const [where, ids] of [[page, [asks.id, works.id, terminal]], [second, [calm.id]]]) {
@@ -84,7 +90,7 @@ async function runChecks(run, out, results) {
 
   await check('with the setting on, three sessions and a plain terminal run in two windows', async () => {
     await start(1);
-    await page.eval('window.api.mergeSetting("global", { keepSessionsRunning: true })');
+    await page.eval('window.api.mergeSetting("global", { keepSessionsRunning: true, mcpEmulation: true })');
     await open(page, asks);
     await talk(page, asks.id, 'before');
     await page.typeLine('ask');
@@ -109,8 +115,10 @@ async function runChecks(run, out, results) {
 
   await check('after a quit in which they go on, all of it is there again', async () => {
     const before = pidsOf();
+    const ports = Object.keys(servers());
     await quit('Close, sessions go on');
     for (const pid of Object.values(before)) if (!isAlive(pid)) throw new Error('a session ended with the app');
+    if (Object.keys(servers()).length) throw new Error('the servers of the app that ended are still listed');
     fs.writeFileSync(file('tide'), '');
     fs.writeFileSync(file('leave'), '');
     await waitFor('one to end by itself', () => !isAlive(before[ends.id]));
@@ -119,6 +127,8 @@ async function runChecks(run, out, results) {
     await allIsThere(before, (one, two) => [
       [one, asks.id, ['stand-in ready', 'heard: before']], [one, works.id, ['heard: tide', 'the tide is high']], [one, terminal, ['\nboats']], [two, calm.id, ['heard: calm']],
     ]);
+    const back = servers();
+    if (Object.keys(back).length !== 3 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
     await second.waitFor('word of the one that ended', `document.getElementById('status-bar-note')?.textContent.includes(${JSON.stringify(ends.title)})`);
     await picture(second);
   });

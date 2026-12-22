@@ -629,6 +629,11 @@ function wireIpcListeners() {
     closeAllDiffs(sessionId);
   });
 
+  window.api.onMcpLost((sessionId, lost) => {
+    getSessionState(sessionId).mcpLost = lost;
+    if (currentPanelSessionId === sessionId) updateMcpIndicator();
+  });
+
   window.api.onMcpCloseTab((sessionId, diffId) => {
     closeDiffByDiffId(sessionId, diffId);
   });
@@ -1028,7 +1033,12 @@ function updateMcpIndicator() {
     return;
   }
   const state = filePanelState.get(currentPanelSessionId);
-  mcpIndicatorEl.style.display = (state && state.mcpActive) ? '' : 'none';
+  mcpIndicatorEl.style.display = (state && (state.mcpActive || state.mcpLost)) ? '' : 'none';
+  mcpIndicatorEl.className = `mcp-toggle${state?.mcpLost ? '' : ' enabled'}`;
+  mcpIndicatorEl.textContent = state?.mcpLost ? 'No IDE Emulation' : 'IDE Emulation';
+  mcpIndicatorEl.title = state?.mcpLost
+    ? 'This session went on while Switchboard was closed, and Claude Code did not connect to it again. Diffs and files of this session do not open here. To get that back, stop the session and open it again.'
+    : 'IDE Emulation is active. Go to Global Settings to disable.';
 }
 
 // ── Panel Rendering ─────────────────────────────────────────────────
@@ -1302,9 +1312,6 @@ function addMcpToggle() {
   controls.appendChild(filesToggleEl);
 
   mcpIndicatorEl = document.createElement('span');
-  mcpIndicatorEl.className = 'mcp-toggle enabled';
-  mcpIndicatorEl.title = 'IDE Emulation is active. Go to Global Settings to disable.';
-  mcpIndicatorEl.textContent = 'IDE Emulation';
   mcpIndicatorEl.style.display = 'none';
 
   const stopBtn = document.getElementById('terminal-stop-btn');

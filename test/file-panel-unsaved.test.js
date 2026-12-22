@@ -20,7 +20,7 @@ async function panelPage() {
   for (const id of ['terminal-area', 'terminal-header-controls']) page.body.appendChild(Object.assign(new page.El(), { id }));
   page.body.querySelector('#terminal-area').appendChild(Object.assign(new page.El(), { id: 'terminals' }));
   page.mcp = {};
-  for (const name of ['onMcpOpenDiff', 'onMcpOpenFile', 'onMcpCloseAllDiffs', 'onMcpCloseTab']) page.api[name] = (cb) => { page.mcp[name] = cb; };
+  for (const name of ['onMcpOpenDiff', 'onMcpOpenFile', 'onMcpCloseAllDiffs', 'onMcpCloseTab', 'onMcpLost']) page.api[name] = (cb) => { page.mcp[name] = cb; };
   // The right side of the diff is an editor too; `b` is where file-panel.js looks for it.
   page.window.createMergeViewer = (parent, _old, text) => {
     const view = page.window.createEditableViewer(parent, text);

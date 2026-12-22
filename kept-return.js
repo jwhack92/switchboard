@@ -40,12 +40,13 @@ async function transcriptsIn(dir) {
  *   sessions        activeSessions
  *   makeRecord, listenTo   main.js: what a running terminal needs
  *   handover, signals, cliStatus, runs (schedule-runs.js), registry
+ *   takeBackIde(id, session, { port, authToken })   the server its Claude Code is connected to
  *   projectsDir, home, maxBuffer
  *   onTaken(id, session, note)  a session is there again, and nothing of it has been read yet
  *   onRead({ finished })        all have been read; finished: the ids of those that ended a turn meanwhile
  */
 function createKeptReturn({
-  kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, projectsDir, home, maxBuffer, log,
+  kept, sessions, makeRecord, listenTo, handover, signals, cliStatus, runs, registry, takeBackIde, projectsDir, home, maxBuffer, log,
   onTaken = () => {}, onRead = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, readFolder = transcriptsIn,
 }) {
   const returning = new Map(); // id -> a promise, until its old output is read
@@ -76,12 +77,15 @@ function createKeptReturn({
     for (const { note } of terminals) {
       if (note?.projectFolder && !folders.has(note.projectFolder)) folders.set(note.projectFolder, readFolder(path.join(projectsDir, note.projectFolder)));
     }
+    const servers = []; // first of all: Claude Code does not look for its server for long
     await Promise.all(terminals.map(async (info) => {
       const knownAt = await folders.get(info.note?.projectFolder);
       const got = await kept.takeOver(info.key);
-      if (got) bring(info, got, knownAt?.(info.note.savedAt) || new Set());
+      if (!got) return;
+      const { id, session } = bring(info, got, knownAt?.(info.note.savedAt) || new Set());
+      if (info.note?.mcp && !info.exit) servers.push(takeBackIde(id, session, info.note.mcp));
     }));
-    await Promise.all(returning.values());
+    await Promise.all([...returning.values(), ...servers]);
     log.info(`[terminals] ${ids.size} sessions are back in ${now() - began} ms, ${ended.size} have ended`);
     await cliStatus.whenRead();
     const finished = [...ids].filter((id) => correctTurn(sessions.get(id), began));
@@ -107,6 +111,7 @@ function createKeptReturn({
     signals.noteSpawn(id);
     onTaken(id, session, note);
     read(id, session, terminal, { info, screen, from, readBefore: note.at });
+    return { id, session };
   }
 
   /** The output from the time without an app, and after it the live one. */

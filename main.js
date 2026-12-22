@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
+const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -3469,6 +3469,7 @@ keptReturn = require('./kept-return').createKeptReturn({
   kept: keptSessions, sessions: activeSessions, makeRecord: terminalRecord, listenTo,
   handover: sessionHandover, signals: sessionSignals, cliStatus, runs: scheduleRuns, registry, log,
   projectsDir: PROJECTS_DIR, home: os.homedir(), maxBuffer: MAX_BUFFER_SIZE,
+  takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
   onRead({ finished }) {
     sessionAside.noteReturned(finished);
     for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
