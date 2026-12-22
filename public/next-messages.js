@@ -11,7 +11,8 @@
 // Reads when called: sessionMap, openSessions, activeSessionId (app.js),
 // projectForSession, PICONS (projects-view.js), cleanDisplayName (utils.js),
 // ignoreHeldKey (quick-switcher.js), holdDialogKeys (dialog-keys.js),
-// confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js).
+// confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
   'use strict';
@@ -142,6 +143,8 @@
     /** Runs one action of main and says what went wrong. */
     async function act(action, then) {
       problem.textContent = '';
+      const undo = [...notice.childNodes];
+      const hadFocus = notice.contains(document.activeElement) && document.activeElement;
       notice.replaceChildren();
       try {
         const reply = await action();
@@ -149,15 +152,27 @@
         if (isOpen) then?.(reply);
         return true;
       } catch (err) {
-        if (isOpen) problem.textContent = err.message;
+        if (isOpen) {
+          problem.textContent = err.message;
+          notice.replaceChildren(...undo); // the text of a deleted message is nowhere else
+          if (hadFocus) hadFocus.focus();
+        }
         return false;
       }
+    }
+
+    /** @files, /commands, and files that are dropped or pasted. */
+    function takesPaths(input) {
+      const folder = () => session?.projectPath || '';
+      window.CompletePaths.attach(input, { folder });
+      return window.FieldFiles.attach(input, { folder, problem: (text) => { problem.textContent = text; } });
     }
 
     let adding = false;
     async function add() {
       if (adding) return;
       adding = true;
+      if (files.isBusy() && !await files.done()) { adding = false; return; }
       const text = field.value;
       await act(() => call('add', shown.id, text), () => {
         if (field.value === text) field.value = '';
@@ -211,7 +226,11 @@
       const input = el('textarea', 'settings-input nm-field', { rows: 5, value: item.text, 'aria-label': 'Message' });
       const start = input.value;
       const back = () => { editing = null; draw(); focusOn(itemId, 'edit'); };
-      const save = () => act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+      const files = takesPaths(input);
+      const save = async () => {
+        if (files.isBusy() && (!await files.done() || editing?.itemId !== itemId)) return;
+        act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+      };
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), button('nm-btn', 'Save', save, { title: 'Ctrl/Cmd+Enter' })));
       editing = {
@@ -224,6 +243,7 @@
       };
       draw();
       input.focus();
+      row.scrollIntoView({ block: 'nearest' }); // with its buttons, in a low window
     }
 
     /** A button of a message; else the field for a new one. */
@@ -233,7 +253,8 @@
     }
 
     function draw() {
-      const at = document.activeElement?.closest?.('.nm-item') ? { id: document.activeElement.closest('.nm-item').dataset.id, action: document.activeElement.dataset.action } : null;
+      const active = document.activeElement;
+      const at = active?.closest?.('.nm-item') ? { id: active.closest('.nm-item').dataset.id, action: active.dataset.action } : null;
       const { items } = view;
       const texts = new Map(items.map((item) => [item.id, item.text]));
       for (const [id, row] of rows) if (row.querySelector('.nm-text')?.textContent !== texts.get(id)) rows.delete(id);
@@ -256,20 +277,26 @@
         }
       });
 
-      state.textContent = view.paused ? `Paused. ${view.why}`
+      const says = view.paused ? `Paused. ${view.why}`
         : view.sending ? 'The next one is being sent.' : items.length ? view.state : 'No message waits.';
+      if (state.textContent !== says) state.textContent = says; // a screen reader reads it at every change
       state.classList.toggle('nm-is-paused', view.paused);
       toggle.textContent = view.paused ? 'Go on' : 'Pause';
       sentTitle.hidden = sent.hidden = !view.sent.length;
       sent.replaceChildren(...view.sent.map(({ text, atMs }) => el('li', '', {},
         el('time', 'nm-time', { dateTime: new Date(atMs).toISOString(), textContent: timeOf(atMs) }),
         el('span', 'nm-sent-text', { textContent: text.trim().split('\n')[0].slice(0, 300), title: text.slice(0, 2000) }))));
-      // The row that had the keyboard was drawn again, or is gone.
-      if (at && !list.contains(document.activeElement)) focusOn(at.id, at.action);
+      // The row that had the keyboard was moved, which takes it away; or was drawn again; or is gone.
+      if (at && !list.contains(document.activeElement)) {
+        if (active.isConnected) active.focus();
+        else focusOn(at.id, at.action);
+      }
     }
 
     box.addEventListener('click', (e) => { // before the button's own
-      if (e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopPropagation(); }
+      // The second click of a double click meets what the first has put there: Go on in the place of Pause.
+      const isSecond = e.detail > 1 && e.target.closest('button');
+      if (isSecond || e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopPropagation(); }
     }, true);
     overlay.addEventListener('keydown', (e) => {
       e.stopPropagation(); // nothing typed here is a shortcut of the page
@@ -288,6 +315,7 @@
     overlay.addEventListener('mousedown', (e) => { pressed = e.target === overlay; if (pressed) e.preventDefault(); });
     overlay.addEventListener('click', (e) => { if (pressed && e.target === overlay) leave(); });
 
+    const files = takesPaths(field);
     const safeRefresh = () => refresh().catch((err) => { if (isOpen) problem.textContent = err.message; });
     shown = { id: sessionId, refresh: safeRefresh };
     window.SavedPrompts?.addButton(field, {

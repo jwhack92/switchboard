@@ -109,12 +109,15 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await page.waitFor('both again', rows(FIRST, THIRD));
   await pin(false);
   await page.waitFor('one row again', rows(THIRD));
-  // The copy of the pinned one (session-keep.js) goes only while its file is there.
-  await page.waitFor('its copy to be gone', `window.api.sessionKeepInfo(${JSON.stringify(FIRST.id)}).then((info) => !info?.copiedAt)`);
+  // Else the copy that came with the pin would keep its row (session-keep.js).
+  await page.waitFor('its copy to go with the pin', `window.api.sessionKeepInfo(${JSON.stringify(FIRST.id)}).then((info) => !info.copiedAt)`);
 
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));
-  await page.waitFor('them to be gone', rows());
+  // The first was pinned, so the app has a copy of it (session-keep.js).
+  await page.waitFor('the copy of the first alone', `(${rows(FIRST)}) && sessionMap.get(${JSON.stringify(FIRST.id)}).onlyCopy`, 15000);
+  await page.eval(`window.api.deleteSessionCopy(${JSON.stringify(FIRST.id)})`);
+  await page.waitFor('them to be gone', rows(), 15000);
 }
 
 module.exports = { checkOneThread };

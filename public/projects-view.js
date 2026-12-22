@@ -963,6 +963,7 @@ function bindProjectList() {
 }
 
 function selectProject(id, { tab } = {}) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   // Moving to another project drops the session that was open: it belongs to
   // the project you left, so it must not stay focused in the one you opened.
   const active = activeSessionId ? sessionMap.get(activeSessionId) : null;
@@ -1072,7 +1073,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
     const project = selectedProject();
-    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; }
+    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; globalThis.showWindowTitle?.(); }
     else if (reason === 'sessions' || editingInPage()) {
       applySessionStatus(project);
       refreshSideData(project);
@@ -1280,6 +1281,7 @@ function enterWorking(project, session) {
   }
   saveProjectsUi();
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   const wasWorking = projectsUi.working;
   projectsUi.working = true;
   mainEl.classList.add('project-working');
@@ -1550,7 +1552,7 @@ function buildTrackCard(project, track) {
   const colors = trackColors(project, track);
   head.innerHTML = stateDot(state) +
     `<span class="tcard-name" style="color:${colors.fg}">${escapeHtml(track ? track.name : 'General')}${track?.status === 'done' ? '<span class="project-done-chip">done</span>' : ''}</span>` +
-    `<span class="tcard-meta mono">${track ? escapeHtml(cwdLabel) : 'sessions not in a track'}</span>` +
+    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'sessions not in a track'}</span>` +
     `<span class="ws-flex"></span>` +
     (track?.cli ? `<span class="ws-chip ws-chip--cli ${escapeHtml(track.cli)}" title="Claude">${ICONS.claude(12)}</span>` : '') +
     `<button type="button" class="ws-ghost ws-ghost--sm tcard-new">${PICONS.plus(11)}<span>New session</span></button>` +
@@ -2438,6 +2440,7 @@ async function renderFilesTab(project, body) {
   finder.setFolder(project.root);
   finder.mount(list.parentElement, list);
   window.FindInFiles.onFindKey(list, finder.focus);
+  window.FindInFiles.onReplaceKey(list, finder.replace);
   window.FilesByHand?.bind(project, list, body.querySelector('#ws-files-open'));
   body.querySelector('#ws-files-open').onclick = async () => {
     const result = await window.api.openPath(project.root);
@@ -3357,14 +3360,15 @@ function terminalLaunchItems(project, target) {
 
 function newSessionItems(project, track) {
   const target = launchTargetFor(project, track);
-  const [claude, options, prompt] = SidebarMenu.newSessionItems({
+  const [claude, options, prompt, attempts] = SidebarMenu.newSessionItems({
     claude: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'claude'; launchNewSession(target, o); },
     // dialogs.js takes the project alone: this fork has one CLI, so the
     // runtime argument upstream passes here would be a dead parameter.
     options: () => showNewSessionDialog(target),
     prompt: () => window.SavedPrompts.startSession(target),
+    attempts: () => window.AttemptsStart.open(target),
   });
-  return [claude, options, prompt, ...terminalLaunchItems(project, target)];
+  return [claude, options, prompt, attempts, ...terminalLaunchItems(project, target)];
 }
 
 function showNewSessionMenu(project, track, anchor) {

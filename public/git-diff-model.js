@@ -1,6 +1,6 @@
 // git-diff-model.js: what a unified diff says, as data. No DOM.
 //
-//   parseGitDiff(text)            → { hunks, notes, added, removed, lines, chars, clipped, submodule }
+//   parseGitDiff(text)            → { hunks, notes, added, removed, lines, chars, clipped, submodule, link, several }
 //   gitDiffRows(model, split)     → { rows, changes } for one of the two layouts
 //   gitDiffHash(text)             → a short text that is another one for another diff
 //
@@ -40,7 +40,7 @@
       text = text.slice(0, -CLIPPED.length);
       text = text.slice(0, text.lastIndexOf('\n') + 1); // the last line may be a part of one
     }
-    const model = { hunks: [], notes: [], added: 0, removed: 0, lines: 0, chars: text.length, clipped, submodule: false };
+    const model = { hunks: [], notes: [], added: 0, removed: 0, lines: 0, chars: text.length, clipped, submodule: false, link: false, several: false };
     const source = text.split('\n');
     if (source.at(-1) === '') source.pop();
     let hunk = null;
@@ -80,7 +80,11 @@
         continue;
       }
       // Without a commit there are two diffs of the file: the staged one first.
-      if (line.startsWith('diff --git ') && model.hunks.length) model.notes.push('Staged changes first, then those that are not staged.');
+      if (line.startsWith('diff --git ') && model.hunks.length) {
+        model.several = true;
+        model.notes.push('Staged changes first, then those that are not staged.');
+      }
+      if (/^(index .*|(new|old|deleted)( file)? mode) 120000$/.test(line)) model.link = true;
       if (/^(index .*|new file mode|deleted file mode) 160000$/.test(line)) model.submodule = true;
       hunk = null;
       last = null;

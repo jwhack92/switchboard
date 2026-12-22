@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
+const { createLogErrors } = require('./log-errors');
 
 const repo = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -206,7 +207,8 @@ function refuseProgram(program) {
 }
 
 /**
- * One start of the app. errors: what its windows reported since they were last taken.
+ * One start of the app. errors: what its windows reported since they were last taken, and the faults
+ * in its log. expects: a pattern of those a check brings about itself.
  * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
  * before the app; switches: the ones after it. inspect: with main().
  * program: a built app, which needs no folder and no Electron.
@@ -215,6 +217,7 @@ class App {
   constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, program = appDir === repo ? PROGRAM : null }) {
     this.pages = [];
     this.errors = [];
+    this.expects = null;
     this.exit = null; // { code, signal } once the process has ended
     const why = program && refuseProgram(program);
     if (why) throw new Error(`refused: ${why}`);
@@ -241,8 +244,11 @@ class App {
     const log = fs.createWriteStream(logFile, { flags: 'a' });
     let printed = '';
     for (const stream of [this.child.stdout, this.child.stderr]) {
+      const look = createLogErrors((line) => { if (!this.expects?.test(line)) this.errors.push(`in the log: ${line}`); });
+      stream.setEncoding('utf8');
       stream.on('data', (chunk) => {
         log.write(chunk);
+        look(chunk);
         if (this.port && (this.mainUrl || !inspect)) return;
         printed += chunk;
         this.onPrinted?.(printed);

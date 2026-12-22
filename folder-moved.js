@@ -2,8 +2,8 @@
 // A folder that was moved or renamed: what Switchboard keeps for its old path goes to
 // the new one. All of it is in the database, so it is one transaction: all or nothing.
 //
-// Moves: the settings of the folder, its place in the list and in a group of folders, whether it is hidden, the
-// schedules that run in it, the saved prompts for it, and it as the folder of a project,
+// Moves: the settings of the folder, its place in the list and in a group of folders, its star, whether it is hidden, the
+// schedules that run in it, the saved prompts for it, the new sessions of a start set in it, and it as the folder of a project,
 // as one attached to a project and as where a track starts. The same for every folder
 // below it.
 //
@@ -16,9 +16,12 @@ const fs = require('fs');
 const path = require('path');
 
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
+const { cleanSets, SETS_KEY } = require('./start-sets');
+const { STARS_KEY } = require('./project-stars');
 const { samePathKey } = require('./public/worktree-groups');
 
 const ORDER_KEY = 'sidebarProjectOrder';
+const PERMISSION = ['permissionMode', 'dangerouslySkipPermissions'];
 // One folder each, in the global settings.
 const GLOBAL_FOLDERS = ['projectsRoot', 'projectBaseDir', 'lastProjectBrowseDir'];
 
@@ -117,7 +120,10 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       }
       if (next === null) { if (JSON.stringify(own) !== value) put.run(key, JSON.stringify(own)); continue; }
       // What was set in the new folder already is newer.
-      put.run('project:' + next, JSON.stringify({ ...own, ...setting('project:' + next) }));
+      const there = setting('project:' + next);
+      // The two say one thing together: beside a mode of the new folder the skip of the old one would win.
+      if (there && PERMISSION.some((name) => name in there)) for (const name of PERMISSION) delete own[name];
+      put.run('project:' + next, JSON.stringify({ ...own, ...there }));
       db.prepare('DELETE FROM settings WHERE key = ?').run(key);
       count.settings++;
     }
@@ -129,6 +135,12 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       const next = order.order.filter((p) => !now.has(p)).flatMap((p) => { const to_ = moved(p); return to_ === null ? [p] : [to_, p]; });
       if (now.size) put.run(ORDER_KEY, JSON.stringify({ ...order, order: next }));
     }
+    // The star the same way. One that both had stays one.
+    const stars = setting(STARS_KEY);
+    if (Array.isArray(stars) && stars.some((p) => moved(p) !== null)) {
+      const now = new Set(stars.map(moved).filter((p) => p !== null).map(samePathKey));
+      put.run(STARS_KEY, JSON.stringify(stars.filter((p) => !now.has(samePathKey(p))).flatMap((p) => { const to_ = moved(p); return to_ === null ? [p] : [to_, p]; })));
+    }
     // Both in the group too: they stand side by side in the order. A group that had the new one gives it away.
     const groups = cleanGroups(setting(GROUPS_KEY));
     const joined = new Set(groups.flatMap((group) => group.folders.map(moved)).filter((p) => p !== null).map(samePathKey));
@@ -138,6 +150,14 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       }
       put.run(GROUPS_KEY, JSON.stringify({ v: 1, groups: groups.filter((group) => group.folders.length) }));
     }
+    // A session of a set stays where it ran, as in the lists. What starts new goes along.
+    const sets = cleanSets(setting(SETS_KEY));
+    let inSets = 0;
+    for (const entry of sets.flatMap((set) => set.entries)) {
+      const next = entry.kind === 'new' ? moved(entry.projectPath) : null;
+      if (next !== null) { entry.projectPath = next; inSets++; }
+    }
+    if (inSets) put.run(SETS_KEY, JSON.stringify({ v: 1, sets }));
     if (countOnly) throw Object.assign(new Error('only counted'), { [NOTHING_WRITTEN]: count });
     return count;
   });

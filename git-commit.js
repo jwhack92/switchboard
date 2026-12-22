@@ -3,6 +3,7 @@
 //
 //   lastCommit(dir) → { id, short, subject, message, shared } or null before the first
 //   commit(dir, { message, amend, seen }) → { changes, made, stale, failed }
+//                   changes: null when they could not be read after it
 //   stop(dir)       ends the commit that runs in this repository
 //
 // seen: { path, code, oldPath, inIndex } of every file that was staged in the list
@@ -31,6 +32,7 @@ const { inTurn, committing, notWhileCommitting, indexFree, lockFile, lockedError
 const COMMIT_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_MESSAGE = 1024 * 1024;
 const MAX_LIST_BYTES = 64 * 1024 * 1024;
+const MAX_SINCE = 1000; // commits looked at for the one just made
 const NOT_DONE = 'nothing was committed';
 // These run before the commit is made, and can stage files.
 const HOOKS_BEFORE = ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
@@ -38,19 +40,35 @@ const ESCAPES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\
 
 const look = async (root, args, more) => (await git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, ...more })).stdout;
 
-/** The last commit with its parents, or null before the first one. */
-async function headOf(root) {
-  const id = (await look(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).trim();
+const headId = async (root) => (await look(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).trim();
+
+/** A commit with its parents. Without an id the last one, or null before the first one. */
+async function commitOf(root, id) {
+  id ||= await headId(root);
   if (!id) return null;
   const [short, parents, subject, ...message] = (await look(root, ['log', '-1', '--no-color', '--no-notes', '--format=%h%x00%P%x00%s%x00%B', id, '--'])).split('\0');
   return { id, short, parents, subject, message: message.join('\0').trimEnd() };
 }
 
+/** The commit with these parents that has come since `before`, or null: the last one, or one below it when a session has made more. */
+async function commitSince(root, before, parents) {
+  if (!await headId(root)) return null;
+  const lines = (await look(root, ['rev-list', '--parents', `--max-count=${MAX_SINCE}`, 'HEAD', ...(before ? [`^${before.id}`] : []), '--'])).split('\n');
+  const line = lines.find(one => one && one.split(' ').slice(1).join(' ') === parents);
+  return line ? commitOf(root, line.split(' ')[0]) : null;
+}
+
+/**
+ * Whether git can have made the commit and still answer with an error: it was ended, by its time or by
+ * something else, or could only not write the index after it. With any other exit code it has made none.
+ */
+const canBeMade = (err) => err.timedOut || typeof err.code !== 'number' || /repository has been updated/.test(err.stderr);
+
 /** Whether a remote branch has it, as of the last fetch or push. */
 const isShared = async (root, id) => !(await look(root, ['rev-list', '--max-count=1', id, '--not', '--remotes', '--'])).trim();
 
 async function lastCommit(dir) {
-  const head = await headOf(dir);
+  const head = await commitOf(dir);
   if (!head) return null;
   const { id, short, subject, message } = head;
   return { id, short, subject, message, shared: await isShared(dir, id) };
@@ -125,7 +143,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   const staged = changes.filter(isStaged);
   if (stagedKey(staged) !== stagedKey(seen)) return { root, stale: true, changes };
   if (!staged.length && !amend) throw new Error('Nothing is staged');
-  const before = await headOf(root);
+  const before = await commitOf(root);
   if (amend) {
     if (before?.id !== amend) return { root, stale: true, changes };
     if (await isShared(root, amend)) throw new Error('A remote branch has the last commit by now, so it is not replaced');
@@ -139,7 +157,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   }
   await indexFree(await lockFile(root), options).catch((err) => { throw err.code === 'LOCKED' ? Object.assign(new Error(err.message.replace('nothing was staged or unstaged', NOT_DONE)), { code: 'LOCKED' }) : err; });
   // A session's git came between the look and this: look again. Its commit must not be the one that is amended.
-  const moved = !!amend && (await look(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).trim() !== amend;
+  const moved = !!amend && await headId(root) !== amend;
   if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen }, options, tries - 1) : { root, stale: true, changes };
   committing.add(root);
   return { root, staged, before, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
@@ -156,7 +174,7 @@ const NO_TERMINAL = {
 
 /** Why git made no commit, in words for its user. */
 async function refused(root, err, { stopped }) {
-  if (err.timedOut) return stopped ? 'It was stopped, and nothing was committed.' : 'It took longer than 30 minutes and was ended. Nothing was committed.';
+  if (err.timedOut) return stopped ? STOPPED : 'It took longer than 30 minutes and was ended. Nothing was committed.';
   if (/index\.lock.*File exists/.test(err.message)) return lockedError(await lockFile(root), NOT_DONE).message;
   if (/failed to write commit object/.test(err.stderr) && /sign|passphrase|pinentry|secret key|private key/i.test(err.stderr)) {
     return 'Nothing was committed: the signature could not be made. If the key asks for a passphrase, a terminal is needed: commit there.';
@@ -164,14 +182,21 @@ async function refused(root, err, { stopped }) {
   return 'Nothing was committed. This is what Git and the hooks said:';
 }
 
-const stops = new Map(); // root → what ends the commit there
+const STOPPED = 'It was stopped, and nothing was committed.';
+const stops = new Map();    // root → what ends the commit there
+const waiting = new Set();  // { dir, stopped } of each commit for which git has not been started yet
+
+const listOf = (dir) => git.changedFiles(dir).then(found => found.changes, () => null);
 
 async function commit(dir, request, options) {
   const amend = request?.amend || null;
-  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options));
+  const turn = { dir: path.resolve(dir), stopped: false };
+  waiting.add(turn);
+  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
   const { root, staged, before, args } = ready;
   if (ready.stale) return { changes: ready.changes, made: null, stale: true };
   try {
+    if (turn.stopped) return { changes: await listOf(dir), made: null, failed: { why: STOPPED, output: '' } };
     let error = null;
     let stopped = false;
     await git.runBounded(args, root, {
@@ -180,16 +205,21 @@ async function commit(dir, request, options) {
     }).catch((err) => { error = err; });
     stops.delete(root);
     // Not what git said counts, but what is there: a hook that runs after the commit can fail or hang too.
-    const now = await headOf(root);
     const parents = amend ? before.parents : before?.id || '';
-    const isOurs = !!now && now.id !== before?.id && now.parents === parents
-      && (!error || now.message.includes(request.message.trim().split(/\r?\n/)[0].trimEnd()));
-    if (error && !isOurs) return { changes: (await git.changedFiles(dir)).changes, made: null, failed: { why: await refused(root, error, { stopped }), output: asText(error.stderr) } };
-    // Without an error and not the last one: a session has made another since.
-    const made = isOurs ? { id: now.id, short: now.short, subject: now.subject, differs: differences(stagedFiles(staged), await committedFiles(root, before?.id, now.id)) }
-      : { id: '', short: '', subject: request.message.trim().split(/\r?\n/)[0], differs: [] };
-    const after = error ? { why: 'The commit is made, but a hook that runs after it did not end well:', output: asText(error.stderr) } : undefined;
-    return { changes: (await git.changedFiles(dir)).changes, made, failed: after };
+    // When git said yes it is made, also if it cannot be looked up now.
+    const now = !error ? await commitSince(root, before, parents).catch(() => null) : canBeMade(error) ? await commitSince(root, before, parents) : null;
+    const isOurs = !!now && (!error || now.message.includes(request.message.trim().split(/\r?\n/)[0].trimEnd()));
+    // From here on nothing may hide what has become of the commit. Without a list the page reads it again.
+    const changes = await listOf(dir);
+    if (error && !isOurs) return { changes, made: null, failed: { why: await refused(root, error, { stopped }), output: asText(error.stderr) } };
+    let failed = error ? { why: 'The commit is made, but a hook that runs after it did not end well:', output: asText(error.stderr) } : undefined;
+    // Without an error and not found: a session has replaced it since.
+    if (!isOurs) return { changes, made: { id: '', short: '', subject: request.message.trim().split(/\r?\n/)[0], differs: [] }, failed };
+    const differs = await committedFiles(root, before?.id, now.id).then(files => differences(stagedFiles(staged), files), (err) => {
+      failed ||= { why: 'The commit is made, but it was not compared with what was staged:', output: err.message };
+      return [];
+    });
+    return { changes, made: { id: now.id, short: now.short, subject: now.subject, differs }, failed };
   } finally {
     stops.delete(root);
     committing.delete(root);
@@ -197,9 +227,11 @@ async function commit(dir, request, options) {
 }
 
 async function stop(dir) {
+  const early = [...waiting].filter(turn => turn.dir === path.resolve(dir));
+  for (const turn of early) turn.stopped = true;
   const root = path.resolve((await look(dir, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, ''));
   stops.get(root)?.();
-  return { stopped: stops.has(root) };
+  return { stopped: early.length > 0 || stops.has(root) };
 }
 
-module.exports = { lastCommit, commit, stop, asText };
+module.exports = { lastCommit, commit, stop, asText, NO_TERMINAL };

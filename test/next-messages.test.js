@@ -30,6 +30,7 @@ function rig({ store = new Map() } = {}) {
     registry: {
       ownerId: (id) => h.owners.get(id) ?? null, isOwner: (id, win) => h.owners.get(id) === win, windowIdOf: (event) => event.win,
       sendTo: (win, channel, job) => { h.jobs.push({ win, ...job }); return true; },
+      windowById: (win) => (h.gone === win ? null : { id: win }),
       broadcast: (channel, change) => h.told.push(change), onOwnersChanged: (fn) => h.ownerListeners.push(fn),
     },
     log: { info() {}, error(...args) { h.logged = args; } },
@@ -443,4 +444,191 @@ test('a /resume: the list stays with the conversation that was left, paused, and
   assert.deepEqual([left.id, left.items.map((one) => one.text), left.paused, left.why, left.running], ['a', ['for a'], true, 'The session has ended.', false]);
   assert.deepEqual([other.id, other.items, other.running], ['b', [], true]);
   assert.match((await h.call('goOn', 'a')).error, /not running/);
+});
+
+test('a turn the transcript knows nothing of is not taken for a good one', async () => {
+  const h = rig();
+  h.end = { end: 'done', text: '', atMs: NOW - 1000 }; // of the conversation before a /resume
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.done('sent');
+  h.busy(true);
+  await h.pass(20000);
+  h.busy(false);
+  await h.pass(1100);
+  assert.equal(await h.why(), '', 'its last line may still be written: one more look');
+  await h.pass(3000);
+  assert.match(await h.why(), /not known how the last turn ended/);
+  assert.deepEqual(h.texts(), ['one']);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two'], 'the user has looked');
+});
+
+test('a session whose transcript is out of reach goes on: nothing says that a turn ended badly', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.done('sent');
+  h.busy(true);
+  await h.pass(20000);
+  h.busy(false);
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two']);
+});
+
+test('the computer slept while it was typed: an answer that comes late still counts, and it is not sent again', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  await h.pass(91000);
+  assert.match(await h.why(), /did not answer/);
+  h.done('sent');
+  const { items, sent, paused, why } = await h.view();
+  assert.deepEqual([items.map((one) => one.text), sent.map((one) => one.text), paused], [['two'], ['one'], true]);
+  assert.match(why, /was sent, but late/);
+  h.done('sent');
+  assert.equal((await h.view()).sent.length, 1);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two']);
+});
+
+const PASTE = (text) => `\x1b[200~${text}\x1b[201~`;
+
+test('the page of the window was loading when a message was due: it is tried again, and the list goes on', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  await h.handlers['next-messages']({ win: 2 }, 'all');
+  await h.pass(3000);
+  assert.equal(h.jobs.length, 1, 'another window that loads has nothing to do with it');
+  await h.call('all'); // the first thing a page asks for
+  assert.equal(await h.why(), '');
+  await h.pass(2100);
+  assert.deepEqual(h.texts(), ['one', 'one']);
+  h.done('sent', '', h.jobs[0]);
+  assert.equal((await h.view()).count, 1, 'the page before has no say any more');
+  h.done('sent');
+  assert.equal((await h.view()).count, 0);
+});
+
+test('the window closes while it types: another one that shows the session gets the message', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.gone = 1;
+  h.owners.delete('a');
+  h.ownerListeners.forEach((fn) => fn());
+  await h.pass(30000);
+  h.owners.set('a', 2);
+  h.ownerListeners.forEach((fn) => fn());
+  await h.pass(1100);
+  assert.deepEqual(h.jobs.map((job) => job.win), [1, 2]);
+});
+
+test('the page is loaded again after the paste: it may stand at the prompt, so the list pauses', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  h.next.typed('a', PASTE('one'));
+  await h.call('all');
+  assert.match(await h.why(), /while the message was typed/);
+  await h.pass(60000);
+  assert.equal(h.jobs.length, 1);
+});
+
+test('the page is loaded again after the Enter: the message is sent', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.next.typed('a', PASTE('one'));
+  h.next.typed('a', '\r');
+  await h.call('all');
+  assert.deepEqual((await h.view()).items.map((one) => one.text), ['two']);
+});
+
+/** What the window sends goes through main, which can hold it back: true when it reached the terminal. */
+const arrives = (h, data) => h.next.typed('a', data) !== false;
+
+test('Pause while a message is on its way: not typed, or typed without its Enter; the next Enter is the user\'s', async () => {
+  const early = rig();
+  await early.add('one');
+  await early.pass(1100);
+  await early.call('pause', 'a');
+  assert.equal(arrives(early, PASTE('one')), false);
+  early.done('typed', 'It stands at the prompt.');
+  assert.equal(await early.why(), 'Press Go on to start it.');
+  assert.equal((await early.view()).count, 1);
+  await early.call('goOn', 'a');
+  await early.pass(1100);
+  assert.deepEqual([early.jobs.length, arrives(early, PASTE('one')), arrives(early, '\r')], [2, true, true]);
+
+  const late = rig();
+  await late.add('one');
+  await late.pass(1100);
+  assert.equal(arrives(late, PASTE('one')), true);
+  await late.call('pause', 'a');
+  assert.equal(arrives(late, '\r'), false);
+  late.done('sent');
+  assert.equal((await late.view()).count, 1);
+  assert.match(await late.why(), /stands at the prompt.*not pressed/);
+  assert.equal(arrives(late, '\r'), true);
+});
+
+for (const [key, name] of [['\x1b', 'Esc'], ['\x03', 'Ctrl+C']]) {
+  test(`${name} between the text and its Enter: it is not sent, and the list pauses`, async () => {
+    const h = rig();
+    await h.add('one');
+    await h.pass(1100);
+    arrives(h, PASTE('one'));
+    assert.equal(arrives(h, key), true, 'the key itself goes to the program');
+    assert.equal(arrives(h, '\r'), false);
+    h.done('sent');
+    assert.equal(arrives(h, '\r'), true, 'one Enter is held back, no more');
+    assert.deepEqual([(await h.view()).count, (await h.view()).paused], [1, true]);
+  });
+}
+
+test('Send now, and Pause before its Enter: it says that it is not sent', async () => {
+  const h = rig();
+  await h.call('pause', 'a');
+  await h.add('one');
+  const answer = h.call('sendNow', 'a', (await h.view()).items[0].id);
+  await tick();
+  assert.equal(arrives(h, PASTE('one')), true, 'out of a list that is paused');
+  await h.call('pause', 'a');
+  assert.equal(arrives(h, '\r'), false);
+  h.done('sent');
+  assert.equal((await answer).sent, false);
+});
+
+test('the user presses Enter before the window does: it does not say that the message still stands there', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  arrives(h, PASTE('one'));
+  arrives(h, '\r');
+  h.done('typed', 'It stands at the prompt.');
+  assert.match(await h.why(), /may have been sent/);
+});
+
+test('an Enter that the terminal did not take is no message sent', async () => {
+  for (const change of [(h) => { h.rec.exited = true; }, (h) => h.owners.set('a', 2)]) {
+    const h = rig();
+    await h.add('one');
+    await h.pass(1100);
+    change(h);
+    h.done('sent');
+    assert.deepEqual([(await h.view()).count, (await h.view()).paused], [1, true]);
+  }
+});
+
+test('the disk is full: Pause pauses all the same', async () => {
+  const h = rig();
+  await h.add('one');
+  h.full = true;
+  assert.equal((await h.call('pause', 'a')).error, undefined);
+  await h.pass(60000);
+  assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
 });

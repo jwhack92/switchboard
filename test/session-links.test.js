@@ -23,23 +23,24 @@ function boot(t) {
   fs.mkdirSync(path.join(projectsDir, 'p'), { recursive: true });
   fs.mkdirSync(notes);
   fs.mkdirSync(path.join(handoffsDir, 'latest'), { recursive: true });
+  const pinned = [];
   const rows = [], links = new Map(), meta = new Map(), running = new Set();
   let found = 0;
   const of = (one) => meta.get(one) || meta.set(one, { starred: 0, archived: 0 }).get(one);
   const db = {
     listSessionLinks: () => [...links].map(([sessionId, link]) => ({ sessionId, ...link })),
     putSessionLink: (sessionId, continues, kind) => links.set(sessionId, { continues, kind }),
-    copyStar: (from, to) => { if (of(from).starred) of(to).starred = 1; },
+    copyStar: (from, to) => { if (!of(from).starred || of(to).starred) return false; of(to).starred = 1; return true; },
     getAllMeta: () => meta,
   };
   const note = (name, value) => fs.writeFileSync(path.join(notes, name), typeof value === 'string' ? value : JSON.stringify(value));
   const readNote = (one) => { try { return JSON.parse(fs.readFileSync(path.join(notes, one + '.origin.json'), 'utf8')); } catch { return null; } };
   const made = createSessionLinks({
     projectsDir, notesDir: () => notes, handoffsDir, db, sessions: () => rows, readNote, isRunning: (one) => running.has(one),
-    log: { info() {}, warn: (text) => assert.fail(text) }, found: () => { found++; },
+    log: { info() {}, warn: (text) => assert.fail(text) }, found: () => { found++; }, pinned: (one) => pinned.push(one),
   });
   return {
-    links: made, rows, meta, of, running, note, handoffsDir, db,
+    links: made, pinned, rows, meta, of, running, note, handoffsDir, db,
     /** A transcript, and its row in the index: from hour to hour. */
     session(one, hours, first, entries = [], row = {}) {
       const lines = [says('user', first, hours[0]), ...entries];
@@ -56,6 +57,17 @@ test('the request to read a handoff is known as it is written now and as it once
   assert.equal(requestedFile(asks('C:/h/one day.md')), 'C:/h/one day.md');
   assert.equal(requestedFile('Read C:/h/one.md in full before doing anything else, then continue'), 'C:/h/one.md');
   for (const text of ['', null, 'read a.md', `${asks('a.md')}, and more`, `Please ${asks('a.md')}`, `x\n${asks('a.md')}`]) assert.equal(requestedFile(text), null, String(text));
+});
+
+test('a part that takes the pin over is said to be pinned, so that a copy of it is kept, and no other part is', (t) => {
+  const h = boot(t);
+  h.links.started(B, { goesOnFrom: A });
+  assert.deepEqual(h.pinned, [], 'the one before it has no pin');
+  h.of(B).starred = 1;
+  h.links.started(C, { goesOnFrom: B });
+  h.links.moved(C, D, 'plan');
+  assert.deepEqual([h.of(C).starred, h.of(D).starred], [1, 1]);
+  assert.deepEqual(h.pinned, [C, D]);
 });
 
 test('past sessions: /clear by the note of the hook, a handoff by the note of who wrote it', async (t) => {

@@ -1731,6 +1731,7 @@ function trackFakes({ result = trackDeleted() } = {}) {
   const track = { id: 'track-1', projectId: 'proj-1', name: 'Release work' };
   const calls = [];
   const globals = {
+    sessionAside: { takeBack() {} },
     dbModule: {
       getTrack: (id) => (id === track.id ? track : undefined),
       setSessionAssignment: (...args) => { calls.push(['setSessionAssignment', ...args]); },
@@ -1748,6 +1749,16 @@ function killThrows(session) {
   session.pty.kill = () => { note(); throw new Error('the pty is closed'); };
   return session;
 }
+
+test('delete-track with archive takes the sessions it archives out of "set aside", as every other way into the archive does', async () => {
+  for (const [archiveSessions, expected] of [[true, ['s-aside', 's-not-running']], [false, []]]) {
+    const fakes = trackFakes({ result: trackDeleted(['s-aside', 's-not-running']) });
+    const back = [];
+    const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: { ...fakes.globals, sessionAside: { takeBack: (id) => back.push(id) } } });
+    await h.invoke('delete-track', h.window(), 'track-1', { archiveSessions });
+    assert.deepEqual(back, expected);
+  }
+});
 
 test('main pty wiring (pin): delete-track with archive marks and kills each live session once, and a failing kill does not stop the rest', async (t) => {
   await t.test('with archive: every live session of the track is marked as stopped and then killed, once each, and the others are left alone', async () => {
@@ -3408,9 +3419,9 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
     const lines = [];
     const registry = { sendToOwner() {}, rekeyOwner() {}, broadcast() {}, ownerId() {} };
     const dbModule = { rekeyScheduleSession() {}, copyStar() {}, getMeta() {} };
-    const archive = [];
+    const archive = [], left = [];
     const fakes = {
-      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {},
+      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {}, messageAll: { left: (session, id) => left.push([session, id]) },
       getMeta: (id) => (id === 'put-away' ? { archived: 1 } : null), setArchived: (...args) => archive.push(args), notifyRendererProjectsChanged: (reason) => archive.push(reason),
     };
     const logAt = (level) => (...args) => { lines.push(level + ' ' + args.join(' ')); };
@@ -3422,7 +3433,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
         assert.equal(name, './session-transitions');
         return { init: (ctx) => { given = ctx; }, detectSessionTransitions() {} };
       },
-      PROJECTS_DIR: 'C:\\nowhere\\projects', activeSessions: new Map(),
+      PROJECTS_DIR: 'C:\\nowhere\\projects', activeSessions: new Map([['put-away', 'its terminal']]),
       log: { debug: logAt('debug'), info: logAt('info'), warn: logAt('warn'), error: logAt('error') },
       registry, dbModule, ...fakes, path, os: { homedir: () => 'C:\\home' }, process: { env },
       readCtxJson: (p) => {
@@ -3430,7 +3441,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
         return p.endsWith(ID + '.origin.json') ? { value: NOTE, code: null } : { value: null, code: 'ENOENT' };
       },
     } });
-    return { given, reads, lines, registry, dbModule, fakes, archive };
+    return { given, reads, lines, registry, dbModule, fakes, archive, left };
   };
 
   const first = run({ LOCALAPPDATA: 'C:\\la' });
@@ -3452,6 +3463,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   first.given.resumed('old', 'listed');
   first.given.resumed('old', 'put-away');
   assert.deepEqual(first.archive, [['put-away', 0], 'sessions']);
+  assert.deepEqual(first.left[1], ['its terminal', 'old'], 'what waits for the one that was left does not go to the other');
 
   assert.equal(first.given.readClearOrigin(ID), NOTE);
   assert.equal(first.given.readClearOrigin(ABSENT), null, 'a note that is not there');

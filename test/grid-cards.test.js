@@ -19,7 +19,7 @@ function element() {
     classList: { add: (...names) => names.forEach((n) => classes.add(n)), remove: (...names) => names.forEach((n) => classes.delete(n)), contains: (n) => classes.has(n) },
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
-    addEventListener: (type, fn) => { on[type] = fn; },
+    setAttribute() {}, addEventListener: (type, fn) => { on[type] = fn; },
     fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
@@ -32,7 +32,7 @@ function boot({ tab = 'sessions' } = {}) {
   const page = load(CARDS, {
     file: 'public/grid-view.js',
     globals: {
-      window: {}, gridViewActive: true, matchMedia: () => ({ matches: false }), activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
+      window: {}, PICONS: { dots: () => '' }, openSessionMenu: (session) => log.push('menu ' + session.sessionId), gridViewActive: true, matchMedia: () => ({ matches: false }), activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
       sessionMap: new Map(), activePtyIds: new Set(['a', 'b']),
       cleanDisplayName: String, shortProjectPath: String, formatDate: String,
       terminalsEl: element(), placeholder: element(), terminalHeader: element(), gridViewer: element(),

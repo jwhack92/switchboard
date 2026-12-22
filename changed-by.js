@@ -16,6 +16,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { fileKey } = require('./file-identity');
+const { withoutFolders } = require('./log-detail');
 
 const FILES_MAX = 5000;
 const PATHS_MAX = 5000;
@@ -117,7 +118,7 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     if (views.get(windowId) === view) sessionFiles.setRepoView(windowId, view);
     let commits = new Map();
     try { commits = await commitsOf(view, typeof head === 'string' ? head : '', names, got.by); } catch (err) {
-      log.warn(`[changed-by] the last commits are not known: ${err.message}`); // then older changes count too
+      log.warn(`[changed-by] the last commits are not known: ${withoutFolders(err.message)}`); // then older changes count too
     }
     // git gives whole seconds.
     const by = got.by.map(([name, list]) => [name, list.filter((one) => !one.ms || one.ms >= (commits.get(name) || 0) + 1000)]).filter(([, list]) => list.length);
@@ -192,7 +193,7 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
   function registerIpc(ipcMain) {
     const handle = (channel, answer) => ipcMain.handle(channel, async (...args) => {
       try { return await answer(...args); } catch (err) {
-        log.warn(`[changed-by] ${channel}: ${err.message}`);
+        log.warn(`[changed-by] ${channel}: ${withoutFolders(err.message)}`);
         return { error: err.message };
       }
     });

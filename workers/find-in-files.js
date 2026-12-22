@@ -2,13 +2,19 @@
 // Finds files by name and lines by words below one folder. A thread of its own,
 // one for each page that searches; find-in-files.js in the root starts and ends it.
 //
-//   main -> worker  { type: 'find', id, root, words, regex, fresh }   ends the search before it
+//   main -> worker  { type: 'find', id, root, words, regex, matchCase, whole, fresh, replace, unsaved }   ends the search before it
 //                   { type: 'stop' }
+//                   { type: 'complete', id, root, words, more }   the names for what is typed after "@"
+//                     (public/complete-paths.js), beside a search. more: the list of files may be an older one
 //   worker -> main  { type: 'begin', id }           the one before has ended
 //                   { type: 'child', pid, runs }    a git that was started, or has ended
 //                   { type: 'names', id, names: [{ path, marks }], total }     again when more files are known
 //                   { type: 'lines', id, files: [{ path, lines: [{ line, column, length, text, marks }], cut }] }
-//                   { type: 'done', id, error, limits, large }
+//                   { type: 'done', id, error, limits, large, odd }
+//                   { type: 'completed', id, items: [{ path, folder, marks }], error }
+//
+// replace: the list is for a replace (listForReplace). No names then; a row is one match,
+// and a file has { sum, matches } too, also when it has no rows any more.
 //
 // Paths are below the root, with "/". In a repository git finds the lines of the
 // files it tracks. The untracked ones are read here: `git grep --untracked`
@@ -26,14 +32,13 @@ const { spawn } = require('child_process');
 const { parentPort, isMainThread } = require('worker_threads');
 const { findGit } = require('../git-program');
 const { GLOBAL_ARGS, GIT_ENV } = require('../git');
-const { resolveProjectEntry, MAX_PREVIEW_BYTES } = require('../project-files');
+const { resolveProjectEntry } = require('../project-files');
+const { LIMITS } = require('./find-in-files-limits');
+const { listMatches } = require('../replace-in-files-match');
+const { Problem, unsavedBelow, readForReplace, sumOf, sumOfText } = require('../replace-in-files-disk');
 const { linePattern, gitExpression, shownLine, grepReader, rankNames, matchNames } = require('../find-in-files-match');
+const { indexNames, offerNames, MOST_ROWS } = require('../complete-names');
 
-const LIMITS = {
-  ms: 20000, lines: 2000, linesPerFile: 100, names: 100, files: 200000, depth: 64,
-  fileBytes: MAX_PREVIEW_BYTES,
-  listAge: 15000, // a list of the files is used again for this long
-};
 const SKIPPED = new Set(['.git', 'node_modules']);
 const PAUSE_EVERY_MS = 15;
 const SEND_EVERY_MS = 80;
@@ -49,6 +54,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
   const max = { ...LIMITS, ...limits };
   let current = null; // the search that runs
   let list = null;    // { root, at, repo, tracked, others, cut }: the files, others are those git does not track
+  const isKnown = (search) => list?.root === search.root && !search.fresh && (search.more || now() - list.at < max.listAge);
 
   /** Runs git and gives its output to onData, which answers false when it wants no more. Resolves with { code, stderr }. */
   function runGit(search, args, onData, before = GLOBAL_ARGS) {
@@ -139,6 +145,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
   }
 
   function sendNames(search, paths) {
+    if (search.replace) return;
     const ranked = search.regex ? matchNames(paths, search.pattern) : rankNames(paths, search.words);
     const names = [];
     let gone = 0;
@@ -152,10 +159,10 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     post({ type: 'names', id: search.id, names, total: ranked.length - gone });
   }
 
-  /** The files, from the last search if it is not long ago. The names are sent on the way. */
-  async function filesOf(search) {
-    if (list && list.root === search.root && !search.fresh && now() - list.at < max.listAge) {
-      sendNames(search, list.tracked.concat(list.others));
+  /** The files, from the last search if it is not long ago. The names are given to tell() on the way. */
+  async function filesOf(search, tell = sendNames) {
+    if (isKnown(search)) {
+      tell(search, list.tracked.concat(list.others));
       return list;
     }
     list = null;
@@ -163,13 +170,13 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     if (made.repo) {
       // One in conflict is named three times.
       made.tracked = [...new Set(await namesFrom(search, ['ls-files', '-z', '--cached']))];
-      sendNames(search, made.tracked);
+      tell(search, made.tracked);
       made.others = await namesFrom(search, ['ls-files', '-z', '--others', '--exclude-standard']);
-      if (made.others.length) sendNames(search, made.tracked.concat(made.others));
+      if (made.others.length) tell(search, made.tracked.concat(made.others));
     } else {
       const { files, cut } = await walk(search);
       Object.assign(made, { others: files, cut });
-      sendNames(search, files);
+      tell(search, files);
     }
     made.at = now();
     list = made;
@@ -215,11 +222,16 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     return number === 1 ? text.replace(/^\uFEFF/, '') : text;
   };
 
+  const isIn = (pattern, text) => { pattern.lastIndex = 0; return pattern.test(text); };
+
   async function grep(search, kind) {
     const read = grepReader((file, number, bytes) => {
       // A folder that git knows can have become a link.
       if (!search.isInside(file)) return true;
-      return addLine(search, file, number, bytes && textOf(bytes, number));
+      const line = bytes && textOf(bytes, number);
+      // Git has another idea of a word than linePattern, so it is not asked for whole ones.
+      if (search.whole && !(line !== null && isIn(search.pattern, line))) return true;
+      return addLine(search, file, number, line);
     });
     const words = kind === '-P' ? gitExpression(search.words) : search.words;
     const args = ['-c', 'grep.column=false', '-c', 'grep.fullName=false', '-c', 'grep.fallbackToNoIndex=false',
@@ -268,6 +280,58 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     }
   }
 
+  // ── For a replace ───────────────────────────────────────────────────────
+
+  /** The tracked files that have the words, by git: it reads faster than this thread. */
+  async function filesWith(search) {
+    const chunks = [];
+    const args = ['-c', 'grep.fullName=false', '-c', 'grep.fallbackToNoIndex=false',
+      'grep', '--no-color', '-I', '-z', '-l', ...(search.pattern.ignoreCase ? ['-i'] : []), '-F', '-e', search.words, '--'];
+    const { code, stderr } = await runGit(search, args, (chunk) => { chunks.push(chunk); });
+    if (code !== 0 && code !== 1) throw new Error(`git: ${stderr.trim().split('\n').pop().replace(/^fatal: /, '') || 'the search failed'}`);
+    return new Set(Buffer.concat(chunks).toString().split('\0'));
+  }
+
+  /**
+   * Every match as a row, from the texts themselves: what is written is found the same
+   * way (replace-in-files-match.js), and git reads an expression a little differently.
+   * Text that is typed and not saved counts instead of what is on the disk.
+   */
+  async function listForReplace(search) {
+    const files = await filesOf(search);
+    if (files.cut) search.limits.add('files');
+    const typed = unsavedBelow(search.root, search.unsaved);
+    const possible = search.repo && !search.regex ? await filesWith(search) : null;
+    for (const [at, file] of files.tracked.concat(files.others).entries()) {
+      const editor = typed(file)?.text;
+      if (possible && editor === undefined && at < files.tracked.length && !possible.has(file)) continue;
+      await rest(search);
+      let text = editor;
+      let sum;
+      if (text === undefined) {
+        try {
+          const read = readForReplace(search.root, file, max.fileBytes);
+          text = read.text;
+          sum = sumOf(read.bytes);
+        } catch (err) {
+          if (!(err instanceof Problem)) throw err;
+          if (err.code === 'large') search.large += 1;
+          else if (err.code === 'encoding' && isIn(search.pattern, readText(search, file) || '')) search.odd += 1;
+          continue;
+        }
+      } else sum = sumOfText(text);
+      if (!search.regex && !isIn(search.pattern, text)) continue;
+      const found = listMatches(text, search.pattern, search.regex, Math.min(max.linesPerFile, max.lines - search.lines));
+      if (!found) continue;
+      search.lines += found.lines.length;
+      search.waiting += found.lines.length + 1;
+      if (found.cut && search.lines >= max.lines) search.limits.add('lines');
+      search.found.push({ path: file, sum, ...(editor === undefined ? {} : { editor: true }), ...found });
+      if (search.waiting >= SEND_LINES || now() - search.sent >= SEND_EVERY_MS) send(search);
+      else search.timer ||= setTimeout(send, SEND_EVERY_MS, search);
+    }
+  }
+
   // ── One search ──────────────────────────────────────────────────────────
 
   function end(search) {
@@ -290,11 +354,12 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
   }
 
   async function run(search) {
-    search.pattern = linePattern(search.words, search.regex);
+    search.pattern = linePattern(search.words, search.regex, search);
     search.root = resolveProjectEntry(search.root).root;
     if (!fs.statSync(search.root).isDirectory()) throw new Error('This is not a folder');
     search.isInside = insideOf(search.root);
-    search.repo = list?.root === search.root && !search.fresh && now() - list.at < max.listAge ? list.repo : await isRepository(search);
+    search.repo = isKnown(search) ? list.repo : await isRepository(search);
+    if (search.replace) { await listForReplace(search); return; }
     if (!search.repo) {
       const files = await filesOf(search);
       if (files.cut) search.limits.add('files');
@@ -307,10 +372,11 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     await readFiles(search, (await files).others);
   }
 
-  async function find({ id, root, words, regex, fresh }) {
+  async function find({ id, root, words, regex, matchCase = false, whole = false, fresh, replace = false, unsaved = [] }) {
     stop();
     const search = current = {
-      id, root, words, regex, fresh, over: false, rested: now(), children: new Set(), limits: new Set(), large: 0,
+      // "All files" of a replace has the one that was made a moment ago, too.
+      id, root, words, regex, matchCase, whole, fresh: fresh || replace, replace, unsaved, odd: 0, over: false, rested: now(), children: new Set(), limits: new Set(), large: 0,
       found: [], waiting: 0, lines: 0, sent: 0, timer: null, last: null,
     };
     post({ type: 'begin', id });
@@ -323,7 +389,58 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     else send(search);
     end(search);
     if (current === search) current = null;
-    post({ type: 'done', id, error, limits: [...search.limits], large: search.large });
+    post({ type: 'done', id, error, limits: [...search.limits], large: search.large, ...(search.odd ? { odd: search.odd } : {}) });
+  }
+
+  // ── Names for "@" ───────────────────────────────────────────────────────
+
+  /** When each file was changed, a few at a time. Ends early when there is a newer list. */
+  async function readTimes(files) {
+    const until = now() + max.timesMs;
+    let rested = now();
+    for (const file of files.index.files) {
+      try {
+        const stat = fs.lstatSync(path.join(files.root, file), { throwIfNoEntry: false });
+        if (stat?.isFile()) files.times.set(file, stat.mtimeMs);
+      } catch {} // not for us
+      if (now() - rested < PAUSE_EVERY_MS) continue;
+      await pause();
+      rested = now();
+      if (list !== files || rested > until) return;
+    }
+  }
+
+  async function complete({ id, root, words, more }) {
+    const search = { root, more, over: false, rested: now(), children: new Set() };
+    search.clock = setTimeout(end, max.ms, search);
+    let items = [];
+    let error;
+    try {
+      search.root = resolveProjectEntry(root).root;
+      search.repo = isKnown(search) ? list.repo : await isRepository(search);
+      const files = await filesOf(search, () => {});
+      if (!files.index) {
+        files.index = indexNames(files.tracked.concat(files.others));
+        files.times = new Map();
+        files.timed = readTimes(files);
+        let timer;
+        await Promise.race([files.timed, new Promise((resolve) => { timer = setTimeout(resolve, max.timesWait); })]);
+        clearTimeout(timer);
+      }
+      for (const one of offerNames(files.index, words, { times: files.times, now: now() })) {
+        if (items.length >= MOST_ROWS) break;
+        // git also names what was deleted, and a link that leads out.
+        try {
+          const stat = fs.statSync(resolveProjectEntry(search.root, one.path).resolved);
+          if (stat.isDirectory() || stat.isFile()) items.push({ ...one, folder: stat.isDirectory() });
+        } catch {}
+      }
+    } catch (err) {
+      items = [];
+      error = err === STOPPED ? 'The folder has too many files, or does not answer.' : err.message;
+    }
+    end(search);
+    post({ type: 'completed', id, items, error });
   }
 
   function stop() {
@@ -331,7 +448,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     current = null;
   }
 
-  return { find, stop };
+  return { find, stop, complete };
 }
 
 module.exports = { createFinder, LIMITS };
@@ -340,6 +457,7 @@ if (!isMainThread && parentPort) {
   const finder = createFinder({ post: (message) => parentPort.postMessage(message) });
   parentPort.on('message', (message) => {
     if (message.type === 'find') finder.find(message);
+    else if (message.type === 'complete') finder.complete(message);
     else if (message.type === 'stop') { finder.stop(); parentPort.postMessage({ type: 'stopped' }); }
   });
 }

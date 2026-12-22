@@ -10,28 +10,39 @@
 
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { LIMITS } = require('./workers/find-in-files');
+const { LIMITS } = require('./workers/find-in-files-limits');
 
 const GRACE_MS = 300;       // for the thread to say that it has heard
 const LATE_MS = 1500;       // over its own time limit
 const IDLE_MS = 30000;      // it has the list of files, which the next search uses
 const MAX_WORDS = 1000;
 
+const isRoot = (root) => typeof root === 'string' && path.isAbsolute(root) && !root.includes('\0');
+
+/** What is typed after "@", as it goes to the thread, or null. Nothing yet is a request too. */
+function cleanCompletion(request) {
+  const { root, words, more } = request || {};
+  if (!isRoot(root) || typeof words !== 'string' || words.length > MAX_WORDS || /[\0\r\n]/.test(words)) return null;
+  return { type: 'complete', root, words, more: more === true };
+}
+
 /** The request of a page as it goes to the thread, or null. */
 function cleanRequest(request) {
-  const { id, root, words, regex, fresh } = request || {};
-  if (!Number.isSafeInteger(id) || typeof root !== 'string' || !path.isAbsolute(root) || root.includes('\0')) return null;
+  const { id, root, words, regex, matchCase, whole, fresh, replace } = request || {};
+  if (!Number.isSafeInteger(id) || !isRoot(root)) return null;
   if (typeof words !== 'string' || !words.trim() || words.length > MAX_WORDS || /[\0\r\n]/.test(words)) return null;
-  return { type: 'find', id, root, words, regex: regex === true, fresh: fresh === true };
+  return { type: 'find', id, root, words, regex: regex === true, matchCase: matchCase === true, whole: whole === true, fresh: fresh === true, replace: replace === true };
 }
 
 function createFindInFiles({
   log = console, createWorker = () => new Worker(path.join(__dirname, 'workers', 'find-in-files.js')),
   kill = (pid) => process.kill(pid, 'SIGKILL'), setTimer = setTimeout, clearTimer = clearTimeout, limitMs = LIMITS.ms,
+  unsavedTexts = async () => [], // what is typed in the windows and not saved: a list for a replace has it
 }) {
-  const boxes = new Map();     // page -> { worker, request, waits, late, idle, children }
+  const boxes = new Map();     // page -> { worker, request, completing, waits, late, idle, children }
   const heard = new WeakSet(); // the pages whose end we hear of
   let closed = false;
+  let lastCompletion = 0;
 
   const send = (page, message) => { if (!page.isDestroyed()) page.send('find-in-files', message); };
 
@@ -44,6 +55,7 @@ function createFindInFiles({
     // It says when one has ended, so these are still its own.
     for (const pid of box.children) try { kill(pid); } catch {} // ended just now
     Promise.resolve(box.worker.terminate()).catch(() => {});
+    for (const answer of [...box.completing.values()]) answer({ items: [], lost: true });
   }
 
   function finish(page, message) {
@@ -57,6 +69,7 @@ function createFindInFiles({
 
   function rest(page, box) {
     clearTimer(box.idle);
+    if (box.request || box.completing.size) return;
     box.idle = setTimer(() => discard(page), IDLE_MS);
     box.idle.unref?.();
   }
@@ -72,6 +85,7 @@ function createFindInFiles({
       clearTimer(box.waits);
       return;
     }
+    if (message.type === 'completed') { box.completing.get(message.id)?.({ items: message.items, error: message.error }); return; }
     if (message.id !== box.request?.id) return;
     if (message.type === 'done') finish(page, message); else send(page, message);
   }
@@ -79,7 +93,7 @@ function createFindInFiles({
   function boxOf(page) {
     if (boxes.has(page)) return boxes.get(page);
     const worker = createWorker();
-    const box = { worker, request: null, waits: null, late: null, idle: null, children: new Set(), answered: false };
+    const box = { worker, request: null, completing: new Map(), waits: null, late: null, idle: null, children: new Set(), answered: false };
     boxes.set(page, box);
     worker.on('message', (message) => onMessage(page, box, message));
     const failed = (why) => {
@@ -101,6 +115,39 @@ function createFindInFiles({
     box.worker.postMessage(message);
   }
 
+  /** A page that closes, crashes or is loaded again wants no answer any more. */
+  function hearEnd(page) {
+    if (heard.has(page)) return;
+    heard.add(page);
+    for (const end of ['destroyed', 'render-process-gone', 'did-navigate']) page.on(end, () => discard(page));
+  }
+
+  /**
+   * The files and folders for what is typed after "@", in the thread and from the list of files of the
+   * page's searches: { items, error }. lost: the thread ended before it answered; asked again, a new one does.
+   */
+  function complete(page, asked) {
+    const request = cleanCompletion(asked);
+    if (closed || !request) return Promise.resolve({ items: [], error: 'No files can be listed here.' });
+    hearEnd(page);
+    const box = boxOf(page);
+    clearTimer(box.idle);
+    const id = ++lastCompletion;
+    return new Promise((resolve) => {
+      const late = setTimer(() => {
+        box.completing.get(id)?.({ items: [], error: 'The folder does not answer.' });
+        if (!box.request && boxes.get(page) === box) discard(page); // a search has a time limit of its own
+      }, limitMs + LATE_MS);
+      box.completing.set(id, (answer) => {
+        box.completing.delete(id);
+        clearTimer(late);
+        if (boxes.get(page) === box) rest(page, box);
+        resolve(answer);
+      });
+      box.worker.postMessage({ ...request, id });
+    });
+  }
+
   function find(page, asked) {
     if (closed) return;
     const request = cleanRequest(asked);
@@ -108,11 +155,7 @@ function createFindInFiles({
       if (Number.isSafeInteger(asked?.id)) send(page, { type: 'done', id: asked.id, error: 'This cannot be searched for.', limits: [], large: 0 });
       return;
     }
-    if (!heard.has(page)) {
-      heard.add(page);
-      // A page that closes, crashes or is loaded again wants no answer any more.
-      for (const end of ['destroyed', 'render-process-gone', 'did-navigate']) page.on(end, () => discard(page));
-    }
+    hearEnd(page);
     const box = boxOf(page);
     clearTimer(box.idle);
     clearTimer(box.late);
@@ -121,7 +164,11 @@ function createFindInFiles({
       discard(page);
       send(page, { type: 'done', id: request.id, limits: ['time'], large: 0 });
     }, limitMs + LATE_MS);
-    tell(page, box, request, () => { discard(page); find(page, asked); });
+    const begin = (message) => tell(page, box, message, () => { discard(page); find(page, asked); });
+    if (!request.replace) { begin(request); return; }
+    unsavedTexts().catch(() => []).then((unsaved) => {
+      if (boxes.get(page) === box && box.request === request) begin({ ...request, unsaved });
+    });
   }
 
   /** The page has closed the search `id`, or changes its words. */
@@ -138,13 +185,14 @@ function createFindInFiles({
 
   function registerIpc(ipcMain) {
     ipcMain.on('find-in-files-start', (event, request) => find(event.sender, request));
+    ipcMain.handle('complete-paths', (event, request) => complete(event.sender, request));
     ipcMain.on('find-in-files-stop', (event, id) => stop(event.sender, id));
   }
 
   return {
-    find, stop, registerIpc,
+    find, stop, complete, registerIpc,
     shutdown() { closed = true; for (const page of [...boxes.keys()]) discard(page); },
   };
 }
 
-module.exports = { createFindInFiles, cleanRequest, LATE_MS };
+module.exports = { createFindInFiles, cleanRequest, cleanCompletion, LATE_MS };

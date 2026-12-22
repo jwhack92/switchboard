@@ -80,6 +80,7 @@ const gitCommit = (() => {
 
   /** The commit that would be amended, while that is chosen and possible. */
   const amending = ({ draft, last }) => (draft.amend?.on && last && !last.shared && draft.amend.id === last.id ? last : null);
+  const keptText = (root) => { try { return localStorage.getItem(GIT_COMMIT_KEY + root); } catch { return null; } };
   const messageOf = (state) => (amending(state) ? state.draft.amend.text : state.draft.text);
 
   // --- The box ---
@@ -179,6 +180,7 @@ const gitCommit = (() => {
     p.button.setAttribute('aria-disabled', String(!!blocked));
     p.button.title = blocked ? `${blocked}.` : 'Commit what is staged, with the hooks of this repository, as “git commit” does (Ctrl+Enter)';
     setText(p.button, state.busy ? 'Committing…' : amend ? 'Amend' : 'Commit');
+    if (!state.busy && document.activeElement === p.stop) p.text.focus({ preventScroll: true }); // hidden, it would drop the keyboard
     p.stop.hidden = !state.busy;
     setText(p.why, state.busy ? 'The hooks of this repository may take a while' : [what, blocked].filter(Boolean).join('. '));
 
@@ -216,9 +218,9 @@ const gitCommit = (() => {
     state.last = answer?.commit || null;
     if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
     const { draft } = state;
-    if (draft.amend && draft.amend.id !== state.last?.id) {
+    if (answer && !answer.error && draft.amend && draft.amend.id !== state.last?.id) {
       // That commit is not the last one any more. What was written for it is not lost.
-      if (draft.amend.on && !draft.text.trim() && draft.amend.text !== draft.amend.was) draft.text = draft.amend.text;
+      if (draft.amend.on && draft.amend.text !== draft.amend.was) draft.text = [draft.text.trimEnd(), draft.amend.text].filter(Boolean).join('\n\n');
       draft.amend = null;
       keep(state);
     }
@@ -245,6 +247,7 @@ const gitCommit = (() => {
       return;
     }
     const seen = gitStaged(repo.changes).map(({ path, code, oldPath, inIndex }) => ({ path, code, oldPath, inIndex }));
+    const kept = keptText(state.root);
     clearTimeout(state.timer);
     Object.assign(state, { busy: true, made: null, failed: null, note: '' });
     paint();
@@ -252,9 +255,12 @@ const gitCommit = (() => {
     try { answer = await window.api.projectGitCommit(project.id, repo.path, { message, amend: amend?.id || null, seen }); } catch (err) { answer = { error: err?.message }; }
     state.busy = false;
     state.asked = '';
+    // Another window does not know of the commit, and what was written there meanwhile is newer.
+    if (keptText(state.root) !== kept) state.draft = readDraft(state.root);
     if (answer?.made) {
       state.made = { ...answer.made, amended: !!amend };
-      if (amend) state.draft.amend = null; else state.draft.text = '';
+      const { draft } = state;
+      if (amend) { if (draft.amend?.text === message) draft.amend = null; } else if (draft.text === message) draft.text = '';
       state.last = null;
       keep(state);
       // What a hook changed stays until the next commit.
@@ -264,7 +270,8 @@ const gitCommit = (() => {
     else if (answer?.failed) state.failed = answer.failed;
     else if (!answer?.made) state.failed = { why: answer?.error || 'Git gave no answer.', output: '' };
     if (shown?.state === state) paint();
-    if (answer?.changes) showGitChanges(project, repo.path, answer.changes);
+    // Without a list after a commit the page reads it.
+    if (answer?.changes || answer?.made || answer?.failed) showGitChanges(project, repo.path, answer.changes || repo.changes);
   }
 
   addEventListener('storage', ({ key }) => {

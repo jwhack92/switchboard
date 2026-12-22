@@ -83,4 +83,4 @@ function lastTurn(file) {
   }
 }
 
-module.exports = { lastTurn };
+module.exports = { lastTurn, turnReader };

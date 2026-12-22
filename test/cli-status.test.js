@@ -341,7 +341,7 @@ test('main.js: what the file says reaches the signals every window draws from', 
   const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
     file: 'main.js', modules: { './cli-status': null },
     globals: {
-      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} },
+      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid() {} },
       sessionTransitions: { keyOf: () => 'A' },
       registry: { sendToOwner() {}, ownerWindow: () => null },
     },

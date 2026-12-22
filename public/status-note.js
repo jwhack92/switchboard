@@ -6,7 +6,7 @@
 // one shown; when it goes, the one before it is back.
 
 const statusNotes = [];
-const statusNoteUi = { el: null, hover: false };
+const statusNoteUi = { el: null, hover: false, before: null }; // before: what had the keyboard until one of its buttons got it
 
 /**
  *   key      a later note with the same key replaces this one
@@ -55,6 +55,7 @@ function drawStatusNote() {
       statusNoteUi.hover = false;
       statusNotes.forEach(armStatusNote);
     });
+    el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
     document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
     statusNoteUi.el = el;
   }
@@ -77,7 +78,11 @@ function drawStatusNote() {
     btn.type = 'button';
     btn.textContent = label;
     if (title) btn.title = title;
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', () => {
+      // The button goes, and the keyboard would be nowhere.
+      if (statusNoteUi.before?.isConnected && el.contains(document.activeElement)) statusNoteUi.before.focus({ preventScroll: true });
+      onClick();
+    });
     kids.push(btn);
   };
   if (note.action) button(note.action.label, '', () => { dropStatusNote(note); note.action.run(); });

@@ -1,0 +1,20 @@
+/* How a pull request stands (pull-checks.js): the mark in the row of its session,
+   and the sign on the button in the terminal header. Each state has a shape of its own. */
+
+.session-pull,
+.pull-sign { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--c-quiet-67); }
+.session-pull { cursor: pointer; }
+.pull-sign { margin-right: 4px; vertical-align: -2px; }
+
+.session-pull[data-kind="failed"],
+.pull-sign[data-kind="failed"] { color: var(--c-failed-73); }
+.session-pull[data-kind="changes"],
+.pull-sign[data-kind="changes"],
+.session-pull[data-kind="comments"],
+.pull-sign[data-kind="comments"] { color: var(--c-waiting-77); }
+.session-pull[data-kind="passed"],
+.pull-sign[data-kind="passed"] { color: var(--c-running-76); }
+.session-pull[data-kind="merged"],
+.pull-sign[data-kind="merged"] { color: var(--c-accent-82); }
+
+#sv-pullChecks-trouble:not(:empty) { margin-top: 4px; color: var(--c-waiting-77); }

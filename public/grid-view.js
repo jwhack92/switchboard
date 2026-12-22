@@ -10,7 +10,7 @@
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
 // Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
-// focusSessionView (open-failure.js)
+// focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
@@ -54,6 +54,17 @@ function wrapInGridCard(sessionId) {
     e.stopPropagation();
     confirmAndStopSession(currentId());
   };
+  const menuBtn = document.createElement('button');
+  menuBtn.className = 'grid-card-menu-btn';
+  menuBtn.type = 'button';
+  menuBtn.title = 'Menu of this session';
+  menuBtn.setAttribute('aria-label', `Menu of ${displayName}`);
+  menuBtn.setAttribute('aria-haspopup', 'menu');
+  menuBtn.innerHTML = PICONS.dots(12);
+  const openMenu = (position) => openSessionMenu(sessionMap.get(currentId()) || entry.session, position); // sidebar.js
+  menuBtn.onclick = (e) => { e.stopPropagation(); openMenu({ anchor: menuBtn }); };
+  header.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); };
+  header.appendChild(menuBtn);
   header.appendChild(stopBtn);
 
   // Footer

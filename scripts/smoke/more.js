@@ -22,12 +22,16 @@ const { gaps } = require('./gaps');
 const { smallGets: smallGets3 } = require('./small-gets-3');
 const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
+const { checkCloudSessions } = require('./cloud-sessions');
 const { checkRemoteLink } = require('./remote-link');
+const { checkModelChoice } = require('./model-choice');
+const { checkPullChecks } = require('./pull-checks');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
 const { checkPlanUse } = require('./plan-use');
+const { checkAfterLimit } = require('./after-limit');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
@@ -36,15 +40,20 @@ const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
 const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
+const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
+const { checkCompletePaths } = require('./complete-paths');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
+const { checkGitEdit } = require('./git-edit');
 const { checkWorktrees } = require('./worktrees');
+const { checkLand } = require('./land');
 const { checkMenus } = require('./menus');
 const { checkGitCommit } = require('./git-commit');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
@@ -436,6 +445,10 @@ async function runChecks(run, out, results) {
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
   }));
 
+  await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({
+    page, tab, picture,
+  }));
+
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
     hold: (on) => { const file = path.join(outsideDir, 'hold'); if (on) fs.writeFileSync(file, ''); else fs.rmSync(file, { force: true }); },
@@ -549,14 +562,20 @@ async function runChecks(run, out, results) {
     page, run, out, tab, picture, sleep, git: (...args) => inHarbor(run, ...args),
   }));
 
+  await check('branches are looked at, merged and taken back, and a session is asked about one that does not fit', () => checkLand({ page, run, out, tab, picture }));
+
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
 
   await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
     page, run, out, session: SESSIONS.special, open, tab, picture,
   }));
+  await check('a line is corrected in its diff, a session that writes meanwhile loses nothing, and a change goes and comes back', () => checkGitEdit({ page, run, out, tab, picture }));
 
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
+
+  await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
+    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
   await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
   await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
@@ -702,6 +721,12 @@ async function runChecks(run, out, results) {
   await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
     page, run, session: SESSIONS.words, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
+  await check('the model and the effort of a session are changed with a click, when its turn has ended', () => checkModelChoice({
+    page, session: SESSIONS.words, sleep, picture }));
+
+  await check('a pull request whose check failed is marked, and the session is asked with a message that is not sent', () => checkPullChecks({
+    page, run, out, session: SESSIONS.words, waitFor, picture }));
+
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
 
@@ -771,6 +796,7 @@ async function runChecks(run, out, results) {
     const saved = fs.readdirSync(path.join(run.data, 'electron', 'pasted-pictures'));
     if (saved.length !== 1 || !/^picture-.*\.png$/.test(saved[0])) throw new Error(`the folder has: ${saved}`);
     await page.key('c', { code: 'KeyC', keyCode: 67, modifiers: 2 });
+    await sleep(300); // with the interrupt the terminal throws away what is typed right after it
     await page.typeLine('exit 0');
     await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
   });
@@ -798,6 +824,10 @@ async function runChecks(run, out, results) {
 
   await check('a session starts from one field, behind the one on screen and on the empty page', () => checkStartBox({
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
+  }));
+
+  await check('files and commands are completed in the texts that go to Claude, and Enter on a list sends nothing', () => checkCompletePaths({
+    page, run, out, sleep, picture, open: () => open(SESSIONS.main),
   }));
 
   await check('the menus open what otherwise only a key opens, and a session has one menu on both tabs', () => checkMenus({
@@ -926,6 +956,41 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('a terminal nobody sees is not drawn, and what is shown is what was printed', async () => {
+    const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
+    const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;
+    // With a graphics card there are no rows to look at.
+    const drawn = (id) => `(() => { const e = ${entry(id)}; return webglPool.has(e) ? null : [...e.element.querySelectorAll('.xterm-rows > *')].map((el) => el.textContent.replaceAll('\u00a0', ' ').trimEnd()).join('\n'); })()`;
+    const there = (id) => `(() => { const { buffer: { active: b }, rows } = ${entry(id)}.terminal; return Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true).trimEnd() ?? '').join('\n'); })()`;
+    const isRight = (id) => `(() => { const seen = ${drawn(id)}; return seen === null || seen === ${there(id)}; })()`;
+    const type = (id, text) => page.eval(`window.api.sendInput(${JSON.stringify(id)}, ${JSON.stringify(text + '\r')})`);
+    const ended = (id) => page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    await page.eval(`showSession(${JSON.stringify(shownId)})`);
+    await sleep(500);
+    await page.eval(`(() => {
+      window.smokeDrawn = 0;
+      window.smokeRows = new MutationObserver((list) => { smokeDrawn += list.length; });
+      const rows = ${entry(behindId)}.element.querySelector('.xterm-rows');
+      if (rows) smokeRows.observe(rows, { childList: true, subtree: true });
+    })()`);
+    await type(behindId, 'run');
+    await sleep(800);
+    await type(behindId, 'halt');
+    await ended(behindId);
+    await sleep(300);
+    const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
+    if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
+    await page.eval(`showSession(${JSON.stringify(behindId)})`);
+    await page.waitFor('its last screen to be drawn', isRight(behindId));
+    await page.eval('toggleGridView()');
+    for (const id of [shownId, behindId]) await type(id, 'run');
+    await sleep(800);
+    for (const id of [shownId, behindId]) await type(id, 'halt');
+    for (const id of [shownId, behindId]) { await ended(id); await page.waitFor('the last lines on its card', isRight(id)); }
+    await picture();
+    await page.eval('toggleGridView()');
+  });
+
   await check('what has scrolled out of view is kept packed, and reads as before', async () => {
     const { id } = SESSIONS.read; // it has printed in the check before
     await page.eval(`showSession(${JSON.stringify(id)})`);
@@ -1014,6 +1079,10 @@ async function runChecks(run, out, results) {
     page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
   }));
 
+  await check('a notice in both windows says that the limit is over, and the sessions go on one after the other', () => checkAfterLimit({
+    page, second, open, picture, stopped: [SESSIONS.spaced, SESSIONS.dashed],
+  }));
+
   await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
     await open(SESSIONS.special);
     await checkTasks({ run, page, second, out, session: SESSIONS.special });
@@ -1032,6 +1101,12 @@ async function runChecks(run, out, results) {
   await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
     page, second, open, picture, session: SESSIONS.dashed,
   }));
+
+  await check('settings go into a file, come from one with other paths and only as far as they are ticked, and Undo takes them back', async () => {
+    await checkSettingsCarry({ page, second, folders: [run.spaced, run.dashed], outsideDir, picture });
+    await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
+    await hasKeyboard(page, SESSIONS.main.id);
+  });
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
@@ -1520,4 +1595,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 600000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 720000 };

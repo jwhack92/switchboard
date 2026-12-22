@@ -44,6 +44,10 @@ contextBridge.exposeInMainWorld('api', {
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
+  sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
+  sessionModelChoose: (choice, ids) => ipcRenderer.invoke('session-model-choose', choice, ids),
   // Remote Control of a session (remote-link.js). remote: { address, cols } or null
   reportRemoteLink: (id, remote) => ipcRenderer.invoke('report-remote-link', id, remote),
   openRemoteLink: (id) => ipcRenderer.invoke('open-remote-link', id),
@@ -72,7 +76,7 @@ contextBridge.exposeInMainWorld('api', {
   // mark: the last piece of output on the screen that was read (terminal-data)
   messageAllOffer: (sessionId, screen, mark) => ipcRenderer.invoke('message-all-offer', sessionId, screen, mark),
   messageAllEnter: (copyId, mark) => ipcRenderer.invoke('message-all-enter', copyId, mark),
-  messageAllDone: (copyId, outcome) => ipcRenderer.invoke('message-all-done', copyId, outcome),
+  messageAllDone: (copyId, outcome, said) => ipcRenderer.invoke('message-all-done', copyId, outcome, said),
   messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
   // look: read the sessions of this window now
   onMessageAllChanged: (callback) => {
@@ -99,6 +103,13 @@ contextBridge.exposeInMainWorld('api', {
   // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
   lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
   deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
+  // Cloud sessions of Claude Code (cloud-sessions.js)
+  cloudSessions: () => ipcRenderer.invoke('cloud-sessions'),
+  addCloudSession: (link, name, folder) => ipcRenderer.invoke('cloud-session-add', link, name, folder),
+  removeCloudSession: (id) => ipcRenderer.invoke('cloud-session-remove', id),
+  putBackCloudSession: (id) => ipcRenderer.invoke('cloud-session-put-back', id),
+  openCloudSession: (id) => ipcRenderer.invoke('cloud-session-open', id),
+  onCloudSessionsChanged: (callback) => ipcRenderer.on('cloud-sessions-changed', () => callback()),
   // "Tidy up sessions" (tidy-sessions.js), while its page is open.
   openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
   measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
@@ -183,6 +194,14 @@ contextBridge.exposeInMainWorld('api', {
   // Outside the app: a session needs an answer or has finished (session-outside.js)
   sessionAlert: (alert) => ipcRenderer.send('session-alert', alert),
   sessionAlertSeen: (sessionId) => ipcRenderer.send('session-alert-seen', sessionId),
+  // How the pull requests of the sessions stand (pull-checks.js): which sessions this window shows, one that was
+  // opened from here, whether gh is there; onPullChecksNews: checks failed, or it was merged.
+  pullChecks: () => ipcRenderer.invoke('pull-checks'),
+  pullChecksGh: () => ipcRenderer.invoke('pull-checks-gh'),
+  pullChecksWatch: (sessionIds) => ipcRenderer.send('pull-checks-watch', sessionIds),
+  pullChecksOpened: (url) => ipcRenderer.send('pull-checks-opened', url),
+  onPullChecks: (callback) => ipcRenderer.on('pull-checks', (_event, news) => callback(news)),
+  onPullChecksNews: (callback) => ipcRenderer.on('pull-checks-news', (_event, sessionId, kind, text) => callback(sessionId, kind, text)),
   onUnshownSessionAsks: (callback) => {
     ipcRenderer.on('unshown-session-asks', (_event, sessionId, text) => callback(sessionId, text));
   },
@@ -242,6 +261,11 @@ contextBridge.exposeInMainWorld('api', {
   gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
   gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
   onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
+  // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
+  sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
+  onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
+  // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
+  gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
   gitWorktrees: (action, projectId, folderPath, ...args) => ipcRenderer.invoke('git-worktrees', action, projectId, folderPath, ...args),
   // { ok, files, defaults } — the .env files a folder has, and the ones the
@@ -262,10 +286,18 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-plan-changed', (_event, projectId) => callback(projectId));
   },
 
+  // Sets of sessions that start together (start-sets-run.js has the actions). Each resolves to its result or to { error }.
+  startSets: (action, ...args) => ipcRenderer.invoke('start-sets', action, ...args),
+  onStartSetsChanged: (cb) => ipcRenderer.on('start-sets-changed', () => cb()),
+  onStartSetProgress: (cb) => ipcRenderer.on('start-set-progress', (_event, state) => cb(state)),
+  onStartSetAsk: (cb) => ipcRenderer.on('start-set-ask', (_event, askId, what, data) => cb(askId, what, data)),
   // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
+  // Settings in a file for another computer (settings-carry.js). Each resolves to its result or to { error }.
+  settingsCarry: (action, ...args) => ipcRenderer.invoke('settings-carry', action, ...args),
   // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
   getSessionCommands: (sessionId) => ipcRenderer.invoke('session-commands', sessionId),
+  getFolderCommands: (folder) => ipcRenderer.invoke('folder-commands', folder),
   onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),
 
   // ── Scheduled tasks (DB-backed; see projects.js) ─────────────────────
@@ -366,6 +398,12 @@ contextBridge.exposeInMainWorld('api', {
   onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
+  afterLimit: () => ipcRenderer.invoke('after-limit'),
+  afterLimitList: () => ipcRenderer.invoke('after-limit-list'),
+  afterLimitContinue: (ids) => ipcRenderer.invoke('after-limit-continue', ids),
+  afterLimitDismiss: () => ipcRenderer.invoke('after-limit-dismiss'),
+  onAfterLimit: (callback) => ipcRenderer.on('after-limit', (_event, notice) => callback(notice)),
   onPlanUseNotSent: (callback) => ipcRenderer.on('plan-use-not-sent', (_event, title, why, more) => callback(title, why, more)),
   onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {
@@ -592,7 +630,15 @@ contextBridge.exposeInMainWorld('api', {
   // Find in the files of a folder (find-in-files.js): { id, root, words, regex, fresh }.
   findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
   stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
+  // What fits what is typed after "@": { root, words, more } → { items: [{ path, folder, marks }], error }.
+  completePaths: (request) => ipcRenderer.invoke('complete-paths', request),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
+  // Replace what was found there (replace-in-files.js), and take it back by the number in the answer.
+  replaceInFiles: (request) => ipcRenderer.invoke('replace-in-files', request),
+  undoReplaceInFiles: (undo) => ipcRenderer.invoke('replace-in-files-undo', undo),
+  stopReplaceInFiles: (id) => ipcRenderer.send('replace-in-files-stop', id),
+  onReplaceInEditors: (callback) => ipcRenderer.on('replace-in-editors', (_event, what, token, data) => callback(what, token, data)),
+  answerReplaceInEditors: (token, answer) => ipcRenderer.send('replace-in-editors-answer', token, answer),
   // open-folder and reveal (file-management.js), and what file-by-hand.js does;
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>

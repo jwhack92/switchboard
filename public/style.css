@@ -542,8 +542,9 @@ body { display: flex; flex-direction: column; }
 }
 
 #search-status {
-  margin-top: -6px;
-  padding: 0 16px 10px;
+  /* Clear of the ring of the search field. */
+  margin-top: -3px;
+  padding: 0 16px 7px;
   font-size: 11px;
   color: var(--c-quiet-79b);
 }
@@ -566,7 +567,7 @@ body { display: flex; flex-direction: column; }
 }
 .session-passage:hover { color: var(--c-text-87); }
 .session-passage:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; border-radius: 2px; }
-.session-passage mark { background: rgb(var(--c-waiting-tint10) / 0.3); color: inherit; border-radius: 2px; }
+.session-passage mark { background: rgb(var(--c-waiting-tint10) / 0.3); color: var(--c-text-91); border-radius: 2px; }
 
 
 /* ---- Scrollable content ---- */
@@ -1387,7 +1388,7 @@ body { display: flex; flex-direction: column; }
 .has-running-pty .session-actions .session-stop-btn { display: flex; }
 
 .session-item.archived-item {
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 /* The ripple of the Projects tab's needs-you dot. */
@@ -1569,8 +1570,15 @@ body { display: flex; flex-direction: column; }
 .header-icon-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 #terminal-history-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='6' cy='5' r='3'/%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='8' r='3'/%3E%3Cpath d='M6 8v8M18 11c0 4-12 2-12 5'/%3E%3C/svg%3E"); }
 .fp-files-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'/%3E%3C/svg%3E"); }
-@container terminal-header (max-width: 760px) {
+/* Four buttons with their words, the state and the handoff take some 650 pixels. The
+   words go while the name still has room for itself and for the count of the tasks
+   beside it (task-list.css); earlier when a note about files or a pull request
+   stands there too. The title of the button says the word. */
+@container terminal-header (max-width: 860px) {
   .header-btn-label { display: none; }
+}
+@container terminal-header (max-width: 1120px) {
+  #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) .header-btn-label { display: none; }
 }
 
 #terminal-header-status {
@@ -1760,7 +1768,7 @@ body { display: flex; flex-direction: column; }
 }
 .terminal-search-count {
   font-size: 11px;
-  color: var(--c-text-faint-45);
+  color: var(--c-quiet-79);
   min-width: 20px;
   white-space: nowrap;
   text-align: center;
@@ -2097,7 +2105,8 @@ body { display: flex; flex-direction: column; }
 
 /* Heatmap */
 .heatmap-container {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
+  padding-bottom: 8px; /* the scroll bar of a narrow page is not on the legend */
 }
 
 .heatmap-month-labels {
@@ -2627,19 +2636,7 @@ body { display: flex; flex-direction: column; }
 }
 
 #history-find-btn { margin-left: auto; }
-#history-back-btn { flex-shrink: 0; }
-#history-back-btn,
-#history-find-btn {
-  padding: 3px 10px;
-  font-size: 11px;
-  color: var(--c-quiet-79);
-  background: none;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 4px;
-  cursor: pointer;
-}
-#history-back-btn:hover,
-#history-find-btn:hover { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
+#history-back-btn { flex-shrink: 0; cursor: pointer; }
 
 /* Ctrl+F in the message history: the terminal's bar, below the header. */
 #history-find { top: 42px; }
@@ -4175,10 +4172,6 @@ body { display: flex; flex-direction: column; }
 }
 
 #file-panel-actions button {
-  padding: 6px 16px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 500;
   cursor: pointer;
   font-family: inherit;
   border: 1px solid rgb(var(--c-veil) / 0.08);
@@ -5081,7 +5074,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   font-size: 11px;
   font-style: italic;
   opacity: 0.65;
-  border-top: 1px solid var(--border, var(--c-line-29));
+  border-top: 1px solid var(--c-line-29);
 }
 
 /* ==========================================================================
@@ -5601,7 +5594,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 .ws-tab:hover:not([disabled]) { color: var(--c-quiet-76); }
-.ws-tab.active { color: var(--c-text-87); border-bottom-color: var(--c-accent-68b); }
+.ws-tab.active { color: var(--c-text-87); border-bottom-color: var(--c-accent-82); }
 .ws-tab[disabled] { color: var(--c-quiet-43); cursor: default; }
 .ws-tab-meta { font-weight: 500; color: var(--c-quiet-66); margin-left: 4px; }
 
@@ -7264,8 +7257,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 .ws-item--empty { color: var(--c-quiet-66); font-size: 12px; }
 .ws-item .ws-frow-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-item .ws-item-open, .ws-item .ws-item-x { opacity: 0; transition: opacity 0.12s; }
-.ws-item:hover .ws-item-open, .ws-item:hover .ws-item-x { opacity: 1; }
+.ws-item .ws-item-open, .ws-item .ws-item-x { transition: opacity 0.12s; }
 .ws-card > .ws-row + .ws-row, .ws-card > .ws-item + .ws-item, .ws-card > .ws-item + .ws-row, .ws-card > div + .ws-row, .ws-card > .ws-row + .ws-item {
   border-top: 1px solid rgb(var(--c-veil) / 0.05);
 }
@@ -7305,9 +7297,9 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   background: var(--c-knob);
   transition: transform 0.15s;
 }
-.ws-switch-input:checked + .ws-switch { background: var(--c-accent-fill-68); }
+.ws-switch-input:checked + .ws-switch { background: var(--c-running-fill-75); }
 .ws-switch-input:checked + .ws-switch::after { transform: translateX(11px); }
-.ws-switch-input:focus-visible + .ws-switch { outline: 2px solid rgb(var(--c-accent-tint2) / 0.5); outline-offset: 2px; }
+.ws-switch-input:focus-visible + .ws-switch { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
 
 .ws-trow {
   display: grid;
@@ -7747,7 +7739,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   cursor: pointer;
 }
 .stats-subtab:hover { color: var(--c-text-86); background: rgb(var(--c-veil) / 0.04); }
-.stats-subtab.active { color: var(--c-text-86); background: rgb(var(--c-veil) / 0.07); }
+.stats-subtab.active { color: var(--c-text-89b); background: rgb(var(--c-accent-tint) / 0.16); }
 .stats-subtab:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
 #stats-tokens-body {

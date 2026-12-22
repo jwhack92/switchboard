@@ -57,7 +57,7 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
    *   spans       [[from, to]], when the session or an agent of it worked
    *   ownRoot     the repository of its own folder; a share is not asked here, and is its own
    *   repos       [{ root, files }], those it changed files in, the last one first
-   *   outside     files in no repository: { count, paths }; shares: how many are on a share, or in the silent folder
+   *   outside     files in no repository that are there, or whose folder is not: { count, paths }; shares: how many are on a share, or in the silent folder
    */
   async function work({ id, dir, own, silent = null }) {
     const tops = new Map();
@@ -76,7 +76,7 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
       const top = isShare(name) ? own && isShare(own) && inside(name, own) && own : topOf(path.dirname(name), tops);
       if (top) repos.set(top, (repos.get(top) || 0) + 1);
       else if (isShare(name)) shares++;
-      else outside.push(name);
+      else if (exists(name) || !exists(path.dirname(name))) outside.push(name); // else it was deleted
     }
     const spans = joined([main, ...agents].flatMap((reader) => reader.spans));
     return {
@@ -92,12 +92,29 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
     };
   }
 
-  /** Which of the files git lists in one repository the session changed: [[path, ms]]. files: [{ path, oldPath }]. */
+  /** The name of a file below root as git writes it, or null: it is gone, or in another repository. */
+  function nameBelow(root, file, tops) {
+    try {
+      const name = path.relative(fs.realpathSync.native(root), fs.realpathSync.native(file));
+      return name && !/^\.\.([\\/]|$)/.test(name) && !path.isAbsolute(name) && topOf(path.dirname(file), tops) === topOf(root, tops) ? name.split(path.sep).join('/') : null;
+    } catch { return null; }
+  }
+
+  /**
+   * Which of the files git lists in one repository the session changed, and what else it changed there and
+   * is still there: { by: [[path, ms]], rest: [path] }. files: [{ path, oldPath }].
+   */
   async function workChanges({ id, dir, root, files }, keyOf) {
     const copiedUntil = kept.get(dir)?.get(`${dir}.jsonl`)?.copiedUntil || 0;
-    const changes = new Map((await changedSince(id, dir, copiedUntil)).filter((file) => !isShare(file.path) || isShare(root))
+    const mine = (await changedSince(id, dir, copiedUntil)).filter((file) => !isShare(file.path) || isShare(root));
+    const changes = new Map(mine
       .map((file) => [keyOf(file.path), new Map([[id, file.changedMs]])]));
-    return changedByOf({ root, files, changes, keyOf }).map(([name, [{ ms }]]) => [name, ms]);
+    const by = changedByOf({ root, files, changes, keyOf }).map(([name, [{ ms }]]) => [name, ms]);
+    const listed = new Set(files.map((file) => file.path));
+    const tops = new Map();
+    const top = keyOf(root);
+    const rest = mine.filter((file) => inside(keyOf(file.path), top)).map((file) => nameBelow(root, file.path, tops)).filter((name) => name && !listed.has(name));
+    return { by, rest };
   }
 
   return { work, workChanges };

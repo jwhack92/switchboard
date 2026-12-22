@@ -110,3 +110,21 @@ test('page: a session without a row whose window closed gets one; one that ended
   assert.deepEqual(await run({ ...meta, ownerWindowId: 3 }), nothing);
   assert.deepEqual(await run(meta, ['new']), nothing);
 });
+
+test('a page that loads gives a row to every session that was let go before', async () => {
+  const pendingSessions = new Map();
+  const owners = { free: null, known: null, taken: 3 };
+  const page = load(cut('public/released-sessions.js', 'async function listReleasedSession(', null), {
+    file: 'public/released-sessions.js',
+    globals: {
+      sessionMap: new Map([['known', {}]]), pendingSessions, encodeProjectPath: (p) => p, loadProjects() {},
+      window: { api: {
+        getActiveSessions: async () => Object.keys(owners),
+        getSessionMeta: async (sessionId) => ({ sessionId, projectPath: '/p', isPlainTerminal: false, exited: false, ownerWindowId: owners[sessionId] }),
+      } },
+    },
+  });
+  await page.listReleasedSessions();
+  assert.deepEqual([...pendingSessions.keys()], ['free']);
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'app.js'), 'utf8'), /if \(!projectsLoadedOnce && [^\n]*listReleasedSessions\(\);\n  projectsLoadedOnce = true;/);
+});

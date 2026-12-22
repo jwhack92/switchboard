@@ -20,9 +20,11 @@ const { file, prints, writes, every = 16 } = (args.includes('--resume') && print
 let n = 0;
 if (prints) {
   let full = false;
+  let held = false; // by Ctrl+S, until Ctrl+Q
+  process.stdin.on('data', (typed) => { held = String(typed).includes('\x13') || (held && !String(typed).includes('\x11')); });
   process.stdout.on('drain', () => { full = false; });
   setInterval(() => {
-    if (full) return; // a terminal that does not keep up slows the program down, as it does for a real one
+    if (full || held) return; // a terminal that does not keep up slows the program down, as it does for a real one
     let text = '';
     for (let i = 0; i < 12; i++) text += `\x1b[3${1 + (n % 6)}m${String(++n).padStart(8)}\x1b[0m the invented boat unloads \x1b[1mcrate ${n % 977}\x1b[0m and leaves again\r\n`;
     full = !process.stdout.write(text);

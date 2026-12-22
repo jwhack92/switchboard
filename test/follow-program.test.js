@@ -145,6 +145,7 @@ test('several /clear in a row, one of them with nothing written, then /resume ba
   s.moved(700, A); await s.on(a, A);
   assert.deepEqual(s.kinds(), ['1>3 clear', '3>4 clear', '4>1 resume']);
   assert.deepEqual(a.priorIds, [C, D], 'the id it has is no earlier one');
+  assert.deepEqual(a.leftByResume, [C, D]);
   // C once began with a /clear of A. Going back to it is no /clear, though its file still says so.
   s.moved(700, C, { sessionSince: Date.now() + 5000 }); await s.on(a, C);
   assert.equal(s.kinds().at(-1), '1>3 resume');
@@ -169,6 +170,7 @@ test('/resume of an old conversation: followed at once, and nothing of the one t
   await s.on(a, X);
   assert.deepEqual(s.told, [['1>e', 'resume', undefined, undefined]]);
   assert.deepEqual(s.calls, ['mcp 1>e', 'resumed 1>e']);
+  assert.deepEqual(a.leftByResume, [A], 'the one that was left does not go on here');
 });
 
 test('a piece of work stays one: each /clear is one more part of it, and /resume between its parts is none', async (t) => {
@@ -214,17 +216,18 @@ test('/resume of a fork made earlier is no fork', async (t) => {
 
 test('a fork and an accepted plan are told as what they are, whether the status or the file is seen first', async (t) => {
   const plan = { planContent: '# Do it', slug: 'calm-river' };
-  const heads = {
+  const headsNow = () => ({ // a message from before the move would be a session that was there already
     fork: [user(C, LONG_AGO, { forkedFrom: { sessionId: A } })],
     'fork that only its first line names': [derived(C, A, 'fork'), user(C)],
     'plan-accept': [derived(C, A), user(C, Date.now(), plan)],
-  };
-  for (const [name, head] of Object.entries(heads)) {
+  });
+  for (const name of Object.keys(headsNow())) {
     for (const first of ['status', 'file']) {
       await t.test(`${name}, ${first} first`, async (t) => {
         const s = setup(t);
         const a = await s.running(A, 700);
         const sessionSince = Date.now();
+        const head = headsNow()[name];
         if (first === 'status') { s.moved(700, C); await s.waits(a, C); s.write(C, head); s.detect(); }
         else { s.write(C, head); s.detect(); s.moved(700, C, { sessionSince }); }
         await s.on(a, C);

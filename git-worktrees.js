@@ -14,7 +14,8 @@
 //    files git was told not to compare.
 //  - The branch always stays, and nothing here runs unasked.
 //  - The paths come from the repository, which somebody else may have made. One on
-//    another network share is not touched: asking for it would sign in there.
+//    another network share is not touched, nor one behind a link to a share: asking
+//    for it would sign in there.
 
 const fsp = require('fs/promises');
 const path = require('path');
@@ -22,6 +23,8 @@ const { Worker } = require('worker_threads');
 const { filterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { fileKey } = require('./file-identity');
+const networkLink = require('./network-link');
+const { withoutFolders } = require('./log-detail');
 const { branchNameProblem } = require('./public/branch-name');
 
 const GITS_AT_ONCE = 6;      // as LIMITS.processes in git-graph-service.js
@@ -102,6 +105,7 @@ function parseList(output, end) {
 }
 
 const isMissing = (file) => fsp.lstat(file).then(() => false, (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR');
+const isBehindLink = (name) => { const { root } = path.parse(name); return networkLink.leadsToNetwork(root, name.slice(root.length)); };
 const shareOf = (name) => (/^[\\/]{2}/.test(name) ? name.split(/[\\/]+/).slice(1, 3).join('/').toLowerCase() : '');
 
 /** Run a few of them at a time. */
@@ -115,7 +119,7 @@ async function some(items, atOnce, work) {
 
 /**
  * git                    git.js
- * uses()                 [{ folder, running, at }] of every session the app knows; at: when it was used last, in ms
+ * uses()                 [{ folder, running, working, at }] of every session the app knows; at: when it was used last, in ms
  * tasks()                [{ label, projectPath }] of the tasks that run
  * withoutWatches(top, act)   runs act() while the app watches nothing below `top` (file-watch.js)
  * onRemoved(path)        a worktree is gone
@@ -154,9 +158,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     }
     if (!entries.length) throw new Error('Git named no worktree');
     const home = shareOf(entries[0].path);
+    const homeIsBehind = !home && isBehindLink(entries[0].path);
     await Promise.all(entries.map(async (entry) => {
       const share = shareOf(entry.path);
-      entry.foreign = !!share && share !== home;
+      entry.foreign = share ? share !== home : !homeIsBehind && isBehindLink(entry.path);
       // An older git does not say that a folder is gone.
       if (!entry.main && !entry.foreign && entry.locked === null) entry.gone ||= await isMissing(path.join(entry.path, '.git'));
       if (entry.locked !== null) entry.absent = !entry.foreign && await isMissing(entry.path);
@@ -178,11 +183,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const key = keyOf(folder);
       return places.find((place) => key === place.key || (key.startsWith(place.key) && /[\\/]/.test(key[place.key.length])))?.entry.sessions;
     };
-    for (const { folder, running: runs, at } of uses()) {
+    for (const { folder, running: runs, working, at } of uses()) {
       const sessions = placeOf(folder);
       if (!sessions) continue;
       sessions.count += 1;
       if (runs) sessions.running += 1;
+      if (working) sessions.working = (sessions.working || 0) + 1; // for git-land.js: one that rests at its prompt writes nothing
       sessions.at = Math.max(sessions.at, at || 0);
     }
     for (const { label, projectPath } of tasks()) placeOf(projectPath)?.tasks.push(label);
@@ -203,7 +209,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   /** What can be told of all of them with two gits. */
   async function list(folder) {
     const entries = await entriesOf(folder);
-    const commits = await commitsOf(entries, folder).catch((err) => { log.warn(`[worktrees] the last commits are not known: ${err.message}`); return new Map(); });
+    const commits = await commitsOf(entries, folder).catch((err) => { log.warn(`[worktrees] the last commits are not known: ${withoutFolders(err.message)}`); return new Map(); });
     lists.set(folder, entries);
     return entries.map((entry) => ({ ...entry, commit: commits.get(entry.head) || null, stays: reasonsToStay(entry, { only: 0 }) }));
   }
@@ -218,7 +224,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   // --- One of them ---
 
-  /** Its files, as "git status" tells of them. ignored: those too that git was told to ignore. */
+  /** Its files, as "git status" tells of them. ignored: those too that git was told to ignore. names: all that are not committed. */
   async function filesOf(dir, { ignored = false } = {}) {
     const off = await filterArgs(read, dir);
     // With core.ignorecase from a repository that came from Windows, git takes a new A.txt for a.txt and tells nothing of it.
@@ -235,7 +241,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const [changed, untracked, given] = [names(({ code }) => code !== '??' && code !== '!!'), names(({ code }) => code === '??'), names(({ code }) => code === '!!')];
     const left = ignoredOnes(given);
     return {
-      changed: changed.length, changedNames: changed.slice(0, NAMED), untracked: untracked.length, untrackedNames: untracked.slice(0, NAMED),
+      names: [...changed, ...untracked], changed: changed.length, changedNames: changed.slice(0, NAMED), untracked: untracked.length, untrackedNames: untracked.slice(0, NAMED),
       ignored: left.length, ignoredNames: left.slice(0, IGNORED_NAMED), ignoredAll: left, cut: out.truncated,
     };
   }
@@ -278,7 +284,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     if (entry.foreign || entry.absent || entry.bare) return { changed: 0, untracked: 0, only: null };
     const only = onlyHere(entry, cwd).catch(() => null);
     try {
-      const files = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
+      const { names, ...files } = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
       return { ...files, only: await only, ...entry.gone && toldOf(await lostWith(entry, main)) };
     } catch (err) {
       return { error: err.message, only: await only };
@@ -418,7 +424,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const tracked = new Set(out.split('\0').filter((line) => line.startsWith('120000 ')).map((line) => path.normalize(line.slice(line.indexOf('\t') + 1))));
     const gone = [];
     const putBack = async () => {
-      for (const { link, target } of gone) await fsp.symlink(target, link, 'junction').catch((err) => log.warn(`[worktrees] not put back: ${err.message}`));
+      for (const { link, target } of gone) await fsp.symlink(target, link, 'junction').catch((err) => log.warn(`[worktrees] not put back: ${withoutFolders(err.message)}`));
     };
     try {
       for (const name of inner) {
@@ -452,11 +458,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     } catch (err) {
       const left = await entriesOf(folder).catch(() => entries);
       if (left.some((one) => one.path === entry.path)) { await putBack(); throw err; }
-      log.warn(`[worktrees] ${entry.path} is off the list, but not all of its folder is gone: ${err.message}`);
+      log.warn(`[worktrees] ${path.basename(entry.path)} is off the list, but not all of its folder is gone: ${withoutFolders(err.message)}`);
       await onRemoved(entry.path);
       throw new Error(`Git took it off its list, but could not delete all of its folder. A program may be using it. What is left is in ${entry.path}\n\n${err.message}`);
     }
-    log.info(`[worktrees] removed ${entry.path}`);
+    log.info(`[worktrees] removed ${path.basename(entry.path)}`);
     await onRemoved(entry.path);
     return { branch: entry.branch };
   });
@@ -550,9 +556,22 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
       throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
     }
-    log.info(`[worktrees] made ${place}`);
+    log.info(`[worktrees] made ${path.basename(place)}`);
+    fresh.set(place, { main, place, key, name, start, folders });
     return { path: place, branch: name };
   });
+
+  // Those that add() made and nobody has worked in yet, for whoever makes several and wants all or none.
+  const fresh = new Map();
+  /** Takes back what add() has just made. Answers why something had to stay, or ''. */
+  const undo = (place) => inTurn(async () => {
+    const made = fresh.get(place);
+    if (!made) return 'It was not made just now.';
+    fresh.delete(place);
+    return undoAdd(made);
+  });
+  /** From here on it is somebody's work, and only remove() takes it away. */
+  const settle = (place) => { fresh.delete(place); };
 
   /**
    * Takes away what add() made before it failed: git leaves the branch, and
@@ -576,7 +595,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return '';
   }
 
-  return { list, details, size, check, remove, mergedOnes, prune, plan, add, stop, knows };
+  return {
+    list, details, size, check, remove, mergedOnes, prune, plan, add, undo, settle, stop, knows,
+    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, inTurn, // for git-land.js
+  };
 }
 
-module.exports = { createGitWorktrees, parseList, reasonsToStay };
+module.exports = { createGitWorktrees, parseList, reasonsToStay, count, named, OPERATIONS };

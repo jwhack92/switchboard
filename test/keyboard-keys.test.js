@@ -33,6 +33,8 @@ const NOT_LISTED = {
 };
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
+  'complete-paths': [/\bheld\b/], // the key that has just done its work there, until it is up
+  'jsonl-viewer': [/typedInTerminals\+\+/], // that somebody types, not what
   'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
   'editor-keys-setup': [/PASSES\.has/],
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
@@ -177,7 +179,8 @@ test('every action is in one row of the list, and no script but app-keys.js asks
   const own = new Set(['F1', 'KeyR', ...ACTIONS.map(({ key }) => key.split('+').at(-1)).filter((name) => !name.startsWith('Arrow'))]);
   const asking = scripts().filter((file) => file !== 'public/app-keys.js')
     .flatMap((file) => [...keysOf(file).keys].filter((key) => own.has(key) || /^Key[A-Z]$/.test(key)).map((key) => `${file} ${key}`));
-  assert.deepEqual(asking, [], 'ask AppKeys.actionOf(e)');
+  // With Option a Mac gives another letter, so Option+Cmd+F is asked for by its place.
+  assert.deepEqual(asking.filter((one) => one !== 'public/replace-in-files.js KeyF'), [], 'ask AppKeys.actionOf(e)');
 });
 
 test('a row is whole, and its id is its own', () => {

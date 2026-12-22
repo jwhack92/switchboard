@@ -14,6 +14,7 @@
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
+// Attempts: sessions that try one task stand under its name (attempts.js),
 // ListViews: other groupings and orders than by folder (list-views.js), SidebarStrip (sidebar-strip.js),
 // FolderGroups, FolderGroupsView: folders under the name of their group (folder-groups-view.js),
 // stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
@@ -337,7 +338,7 @@ function renderProjects(projects, resort) {
     const older = [];
     let lastUsedMs = 0;
     for (const session of filtered) {
-      (anyFilterActive || isListedAbove(session) ? listed : older).push(session);
+      (anyFilterActive || isListedAbove(session) || window.Attempts?.holds(session) ? listed : older).push(session);
       lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     }
     // One with no session at all goes there too: it stands nowhere else.
@@ -459,6 +460,7 @@ function renderProjects(projects, resort) {
     const group = processProjectSessions(project, resort);
     if (group) drawn.set(project, group);
   }
+  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive }) || []);
   const worktreesOf = nestWorktrees([...drawn.keys()]);
   const nested = new Set([...worktreesOf.values()].flat());
   const groups = [];
@@ -558,6 +560,7 @@ function renderProjects(projects, resort) {
   rebindSidebarEvents(projects);
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
+  window.PullChecks?.shown();
   if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
   SidebarKeys.sync();
   window.SidebarStrip?.draw();
@@ -777,6 +780,9 @@ function rebindSidebarEvents(projects) {
     const parts = item.querySelector('.session-parts');
     if (parts) parts.onclick = (e) => { e.stopPropagation(); SessionChains.openMenu(session, parts); };
 
+    const pull = item.querySelector('.session-pull');
+    if (pull) pull.onclick = (e) => { e.stopPropagation(); window.PullRequests.openMenu(session.sessionId, pull); };
+
     const mute = item.querySelector('.session-mute');
     if (mute) mute.onclick = (e) => { e.stopPropagation(); toggleSessionMute(session); };
 
@@ -863,6 +869,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
   const facts = {
     alive: isSessionRunning(id),
     ...window.SetAside.factsOf(session),
+    afterLimit: window.AfterLimit?.menuItem(id),
     dismissible: isRowDismissible(id),
     unread: responseReadySessions.has(id),
     starred: !!session.starred,
@@ -881,6 +888,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
     fork,
+    model: () => window.ModelChoice.open(session.sessionId, box ? { x: box.left, y: box.bottom } : position),
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
@@ -918,6 +926,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
       claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
       options: () => showNewSessionDialog(project),
       prompt: () => window.SavedPrompts.startSession(project),
+      attempts: () => window.AttemptsStart.open(project),
       terminal: () => launchTerminalSession(project),
     },
     tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
@@ -927,6 +936,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     group: () => FolderGroupsView.choose(project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
+    // The branch that is checked out there: git-land.js.
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }
@@ -1072,6 +1083,8 @@ function buildSessionItem(session) {
   if (elsewhereMark) marksEl.append(elsewhereMark);
   const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
   if (remoteMark) marksEl.append(remoteMark);
+  const pullMark = window.PullChecks?.buildMark(session.sessionId);
+  if (pullMark) marksEl.append(pullMark);
   if (session.onlyCopy) marksEl.append(window.SessionKeep.mark(session));
   const partsMark = SessionChains.buildMark(session);
   if (partsMark) marksEl.append(partsMark);

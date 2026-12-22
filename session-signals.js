@@ -172,7 +172,7 @@ function createSessionSignals({
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
-      ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs } }),
+      ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
       ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath) }),
     };
   }
@@ -380,7 +380,7 @@ function createSessionSignals({
     changed(sessionId);
   }
 
-  /** It stopped at a limit of the plan (plan-use.js). limit: { which, atMs, textMs, untilMs }. Ends when it works again. */
+  /** It stopped at a limit of the plan (plan-use.js). limit: { which, atMs, textMs, untilMs, goOn }. Ends when it works again. */
   function noteLimit(session, sessionId, limit) {
     if (!readable(session)) return;
     sigOf(session).limit = limit;

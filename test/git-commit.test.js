@@ -172,6 +172,20 @@ test('while a hook runs: staging here is refused, elsewhere it goes on, nothing 
   assert.deepEqual(await stop(repo), { stopped: false });
 });
 
+test('stopped: a hook that has put files aside gets to bring them back', { skip: needsGit.skip || (process.platform === 'win32' && 'Windows has no way to ask') }, async (t) => {
+  const repo = makeRepo(t);
+  // As a tool that checks only what is staged does: what is not staged waits elsewhere, and Ctrl+C brings it back.
+  hook(repo, 'pre-commit', "trap 'sleep 0.5; mv .git/aside b.txt; exit 1' INT\nmv b.txt .git/aside\ntouch .git/started\nsleep 60");
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  write(repo, 'b.txt', 'not staged\n');
+  const running = commit(repo, { message: 'm', seen: await seenIn(repo) });
+  await until(() => fs.existsSync(path.join(repo, '.git', 'started')));
+  await stop(repo);
+  assert.equal((await running).made, null);
+  assert.equal(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'not staged\n');
+});
+
 test('a hook after the commit that hangs, or leaves a program running, does not hide that it is made', needsGit, async (t) => {
   const repo = makeRepo(t);
   hook(repo, 'post-commit', 'sleep 120 &\necho left it');
@@ -189,6 +203,74 @@ test('a hook after the commit that hangs, or leaves a program running, does not 
   const { made, failed } = await running;
   assert.equal(made.subject, 'two');
   assert.match(failed.why, /The commit is made, but a hook/);
+});
+
+test('stopped before git has started: nothing is committed, and the repository is free', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  const seen = await seenIn(repo);
+  const before = headOf(repo);
+  const lock = path.join(repo, '.git', 'index.lock');
+  fs.writeFileSync(lock, 'theirs'); // it waits for this one to go
+  const running = commit(repo, { message: 'm', seen }, { waitMs: 60_000, lookMs: 10 });
+  assert.deepEqual(await stop(repo), { stopped: true });
+  fs.rmSync(lock);
+  const { made, failed } = await running;
+  assert.deepEqual([made, failed.why, headOf(repo)], [null, 'It was stopped, and nothing was committed.', before]);
+  assert.ok((await commit(repo, { message: 'm', seen })).made);
+});
+
+test('a session commits while a hook runs: its commit is not taken for this one', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  // The words of the one are in the other.
+  hook(repo, 'pre-commit', '[ -z "$INNER" ] || exit 0\nINNER=1 git commit -q -m "fix the lamp"');
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  const { made, failed } = await commit(repo, { message: 'fix', seen: await seenIn(repo) });
+  assert.equal(gitIn(repo, 'log', '--format=%s'), 'fix the lamp\ninit');
+  assert.equal(made, null);
+  assert.match(failed.why, /Nothing was committed/);
+});
+
+test('a session commits on top while a hook after the commit runs: this one is still found', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  hook(repo, 'post-commit', '[ -z "$INNER" ] || exit 0\nINNER=1 git commit -q --allow-empty -m theirs\ntouch .git/started\n[ ! -f .git/hangs ] || sleep 60');
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  const quick = await commit(repo, { message: 'one', seen: await seenIn(repo) });
+  assert.deepEqual([quick.made.id, quick.made.subject, quick.failed], [gitIn(repo, 'rev-parse', 'HEAD^'), 'one', undefined]);
+  fs.rmSync(path.join(repo, '.git', 'started'));
+  write(repo, '.git/hangs', '');
+  write(repo, 'a.txt', 'AA\n');
+  gitIn(repo, 'add', '-A');
+  const running = commit(repo, { message: 'two', seen: await seenIn(repo) });
+  await until(() => fs.existsSync(path.join(repo, '.git', 'started')));
+  await stop(repo);
+  const { made, failed } = await running;
+  assert.deepEqual([made?.id, made?.differs], [gitIn(repo, 'rev-parse', 'HEAD^'), []]);
+  assert.match(failed.why, /The commit is made, but a hook/);
+});
+
+test('what fails after the commit does not hide that it is made', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  const seen = await seenIn(repo);
+  const before = headOf(repo);
+  const { changedFiles, runBounded } = git;
+  // A hook has written more new files than can be listed, and the commit is too large to compare in time.
+  t.mock.method(git, 'changedFiles', async (dir) => { if (dir === repo && headOf(repo) !== before) throw new Error('Git lists too many changed files'); return changedFiles(dir); });
+  t.mock.method(git, 'runBounded', async (args, root, ...rest) => { if (root === repo && args.includes('diff-tree')) throw new Error('git diff-tree timed out'); return runBounded(args, root, ...rest); });
+  const { made, changes, failed } = await commit(repo, { message: 'one', seen });
+  assert.deepEqual([made.id, made.subject, changes], [headOf(repo), 'one', null]);
+  assert.match(failed.why, /The commit is made, but .*not compared/);
+  t.mock.restoreAll();
+  write(repo, 'a.txt', 'AA\n');
+  gitIn(repo, 'add', '-A');
+  const again = await seenIn(repo);
+  t.mock.method(git, 'runBounded', async (args, root, ...rest) => { if (root === repo && args.includes('rev-list')) throw new Error('git rev-list timed out'); return runBounded(args, root, ...rest); });
+  assert.equal((await commit(repo, { message: 'two', seen: again })).made.subject, 'two');
 });
 
 test('amend: the last commit with another message, only while no remote branch has it', needsGit, async (t) => {

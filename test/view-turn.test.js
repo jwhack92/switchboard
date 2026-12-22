@@ -25,16 +25,30 @@ test('the last thing asked for is wanted, the ones before it no longer', () => {
   assert.deepEqual([first(), second()], [false, true]);
 });
 
-test('a tab, a page over the terminal and another card of the grid count, any other click does not', () => {
+test('another tab, the git history over the terminal and another card of the grid count, any other click does not', () => {
   const page = boot();
   for (const [type, selector, wanted] of [
-    ['click', '.sidebar-tab:not(.active)', false], ['click', '.sidebar-tab', true], ['click', '#global-settings-btn', false], ['click', '.project-settings-btn', false],
-    ['click', '.session-jsonl-btn', false], ['click', '#terminal-history-btn', false], ['click', '.proj-row', false],
+    ['click', '.sidebar-tab:not(.active)', false], ['click', '.sidebar-tab', true], ['click', '#terminal-history-btn', false],
     ['mousedown', '.grid-card', false], ['click', '.session-pin', true], ['mousedown', '.session-item', true],
   ]) {
     const stillWanted = page.takeViewTurn();
     page.press(type, selector);
     assert.equal(stillWanted(), wanted, selector);
+  }
+});
+
+test('a page counts however it was opened: by its button, a menu, a key or the quick switcher', () => {
+  for (const [file, start, end, open] of [
+    ['public/settings-panel.js', 'async function openSettingsViewer(', 'const isProject', (page) => page.openSettingsViewer('project', '/p')],
+    ['public/jsonl-viewer.js', 'async function showJsonlViewer(', 'const mine', (page) => page.showJsonlViewer({ sessionId: 'a' })],
+    ['public/agents-page.js', 'async function open(', 'opening = true', (page) => page.open('a')],
+    ['public/projects-view.js', 'function selectProject(', "const active = activeSessionId ? sessionMap", (page) => page.selectProject('p')],
+  ]) {
+    // Only how it begins: the rest waits for main, and the turn has to be taken before that.
+    const page = boot({ sessionOf: () => ({}), request: 0, historyScreen: () => '' }, [`${cut(file, start, end)}\n}`]);
+    const stillWanted = page.takeViewTurn();
+    open(page);
+    assert.equal(stillWanted(), false, file);
   }
 });
 

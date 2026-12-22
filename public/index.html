@@ -71,17 +71,22 @@
   <link rel="stylesheet" href="program-notice.css">
   <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
+  <link rel="stylesheet" href="git-worktrees.css">
+  <link rel="stylesheet" href="git-land.css">
   <link rel="stylesheet" href="notify-settings.css">
   <link rel="stylesheet" href="from-anywhere.css">
   <link rel="stylesheet" href="session-files.css">
   <link rel="stylesheet" href="work-page.css">
   <link rel="stylesheet" href="saved-prompts.css">
   <link rel="stylesheet" href="git-changes.css">
+  <link rel="stylesheet" href="git-edit.css">
   <link rel="stylesheet" href="git-commit.css">
   <link rel="stylesheet" href="git-pictures.css">
   <link rel="stylesheet" href="changed-by.css">
+  <link rel="stylesheet" href="git-worktrees.css">
   <link rel="stylesheet" href="project-branches.css">
   <link rel="stylesheet" href="git-file-tree.css">
+  <link rel="stylesheet" href="git-worktrees.css">
   <link rel="stylesheet" href="front-matter.css">
   <link rel="stylesheet" href="history-read.css">
   <link rel="stylesheet" href="markdown-diagrams.css">
@@ -89,8 +94,10 @@
   <link rel="stylesheet" href="session-elsewhere.css">
   <link rel="stylesheet" href="session-chains.css">
   <link rel="stylesheet" href="remote-link.css">
+  <link rel="stylesheet" href="model-choice.css">
   <link rel="stylesheet" href="task-list.css">
   <link rel="stylesheet" href="session-links.css">
+  <link rel="stylesheet" href="pull-checks.css">
   <link rel="stylesheet" href="search-in.css">
   <link rel="stylesheet" href="reading-size.css">
   <link rel="stylesheet" href="first-start.css">
@@ -98,6 +105,7 @@
   <link rel="stylesheet" href="folder-groups.css">
   <link rel="stylesheet" href="list-views.css">
   <link rel="stylesheet" href="start-box.css">
+  <link rel="stylesheet" href="complete-paths.css">
   <link rel="stylesheet" href="keyboard-focus.css">
   <link rel="stylesheet" href="readable.css">
   <link rel="stylesheet" href="narrow.css">
@@ -107,10 +115,16 @@
   <link rel="stylesheet" href="grid-answers.css">
   <link rel="stylesheet" href="schedules-page.css">
   <link rel="stylesheet" href="tidy-sessions.css">
+  <link rel="stylesheet" href="cloud-sessions.css">
+  <link rel="stylesheet" href="start-sets.css">
   <link rel="stylesheet" href="find-in-files.css">
+  <link rel="stylesheet" href="replace-in-files.css">
+  <link rel="stylesheet" href="symbol-picker.css">
   <link rel="stylesheet" href="file-by-hand.css">
   <link rel="stylesheet" href="while-away.css">
+  <link rel="stylesheet" href="attempts.css">
   <link rel="stylesheet" href="plan-use.css">
+  <link rel="stylesheet" href="after-limit.css">
   <link rel="stylesheet" href="set-aside.css">
   <link rel="stylesheet" href="next-messages.css">
   <link rel="stylesheet" href="session-labels.css">
@@ -119,6 +133,7 @@
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="agents-page.css">
   <link rel="stylesheet" href="keys-settings.css">
+  <link rel="stylesheet" href="settings-carry.css">
   <link rel="stylesheet" href="one-look.css">
   <link rel="stylesheet" href="forced-colors.css">
 </head>
@@ -316,6 +331,7 @@
   <script defer src="viewer-follow.js"></script>
   <script defer src="find-matches.js"></script>
   <script defer src="find-in-view.js"></script>
+  <script defer src="symbol-picker.js"></script>
   <script defer src="preview-place.js"></script>
   <script defer src="viewer-panel.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
@@ -335,6 +351,8 @@
   <script defer src="file-by-hand.js"></script>
   <script defer src="panel-tabs.js"></script>
   <script defer src="file-browser.js"></script>
+  <script defer src="replace-text.js"></script>
+  <script defer src="replace-in-files.js"></script>
   <script defer src="find-in-files.js"></script>
   <script defer src="file-menu.js"></script>
   <script defer src="recent-files.js"></script>
@@ -381,6 +399,7 @@
        goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
        its pool and its font at load. -->
   <script defer src="scrollback-pack.js"></script>
+  <script defer src="terminal-draw.js"></script>
   <script defer src="webgl-pool.js"></script>
   <script defer src="terminal-font.js"></script>
   <script defer src="terminal-diagnostics.js"></script>
@@ -412,6 +431,7 @@
   <script defer src="closed-window.js"></script>
   <script defer src="view-turn.js"></script>
   <script defer src="unsaved-reload.js"></script>
+  <script defer src="replace-in-editors.js"></script>
   <script defer src="open-failure.js"></script>
   <script defer src="folder-moved.js"></script>
   <script defer src="archive-undo.js"></script>
@@ -423,8 +443,10 @@
   <script defer src="program-notice.js"></script>
   <script defer src="session-elsewhere.js"></script>
   <script defer src="remote-link.js"></script>
+  <script defer src="cloud-link.js"></script>
   <script defer src="task-list.js"></script>
   <script defer src="pull-requests.js"></script>
+  <script defer src="pull-checks.js"></script>
   <script defer src="session-origin.js"></script>
   <script defer src="session-lookup.js"></script>
   <script defer src="view-history.js"></script>
@@ -509,6 +531,7 @@
   <script defer src="project-branches.js"></script>
   <script defer src="project-git-view.js"></script>
   <script defer src="git-diff-model.js"></script>
+  <script defer src="git-diff-apply.js"></script>
   <script defer src="changed-by.js"></script>
   <script defer src="git-pictures.js"></script>
   <script defer src="git-file-tree.js"></script>
@@ -519,6 +542,7 @@
   <script defer src="git-diff-wrap.js"></script>
   <script defer src="git-changes-view.js"></script>
   <script defer src="git-file-viewer.js"></script>
+  <script defer src="git-edit.js"></script>
   <!-- The History view, in this order; after dialogs.js and the terminal header. -->
   <script defer src="git-graph-layout.js"></script>
   <script defer src="git-graph-render.js"></script>
@@ -526,7 +550,11 @@
   <script defer src="git-graph-panel.js"></script>
   <script defer src="branch-name.js"></script>
   <script defer src="git-worktrees-dialogs.js"></script>
+  <script defer src="git-land.js"></script>
   <script defer src="git-worktrees-view.js"></script>
+  <script defer src="attempts.js"></script>
+  <script defer src="attempts-start.js"></script>
+  <script defer src="attempts-compare.js"></script>
   <script defer src="session-files.js"></script>
   <script defer src="work-text.js"></script>
   <script defer src="work-page.js"></script>
@@ -538,10 +566,12 @@
   <script defer src="keyboard-keys.js"></script>
   <script defer src="taken-keys.js"></script>
   <script defer src="keys-settings.js"></script>
+  <script defer src="settings-carry.js"></script>
   <script defer src="help-view.js"></script>
   <script defer src="schedules-page.js"></script>
   <script defer src="tidy-sessions-model.js"></script>
   <script defer src="tidy-sessions.js"></script>
+  <script defer src="cloud-sessions.js"></script>
   <script defer src="turn-files.js"></script>
   <script defer src="plans-memory-view.js"></script>
   <script defer src="speech-text.js"></script>
@@ -552,6 +582,7 @@
   <script defer src="session-alerts.js"></script>
   <script defer src="while-away.js"></script>
   <script defer src="plan-use.js"></script>
+  <script defer src="after-limit.js"></script>
   <script defer src="set-aside.js"></script>
   <script defer src="next-messages.js"></script>
   <script defer src="session-labels.js"></script>
@@ -563,7 +594,9 @@
   <script defer src="continue-name.js"></script>
   <script defer src="prompt-screen.js"></script>
   <script defer src="ctx-handoff.js"></script>
+  <script defer src="model-words.js"></script>
   <script defer src="message-all-delivery.js"></script>
+  <script defer src="model-choice.js"></script>
   <script defer src="message-all-view.js"></script>
   <!-- After worktree-groups.js, prompt-screen.js and ctx-handoff.js, whose rules they use. -->
   <script defer src="prompt-text.js"></script>
@@ -577,7 +610,11 @@
   <script defer src="session-paste.js"></script>
   <script defer src="terminal-menu.js"></script>
   <script defer src="command-list.js"></script>
+  <script defer src="at-path.js"></script>
+  <script defer src="complete-paths.js"></script>
+  <script defer src="field-files.js"></script>
   <script defer src="saved-prompts.js"></script>
+  <script defer src="start-sets.js"></script>
   <script defer src="project-reload.js"></script>
   <script defer src="session-restore-runner.js"></script>
   <script defer src="relaunch-options.js"></script>

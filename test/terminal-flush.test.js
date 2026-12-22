@@ -1,6 +1,7 @@
 'use strict';
 // When a terminal's buffered output is written: on the next frame in a window
-// that is on screen, on a timer in a hidden one, at once when too much waits.
+// that is on screen, on a timer in a hidden one and for the cards of the grid
+// nobody types into, at once when too much waits.
 // The code is cut out of public/terminal-manager.js and public/app.js and run
 // against a fake clock, so both halves are the ones that ship.
 
@@ -72,6 +73,7 @@ function boot({ hidden = false, grid = null } = {}) {
     piece: peek(ctx, 'MAX_WRITE'),
     pending: () => Math.max(0, ...[...peek(ctx, 'terminalWriteBuffers').values()].map((buf) => buf.size)),
     delay: peek(ctx, 'HIDDEN_FLUSH_MS'),
+    cardDelay: peek(ctx, 'CARD_FLUSH_MS'),
     waiting: () => peek(ctx, 'terminalWriteBuffers').size,
     receive: (data, id = 's1') => receive(id, data),
     /** What onSessionForked does with the maps. */
@@ -217,11 +219,41 @@ test('a terminal behind the one in view is written to on the timer, the one in v
   assert.deepEqual(page.writes, ['seen', 'behind.........']);
 });
 
-test('every card of the grid is written to on the next frame', () => {
-  const page = boot({ grid: ['s1', 's2'] });
-  for (const id of ['s1', 's2', 's3']) page.receive(id, id);
+test('the card with the keyboard is written to on the next frame, the others together a moment later', () => {
+  const page = boot({ grid: ['s1', 's2', 's3'] });
+  page.receive('a', 's2');
+  page.advance(30);
+  for (const id of ['s1', 's3']) page.receive(id, id);
   page.frame();
-  assert.deepEqual(page.writes, ['s1', 's2']);
+  assert.deepEqual(page.writes, ['s1']);
+  page.advance(page.cardDelay - 30);
+  assert.deepEqual(page.writes, ['s1', 'a', 's3'], 'at the same moment, whenever their output came');
+});
+
+test('a card that never pauses is written to ten times a second, and nothing is lost', () => {
+  const page = boot({ grid: ['s1', 's2'] });
+  for (let i = 0; i < 125; i++) { page.receive('x', 's2'); page.advance(16); page.frame(); }
+  assert.ok(page.writes.length >= 19 && page.writes.length <= 21, `2 s of output in ${page.writes.length} writes`);
+  page.advance(page.cardDelay);
+  assert.equal(page.writes.join('').length, 125);
+});
+
+test('a card whose program asks its terminal something has the answer at once', () => {
+  const page = boot({ grid: ['s1', 's2'] });
+  page.receive('text', 's2');
+  page.receive('\x1b[6n', 's2');
+  assert.deepEqual(page.writes, ['text\x1b[6n']);
+});
+
+test('a card in a window that is hidden meanwhile is still written to, once', () => {
+  const page = boot({ grid: ['s1', 's2'] });
+  page.receive('x', 's2');
+  page.setHidden(true);
+  page.advance(page.delay);
+  assert.deepEqual(page.writes, ['x']);
+  page.setHidden(false);
+  page.frame(); page.advance(1000);
+  assert.deepEqual(page.writes, ['x']);
 });
 
 test('a terminal behind that prints a lot never has more waiting than one write may have', () => {

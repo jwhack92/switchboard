@@ -64,6 +64,7 @@
   }
 
   async function openSettingsViewer(scope, projectPath) {
+    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const isProject = scope === 'project';
     const settingsKey = isProject ? 'project:' + projectPath : 'global';
     const current = (await window.api.getSetting(settingsKey)) || {};
@@ -156,8 +157,10 @@
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
+    const startSetValue = fieldValue('startSetOnStartup', '');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
+    const goOnAfterLimitValue = fieldValue('goOnAfterLimit', false);
     const keepCopiesValue = fieldValue('keepCopiesGb', 2);
     const sidebarStripValue = fieldValue('sidebarStrip', true);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
@@ -466,6 +469,19 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Start a set with the app</span>
+            <div class="settings-description">The sessions of this set open when Switchboard starts. Sets are made under Start sets, beside the + above the list of sessions.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-start-set">
+              <option value="">Off</option>
+              ${(window.StartSets?.all() || []).map(({ id, name }) => `<option value="${escapeHtml(id)}"${startSetValue === id ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
             <div class="settings-description" id="sv-ask-quit-text">Ask once when quitting would stop something that runs or lose text that is not saved.</div>
           </div>
@@ -481,6 +497,16 @@
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-keep-awake" aria-labelledby="sv-keep-awake-label" aria-describedby="sv-keep-awake-text"${keepAwakeValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-go-on-after-limit-label">Go on by itself after a usage limit</span>
+            <div class="settings-description" id="sv-go-on-after-limit-text">A session that a limit of your plan stops in its work gets “continue” when the limit is over: one first, then the others. Switchboard has to stay open and the computer awake. A session with text at its prompt or an open question gets none.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-go-on-after-limit" aria-labelledby="sv-go-on-after-limit-label" aria-describedby="sv-go-on-after-limit-text"${goOnAfterLimitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
 
@@ -566,6 +592,39 @@
           </div>
         </div>
       </div>
+      <div class="settings-section" data-group="carry">
+        <div class="settings-section-title">Another computer</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Export to a file</span>
+            <div class="settings-description" id="sv-carry-export-text">Write settings, keys, saved prompts, groups and scheduled tasks into one file. You choose which, and see what stays out.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-export" aria-describedby="sv-carry-export-text">Export…</button>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Import from a file</span>
+            <div class="settings-description" id="sv-carry-import-text">Take them from such a file. You see what is different first, and tick what you want.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-import" aria-describedby="sv-carry-import-text">Import…</button>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Undo the last import</span>
+            <div class="settings-description" id="sv-carry-undo-text">There is no import to undo.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-undo" aria-describedby="sv-carry-undo-text" disabled>Undo</button>
+          </div>
+        </div>
+        <div id="sv-carry-says" role="status"></div>
+      </div>
       <div class="settings-section" data-group="help">
         <div class="settings-section-title">Help and updates</div>
         <div class="settings-field">
@@ -635,8 +694,8 @@
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
-        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set',
+        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', goOnAfterLimit: 'sv-go-on-after-limit', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
       }),
@@ -712,8 +771,10 @@
       form.mcpEmulation = field('sv-mcp-emulation').checked;
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
+      form.startSetOnStartup = field('sv-start-set').value;
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
+      form.goOnAfterLimit = field('sv-go-on-after-limit').checked;
       form.sidebarStrip = field('sv-sidebar-strip').checked;
       form.speakReplies = field('sv-speak-replies').value || 'off';
       form.speakAlerts = field('sv-speak-alerts').checked;
@@ -945,10 +1006,20 @@
       });
     }
 
+    const itsSave = field('sv-save-btn');
+    const saveBtnIsHere = () => field('sv-save-btn') === itsSave;
+    function hasEdits() {
+      const { settings, error } = editedSettings();
+      return !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
+    }
+    // After an import the form is behind. One with something typed in it stays: only that is saved.
+    if (!isProject) window.SettingsCarry?.attach(settingsViewerBody, {
+      reload: async () => { if (saveBtnIsHere() && settingsViewer.style.display !== 'none' && !hasEdits()) await openSettingsViewer(scope, projectPath); },
+    });
+
     // Escape. The button Cancel says what it does; a key pressed too often does not.
     async function leave() {
-      const { settings, error } = editedSettings();
-      const isEdited = !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
+      const isEdited = hasEdits();
       if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }

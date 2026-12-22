@@ -62,7 +62,7 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
 
   /**
    * What is known without git: { folder, folderState, transcript, spans, ownRoot, repos: [root], more,
-   * outside, shares, pulls, tasks, agents, copiedFrom, said }, or { error }.
+   * outside, shares, pulls, tasks, agents, copiedFrom, said, named }, or { error }. named: how many commits git told it of.
    */
   async function facts(id) {
     const own = ownFolder(id);
@@ -80,7 +80,7 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
     known.delete(id);
     if (known.size >= ANSWERS_KEPT) known.delete(known.keys().next().value);
     known.set(id, { roots, spans: said.spans || [], commits, dir });
-    return { ok: true, folder, folderState, ...rest, repos: roots, more: all.length - roots.length };
+    return { ok: true, folder, folderState, ...rest, named: commits.filter((hash) => /[a-f]/.test(hash)).length, repos: roots, more: all.length - roots.length };
   }
 
   /** Those that ran in one of these folders or below it while this one worked. */
@@ -129,7 +129,9 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
     };
     const work = async () => {
       const found = await look(root, { spans, named: commits, changedOf });
-      return { ok: true, ...found, commits: await whose(found.commits, othersIn(id, [found.root], spans)) };
+      const others = othersIn(id, [found.root], spans);
+      const own = await whose(found.commits, others);
+      return { ok: true, ...found, commits: own, otherCommits: (await whose(found.otherCommits, others)).length };
     };
     const answer = await within(work(), repositoryMs, null);
     if (!answer) throw new Error('Git does not answer for this folder.');

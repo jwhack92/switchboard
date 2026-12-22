@@ -42,6 +42,9 @@ fs.promises.copyFile = async (...args) => {
 
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
+// Nor the program for a file or a folder.
+electron.shell.openPath = async (file) => { note('opened path', { file }); return ''; };
+electron.shell.showItemInFolder = (file) => { note('shown in folder', { file }); };
 
 // The key that works everywhere: a run takes none from the system, and a file `key`
 // is a press of it. One key is another program's.
@@ -75,11 +78,18 @@ electron.dialog.showOpenDialog = async () => {
   const file = path.join(dir, 'folder');
   return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
 };
+// And a file is saved where the file `save` says.
+electron.dialog.showSaveDialog = async () => {
+  const file = path.join(dir, 'save');
+  return fs.existsSync(file) ? { canceled: false, filePath: fs.readFileSync(file, 'utf8') } : { canceled: true };
+};
 // The recycle bin: a folder of the run. Runners have none, and a user's own is not for this.
 electron.shell.trashItem = async (file) => {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin, { recursive: true });
-  fs.renameSync(file, path.join(bin, `${fs.readdirSync(bin).length}-${path.basename(file)}`));
+  const name = path.basename(file);
+  const there = fs.readdirSync(bin);
+  fs.renameSync(file, path.join(bin, there.includes(name) ? `${there.length}-${name}` : name));
   note('binned', { file });
 };
 

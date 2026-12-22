@@ -48,6 +48,8 @@
       if (tell(sessionId, 'question', text || 'Claude has a question for you')) window.questionSound?.ask(sessionId, { byVoice });
     },
     finished: (sessionId) => tell(sessionId, 'finished', 'Finished its turn'),
+    /** Of a pull request of it (pull-checks.js). kind: 'checks' or 'merged' */
+    pull: (sessionId, kind, text) => tell(sessionId, kind, text),
     /** The user has it on screen now. */
     seen(sessionId) {
       if (told.delete(sessionId)) window.api.sessionAlertSeen(sessionId);

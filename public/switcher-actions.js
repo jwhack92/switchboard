@@ -11,9 +11,9 @@
 //   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
 //   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
-//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
+//   model-choice.js: ModelChoice; saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   message-all-view.js: messageRecipients
-//   task-list.js: TaskList
+//   task-list.js: TaskList; start-sets.js: StartSets
 //   next-messages.js: NextMessages
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
@@ -174,14 +174,21 @@ function switcherActions(here) {
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS['tear-off'], { also: 'tear off', shortcut: AppKeys.label('tear-off') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
+  if (typesInto) for (const { id, name, also, where, run } of window.ModelChoice?.actionsFor(entry.session.sessionId) || []) add(true, id, name, run, { also, where });
   if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
+  add(!!window.AfterLimit?.any(), 'after-limit', 'Continue the sessions a limit stopped…', () => window.AfterLimit.choose(), { also: 'usage plan go on resume all' });
   add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
+  add(true, 'attempts', 'Several attempts at one task…', onPage(() => window.AttemptsStart.open()), { also: 'try compare best parallel' });
+  for (const { id, name } of window.Attempts?.all() || []) add(true, `compare-${id}`, `Compare the attempts at ${name}`, () => window.AttemptsCompare.open(id), { also: 'keep best diff' });
+  for (const { id, name, run, where } of window.StartSets?.setsToStart() || []) add(true, id, name, run, { also: 'sets sessions open', where });
+  add(true, 'start-sets', 'Start sets: start, edit or delete one', () => window.StartSets.open(), { also: 'morning group several' });
+  add(true, 'save-set', 'Save as a start set…', () => window.StartSets.save(), { also: 'morning remember open group' });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });
@@ -191,6 +198,8 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Processes: memory and CPU', onPage(openProcessView), { also: 'show stop' });
+  add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
+  add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });

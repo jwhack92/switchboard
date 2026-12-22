@@ -23,7 +23,14 @@ function withoutContent(text) {
     // It quotes some 40 characters, line breaks and all.
     .replace(/(?:\.\.\.)?"[^]{0,200}?"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
     .replace(/(Unexpected token )(?:'[^]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
+    // https://name:word@host, as git and other programs repeat an address they were given.
+    .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#'"<>]+@/gi, '$1')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
+}
+
+/** A message with the last name of each path in it: "'/home/me/repo' already exists" -> "'repo' already exists". For what git and the disk say. */
+function withoutFolders(text) {
+  return String(text).replace(/(?:\b[a-z]:[\\/]|(?<![:\\/])[\\/]{2}|(?<![\w.:~\\/-])\/)[^\n'"]*/gi, (whole) => whole.replace(/[\\/]+$/, '').replace(/^.*[\\/]/, '') || whole);
 }
 
 /** A line of the console of a page. The browser names every address it did not load, and those stand in files and answers: only where one leads is kept. */
@@ -145,4 +152,4 @@ function createLogDetail({ log, now = () => performance.now() }) {
   return { isOn: () => on, set, trace, wrapIpc, watch, state, register };
 }
 
-module.exports = { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND };
+module.exports = { createLogDetail, withoutContent, withoutFolders, fromPage, cleanMessage, LINES_IN_A_SECOND };

@@ -7,6 +7,7 @@
 // are the pages' own functions.
 
 const test = require('node:test');
+const { after } = test;
 const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
 const S = require('../public/session-state.js');
@@ -18,6 +19,10 @@ const { createQuitWork } = require('../quit-work');
 const { overlayMark } = require('../taskbar');
 
 const NOW = new Date(2026, 11, 22, 10, 0).getTime();
+// session-state.js asks the clock itself. With the real one these tests would
+// fail from the hour on until which a session is set aside.
+const realNow = Date.now;
+after(() => { Date.now = realNow; });
 const HOUR = 3600000;
 const HOLD_MS = 7000;
 
@@ -28,6 +33,8 @@ const ACTIVITY = cut('public/app.js', '// --- Activity tracking ---', '// Termin
 /** One session 'a' that window 1 has open and nobody looks at. Its agents are what a test says. */
 function rig() {
   const h = { T: NOW, agents: 0, faults: [], stop: null, map: new Map(), timers: [], told: [], holds: 0, saved: null };
+  // The rules take the time of now by themselves when none is given, and that is not the time in here.
+  const atRigTime = { ...S, ...Object.fromEntries(['isSetAside', 'callsUser'].map((rule) => [rule, (signals, nowMs = h.T) => S[rule](signals, nowMs)])) };
   const setTimer = (run, ms) => { const timer = { run, at: h.T + ms }; h.timers.push(timer); return timer; };
   const clearTimer = (timer) => { h.timers = h.timers.filter((one) => one !== timer); };
   const log = { info() {}, warn() {}, error() {} };
@@ -42,14 +49,14 @@ function rig() {
   const page = load([CLIENT, SWITCHER, ACTIVITY].join('\n'), {
     file: 'the pages',
     globals: {
-      window: { sessionAlerts: { finished: (id) => { if (!page.isAside(id)) h.told.push('finished'); }, seen() {}, question() {} }, api: { onSessionSignals: (run) => heard.push(run) } },
-      document: { hasFocus: () => false, querySelector: () => null }, SessionState: S, Date: { now: () => h.T },
+      window: { sessionAlerts: { finished: (id) => { if (!S.isSetAside(page.all.get(id), h.T)) h.told.push('finished'); }, seen() {}, question() {} }, api: { onSessionSignals: (run) => heard.push(run) } },
+      document: { hasFocus: () => false, querySelector: () => null }, SessionState: atRigTime, Date: { now: () => h.T },
       activePtyIds: new Set(['a']), isSessionRunning: (id) => h.map.has(id), isQuickSwitchRunning: (id) => h.map.has(id),
       openSessions: new Map(), activeSessionId: null, sessionMap: new Map(), speechNameFor: (id) => id,
       setTimeout: setTimer, clearTimeout: clearTimer, refreshSidebar() {},
     },
   });
-  Object.assign(page, peek(page, '({ all: sessionSignals, isAside: isSessionSetAside, ids: idsNeedingYou })'));
+  Object.assign(page, peek(page, '({ all: sessionSignals, ids: idsNeedingYou })'));
 
   // --- Main ---
   const signals = h.signals = createSessionSignals({

@@ -341,6 +341,7 @@ const cliStatus = createCliStatus({
   onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
+  onId: (id, session, said) => cloudSessions.idSaid(id, session, said), // too
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -400,6 +401,7 @@ let agentsPage = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let planUse = null;      // too
+let pullChecks = null;   // too
 let sessionAside = null; // too
 let nextMessages = null; // too
 const sessionSignals = createSessionSignals({
@@ -429,6 +431,7 @@ const sessionSignals = createSessionSignals({
     if (whileAway) whileAway.changed(id, entry);
     if (planUse) planUse.signals(id, entry);
     if (nextMessages) nextMessages.changed(id, entry);
+    if (pullChecks) pullChecks.signals(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -443,12 +446,19 @@ const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
+// Only one of the three below types into a session at a time: the next messages, "continue" after a limit, a message to all.
+const typingTurns = require('./typing-turns').createTypingTurns({
+  onFree: (session) => { const id = sessionTransitions.keyOf(session); if (id) nextMessages.free(id); },
+});
 // A list of messages for one session, each sent when the turn before it has ended.
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
-  signalsOf: (id) => sessionSignals.entry(id),
-  turnEnd: async (id, session) => (session?.projectFolder
-    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+  signalsOf: (id) => sessionSignals.entry(id), turns: typingTurns,
+  turnEnd: async (id, session) => {
+    if (!session?.projectFolder) return null;
+    const { lastTurnEnd, transcriptOf } = require('./next-messages-turn');
+    return lastTurnEnd(await transcriptOf(PROJECTS_DIR, session.projectFolder, session.realSessionId || id));
+  },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
@@ -568,7 +578,15 @@ const messageAll = require('./message-all').createMessageAll({
     sessionSignals.noteInput(session, id, '\r');
     scheduleRuns.typed(session, '\r');
   },
-  log,
+  answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
+  turns: typingTurns, log,
+});
+// The model and the effort of a session, shown and changed with a click.
+const sessionModel = require('./session-model').createSessionModel({
+  ipcMain, projectsDir: PROJECTS_DIR, log, findSession: resolveLiveSession,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
+  choose: (choice, ids) => messageAll.choose(choice, ids),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -609,10 +627,13 @@ whileAway.registerIpc(ipcMain);
 
 // --- "Plan usage": how long the limits last, who used them, and who goes on after one ---
 planUse = require('./plan-use').createPlanUse({
-  activeSessions, registry, log, findSession: resolveLiveSession,
+  activeSessions, registry, log, findSession: resolveLiveSession, turns: typingTurns,
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
+  lastDone: (id) => sessionFiles.lastDone(id),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),
   titleOf: (id) => {
@@ -625,6 +646,16 @@ planUse = require('./plan-use').createPlanUse({
 });
 planUse.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
+
+// --- How the pull requests of the sessions stand, asked of the user's own gh ---
+pullChecks = require('./pull-checks').createPullChecks({
+  ipcMain, registry, log, home: os.homedir(),
+  isOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).pullChecks,
+  pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
+  pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
+  load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
+});
+app.on('will-quit', () => pullChecks.shutdown());
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -665,18 +696,21 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
+
+// Claude Code moves the transcript along when a session enters a worktree or
+// changes its directory, so it can be under another project than the one the
+// terminal was started in. --resume finds it there by its id, and so must this.
+function sessionHasTranscript(projectFolder, sessionId) {
+  const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
+  if (isIn(projectFolder)) return true;
+  // Not readable: on a drive that is not there. They stay on offer until it is back.
+  try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
+}
+
 const sessionRestore = createRestoreController({
   readSnapshot: () => getSetting('sessionRestore'),
   writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
-  // Claude Code moves the transcript along when a session enters a worktree or
-  // changes its directory, so it can be under another project than the one the
-  // terminal was started in. --resume finds it there by its id, and so must this.
-  transcriptExists: (projectFolder, sessionId) => {
-    const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
-    if (isIn(projectFolder)) return true;
-    // Not readable: on a drive that is not there. They stay on offer until it is back.
-    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
-  },
+  transcriptExists: sessionHasTranscript,
   collect: () => ({
     // Ids count up, so this is the order the windows were made in. A minimized
     // window is kept (its sessions are open), at the place it restores to.
@@ -1168,18 +1202,37 @@ require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModu
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
 
 // --- The worktrees of a repository (git-worktrees.js) ---
+const gitHistory = require('./git-graph-service').createGitGraphService();
+const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
-  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath })),
+  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
+  gone: (place) => sessionAttempts.removed(place), // made below
+});
+
+// --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---
+const sessionAttempts = require('./session-attempts').registerSessionAttempts({
+  ipcMain, log, ...gitWorktrees, history: gitHistory,
+  load: () => getSetting('sessionAttempts'), save: (value) => setSetting('sessionAttempts', value),
+  changed: (tasks) => registry.broadcast('session-attempts', tasks),
+  sessionsIn: (folder) => require('./session-attempts-in').sessionsIn(folder, getAllCached(), activeSessions),
+  readSession: (id) => sessionFiles.attempt(id),
+  tokensOf: (ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions),
+});
+
+// --- A branch is merged into another one (git-land.js) ---
+require('./git-land-ipc').registerGitLandIpc({
+  ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
+  sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
 });
 
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
 require('./git-graph-ipc').registerGitGraphIpc({
-  ipcMain, log, registry,
+  ipcMain, log, registry, service: gitHistory,
   projectFolder: (id, folderPath) => gitWorktrees.folderOf(id, folderPath),
   sessionFolders: (id) => [getCachedSession(id), resolveLiveSession(id).session].map(s => s && s.projectPath).filter(Boolean),
 });
@@ -1233,7 +1286,7 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     if (!path.isAbsolute(typedPath)) return { error: 'Enter the full path of the folder.' };
     const projectPath = path.resolve(typedPath);
 
-    const wrong = folderAccess.whatIsWrong(projectPath);
+    const wrong = folderAccess.whatIsWrong(projectPath, { typed: true });
     if (wrong) return { error: wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
@@ -1389,6 +1442,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
+  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1413,7 +1467,8 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
-ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
+const readGitInfo = require('./shared-read').createSharedRead((id) => projects.projectGitInfo(id));
+ipcMain.handle('get-project-git-info', guarded(readGitInfo));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
@@ -1750,9 +1805,12 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
 });
 
 // Find in the files of a folder (find-in-files.js).
-const findInFiles = require('./find-in-files').createFindInFiles({ log });
-findInFiles.registerIpc(ipcMain);
-app.on('before-quit', (e) => { if (!e.defaultPrevented) findInFiles.shutdown(); });
+const replaceInFiles = require('./replace-in-files').createReplaceInFiles({ log, windows: registry.allWindows });
+const findInFiles = require('./find-in-files').createFindInFiles({ log, unsavedTexts: replaceInFiles.unsavedTexts });
+for (const part of [findInFiles, replaceInFiles]) {
+  part.registerIpc(ipcMain);
+  app.on('before-quit', (e) => { if (!e.defaultPrevented) part.shutdown(); });
+}
 
 ipcMain.handle('read-project-file', async (_event, projectPath, relativePath, options) => {
   try {
@@ -1861,6 +1919,7 @@ const sessionLinks = require('./session-links').createSessionLinks({
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
+  pinned: (id) => sessionKeep.choiceChanged(id), // a pinned one has a copy
 });
 ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
@@ -2357,21 +2416,26 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
-  if (key === 'global' && ('terminalFontSize' in now || 'terminalFontFamily' in now)) {
+  if (key === 'global') globalSettingsSaved(now, value);
+  return { ok: true, value };
+});
+
+/** now: the global settings that were just written; value: all of them. Also for those from a file (settings-carry.js). */
+function globalSettingsSaved(now, value) {
+  if ('terminalFontSize' in now || 'terminalFontFamily' in now) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') {
-    sessionOutside.settingsSaved(now);
-    taskbar.update(sessionSignals.snapshot());
-  }
-  if (key === 'global') keepAwake.settingsSaved(now);
-  if (key === 'global') sessionKeep.settingsSaved(now);
-  if (key === 'global') appLook.settingsSaved(now);
-  if (key === 'global') fromAnywhere.settingsSaved(now);
-  if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
-  return { ok: true, value };
-});
+  sessionOutside.settingsSaved(now);
+  taskbar.update(sessionSignals.snapshot());
+  keepAwake.settingsSaved(now);
+  sessionKeep.settingsSaved(now);
+  appLook.settingsSaved(now);
+  fromAnywhere.settingsSaved(now);
+  planUse.settingsSaved(now);
+  pullChecks.settingsSaved(now);
+  if (Object.keys(now).length) registry.broadcast('settings-changed', now);
+}
 
 // --- IPC: project order ---
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
@@ -2468,6 +2532,9 @@ const SETTING_DEFAULTS = {
   trayIcon: false,
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
+  goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
+  // How the pull requests of the sessions stand: it asks GitHub, through gh (pull-checks.js).
+  pullChecks: false,
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,
@@ -2495,6 +2562,8 @@ const SETTING_DEFAULTS = {
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',
+  // The id of the set of sessions that starts with the app (start-sets.js); empty: none.
+  startSetOnStartup: '',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
   // The computer does not go to sleep while a session works (keep-awake.js).
@@ -2523,6 +2592,8 @@ require('./folder-moved').registerFolderMoved({
     await projects.syncAllProjectBriefs(); // they name the folders
     registry.broadcast('project-order', projectOrder.get());
     registry.broadcast('saved-prompts-changed');
+    registry.broadcast('start-sets-changed');
+    registry.broadcast('project-stars', projectStars.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
@@ -2530,6 +2601,13 @@ require('./folder-moved').registerFolderMoved({
 
 // Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
 ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
+
+// Settings, keys, prompts and groups go to another computer in one file, and come from one.
+require('./settings-carry').registerSettingsCarry({
+  ipcMain, dialog, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
+  store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved,
+  listsChanged: () => notifyRendererProjectsChanged(), fsp: folderAccess.fsp,
+});
 
 /**
  * Which shell profile a process launched for `projectPath` should use.
@@ -2610,7 +2688,7 @@ ipcMain.handle('message-all-cancel', (_event, messageId, copyId) => messageAll.c
 ipcMain.handle('message-all-list', () => messageAll.snapshot());
 ipcMain.handle('message-all-offer', (event, sessionId, screen, mark) => messageAll.offer(registry.windowIdOf(event), sessionId, screen, mark));
 ipcMain.handle('message-all-enter', (event, copyId, mark) => messageAll.enter(registry.windowIdOf(event), copyId, mark));
-ipcMain.handle('message-all-done', (event, copyId, outcome) => messageAll.done(registry.windowIdOf(event), copyId, outcome));
+ipcMain.handle('message-all-done', (event, copyId, outcome, said) => messageAll.done(registry.windowIdOf(event), copyId, outcome, said));
 // The window's looks are timed here: while it is hidden its own timers run late.
 ipcMain.handle('message-all-wait', (_event, ms) => new Promise((resolve) => {
   setTimeout(resolve, Math.min(Math.max(Number(ms) || 0, 0), 15000));
@@ -2926,6 +3004,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     }
   }
 
+  // A cloud session (cloud-sessions.js). One that was taken over and has a conversation here by now is resumed as any other.
+  const cloud = isNew && sessionOptions?.cloud ? planCloud(sessionOptions.cloud) : null;
+  if (cloud?.error) return { ok: false, error: cloud.error };
+  if (cloud) sessionOptions = { ...sessionOptions, worktree: false };
+  const isShell = isPlainTerminal && !cloud;
+
   // --worktree outside a repository ends the program. The page says that it was left out (open-failure.js).
   const noWorktree = !!(isNew && !isPlainTerminal && sessionOptions?.worktree) && !canHaveWorktree(projectPath, path.dirname(PROJECTS_DIR));
   if (noWorktree) sessionOptions = { ...sessionOptions, worktree: false };
@@ -2961,7 +3045,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // WSL profiles only work for plain terminals — Claude CLI sessions need the
   // Windows shell because session data lives on the Windows filesystem.
   const requestedProfile = resolveShell(effectiveProfileId);
-  const shellProfile = (isWslShell(requestedProfile.path) && !isPlainTerminal)
+  const shellProfile = (isWslShell(requestedProfile.path) && !isShell)
     ? resolveShell('auto')
     : requestedProfile;
   const shell = shellProfile.path;
@@ -3005,7 +3089,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let mcpServer = null;
   let hostToken = null;
   try {
-    if (isPlainTerminal) {
+    if (isShell) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
@@ -3036,7 +3120,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       // session that already made one breaks the launch.
       //   startFresh — begin a NEW CONVERSATION: --session-id over --resume.
       //   isNew      — created by THIS launch: the only gate on --worktree.
-      const claudeArgs = attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
+      const claudeArgs = cloud ? cloud.args : attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
         sessionId, isNew, startFresh, options: sessionOptions,
       });
 
@@ -3054,7 +3138,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
-      if (sessionOptions?.mcpEmulation !== false && !attachedTo) {
+      if (sessionOptions?.mcpEmulation !== false && !attachedTo && !cloud) {
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -3079,7 +3163,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
       const planning = Date.now();
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt, cloud?.cloud.start], cwd: projectPath });
       const planMs = Date.now() - planning;
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
@@ -3113,17 +3197,19 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, attachedTo,
-    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
+    isPlainTerminal, attachedTo, cloud: cloud?.cloud || null,
+    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal: isShell, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
+    startedWith: cloud ? {} : { model: sessionOptions?.model, effort: sessionOptions?.effort }, // session-model.js. A cloud session gets no options.
   };
   // A terminal starts under this id: from now on the id means this terminal.
   // A terminal that once had the id and has moved on (a fork, a plan-accept,
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
@@ -3337,6 +3423,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
     // Buffer output (skip resize-triggered redraws for plain terminals)
+    if (session.cloud) cloudSessions.printed(session, data);
     if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
 
     // Only the window displaying this session receives its output, and only once
@@ -3363,6 +3450,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     ptyGuard.noteExit(session);
     session.exited = true;
     messageAll.ended(session);
+    if (session.cloud) cloudSessions.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
@@ -3570,10 +3658,10 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
-  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   messageAll.typed(session, data);
@@ -3670,7 +3758,8 @@ sessionTransitions.init({
   // For a followed /resume: the project and track the other conversation is filed under, and
   // like one that is opened by a click it is taken out of the archive, or it would run without a row.
   getMeta: dbModule.getMeta,
-  resumed: (_oldId, newId) => {
+  resumed: (oldId, newId) => {
+    messageAll.left(activeSessions.get(newId), oldId);
     if (!getMeta(newId)?.archived) return;
     setArchived(newId, 0);
     notifyRendererProjectsChanged('sessions');
@@ -3770,10 +3859,42 @@ require('./session-delete').registerSessionDelete({
   },
 });
 
+// --- Cloud sessions of Claude Code ---
+const { planCloud, createCloudSessions, registerCloudSessions } = require('./cloud-sessions');
+const cloudSessions = createCloudSessions({
+  db: dbModule, openExternal: (address) => shell.openExternal(address), changed: () => registry.broadcast('cloud-sessions-changed'),
+  hasTranscript: (id) => sessionRelaunch.hasTranscript(id, PROJECTS_DIR), follow: sessionTransitions.followTeleport,
+});
+registerCloudSessions({ ipcMain, cloudSessions });
+
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
   elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
+});
+
+// --- Sets of sessions that start together (start-sets.js, start-sets-run.js) ---
+require('./start-sets-run').registerStartSets({
+  app, ipcMain, registry, log, getSetting, setSetting,
+  links: dbModule.listSessionLinks,
+  madeAt: (id) => {
+    if (runsInTerminal(id)) return Date.now();
+    return Date.parse(getCachedSession(id)?.created) || null;
+  },
+  infoOf: (id) => {
+    const { projectId = null, trackId = null, startOptions = null } = getMeta(id) || {};
+    return { name: titleOf(id), options: require('./public/start-options').read(startOptions), projectId, trackId };
+  },
+  liveSessions: () => [...activeSessions].map(([id, session]) => ({ ...session, id, ownerWindowId: registry.ownerId(id) })),
+  // Not one whose terminal has gone on with another conversation by a /resume: that has ended.
+  findLive: (id) => { const { id: liveId, session } = resolveLiveSession(id); return session && !session.exited && (liveId === id || !session.leftByResume?.includes(id)) ? { id: liveId } : null; },
+  activeIn: sessionRestore.activeIn,
+  makeWindow: (bounds) => createWindow(savedPlace(bounds)),
+  boundsOf: (win) => (win.isMinimized() ? win.getNormalBounds() : win.getBounds()),
+  whatIsWrong: async (folder) => (await folderAccess.answers(folder) ? folderAccess.whatIsWrong(folder) : folderAccess.whyNot(folder)),
+  hasConversation: sessionHasTranscript,
+  ending: () => sessionRestore.isFrozen(),
+  atLaunch: () => getSetting('global')?.startSetOnStartup,
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.
