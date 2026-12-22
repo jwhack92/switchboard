@@ -456,7 +456,8 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
  */
 function createDiffEditor(parent, original, content, filename, { split = false, wrap = false, readOnly = false } = {}) {
   const { extensions, attach } = editableParts(content, filename, { wrap, readOnly });
-  const look = { gutter: true, highlightChanges: true, collapseUnchanged: { margin: 3, minSize: 4 } };
+  // The package's own limit makes one block of a file with some hundred changes.
+  const look = { gutter: true, highlightChanges: true, collapseUnchanged: { margin: 3, minSize: 4 }, diffConfig: { scanLimit: 5000, timeout: 200 } };
   if (!split) {
     const inline = unifiedMergeView({ ...look, original, syntaxHighlightDeletions: true, mergeControls: false });
     return attach(new EditorView({ state: EditorState.create({ doc: content, extensions: [extensions, inline] }), parent }));
@@ -475,6 +476,7 @@ function createDiffEditor(parent, original, content, filename, { split = false, 
   });
   left = before.attach(merge.a);
   const view = attach(merge.b);
+  view._around = merge.dom; // it scrolls, not the editors (viewer-follow.js)
   const destroy = view.destroy.bind(view);
   view.destroy = () => { view.destroy = destroy; merge.destroy(); };
   return view;
