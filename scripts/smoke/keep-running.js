@@ -9,21 +9,26 @@ const path = require('path');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, newWindow, openOlder, screenOf, isAlive, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const { heldBy } = require('./run-folder');
-const { SESSIONS, writeTranscripts } = require('./transcripts');
+const { encodeProjectPath } = require('../../encode-project-path');
+const { SESSIONS, makeTranscript, writeTranscripts } = require('./transcripts');
 
 const { short: asks, long: works, diagrams: ends, agents: calm } = SESSIONS;
+const dusk = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', project: 'lighthouse', title: 'Light the third lamp' }; // alone in the third window
 const has = (id) => `window._openSessions.has(${JSON.stringify(id)})`;
 const count = (text, part) => text.split(part).length - 1;
 
 function fill(run) {
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true }); // the stand-in keeps its status there
   writeTranscripts(run.home, run, Date.now());
+  fs.writeFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.lighthouse), `${dusk.id}.jsonl`),
+    makeTranscript({ sessionId: dusk.id, cwd: run.lighthouse, title: dusk.title, startMs: Date.now() - 6 * 3600 * 1000 }));
 }
 
 async function runChecks(run, out, results) {
   let app = null;
   let page = null;
   let second = null;
+  let third = null;
   let terminal = null; // the id of the plain terminal
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
 
@@ -33,13 +38,16 @@ async function runChecks(run, out, results) {
     await app.windows(windows);
     for (const one of app.pages) await openOlder(one);
     // By what they show: the debugging port lists them in any order.
-    page = app.pages[0];
-    second = app.pages[1] || null;
-    if (second && await waitFor('the sessions in their windows', async () => (await second.eval(has(asks.id)) ? 'second' : await page.eval(has(asks.id)) && 'first'), 15000) === 'second') [page, second] = [second, page];
+    const having = async (id) => { for (const one of app.pages) if (await one.eval(has(id))) return one; return null; };
+    if (windows === 1) { [page] = app.pages; return; }
+    page = await waitFor('the first window', () => having(asks.id), 15000);
+    second = await waitFor('the second window', () => having(calm.id), 15000);
+    third = await waitFor('the third window', () => having(dusk.id), 15000);
+    if (new Set([page, second, third]).size !== 3) throw new Error('sessions of two windows are in one');
   };
-  const open = async (where, session) => {
+  const open = async (where, session, ms) => {
     await where.click(`${row(session)} .session-summary`, `the row of "${session.title}"`);
-    await says(where, session.id, 'stand-in ready');
+    await says(where, session.id, 'stand-in ready', ms);
     await hasKeyboard(where, session.id);
   };
   /** Ends the app as "Quit" does, and answers its question by the button with these words. */
@@ -71,10 +79,16 @@ async function runChecks(run, out, results) {
 
   /** Everything that has to be as it was. before: the programs of then; said: what each printed once, some of it while the app was away. */
   async function allIsThere(before, said) {
-    for (const [where, ids] of [[page, [asks.id, works.id, terminal]], [second, [calm.id]]]) {
+    for (const [where, ids] of [[page, [asks.id, works.id, terminal]], [second, [calm.id]], [third, [dusk.id]]]) {
       for (const id of ids) await where.waitFor(`${id.slice(0, 8)} in its window`, has(id), 15000);
     }
-    for (const [where, id, texts] of said(page, second)) {
+    // And in no other one: each window has its own, and nothing else.
+    const running = [asks.id, works.id, terminal, calm.id, dusk.id];
+    for (const [where, ids] of [[page, [asks.id, works.id, terminal]], [second, [calm.id]], [third, [dusk.id]]]) {
+      const there = await where.eval(`${JSON.stringify(running)}.filter((id) => window._openSessions.has(id))`);
+      if (there.join() !== ids.join()) throw new Error(`a window has ${there.map((id) => id.slice(0, 8))}, not ${ids.map((id) => id.slice(0, 8))}`);
+    }
+    for (const [where, id, texts] of said(page, second, third)) {
       for (const text of texts) {
         await says(where, id, text, 15000);
         const found = count(await where.eval(screenOf(id)), text);
@@ -82,16 +96,18 @@ async function runChecks(run, out, results) {
       }
     }
     const now = pidsOf();
-    for (const id of [asks.id, works.id, calm.id]) if (now[id] !== before[id] || !isAlive(now[id])) throw new Error(`the program of ${id.slice(0, 8)} is another one`);
+    for (const id of [asks.id, works.id, calm.id, dusk.id]) if (now[id] !== before[id] || !isAlive(now[id])) throw new Error(`the program of ${id.slice(0, 8)} is another one`);
     await page.waitFor('the one that waits for an answer to say so', `stateForId(${JSON.stringify(asks.id)}).state === 'attention'`);
     await page.waitFor('the one that works to say so', `stateForId(${JSON.stringify(works.id)}).state === 'running'`);
     for (const one of app.pages) if (await one.eval('!!document.querySelector(".restore-bar")')) throw new Error('it asks whether to reopen them');
   }
 
-  await check('with the setting on, three sessions and a plain terminal run in two windows', async () => {
+  await check('with the setting on, sessions and a plain terminal run in three windows', async () => {
     await start(1);
     await page.eval('window.api.mergeSetting("global", { keepSessionsRunning: true, mcpEmulation: true })');
-    await open(page, asks);
+    const began = Date.now();
+    await open(page, asks, 25000); // it waits for the copy of the program, made once: READY_MS in kept-sessions.js
+    console.log(`     the first session after the setting was turned on was there after ${Date.now() - began} ms`);
     await talk(page, asks.id, 'before');
     await page.typeLine('ask');
     await open(page, works);
@@ -109,6 +125,12 @@ async function runChecks(run, out, results) {
     await talk(second, ends.id, 'leave'); // it ends once the file is there
     await open(second, calm);
     await talk(second, calm.id, 'calm');
+    await newWindow(page);
+    third = (await app.windows(3)).find((p) => p !== page && p !== second);
+    await openOlder(third);
+    await open(third, dusk);
+    await talk(third, dusk.id, 'dusk'); // it works until the file is there
+    await page.waitFor('it to work', `stateForId(${JSON.stringify(dusk.id)}).state === 'running'`);
     if (!heldBy(run)) throw new Error('nothing holds them');
   });
   if (results.at(-1).outcome !== 'PASS') return;
@@ -121,16 +143,25 @@ async function runChecks(run, out, results) {
     if (Object.keys(servers()).length) throw new Error('the servers of the app that ended are still listed');
     fs.writeFileSync(file('tide'), '');
     fs.writeFileSync(file('leave'), '');
+    fs.writeFileSync(file('dusk'), '');
     await waitFor('one to end by itself', () => !isAlive(before[ends.id]));
     await waitFor('the other to print', () => !fs.existsSync(file('tide')));
-    await start(2);
-    await allIsThere(before, (one, two) => [
+    await waitFor('the third to finish its turn', () => !fs.existsSync(file('dusk')));
+    await sleep(300);
+    await start(3);
+    await allIsThere(before, (one, two, three) => [
+      [three, dusk.id, ['heard: dusk', 'the lamps are lit']],
       [one, asks.id, ['stand-in ready', 'heard: before']], [one, works.id, ['heard: tide', 'the tide is high']], [one, terminal, ['\nboats']], [two, calm.id, ['heard: calm']],
     ]);
     const back = servers();
-    if (Object.keys(back).length !== 3 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
+    if (Object.keys(back).length !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
     await second.waitFor('word of the one that ended', `document.getElementById('status-bar-note')?.textContent.includes(${JSON.stringify(ends.title)})`);
     await picture(second);
+    // It finished while the app was away: that is news, and not a session that still works.
+    const news = await third.eval('window.api.awayList()');
+    console.log(`     finished without the app: ${JSON.stringify(news.map(({ sessionId, state, windowId }) => [sessionId.slice(0, 8), state, windowId]))}, its row says ${JSON.stringify(await third.eval(`stateForId(${JSON.stringify(dusk.id)})`))}`);
+    if (news.find(({ sessionId }) => sessionId === dusk.id)?.state !== 'done') throw new Error('the one that finished meanwhile is not told as finished');
+    await picture(third);
   });
 
   await check('they take what is typed, and the question that was open is answered', async () => {
@@ -153,10 +184,11 @@ async function runChecks(run, out, results) {
     await app.kill();
     app.pages = [];
     for (const pid of Object.values(before)) if (!isAlive(pid)) throw new Error('a session ended with the app');
-    await start(2);
+    await start(3);
     // It says that it was not closed. That is right, and no fault of this run.
     await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'last-run').map((f) => window.api.clearMainFault(f.id))))`);
-    await allIsThere(before, (one, two) => [
+    await allIsThere(before, (one, two, three) => [
+      [three, dusk.id, ['heard: dusk', 'the lamps are lit']],
       [one, asks.id, ['heard: before', 'heard: yes']], [one, works.id, ['the tide is high']], [two, calm.id, ['heard: calm', 'heard: and on']],
     ]);
     await open(second, calm);
@@ -165,7 +197,7 @@ async function runChecks(run, out, results) {
 
   await check('after a quit that ends them nothing is left running', async () => {
     const pids = [...Object.values(pidsOf()), heldBy(run)];
-    if (pids.length < 4 || !pids.every(isAlive)) throw new Error(`they did not run: ${pids.join()}`);
+    if (pids.length < 5 || !pids.every(isAlive)) throw new Error(`they did not run: ${pids.join()}`);
     await quit('Close and end them');
     await waitFor('every program to end', () => !pids.some(isAlive), 15000);
   });

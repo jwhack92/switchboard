@@ -15,6 +15,7 @@
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
+//   dusk    works until the file "dusk" is there, says so, and its turn is over
 //   leave   ends by itself, with code 4, once the file "leave" is there
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
@@ -165,6 +166,7 @@ if (isStats) {
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
+      if (typed === 'dusk') { tellStatus('busy'); whenThere('dusk', () => { process.stdout.write('the lamps are lit\r\n'); tellStatus('idle'); }); }
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
