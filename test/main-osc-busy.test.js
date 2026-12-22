@@ -76,7 +76,7 @@ function sessionRecord(extra = {}) {
  * events the block sent for it.
  */
 function boot({ startId = 'sess-1', session = {} } = {}) {
-  return { startId, session: sessionRecord(session), events: [], kinds: [], flashed: [] };
+  return { startId, session: sessionRecord(session), events: [], signals: [], kinds: [], flashed: [] };
 }
 
 /**
@@ -91,6 +91,11 @@ const liveId = (h) => h.session.realSessionId || h.startId;
 // it. `currentId` is set by the callback's own statement, taken from main.js
 // as it ships. The names the block takes from the top of main.js are globals.
 let reading = null; // the terminal whose chunk is being read
+// The signals module, as a recorder into the terminal being read.
+const sessionSignals = {
+  noteBusy(session, id, busy) { assert.equal(session, reading.session); reading.signals.push(['busy', id, busy]); },
+  noteNeedsYou(session, id) { assert.equal(session, reading.session); reading.signals.push(['needsYou', id]); },
+};
 const clock = { now: 1800000000000 };   // the fake clock of the block
 class FakeDate extends Date { static now() { return clock.now; } }
 const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_STATEMENT}\n${OSC_BLOCK}\n}`, {
@@ -101,6 +106,7 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     ...harnesses,
     claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
     log: SILENT_LOG,
+    sessionSignals,
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
     sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
@@ -177,6 +183,7 @@ function bootWithRules(rules) {
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
+      sessionSignals: { noteBusy() {}, noteNeedsYou() {} },
       flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
@@ -545,6 +552,58 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
     assert.equal(b.events.length, 0);
     assert.ok(!b.session._cliBusy);
   });
+});
+
+// --- The session signals ---
+
+test("main osc busy: every busy edge and every attention notice of a Claude session is told to the session signals under the id the session has now; a plain terminal's notice is not", () => {
+  const h = boot();
+  feed(h, working());
+  assert.deepEqual(h.signals, [['busy', 'sess-1', true]]);
+  feed(h, working(), osc9('Claude needs your permission to use Bash'));
+  assert.deepEqual(h.signals.slice(1), [['needsYou', 'sess-1']]);
+  feed(h, finished(), finished());
+  assert.deepEqual(h.signals.slice(2), [['busy', 'sess-1', false]]);
+
+  // Both edges of the progress report count too, here before any title.
+  const byProgress = boot();
+  feed(byProgress, progress(1, ';40'), progress(1, ';50'));
+  assert.deepEqual(byProgress.signals, [['busy', 'sess-1', true]]);
+
+  const moved = boot({ session: { realSessionId: 'sess-2' } });
+  feed(moved, working(), osc9('Claude Code needs your attention'));
+  assert.deepEqual(moved.signals, [['busy', 'sess-2', true], ['needsYou', 'sess-2']]);
+
+  const plain = boot({ session: { isPlainTerminal: true } });
+  feed(plain, osc9('Claude Code needs your attention'));
+  assert.deepEqual(plain.signals, []);
+
+  const waiting = boot();
+  feed(waiting, osc9('Claude is waiting for your input'), osc9('Build finished'));
+  assert.deepEqual(waiting.signals, []);
+});
+
+test('main osc busy: a question in the "Claude Code · <title>: <text>" form tells the session signals needs-you; the reminder of a finished reply does not, whatever words it holds', () => {
+  const note = (text) => osc9(`Claude Code \u00B7 Fix the build: ${text}`);
+  const needs = (h) => h.signals.filter(([what]) => what === 'needsYou');
+  const h = boot();
+  feed(h, working(), finished());
+  clock.now += 60000;
+  feed(h, note('The permission check needs your attention only if it fails.'));
+  assert.deepEqual(needs(h), []);
+  feed(h, working(), finished());
+  clock.now += 6000;
+  feed(h, note('Which color should the button be'));
+  assert.deepEqual(needs(h), [['needsYou', 'sess-1']]);
+});
+
+// Only a busy edge answers needs-you, so what makes one is pinned here.
+test('main osc busy: a notice while the title spins, then more spinner titles, makes no busy edge; an idle title then a spinner title makes one', () => {
+  const h = boot();
+  feed(h, working(), osc9('Claude needs your permission to use Bash'), working(), working());
+  assert.deepEqual(h.signals, [['busy', 'sess-1', true], ['needsYou', 'sess-1']]);
+  feed(h, finished(), working());
+  assert.deepEqual(h.signals.slice(2), [['busy', 'sess-1', false], ['busy', 'sess-1', true]]);
 });
 
 // --- Pin 12 ---

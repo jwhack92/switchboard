@@ -323,6 +323,28 @@ function resolveLiveSession(sessionId) {
 
 registry.init({ log });
 
+// Each session's signals for every window (session-signals.js). CTX_ID_RE is
+// declared further down, so it is named only inside the arrow.
+const { createSessionSignals, readTurnMarkerFile } = require('./session-signals');
+const { createWorkflowScanner } = require('./workflow-scanner');
+let workflowScanner = null;
+const sessionSignals = createSessionSignals({
+  activeSessions,
+  stopStateOf: (session) => ptyGuard.stopState(session),
+  faults: () => mainFaults.list(),
+  readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
+  workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
+});
+// Its tick is also where main reads the hook's turn markers.
+workflowScanner = createWorkflowScanner({
+  projectsDir: PROJECTS_DIR,
+  activeSessions,
+  onChange: (key) => sessionSignals.changed(key),
+  onTick: () => sessionSignals.refreshTurns(),
+});
+workflowScanner.start();
+
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
 // would race: every writer does read → mutate → write-whole-blob, so two windows
@@ -1975,6 +1997,14 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
   return { ok: true, value: mergeSetting(key, patch) };
 });
 
+// --- IPC: project order ---
+const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
+// The Scratch folder joins the order at the end, not at the top like other new folders.
+const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+ipcMain.handle('get-project-order', () => projectOrder.get());
+ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
+ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
 // handlers), when it is not (write the HALT file by any means), and it survives
@@ -2131,6 +2161,16 @@ ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskMa
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
+// --- IPC: session signals ---
+ipcMain.handle('get-session-signals', () => sessionSignals.snapshot());
+ipcMain.handle('dismiss-session-exit', (_event, sessionId) => ({ ok: sessionSignals.dismissExit(sessionId) }));
+// Only the owner's terminal is live: a window that let a session go may still hold an old screen.
+ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
+  if (registry.ownerId(sessionId) != null && !registry.isOwner(sessionId, registry.windowIdOf(event))) return { ok: false };
+  sessionSignals.noteScreen(sessionId, state);
+  return { ok: true };
+});
+
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for
 // anything running anywhere, which is what makes a session in another window
@@ -2278,6 +2318,21 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
   } catch (err) {
     return { error: err.message };
   }
+});
+
+// --- IPC: the conversations of a session's agents (session-agents.js) ---
+const { listSessionAgents, readSessionAgent } = require('./session-agents');
+const sessionDirOf = (sessionId) => {
+  const folder = getCachedFolder(sessionId);
+  return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
+};
+ipcMain.handle('list-session-agents', (_event, sessionId) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? listSessionAgents(dir) : [];
+});
+ipcMain.handle('read-session-agent', (_event, sessionId, key) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? readSessionAgent(dir, key) : { error: 'Session not found in cache' };
 });
 
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
@@ -2602,6 +2657,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  sessionSignals.noteSpawn(sessionId);
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
   // Through the guard like every other write, and so below the record: nothing
   // is typed into a terminal that is stopping or has ended.
@@ -2707,11 +2763,13 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
             sessionWaiting.working(session);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+            sessionSignals.noteBusy(session, currentId, true);
           } else if (isIdle && session._cliBusy) {
             session._cliBusy = false;
             session._oscIdle = true;
             log.debug(`[OSC 0] session=${currentId} → IDLE`);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
+            sessionSignals.noteBusy(session, currentId, false);
           }
         }
       }
@@ -2744,6 +2802,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
               sessionWaiting.working(session);
               registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+              sessionSignals.noteBusy(session, currentId, true);
             }
           } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
             log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
@@ -2756,7 +2815,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
           sessionWaiting.noticed(session, notice);
-          if (notice.kind === 'attention') flashUntilFocused(registry.ownerWindow(currentId));
+          if (notice.kind === 'attention') {
+            if (!session.isPlainTerminal) sessionSignals.noteNeedsYou(session, currentId);
+            flashUntilFocused(registry.ownerWindow(currentId));
+          }
         }
       }
     }
@@ -2827,6 +2889,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     activeSessions.delete(realId);
     // Clean up the original key too in case transition detection hasn't run yet
     if (startIdIsOurs) activeSessions.delete(sessionId);
+    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
+      { exitCode, signal, stopRequested });
     registry.clearOwner(realId);
     if (startIdIsOurs) registry.clearOwner(sessionId);
   });
@@ -2965,6 +3029,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  sessionSignals.noteInput(session, liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   sessionWaiting.typed(session, data);

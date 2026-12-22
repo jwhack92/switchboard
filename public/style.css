@@ -1635,6 +1635,8 @@ body { display: flex; flex-direction: column; }
 }
 
 .grid-card-dot.stopped { background: #6a6a80; }
+.grid-card-dot.attention { background: #f0a050; box-shadow: 0 0 6px rgba(240,160,80,0.5); }
+.grid-card-dot.error { background: #f06a6a; box-shadow: 0 0 6px rgba(240,106,106,0.5); }
 
 .grid-card-dot.busy {
   background: #3ecf5a;
@@ -2426,6 +2428,31 @@ body { display: flex; flex-direction: column; }
   font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
 }
 
+#history-find-btn { margin-left: auto; }
+#history-back-btn { flex-shrink: 0; }
+#history-back-btn,
+#history-find-btn {
+  padding: 3px 10px;
+  font-size: 11px;
+  color: #b9b9c5;
+  background: none;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#history-back-btn:hover,
+#history-find-btn:hover { background: rgba(255,255,255,0.06); color: #ceceda; }
+
+/* Ctrl+F in the message history: the terminal's bar, below the header. */
+#history-find { top: 42px; }
+#history-find[hidden] { display: none; }
+#history-find .terminal-search-count { min-width: 64px; }
+::highlight(history-find) { background-color: #515c6a; color: #fff; }
+::highlight(history-find-now) { background-color: #eaa549; color: #111118; }
+#jsonl-viewer-body:focus { outline: none; }
+/* Not laid out until it comes near the view (history-page.js). */
+.jsonl-slice { content-visibility: auto; }
+
 #jsonl-viewer-body {
   flex: 1;
   overflow-y: auto;
@@ -2481,6 +2508,8 @@ body { display: flex; flex-direction: column; }
 }
 .jsonl-text h1:first-child, .jsonl-text h2:first-child, .jsonl-text h3:first-child { margin-top: 0; }
 .jsonl-text table { border-collapse: collapse; width: 100%; margin: 0.5em 0; font-size: 12px; }
+.jsonl-table { overflow-x: auto; }
+.jsonl-text img { max-width: 100%; }
 .jsonl-text th, .jsonl-text td { border: 1px solid rgba(255,255,255,0.08); padding: 4px 8px; text-align: left; }
 .jsonl-text th { background: rgba(255,255,255,0.04); color: #cdcde1; font-weight: 600; }
 .jsonl-text td { color: #c8c8d6; }
@@ -2574,6 +2603,26 @@ body { display: flex; flex-direction: column; }
   font-size: 12px;
   color: #b4b9c3;
 }
+
+/* Links to the conversations of agents, below the tool call that started them. */
+.jsonl-agent-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 4px 0 4px 14px;
+}
+.jsonl-agent-link {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: #f0c090;
+  background: rgba(240,160,80,0.08);
+  border: 1px solid rgba(240,160,80,0.25);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.jsonl-agent-link:hover { background: rgba(240,160,80,0.18); }
 
 .jsonl-tool-content {
   margin-left: 6px;
@@ -5305,7 +5354,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 /* Keep an inactive session dot from reserving space after the task count. */
-.proj-status > .proj-dot:not(.running, .ready, .attention, .idle, .woke) {
+.proj-status > .proj-dot:not(.running, .ready, .attention, .idle, .woke, .error, .long) {
   display: none;
 }
 
@@ -5361,6 +5410,18 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .proj-dot.attention {
   background: #f0a050;
   box-shadow: 0 0 6px rgba(240,160,80,0.5);
+}
+
+.proj-dot.error {
+  background: #f06a6a;
+  box-shadow: 0 0 6px rgba(240,106,106,0.5);
+}
+
+/* A turn of 30 minutes or more: an amber outline, so it is not read as an alarm. */
+.proj-dot.long {
+  background: transparent;
+  border: 1.5px solid #f0a050;
+  box-sizing: border-box;
 }
 
 /* Finished and unread: the same blue the Sessions panel uses. */
@@ -6505,7 +6566,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 .pane-dot.running { background: #3ecf5a; box-shadow: 0 0 5px rgba(62,207,90,0.5); }
 .pane-dot.needs-attention { background: #f0a050; box-shadow: 0 0 5px rgba(240,160,80,0.5); }
-.pane-dot:not(.running):not(.needs-attention) { display: none; }
+/* !important: the finished and working looks of a pane row are more specific. */
+.pane-dot.error,
+.session-status-dot.error { display: block !important; background: #f06a6a !important; box-shadow: 0 0 5px rgba(240,106,106,0.5) !important; }
+.pane-dot:not(.running):not(.needs-attention):not(.error) { display: none; }
 
 .pane-tag {
   font-size: 9.5px;

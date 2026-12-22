@@ -682,3 +682,15 @@ test('app activity (pin): the four attention wordings mark and speak for a backg
     assert.equal(page.spoken.length, ATTENTION.length + 1);
   });
 });
+
+test('the session on screen in a window that is not focused: the four wordings mark it and speak', () => {
+  for (const { message } of ATTENTION) {
+    const page = bootPage({ onScreen: 'front', focused: false });
+    page.notify('front', message);
+    assert.deepEqual(page.said, [['announceAttention', 'front', 'Phase 7', message]], message);
+    assert.equal(page.needsYou.has('front'), true, message);
+  }
+  const page = bootPage({ onScreen: 'front', focused: true });
+  page.notify('front', ATTENTION[0].message);
+  assert.deepEqual(page.said, []);
+});
