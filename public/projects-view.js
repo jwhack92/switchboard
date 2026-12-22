@@ -2730,7 +2730,7 @@ function renderSettings(project, body) {
     row.innerHTML = `<span class="ws-frow-icon ${isWorktree ? 'is-worktree' : ''}">${isWorktree ? PICONS.branch(13) : PICONS.folder(13)}</span>` +
       `<span class="ws-frow-name">${escapeHtml(pathBasename(folder.path))}</span>` +
       `<span class="ws-card-meta mono ws-frow-detail">${escapeHtml(folderSettingsText(project, folder))}</span>` +
-      `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open in Finder">${PICONS.open(11)}<span>Open</span></button>` +
+      `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open folder">${PICONS.open(11)}<span>Open</span></button>` +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x" title="Detach">${PICONS.x(12)}</button>`;
     row.querySelector('.ws-item-open').onclick = () => window.api.openPath(folder.path);
     row.querySelector('.ws-item-x').onclick = () => detachFolderFlow(project, folder);
