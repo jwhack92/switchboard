@@ -651,6 +651,8 @@ function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, b
   }
   if (openSessions.has(sessionId)) releaseSessionView(sessionId);
   const entry = createTerminalEntry(session);
+  showSession(sessionId);
+  fitForHistory(entry);
   try {
     if (history) entry.terminal.write(history);
     entry.terminal.write(banner);
@@ -659,7 +661,6 @@ function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, b
   }
   entry.closed = true;
   sessionOwners.delete(sessionId);
-  showSession(sessionId);
   loadProjects();
   // Without this the row keeps rendering as running — and keeps offering a
   // drag handle — until the next idle poll, up to 30s away.
@@ -705,7 +706,10 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     }
     if (here) releaseSessionView(sessionId);
 
+    // Shown and fitted first: the history must not arrive in a terminal of 80 columns.
     const entry = createTerminalEntry(session);
+    showSession(sessionId);
+    fitForHistory(entry);
 
     // adopt:true: attach to what is running. For a session that has ended
     // main answers `exited` and never starts a new process.
@@ -742,14 +746,15 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // session we actually believe is dead gets closed.
       const stillLive = !!(result && result.rekeyedTo);
       if (!stillLive) entry.closed = true;
-      if (openSessions.has(sessionId)) showSession(sessionId);
       loadProjects();
       return;
     }
     if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
     sessionOwners.set(sessionId, myWindowId);
-    showSession(sessionId);
+    // Main asks a Claude session to redraw at the first size after it was
+    // opened, and xterm does not report the same size again.
+    window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
     // The session is probably not in this window's sidebar yet.
     loadProjects();
     pollActiveSessions();

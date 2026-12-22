@@ -130,6 +130,7 @@ function page({ cols = 150, rows = 30 } = {}) {
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function scheduleFlush(sessionId, buf) {', '// --- Terminal lifecycle helpers ---')
+      + cut('public/terminal-manager.js', 'function fitForHistory(entry) {', '// --- Stale-row repaint ---')
       + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
@@ -308,6 +309,7 @@ function adopting(answers, { meta = null, known = [] } = {}) {
   const context = load(cut('public/app.js', ADOPT, 'window.api.onAdoptSession(adoptSession);'), { file: 'public/app.js', globals: {
     console, window: { api: {
       getSessionMeta: async () => meta,
+      resizeTerminal: (...args) => log.push(['resize', ...args]),
       openTerminal: async (id, projectPath, isNew, options) => {
         log.push(['open', id, projectPath, { ...options }]);
         const answer = answers.shift();
@@ -317,13 +319,13 @@ function adopting(answers, { meta = null, known = [] } = {}) {
     openSessions: sessions, sessionMap: new Map(known.map((id) => [id, { sessionId: id, projectPath: '/known' }])),
     sessionOwners: new Map(), myWindowId: 2,
     createTerminalEntry: (session) => {
-      const entry = { session, closed: false, cols: 80, terminal: { write: (text) => log.push(['write', text]) } };
+      const entry = { session, closed: false, terminal: { cols: 80, rows: 24, write: (text) => log.push(['write', text]) } };
       sessions.set(session.sessionId, entry);
       return entry;
     },
     releaseSessionView: (id) => { log.push(['release', id]); sessions.delete(id); },
     showSession: (id) => log.push(['show', id]),
-    fitForHistory: (entry) => { entry.cols = 130; log.push(['fit']); },
+    fitForHistory: (entry) => { Object.assign(entry.terminal, { cols: 130, rows: 40 }); log.push(['fit']); },
     loadProjects() {}, pollActiveSessions() {},
   } });
   return { log, sessions, context, adopt: (message) => context.adoptSession(message) };
@@ -401,4 +403,49 @@ test('every way to move a session goes through the snapshot, and the page loads 
   const html = read('public/index.html');
   assert.ok(html.indexOf('session-snapshot.js') > html.indexOf('terminal-manager.js'));
   assert.ok(html.indexOf('session-snapshot.js') < html.indexOf('session-drag.js'));
+});
+
+// --- The width of the terminal the history is written into ---
+
+test('adopt: the terminal is shown and has its real size before main is asked for the history', async () => {
+  const h = adopting([{ ok: true }]);
+  await h.adopt(MESSAGE);
+  assert.deepEqual(h.log.map(([what]) => what), ['show', 'fit', 'open', 'resize']);
+  assert.deepEqual(h.log.at(-1), ['resize', 's1', 130, 40], 'xterm reports a size once, and that was before the session was opened');
+});
+
+test('adopt of a session that ended: its history too is written at the real width', async () => {
+  const h = adopting([{ ok: false, exited: true, history: 'HISTORY' }]);
+  await h.adopt(MESSAGE);
+  const at = h.log.findIndex(([, text]) => text === 'HISTORY');
+  assert.deepEqual(h.log.slice(at - 2, at).map(([what]) => what), ['show', 'fit']);
+});
+
+test('a line of a wide terminal is one line in the other window too, also when that is narrower', async () => {
+  const from = page({ cols: 150 });
+  from.open('s');
+  const line = 'word '.repeat(24) + 'end'; // 123 characters
+  from.receive('s', line + '\r\n$ ', 1);
+  const { text } = await from.context.snapshotSession('s');
+
+  // As createTerminalEntry makes it, 80 columns wide, then fitted, then written.
+  const to = page({ cols: 80, rows: 24 });
+  const entry = to.open('s');
+  to.context.safeFit = (e) => { e.terminal.resize(130, 40); e.fitted = true; };
+  to.context.fitForHistory(entry);
+  to.receive('s', text, 1);
+  assert.deepEqual(await to.lines('s'), [line, '$ ']);
+});
+
+test('a pane that can not be measured gets the size of a terminal that was', () => {
+  const p = page({ cols: 80, rows: 24 });
+  const other = p.open('other');
+  other.terminal.resize(130, 40);
+  const entry = p.open('s');
+  p.context.safeFit = () => {};
+  p.context.fitForHistory(entry);
+  assert.equal(entry.terminal.cols, 80, 'the other one was never fitted either');
+  other.fitted = true;
+  p.context.fitForHistory(entry);
+  assert.deepEqual([entry.terminal.cols, entry.terminal.rows], [130, 40]);
 });

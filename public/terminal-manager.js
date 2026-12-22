@@ -209,6 +209,7 @@ function safeFit(entry, _isRetry) {
   }
 
   entry._fitRetries = 0;
+  entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
   entry.terminal.resize(dims.cols, rows);
@@ -303,6 +304,19 @@ const UNSEEN_FIT_MS = 1000;
 function fitUnseen(entry) {
   entry.element.classList.add('laid-out');
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
+}
+
+/**
+ * Gives a terminal that has just been shown its size, before the text of a
+ * moved session is written into it. A new one has 80 columns, and a line that
+ * was broken there stays broken: re-wrapping is off (windowsPty below).
+ */
+function fitForHistory(entry) {
+  safeFit(entry);
+  if (entry.fitted) return;
+  // Behind another view it can't be measured. The others here have the size it will get.
+  const other = [...openSessions.values()].find((e) => e.fitted);
+  if (other) entry.terminal.resize(other.terminal.cols, other.terminal.rows);
 }
 
 // --- Stale-row repaint -----------------------------------------------------
