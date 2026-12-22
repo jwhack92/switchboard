@@ -140,3 +140,8 @@ test('a relative path is one file, not its folders one by one', () => {
   assert.equal(stripForSpeech('I changed `public/js/speech.js:12` and test/a-b.test.js, and/or both.'),
     'I changed that file and that file, and/or both.');
 });
+
+test('the items of a list inside a list are read, code is not', () => {
+  assert.equal(stripForSpeech('- One\n    - Two\n    1. Three\n\nAnd:\n\n    const x = 1;\n\nEnd.'),
+    'One Two 1. Three And: End.');
+});

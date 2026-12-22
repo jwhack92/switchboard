@@ -67,7 +67,8 @@
     out = out.replace(/`([^`\n]*)`/g, ' $1 ');       // inline code keeps its words
     // Indented code blocks. [ \t] and not \s: \s matches newlines, so `\s{4,}`
     // spans the blank lines around a paragraph and eats the paragraph with it.
-    out = out.replace(/^[ \t]{4,}\S.*$/gm, ' ');
+    // An item of a list inside a list is indented as far, and is no code.
+    out = out.replace(/^[ \t]{4,}(?![-*+][ \t]|\d+[.)][ \t])\S.*$/gm, ' ');
 
     // Markdown furniture that reads badly.
     out = out.replace(/^#{1,6}\s+/gm, '');           // heading markers
