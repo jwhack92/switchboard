@@ -82,6 +82,7 @@ function setActiveSession(id) {
   if (typeof switchPanel === 'function') switchPanel(id);
   // Context meter + Hand off button in the terminal header (ctx-handoff.js)
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
+  if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
