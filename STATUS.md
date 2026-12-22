@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 10:46
+Last round: 2026-12-22 11:07
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 11:07 11:14: eleven more branches joined and pushed (f17229c9), whole test run is going, at most 10 cloud sessions from now on
 - 2026-12-22 10:46 10:46: preview 21c3035c pushed, whole test run on it is going, 16 cloud jobs started, report at 11:00
 - 2026-12-22 10:18 10:20: 7005 tests, 2 test-only failures repaired; npm run try; 10 cloud jobs run, 16 wait for 11:03
 - 2026-12-22 09:48 09:50: features line has 25 more branches; 14 jobs wait for 11:02; week 95%
