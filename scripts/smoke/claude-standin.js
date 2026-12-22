@@ -65,8 +65,9 @@ fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sess
 fs.renameSync(record + '.part', record);
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+let note = () => {};
 if (process.env.SMOKE_HEARD && sessionId) {
-  const note = (data) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data }) + '\n');
+  note = (data, more) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data, ...more }) + '\n');
   note(null);
   process.stdin.on('data', (chunk) => note(String(chunk)));
 }
@@ -103,7 +104,7 @@ if (isStats) {
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
       remember(typed);
       // Like a program that will not go: then the app has to end it, not only close its terminal.
-      if (typed === 'stay') { process.on('SIGHUP', () => {}); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
+      if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
       if (typed === 'ask') tellStatus('waiting', 'permission prompt');
       else if (asked) tellStatus('idle'); // whatever was typed is the answer

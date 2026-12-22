@@ -70,6 +70,9 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     if (terminal && !layer) typing.anything.set(terminal, Date.now());
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
     await page.key(key, more);
+    // A redraw of the list can give a terminal the keyboard just before the key. Not for the keys
+    // that open something: what they open must not get them.
+    if (!terminal && !layer && !/Enter|Space/.test(name)) { const now = (await keyboard(page)).terminal; if (now) typing.anything.set(now, Date.now()); }
     return true;
   }
 
@@ -97,6 +100,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
 
   /** The app takes this as typed into a session that is not on screen. */
   async function sayTo(id, text) {
+    if (!isStarted(id)) return false;
     for (const page of windows()) {
       if (!await page.value(`(${RUNNING})(${JSON.stringify(id)})`).catch(() => false)) continue;
       typing.expected[id] = (typing.expected[id] || '') + text + '\r';

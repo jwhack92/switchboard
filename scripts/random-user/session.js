@@ -18,7 +18,7 @@ const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
-const LOAD_MS = 15000; // for a new window, beside other copies
+const LOAD_MS = 15000; // for a new window, or a session that is opening, beside other copies
 const STALL_MS = 300;
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
@@ -112,20 +112,21 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     let readTo = 0;
     const started = new Map(); // sessionId: the pid that started last
     const startedAt = new Map();
+    // One that was told to stop takes nothing more, however long its program goes on.
+    const stopped = new Map();
     function heard() {
       const all = fs.readFileSync(run.heard);
       const end = all.lastIndexOf(10) + 1;
       const got = {};
       for (const line of all.subarray(readTo, end).toString().split('\n').filter(Boolean)) {
-        const { pid, sessionId, data } = JSON.parse(line);
+        const { pid, sessionId, data, told } = JSON.parse(line);
+        if (told) { stopped.set(sessionId, pid); continue; } // by whatever way: the word "stay" keeps it alive
         if (data === null) { started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + data;
       }
       readTo = end;
       return got;
     }
     const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    // One that was told to stop takes nothing more, however long its program goes on.
-    const stopped = new Map();
     const isStarted = (id) => started.has(id) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
 
     // --- The windows, which come and go ---
@@ -171,7 +172,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        const patience = state.found[0]?.rule === 'page not loaded' ? LOAD_MS : SETTLE_MS;
+        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS : SETTLE_MS;
         if (!state.found.length || Date.now() - from > patience) return state;
         await sleep(wait);
       }
