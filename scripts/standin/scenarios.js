@@ -180,6 +180,16 @@
   const CLOSED = GROUPS + '.closed';
   const ROWS = '.project-sessions .session-item';
 
+  // Another way to put the list together (list-views.js), and what a check of it needs.
+  const BY = (group, order = 'used') => `ListViews.choose({ group: '${group}', order: '${order}' });`;
+  const GROUPS_SAID = say("[...document.querySelectorAll('.state-group')].map((el) => el.querySelector('.project-name').textContent + ' ' + el.querySelector('.state-count').textContent).join(', ')");
+  const ASKS_NOW = (n) => `__standin.data.signals['${sid(n)}'].needsYou = true; void refreshSessionSignals();`;
+  const OPENS = "window.api.openTerminal = async () => ({ ok: true }); window.api.getSessionMeta = async (sessionId) => ({ sessionId, exited: false, ownerWindowId: null });";
+  const DRAGS = "window.api.sessionDragStart = async () => ({ ok: true }); window.api.sessionDragEnd = async () => ({ ok: true, noop: true });";
+  const ALT = (key, n) => `document.getElementById('si-${sid(n)}').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', altKey: true, bubbles: true, cancelable: true }));`;
+  const IS_ABOVE = (a, b) => say(`document.getElementById('si-${sid(a)}').getBoundingClientRect().top < document.getElementById('si-${sid(b)}').getBoundingClientRect().top ? 'above' : 'below'`);
+  const CLOSE_SIDEBAR = "document.getElementById('sidebar-collapse-btn').click();";
+
   const scenarios = {
     today: {
       build(nowMs) {
@@ -698,6 +708,81 @@
           visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }))),
         ...[count(SCRATCH_HEADER, 0), visible('.app-dialog', { equals: 1 })]
           .map((check) => after("window.api.ensureScratchFolder = async () => ({ ok: false, error: 'EEXIST: file already exists' }); void startScratchSession();", check)),
+      ],
+    },
+    // Twenty sessions in twelve folders, in every state, for the other ways to put the list together.
+    views: {
+      build(nowMs) {
+        const data = emptyData();
+        const folders = [...DIRS, 'C:/work/docs/handbook', 'C:/work/infra/deploy', 'C:/work/sites/handbook', 'C:/work/apps/kiosk', 'C:/work/libs/logging'];
+        for (let n = 1; n <= 20; n++) {
+          const dir = folders[(n * 5) % 12];
+          const s = session(n, dir, nowMs - n * 3 * MIN);
+          project(data, dir).sessions.push(s);
+          data.active.push(s.sessionId);
+          data.signals[s.sessionId] = signals(nowMs);
+          data.contexts[s.sessionId] = 40000 + (n * 67000) % 380000;
+        }
+        for (const n of [2, 9]) data.signals[sid(n)].needsYou = true;
+        for (const [n, minutes] of [[1, 3], [6, 44], [13, 8], [17, 1]]) busy(data, nowMs, sid(n), minutes);
+        Object.assign(data.signals[sid(20)], { live: false, exit: { code: 1, signal: 0 } });
+        data.active.pop();
+        delete data.contexts[sid(20)];
+        data.signals[sid(5)].aside = { untilMs: null, sinceMs: nowMs, error: '' };
+        data.ready.push(sid(3), sid(11));
+        for (let k = 0; k < 30; k++) project(data, folders[k % 12]).sessions.push(session(100 + k, folders[k % 12], nowMs - (4 + k) * DAY, k === 7 ? { starred: 1 } : {}));
+        return data;
+      },
+      expect: [
+        // By folder as ever, and no row names its folder.
+        count('#sidebar-content .session-folder', 0),
+        ...[
+          text('#said', 'Needs you 3, Works 4, Finished and not read 2, Open and quiet 10, Set aside 1, Not running 1'),
+          count('#sidebar-content .session-item:not(.rowless) .session-folder', 21),
+          text(`#si-${sid(8)} .session-folder`, 'search'),
+          text('.fold-label', 'Older · 29 sessions in 12 folders'),
+        ].map((check) => after(BY('state') + GROUPS_SAID, check)),
+        ...['state', 'none'].map((group) => ({ ...NO_ROW_CUT, before: [{ action: 'inject', code: BY(group) }, ...NO_ROW_CUT.before] })),
+        // Two folders end in the same word, so their rows say more.
+        after(BY('state') + say("[...new Set([...document.querySelectorAll('.session-folder')].map((el) => el.textContent).filter((t) => t.includes('handbook')))].sort().join()"),
+          text('#said', 'docs/handbook,sites/handbook')),
+        ...[count('#sidebar-content > .project-group', 0), count('#list-all > .session-item', 21), text('#list-all .session-summary', TITLES[1])]
+          .map((check) => after(BY('none'), check)),
+        ...[['none', '#list-all .session-summary', 'Add dark mode to the settings screen'], ['folder', '.project-header .project-name', 'apps/kiosk']]
+          .map(([group, selector, first]) => after(BY(group, 'name'), text(selector, first))),
+        // A filter and a search leave out the same as by folder.
+        after(BY('state') + 'showRunningOnly = true; refreshSidebar();' + GROUPS_SAID, text('#said', 'Needs you 2, Works 4, Finished and not read 2, Open and quiet 10, Set aside 1')),
+        after(BY('state') + `searchLimit = 200; searchMatchIds = new Set(['${sid(100)}', '${sid(1)}']); refreshSidebar();` + GROUPS_SAID, text('#said', 'Works 1, Not running 1')),
+        // Folded, it stays folded over a redraw, over another grouping, and says what it hides.
+        ...[count('.project-header.collapsed', 1), visible('#list-calls .project-rollup', { equals: 1 })]
+          .map((check) => after(BY('state') + "document.getElementById('ph-list-calls').click();" + BY('none') + BY('state'), check)),
+        after(BY('state') + "document.getElementById('ph-list-calls').click(); document.querySelector('#sidebar-countline [data-part=attention]').click();", count('.project-header.collapsed', 0)),
+        // A question that comes: at once, but not while the pointer is on the list, and not for the one on screen.
+        after(BY('state') + ASKS_NOW(4), count(`#list-calls #si-${sid(4)}`, 1)),
+        ...[[[], 'quiet'], [[{ action: 'leave' }], 'calls']].map(([then, group]) => (
+          { ...count(`#list-${group} #si-${sid(4)}[data-state="attention"]`, 1), before: [{ action: 'inject', code: BY('state') }, HOVER, { action: 'inject', code: ASKS_NOW(4) }, { action: 'wait', ms: 200 }, ...then] })),
+        ...[['', 'quiet'], [`void openSession(sessionMap.get('${sid(7)}'));`, 'calls']].map(([then, group]) => (
+          { ...count(`#list-${group} #si-${sid(4)}[data-state="attention"]`, 1), before: [
+            { action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(4)}'));` }, { action: 'wait', ms: 200 },
+            { action: 'inject', code: ASKS_NOW(4) }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // By hand it begins with what is on screen; a row is dragged, or moved with the keys, inside its group.
+        ...[[[], 'below'], [[{ action: 'inject', code: ALT('ArrowUp', 13) }, { action: 'wait', ms: 300 }], 'above']].map(([then, equals]) => (
+          { ...text('#said', equals), before: [{ action: 'inject', code: BY('state') + BY('state', 'hand') }, { action: 'wait', ms: 200 }, ...then, { action: 'inject', code: IS_ABOVE(13, 6) }] })),
+        ...[['state', 17, 1, 'above'], ['none', 17, 2, 'above'], ['state', 17, 2, 'below']].map(([group, from, to, equals]) => (
+          { ...text('#said', equals), before: [{ action: 'inject', code: DRAGS + BY(group) + BY(group, 'hand') }, { action: 'hover', selector: `#si-${sid(from)}` },
+            { action: 'drag', selector: `#si-${sid(from)} .session-drag-handle`, to: `#si-${sid(to)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: IS_ABOVE(from, to) }] })),
+        // The arrow keys go from the rows of one group to the head of the next.
+        after(BY('state') + `document.getElementById('si-${sid(1)}').parentElement.lastElementChild.focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));` + say('document.activeElement.id'),
+          text('#said', 'ph-list-unread')),
+        // The closed sidebar: every open session, in the order of the list.
+        ...[visible('.strip-session', { equals: 20 }), px('#sidebar', 'width', 40), visible('.strip-new', { equals: 1 }),
+          count('.strip-session[data-state="attention"]', 2), count('.strip-session[data-state="error"]', 1), count('.strip-session[tabindex="0"]', 1)]
+          .map((check) => after(CLOSE_SIDEBAR, check)),
+        ...[[BY('state'), say("[...document.querySelectorAll('.strip-session')].map((el) => el.dataset.state).slice(0, 7).join()"), text('#said', 'attention,attention,error,running,long,running,running')],
+          [OPENS, `document.querySelector('.strip-session[data-session-id="${sid(8)}"]').click();`, count(`.strip-session.active[data-session-id="${sid(8)}"]`, 1)]]
+          .map(([first, then, check]) => ({ ...check, before: [{ action: 'inject', code: first + CLOSE_SIDEBAR }, { action: 'wait', ms: 100 }, { action: 'inject', code: then }] })),
+        ...[px('#sidebar', 'width', 42), visible('#sidebar-strip', { equals: 0 }), visible('#sidebar-expand-btn', { equals: 1 })]
+          .map((check) => after(CLOSE_SIDEBAR + '__standin.listeners.onSettingsChanged[0]({ sidebarStrip: false });', check)),
       ],
     },
     badges: {

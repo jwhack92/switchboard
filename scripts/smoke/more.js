@@ -23,6 +23,7 @@ const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
+const { checkListViews } = require('./list-views');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -902,6 +903,10 @@ async function runChecks(run, out, results) {
 
   await check('a session set aside is counted in no window until it asks something new', () => checkSetAside({
     page, second, open, picture, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('the list goes by state, by nothing and by hand, and the closed sidebar shows the open sessions', () => checkListViews({
+    page, second, open, picture, asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
