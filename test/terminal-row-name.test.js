@@ -35,7 +35,7 @@ const OPENED_MS = Date.UTC(2026, 0, 2, 3, 4, 5, 678);
 const OPENED_ISO = '2026-01-02T03:04:05.678Z';
 
 /** The fields a plain terminal's row has today, in no order. */
-const ROW_KEYS = ['archived', 'created', 'firstPrompt', 'messageCount', 'modified', 'name',
+const ROW_KEYS = ['archived', 'color', 'created', 'firstPrompt', 'messageCount', 'modified', 'name',
   'projectPath', 'sessionId', 'starred', 'summary', 'type'];
 
 /** A live plain terminal as main.js keeps it in activeSessions (only the fields the row is built from). */

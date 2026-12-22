@@ -78,7 +78,8 @@
   function takeFolders(list) {
     if (!Array.isArray(list)) return;
     folders = new Map(list.map(({ folder, color }) => [samePathKey(folder), color]));
-    if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
+    // The first answer can be here before app.js is. The first list is drawn with them.
+    if (typeof projectsLoadedOnce === 'undefined' || !projectsLoadedOnce) return;
     refreshSidebar({ reason: 'sessions' });
   }
 

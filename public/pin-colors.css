@@ -23,6 +23,7 @@
   pointer-events: none;
 }
 #sidebar-content :is(.worktree-header, .sessions-more-toggle)[data-pin-color] { position: relative; }
+#sidebar-content .session-item[data-pin-color] .session-drag-handle { left: 2px; } /* beside the mark, not on it */
 
 /* As wide as the empty edge it stands in, so that the pointer finds its name. */
 .pin-color { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; }
