@@ -11,6 +11,8 @@
 //   begin()  a move starts. The page that showed the session hands over a
 //            snapshot, the text of its terminal, and the number of the last
 //            piece in it. From here on no window is sent any output.
+//   leave()  a page goes, by a reload or because its window closes: it hands over
+//            the text of a terminal of which main has not kept all.
 //   attach() a window opened the session: it gets the snapshot, then every
 //            piece after it, in one message, and the live output from then on.
 //
@@ -19,6 +21,7 @@
 
 const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
+const { settleRedraw } = require('./resize-redraw');
 
 // Output kept while a session is shown. Before a page takes a snapshot it waits
 // for hold(), and by the answer it has got all that was printed until then: this
@@ -47,7 +50,7 @@ const QUESTION = /\x1b(?:\[\??[0-9;]*n|\[[>=]?[0-9]*c|\[\??[0-9;]*\$p|\[>[0-9]*q
 /** Numbers and keeps one piece of output. Returns the number. */
 function note(session, data) {
   // No page gets it for now, so a copy in it is still to be made (replayed()).
-  if (session.move && !session._suppressBuffer) session.move.unseen++;
+  if (session.move) session.move.unseen++;
   session.outputMark = (session.outputMark || 0) + 1;
   const recent = session.recentOutput || (session.recentOutput = []);
   recent.push(data);
@@ -110,6 +113,7 @@ function movedText(session) {
  * sequence that is only half there: what comes next completes it.
  */
 function replayed(session) {
+  settleRedraw(session);
   const chunks = session.outputBuffer;
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
@@ -144,6 +148,21 @@ function createSessionHandover() {
     moves.add(session.move);
     session.rendererAttached = false;
     return readyPages.has(windowId) ? adoptMessage(session.move) : null;
+  }
+
+  /** Whether main has less of the output than the page that shows it. More is kept from now on, for leave(). */
+  function hasLess(session) {
+    if (!session.outputDropped || session.exited || session.move || !session.rendererAttached) return false;
+    hold(session);
+    return true;
+  }
+
+  /** The page that shows the session goes. Whoever opens it next gets this snapshot and what came after it. */
+  function leave(session, snapshot) {
+    if (session.move || !isUsable(session, snapshot)) return false;
+    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark) }, unseen: 0 };
+    session.rendererAttached = false;
+    return true;
   }
 
   /**
@@ -228,12 +247,12 @@ function createSessionHandover() {
   }
 
   /** The window is gone. A session on its way there keeps its snapshot for the next one that opens it. */
-  function windowGone(windowId) {
-    readyPages.delete(windowId);
+  function windowGone(windowId, sessions = []) {
+    pageGone(windowId, sessions);
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

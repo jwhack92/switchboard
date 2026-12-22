@@ -1,0 +1,58 @@
+/* The small window for answers (answer-box.html). It loads colors.css and this, nothing else of the app. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  color: var(--c-text-87);
+  color-scheme: var(--scheme);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+[hidden] { display: none !important; }
+
+/* The window is moved by its head. */
+.ab-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0 18px; -webkit-app-region: drag; user-select: none; }
+.ab-count { color: var(--c-quiet-73); font-size: 11.5px; }
+.ab-btn.ab-close { padding: 3px 8px; background: none; border-color: transparent; -webkit-app-region: no-drag; }
+
+.ab-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+#card-place { padding: 2px 18px 14px; }
+/* It has the keyboard, to be read out and so that no answer has it: nothing to press, so no ring. */
+.ab-card, .ab-nothing { outline: none; }
+.ab-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ab-where { color: var(--c-quiet-73); font-size: 11.5px; overflow-wrap: anywhere; }
+.ab-text { margin-top: 10px; padding: 9px 11px; background: var(--c-raised-20); border-radius: 6px; color: var(--c-text-90); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ab-asks .ab-text { font: 12px/1.45 ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace; }
+.ab-hint { margin-top: 8px; color: var(--c-quiet-73); font-size: 11.5px; }
+.ab-hint:empty { display: none; }
+
+.ab-btn, .ao-btn { padding: 5px 13px; background: rgb(var(--c-veil) / 0.06); border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 7px; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.ab-btn:hover, .ao-btn:hover { background: rgb(var(--c-veil) / 0.13); }
+.ab-btn:focus-visible, .ao-btn:focus-visible, .ab-field:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+
+/* The choices of question-card.js, over the whole width. */
+.ao-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.ao-choice { display: flex; gap: 8px; padding: 7px 12px; text-align: left; }
+.ao-number { color: var(--c-quiet-73); font-variant-numeric: tabular-nums; }
+.ao-label { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+[aria-busy="true"] .ao-choices, [aria-busy="true"] .ab-write { opacity: 0.5; }
+
+.ab-write { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.ab-field { flex: 1; min-width: 0; max-height: 160px; padding: 7px 10px; background: var(--c-raised-20); border: 1px solid rgb(var(--c-veil) / 0.16); border-radius: 7px; color: var(--c-text-90); font: inherit; resize: none; field-sizing: content; }
+.ab-field::placeholder { color: var(--c-quiet-73); }
+
+.ab-foot { flex: none; padding: 9px 18px 12px; border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.ab-says { margin-bottom: 8px; color: var(--c-running-79); font-size: 12px; overflow-wrap: anywhere; }
+.ab-says.is-refused { color: var(--c-waiting-85); }
+.ab-says:empty { display: none; }
+.ab-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ab-keys { flex: 1; min-width: 120px; color: var(--c-quiet-73); font-size: 11.5px; text-align: center; }
+
+/* With nothing left there is one sentence. */
+.ab-none .ab-head { padding-bottom: 0; }
+.ab-none #card-place { padding: 4px 18px 22px; font-size: 14px; text-align: center; }
+.ab-none .ab-foot { display: none; }
+@media (forced-colors: active) { body, .ab-text { border: 1px solid CanvasText; } }

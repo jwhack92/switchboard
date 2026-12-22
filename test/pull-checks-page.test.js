@@ -91,7 +91,7 @@ test('mark, header, card and menu say it; the message goes to the prompt and is 
   assert.equal(h.window.PullChecks.buildMark('b'), null);
   assert.equal(h.window.PullRequests.cardLinks('a')[0].text, '#12 open, 2 checks failed');
   const items = h.window.PullRequests.menuItems('a');
-  assert.deepEqual([...items.map((item) => [item.label, !!item.disabled].join())], ['Open pull request #12,false', 'Failed: lint and test (22),true', 'Ask the session to repair it,false']);
+  assert.deepEqual([...items.map((item) => [item.label, !!item.disabled].join())], ['Open pull request #12,false', 'Failed: lint and test (22),true', 'Ask the session to repair it,false', 'Show the log,false']);
   await items[2].onClick();
   assert.deepEqual(h.typed, [C.messageFor(12, failing)]);
   assert.match(h.notes[0], /Press Enter/);
@@ -100,7 +100,7 @@ test('mark, header, card and menu say it; the message goes to the prompt and is 
   h.window.PullRequests.showInHeader('a');
   assert.equal(h.header[0].attributes['aria-haspopup'], 'menu');
   h.header[0].listeners.click();
-  assert.equal(h.menus[0].length, 3);
+  assert.equal(h.menus[0].length, 4);
   h.take({ on: true, trouble: null, pulls: { [ONE]: pull({ checks: 'passed' }) } });
   await items[2].onClick();
   assert.deepEqual([h.typed.length, /no check/.test(h.notes.at(-1))], [1, true], 'the menu was open for a while');

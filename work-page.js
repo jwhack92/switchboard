@@ -30,9 +30,10 @@ const isShare = (name) => /^[\\/]{2}/.test(name);
  * createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, livePath, allSessions, runningIds, look })
  *   folderOf(id)    the folder of its transcript, below projectsDir, or null
  *   cachedPath(id)  the folder it worked in, out of its transcript; livePath(id): where its terminal was started
+ *   withMade(id, pulls)  the pull requests its transcript names, with those that were made in the app
  *   allSessions()   [{ sessionId, folder, projectPath, created, modified }]
  */
-function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, livePath, allSessions, runningIds, look = workIn, folderMs = FOLDER_MS, repositoryMs = REPOSITORY_MS }) {
+function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, livePath, allSessions, runningIds, withMade = (_id, pulls) => pulls, look = workIn, folderMs = FOLDER_MS, repositoryMs = REPOSITORY_MS }) {
   const known = new Map();   // session id -> { roots, spans, commits, dir }, of its last answer
   const asking = new Map();  // question -> the answer on its way: three windows can ask the same
   const stats = new Map();   // folder -> its stat while that is on its way: one that hangs is not asked twice
@@ -81,7 +82,7 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
     known.delete(id);
     if (known.size >= ANSWERS_KEPT) known.delete(known.keys().next().value);
     known.set(id, { roots, spans: said.spans || [], commits, dir });
-    return { ok: true, folder, folderState, ...rest, named: commits.filter((hash) => /[a-f]/.test(hash)).length, repos: roots, more: all.length - roots.length };
+    return { ok: true, folder, folderState, ...rest, pulls: withMade(id, rest.pulls || []), named: commits.filter((hash) => /[a-f]/.test(hash)).length, repos: roots, more: all.length - roots.length };
   }
 
   /** Those that ran in one of these folders or below it while this one worked. */

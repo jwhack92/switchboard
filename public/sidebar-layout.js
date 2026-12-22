@@ -60,6 +60,10 @@ function buildRowlessItem(sessionId, st) {
   name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary)
     : given ? cleanDisplayName(given) : folder ? `New session in ${folder}` : sessionId.slice(0, 8);
   name.title = session?.projectPath || projectPath || sessionId;
+  if (session && window.PinColors?.ofSession(session)) {
+    window.PinColors.dressRow(item, session);
+    name.title += `\n${window.PinColors.pinText(session)}`; // no pin stands here to say it
+  }
   row.append(buildStateSymbol(), name, buildSessionPill());
 
   if (signals?.exit || signals?.faultId) {

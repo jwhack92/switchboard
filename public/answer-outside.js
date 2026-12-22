@@ -14,14 +14,14 @@
 //     still down, or comes too early, does nothing
 //   - a number only brings the keyboard to that choice: Enter sends it
 //   - when a question has changed or moved on the screen, a press on it counts
-//     only after SETTLE_MS: it was meant for what stood there before
+//     only after a moment (question-card.js): it was meant for what stood there before
 //
 // Nothing runs while the list is closed or its window hidden: main says once that
 // the list is old, and is asked again only by an open list that can be seen.
 //
 // This file is also what reads the screen of a session of this window for main,
-// and its choices and the way of an answer are those of a card in the grid too
-// (grid-answers.js).
+// and its choices and the way of an answer (question-card.js) are those of a card
+// in the grid (grid-answers.js) and of the small window (answer-box.js) too.
 //
 // Reads when called: openSessions, sessionMap, isMac (app.js), quickSwitchItems,
 // goToSession, ignoreHeldKey (quick-switcher.js), myWindowId, handoffScreenRead
@@ -32,8 +32,7 @@
   'use strict';
 
   const KEYS = 'Up and Down go through the sessions \u00b7 a number goes to that choice, Enter sends it \u00b7 Esc closes';
-  const SETTLE_MS = 600;
-  const SENT_MS = 1500; // so long at least "Sent" can be read
+  const { choicesOf, whyNoChoices, sendChoice, sentLeft, isCurrent } = window.QuestionCard;
 
   // --- For main: the screen of a session of this window ---
 
@@ -61,48 +60,6 @@
   AppKeys.onChange(() => showCount(idsNeedingYou()));
   showCount(idsNeedingYou()); // signals-client.js, which tells of every change from here on
   const waitingChanged = (ids) => { showCount(ids); refresh(); window.GridAnswers?.refresh(); };
-
-  // --- One question, in the list and in a card of the grid ---
-
-  /** Its choices as buttons. */
-  function choicesOf(row, press) {
-    const choices = make('div', 'ao-choices');
-    choices.setAttribute('role', 'group');
-    choices.setAttribute('aria-label', 'Choices');
-    for (const choice of row.choices) {
-      const button = make('button', 'ao-btn ao-choice', choices);
-      button.dataset.n = choice.n;
-      make('span', 'ao-number', button, `${choice.n}.`);
-      make('span', 'ao-label', button, choice.label);
-      button.addEventListener('click', () => press(choice));
-    }
-    return choices;
-  }
-
-  /**
-   * Sends a choice. card: { el, busy, sentAt, movedAt }, kept by whoever
-   * shows it. → { ok: true, what } or { ok: false, why }, or null when the card has
-   * had its answer or is at it.
-   */
-  async function sendChoice(card, row, choice) {
-    if (!card || card.busy || card.sentAt) return null;
-    if (Date.now() - card.movedAt < SETTLE_MS) return { ok: false, why: 'It has just changed: look, and press again.', early: true };
-    card.busy = true;
-    card.el.setAttribute('aria-busy', 'true');
-    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n, asked: row.asked })
-      .catch(() => ({ ok: false, why: 'Whether it was sent is not known. Open the session.' }));
-    card.busy = false;
-    card.el.removeAttribute('aria-busy');
-    if (!ok) return { ok, why };
-    card.sentAt = Date.now();
-    return { ok, what: `Sent: ${choice.n}. ${choice.label.split('\n')[0]}` };
-  }
-
-  /** So long "Sent" still has to stand. */
-  const sentLeft = (card) => (card.sentAt ? Math.max(0, card.sentAt + SENT_MS - Date.now()) : 0);
-
-  /** Whether the card stays as it is for this row. looks: what it would show. "Sent" stays while main says that the session has not gone on: after that the same box is a new question. */
-  const isCurrent = (card, row, looks) => card.busy || (card.sentAt ? row.answered || sentLeft(card) > 0 : card.looks === looks);
 
   // --- The list ---
 
@@ -288,9 +245,7 @@
       el.append(choicesOf(row, (choice) => send(shown, row, choice, name)));
       status.textContent = row.rest ? 'Another answer has to be typed: open the session.' : '';
     } else {
-      status.textContent = row.text ? 'It cannot be answered here for certain: open the session.'
-        : row.windowId == null ? 'No window shows this session: open it to see the question.'
-        : 'Its screen cannot be read now: open the session.';
+      status.textContent = whyNoChoices(row);
     }
     el.append(status);
     return el;

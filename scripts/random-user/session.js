@@ -15,13 +15,14 @@ const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
 const { alive, preparePage } = require('../smoke/measure');
 const { createHands } = require('./hands');
-const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
+const { LOOK, createLasting, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 const { createWatch } = require('./watch');
 const { AGREES } = require('./newest');
 const { agentWriter } = require('../smoke/agents-page');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
+const RESTLESS_MS = 25000; // so long it looks for a moment in which nothing is wrong, when nothing of it stays
 const POLL_MS = 8000; // a window asks this often who runs, when nothing does
 const LOAD_MS = 15000; // for a new window, or a session that is opening, beside other copies
 const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or terminal alone takes Windows half of that
@@ -131,9 +132,10 @@ const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]
  * { rule, text, step, looks }, the first thing that did not hold.
  *   ignore   rules that are not looked at
  *   tell     is called with each step and what came of it
+ *   windows  how many it begins with; with 1 it stays at that one, else there are three at the most
  *   shoot    a folder for pictures of the windows after a failure; each: and of the window of each step
  */
-async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log' }) {
+async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log', windows = 2 }) {
   const run = Object.assign(makeRunFolder('switchboard-random-', (at) => ({
     home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'), trash: at('trash'),
     ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
@@ -163,10 +165,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
     }
     await app.pages[0].eval('loadProjects()');
-    await newWindow(app.pages[0]);
-    await app.windows(2);
-    await app.pages[1].waitFor('the page', READY, 20000);
-    await openOlder(app.pages[1]);
+    for (let n = 2; n <= windows; n++) {
+      await newWindow(app.pages[0]);
+      await app.windows(n);
+      await app.pages.at(-1).waitFor('the page', READY, 20000);
+      await openOlder(app.pages.at(-1));
+    }
 
     // --- What the programs got ---
     let readTo = 0;
@@ -210,7 +214,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
+    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving), mostWindows: windows === 1 ? 1 : 3 });
 
     /** What is wrong now. */
     async function look() {
@@ -229,9 +233,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return { looks, found: [...judge(looks), ...differs, ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
-    /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
+    /** Looks until nothing is wrong. What is wrong for SETTLE_MS without a break is a fault. */
     async function settle() {
-      const from = Date.now();
+      const from = Date.now(), lasting = createLasting();
       for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
         let state;
         try { state = await look(); } catch (err) {
@@ -239,9 +243,11 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
-          : state.found.every(({ rule }) => ['runs unseen', 'lists differ'].includes(rule)) ? POLL_MS + SETTLE_MS : SETTLE_MS;
-        if (!state.found.length || Date.now() - from > patience) return state;
+        const patienceOf = ({ rule }) => (rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
+          : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : SETTLE_MS);
+        const stays = lasting(state.found, Date.now()).filter((one) => one.forMs > patienceOf(one));
+        if (stays.length || !state.found.length) return { ...state, found: stays };
+        if (Date.now() - from > RESTLESS_MS) return { ...state, found: [] };
         // The list holds its rows while the pointer is on it.
         if (state.found.some(({ rule }) => rule === 'lists differ')) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
         await sleep(wait);

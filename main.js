@@ -15,7 +15,8 @@ const clipboard = require('./clipboard-write').checkedClipboard(electronClipboar
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
-const sessionHandover = require('./session-handover').createSessionHandover();
+const { createSessionHandover, MOVING_MAX } = require('./session-handover');
+const sessionHandover = createSessionHandover();
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
@@ -186,7 +187,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput } = require('./output-tail');
+const { keepPiece } = require('./resize-redraw');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -495,7 +496,7 @@ nextMessages = require('./next-messages').createNextMessages({
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
   app, ipcMain, registry, log, sessions: activeSessions,
   signals: () => sessionSignals.snapshot(),
-  tasks: () => [...taskManager.running(), ...gitLand.running()],
+  tasks: () => [...taskManager.running(), ...gitLand.running(), ...pullMake.running()],
   custody,
   titleOf,
   settings: settingsNow,
@@ -560,7 +561,21 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
+  answerBox: { toggle: () => answerBox.toggle(), open: () => answerBox.open() },
   name: nameOf(isSecondCopy()),
+});
+// The small window with what waits for the user, made when it is first opened.
+const answerBox = require('./answer-box').createAnswerBox({
+  electron: { BrowserWindow, screen }, log, titleOf, findSession: resolveLiveSession,
+  waitingIds: () => sessionSignals.waitingIds(),
+  finished: () => whileAway.rows().filter((row) => row.state === 'done'),
+  questions: sessionAnswer.list, answer: sessionAnswer.answer,
+  send: (id, text) => nextMessages.sendAlone(id, text),
+  lastWords: async (id, since) => (await sessionFiles.away(id, since))?.text || '',
+  seen: (id) => whileAway.mark([id], Date.now()),
+  show: (id) => fromAnywhere.show(id),
+  ground: () => appLook.ground(), textSize: () => settingsNow().uiScale,
+  ending: () => sessionRestore.isFrozen(),
 });
 const taskbar = createTaskbar({
   allWindows: () => registry.allWindows(),
@@ -568,7 +583,7 @@ const taskbar = createTaskbar({
   counts: () => sessionOutside.isOn('taskbarCount'),
   setBadge: (count) => app.setBadgeCount(count),
   makeImage,
-  onCount: (mark) => fromAnywhere.changed(mark),
+  onCount: (mark) => { fromAnywhere.changed(mark); answerBox.changed(); },
 });
 // Its tick is also where main reads the hook's turn markers, and where a fault
 // or a stop that hangs reaches the taskbar: neither is a change of the signals.
@@ -684,11 +699,14 @@ planUse = require('./plan-use').createPlanUse({
 planUse.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
 
+// Those that were made in the app (pulls-made.js), between the ones the index kept.
+const pullsMade = require('./pulls-made').createPullsMade({ log, load: () => getSetting('pullsMade'), save: (list) => setSetting('pullsMade', list) });
+const keptPulls = (id) => pullsMade.within(id, getCachedSession(id)?.pulls);
 // --- How the pull requests of the sessions stand, asked of the user's own gh ---
 pullChecks = require('./pull-checks').createPullChecks({
   ipcMain, registry, log, home: os.homedir(),
   isOn: () => settingsNow().pullChecks,
-  pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
+  pullsOf: (id) => require('./public/pull-requests').linksOf(keptPulls(id)).map(({ url }) => url),
   pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
   load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
 });
@@ -1032,8 +1050,10 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    // The small window for answers may be there still, hidden: with it window-all-closed would not come.
+    if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
-    sessionHandover.windowGone(win.id);
+    sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
@@ -1126,6 +1146,7 @@ app.on('will-quit', sessionKeep.close);
 sessionCache.init({
   keptRows: sessionKeep.goneRows,
   onScanned: sessionKeep.start,
+  withMade: pullsMade.within,
   PROJECTS_DIR,
   activeSessions,
   broadcast: registry.broadcast,
@@ -1222,7 +1243,7 @@ require('./changed-by').createChangedBy({
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
   cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
-  runningIds,
+  runningIds, withMade: pullsMade.among,
 }).registerIpc(ipcMain);
 
 // --- Branches with work that is not merged, for a project's page ---
@@ -1277,6 +1298,14 @@ const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
   told: folderTold.tell,
+});
+
+// --- A pull request is made of a branch, and the log of a failed check (pull-make.js, pull-log.js) ---
+const pullMake = require('./pull-make-ipc').registerPullMakeIpc({
+  ipcMain, log, projects, made: pullsMade, keptOf: keptPulls,
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
+  isSession: (id) => !!getCachedSession(id) || !!resolveLiveSession(id).session,
+  changed: () => notifyRendererProjectsChanged('sessions'), told: folderTold.tell,
 });
 
 // --- Git history (read only) ---
@@ -2604,6 +2633,7 @@ const SETTING_DEFAULTS = {
   taskbarCount: true,
   // From other programs (from-anywhere.js): a key that works everywhere, '' for none, and the icon in the notification area.
   everywhereKey: '',
+  answerKey: '', // the same for the small window with what waits (answer-box.js)
   trayIcon: false,
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
@@ -3106,15 +3136,15 @@ function listenTo(sessionId, session, ptyProcess) {
 
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
-    // Buffer output (skip resize-triggered redraws for plain terminals)
-    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
+    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
+    if (session.cloud) cloudSessions.printed(session, data);
+    keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
 
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).
     const mark = sessionHandover.note(session, data);
     if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
     sessionAnswer.output(session);
-    if (session.cloud) cloudSessions.printed(session, data);
     keptSessions.touch(session);
   });
 
@@ -3753,6 +3783,17 @@ ipcMain.handle('hold-output', (_event, sessionId) => {
   if (session) sessionHandover.hold(session);
 });
 
+// A page goes, by a reload or with its window, and hands over the text of the terminals of
+// which main has not kept all (public/leave-text.js). None at a quit: the programs end.
+ipcMain.on('text-wanted', (event) => {
+  event.returnValue = sessionRestore.isFrozen() ? []
+    : registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && sessionHandover.hasLess(activeSessions.get(id)));
+});
+ipcMain.on('leave-text', (event, sessionId, snapshot) => {
+  const { id, session } = resolveLiveSession(sessionId);
+  event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
 // `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
@@ -3821,7 +3862,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // (3) The gate. One rule stays in this file on purpose: a plain terminal's
   // 200 ms buffer hold. It is set before the resize and cleared 200 ms later
   // whatever the guard answers, so prompt redraws do not pile up in the
-  // reattach replay.
+  // reattach replay (resize-redraw.js: anything else is kept).
   if (session.isPlainTerminal) session._suppressBuffer = true;
   ptyGuard.resize(session, cols, rows);
   if (session.isPlainTerminal) {
@@ -4610,7 +4651,7 @@ if (!gotSingleInstanceLock) {
     }
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (registry.windowCount() === 0) createWindow(); // the ghost of a drag and the small window for answers are none
     });
   }); // end app.whenReady
 } // end gotSingleInstanceLock else-branch
@@ -4641,6 +4682,7 @@ app.on('before-quit', (event) => {
   // explicitly or the app will not exit.
   sessionMove.dragCancel();
   dragProxy.destroy();
+  answerBox.destroy();
 
   // Close filesystem watcher
   if (projectsWatcher) {

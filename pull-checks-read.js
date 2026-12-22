@@ -78,9 +78,13 @@ function newestOf(checks) {
   return [...newest.values()];
 }
 
+const wordOf = (check) => check.conclusion || check.state || check.status;
+/** Those of gh's list that failed, each as gh has it. */
+const failedOf = (list) => newestOf(list).filter((check) => FAILED.has(wordOf(check)));
+
 function checksOf(list) {
   const said = newestOf(list).map((check) => {
-    const word = check.conclusion || check.state || check.status;
+    const word = wordOf(check);
     return { name: check.name, as: FAILED.has(word) ? 'failed' : PASSED.has(word) ? 'passed' : 'running' };
   });
   const failed = said.filter((check) => check.as === 'failed').map((check) => nameOf(check.name) || 'without a name');
@@ -129,4 +133,4 @@ function troubleOf(err, stderr) {
   return 'failed';
 }
 
-module.exports = { askable, argsFor, findGh, nameOf, standOf, troubleOf };
+module.exports = { askable, argsFor, failedOf, findGh, nameOf, standOf, troubleOf };

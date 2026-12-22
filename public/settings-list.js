@@ -35,6 +35,7 @@
     { id: 'sv-planNotice', group: 'Notifications', label: 'Note when a limit will be met early', words: 'usage plan quota pace warning', only: 'global' },
     { id: 'sv-pullChecks', group: 'Notifications', label: 'State of pull requests', words: 'github gh pr prs checks ci merged review comments failed', only: 'global' },
     { id: 'sv-everywhereKey', group: 'From other programs', label: 'Key that works everywhere', words: 'global hotkey shortcut system wide keyboard front', only: 'global' },
+    { id: 'sv-answerKey', group: 'From other programs', label: 'Key for a small answer window', words: 'global hotkey shortcut system wide keyboard reply question popup box', only: 'global' },
     { id: 'sv-trayIcon', group: 'From other programs', label: 'Icon in the notification area', words: 'tray system menu bar clock background taskbar minimize close hide', only: 'global' },
     { id: 'sv-speak-replies', group: 'Voice', label: 'Speak replies', words: 'voice speech sound audio tts talk read out mute silent quiet aloud', only: 'global' },
     { id: 'sv-speak-alerts', group: 'Voice', label: 'Speak alerts', words: 'voice speech sound audio tts talk notifications mute silent quiet aloud', only: 'global' },
