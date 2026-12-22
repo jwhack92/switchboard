@@ -888,13 +888,14 @@ function openHeaderMenu(project, { anchor, x, y }) {
 async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
+  const kept = []; // did not stop
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
     if (activePtyIds.has(session.sessionId)) {
       const onScreen = activeSessionId === session.sessionId;
       const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-      if (!mayArchive) continue;
+      if (!mayArchive) { kept.push(session); continue; }
       stopped.push(session);
       if (onScreen) shown = session;
     }
@@ -913,6 +914,7 @@ async function archiveSessionList(sessions) {
   pollActiveSessions();
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+  if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
 function buildMark(className, title, html) {

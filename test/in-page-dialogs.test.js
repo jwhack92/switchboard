@@ -367,8 +367,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
   // nor a session that could not be set aside, nor a folder that was not hidden or not shown again,
-  // nor an Undo in the Projects tab that did not work.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor an Undo in the Projects tab that did not work, nor a stop, a delete, a move or an attach (failure-note.js).
+  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -1334,7 +1334,8 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   });
   const done = flow.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api', 'C:\\wt\\web']);
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(flow.calls.alerts, ['C:\\wt\\api: the folder is in use']);
+  assert.equal(flow.calls.alerts.length, 1);
+  assert.match(flow.calls.alerts[0], /^C:\\wt\\api is still there\. C:\\wt\\api: the folder is in use\n\n.*under Folders\.$/);
   assert.deepEqual(flow.calls.api, [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]], 'the message is up and the second worktree has not been touched');
   alertGate.resolve();
   await done;
@@ -1353,7 +1354,7 @@ test('removing a done project\'s worktrees: a dirty one is forced only for "Remo
   const kept = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [true, false], api: { detachProjectFolder: dirty } });
   await kept.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api']);
   assert.equal(kept.calls.api.length, 1, 'no forced removal');
-  assert.deepEqual(kept.calls.alerts, [' M notes.md']);
+  assert.match(kept.calls.alerts[0], /is still there\.  M notes\.md/);
 });
 
 test('deleting a scheduled task, removing a project and stopping a session each do nothing without a yes', async () => {

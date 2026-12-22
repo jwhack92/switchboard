@@ -592,7 +592,10 @@ async function toggleArchiveSession(session) {
   if (newVal && activePtyIds.has(id)) {
     const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id);
     pollActiveSessions();
-    if (!mayArchive) return;
+    if (!mayArchive) {
+      globalThis.sayFailure?.(`“${archivedName(asked)}” was not archived, because it did not stop`, '', ARCHIVE_NEXT);
+      return;
+    }
     stopped = true;
   }
   await window.api.archiveSession(id, newVal);
@@ -3436,7 +3439,7 @@ function sessionMoveItems(session) {
   const project = info?.project || null;
   const move = async (projectId, trackId) => {
     const result = await window.api.setSessionAssignment(session.sessionId, projectId, trackId);
-    if (result?.error) { alert(result.error); return; }
+    if (result?.error) { sayFailure(`“${sessionTitle(session)}” was not moved`, result.error, 'Open its menu again and choose once more: the project or the track may be gone.'); return; }
     session.projectId = projectId;
     session.trackId = trackId;
     loadProjects();
@@ -3597,7 +3600,7 @@ async function attachFolderFlow(project, mode, folderPath = null) {
     if (!branch) return;
   }
   const result = await window.api.attachProjectFolder(project.id, { path: folder, mode, branch });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`“${pathBasename(folder)}” was not attached to ${project.name}`, result.error, attachNext(result.error)); return; }
   loadProjects();
 }
 
@@ -3605,7 +3608,7 @@ async function attachFolderFlow(project, mode, folderPath = null) {
 async function detachFolderFlow(project, folder) {
   const name = pathBasename(folder.path);
   const result = await window.api.detachProjectFolder(project.id, folder.path, {});
-  if (result?.error) { alert(`${name} is still attached. ${result.error}`); return; }
+  if (result?.error) { sayFailure(`“${name}” is still attached`, result.error, TRY_AGAIN); return; }
   loadProjects();
   noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. Its checkout stays on disk' : ''}`, result.undo);
 }
@@ -3619,14 +3622,14 @@ async function removeCheckoutFlow(project, folder) {
     if (!await confirmDialog(`The checkout has uncommitted changes.\n\n${result.error}\n\nDelete it anyway and lose those changes?`, { confirm: 'Delete anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
-  if (result?.error) { alert(`The checkout is still there. ${result.error}\n\nStop what runs in ${folder.path}, close the programs that have it open, and try again.`); return; }
+  if (result?.error) { sayFailure('The checkout is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and delete it again.`); return; }
   loadProjects();
 }
 
 /** Its sessions and scheduled tasks stay in the project, so it is done at once and has Undo. */
 async function deleteTrackFlow(project, track, { archiveSessions = false } = {}) {
   const result = await window.api.deleteTrack(track.id, { archiveSessions });
-  if (result?.error) { alert(`The track “${track.name}” is still there. ${result.error}`); return; }
+  if (result?.error) { sayFailure(`The track “${track.name}” is still there`, result.error, TRY_AGAIN); return; }
   for (const session of sessionMap.values()) {
     if (session.trackId !== track.id && !result.sessionIds?.includes(session.sessionId)) continue;
     session.trackId = null;
@@ -3656,7 +3659,7 @@ async function offerWorktreeRemoval(project, worktrees) {
     }
     // Awaited, as the native box held the loop: one failure is read before
     // the next worktree is touched.
-    if (result?.error) await alertDialog(result.error);
+    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then delete the checkout in the settings of the project, under Folders.`);
   }
 }
 
@@ -3683,14 +3686,20 @@ function anyRunningWork(running) {
 
 /** Stop every running session and task in one project. */
 async function stopRunningWork(running) {
+  const failed = [];
+  let why = '';
   for (const session of running.sessions) {
     const stopped = typeof stopSessionPlain === 'function' && await stopSessionPlain(session.sessionId);
     if (stopped) activePtyIds.delete(session.sessionId);
   }
   for (const task of running.tasks) {
-    try { await window.api.stopTask(task.projectPath, task.label); } catch {}
+    try {
+      const result = await window.api.stopTask(task.projectPath, task.label);
+      if (result?.error && result.error !== 'Task is not running') throw new Error(result.error); // it has just ended
+    } catch (err) { failed.push(task.label); why = err; }
   }
   pollActiveSessions();
+  if (failed.length) globalThis.sayFailure?.(`Not stopped: ${failed.join(', ')}`, why, 'Press Stop on the task itself, in the list of tasks of its folder.');
 }
 
 /**
@@ -3910,7 +3919,7 @@ async function removeProjectFlow(project) {
   if (tracks) goes.push(`Its ${tracks === 1 ? 'track is' : `${tracks} tracks are`} deleted.`);
   if (goes.length && !await confirmDialog([`Remove ${project.name} from Switchboard?`, goes.join('\n'), `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
-  if (result?.error) { alert(`${project.name} was not removed. ${result.error}`); return; }
+  if (result?.error) { sayFailure(`“${project.name}” was not removed`, result.error, TRY_AGAIN); return; }
   projectsUi.navigationByProject.delete(project.id);
   if (projectsUi.selectedProjectId === project.id) { projectsUi.selectedProjectId = null; saveProjectsUi(); leaveProjectViews(); placeholder.style.display = ''; }
   loadProjects();

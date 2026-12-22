@@ -112,7 +112,8 @@ function fileEntryMenuItems(root, entry, open) {
       if (typeof applyProjectFileAction === 'function') await applyProjectFileAction(result);
       if (typeof applyBrowserFileAction === 'function') await applyBrowserFileAction(result);
     } catch (err) {
-      alert(err.message || 'Could not complete the file action.');
+      if (action === 'trash') sayFailure(`“${entry.name || pathBasename(entry.relativePath)}” was not deleted`, err, 'Close the programs that have it open, then delete it again.');
+      else alert(err.message || 'Could not complete the file action.');
     }
   };
   // Only offer what this tree can actually do.

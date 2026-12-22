@@ -834,7 +834,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         });
         return;
       }
-      try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
+      try { entry.terminal.write(`\r\nThe session came to this window, but cannot be shown: ${result && result.error}\r\nClick it in the list to open it again.\r\n`); } catch {}
       // Do NOT mark the entry closed when the session is alive and we simply
       // ran out of retries: `closed` is what makes a later click take the
       // destroy-then-reopen path, which for an id main no longer holds is a
@@ -860,6 +860,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     pollActiveSessions();
   } catch (e) {
     console.error('[tearoff] adopt failed', e);
+    globalThis.sayFailure?.('A session came to this window, but cannot be shown', e, 'It may still run. Click it in the list to open it.');
   }
 }
 window.api.onAdoptSession(adoptSession);
@@ -1364,7 +1365,11 @@ function stopQuestionName(session, sessionId) {
 async function stopSessionPlain(sessionId) {
   const ask = async (id) => {
     if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
-    try { return await window.api.stopSession(id); } catch { return null; }
+    // What main could not end it tells itself (main-fault-notice.js).
+    try { return await window.api.stopSession(id); } catch (err) {
+      globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, end its program under Processes in the status bar.');
+      return null;
+    }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
   const stopped = (answer) => !!answer && (answer.ok === true || (answer.error === 'not running' && !movedTo(answer)));

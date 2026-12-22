@@ -118,6 +118,7 @@ async function onPointerUp(e) {
     if (drop && drop.ok && !drop.noop) await moveSessionTo(sessionId, drop.targetWindowId, drop.point);
   } catch (err) {
     console.error('[tearoff] drag-end failed', err);
+    globalThis.sayFailure?.('The session was not moved. It is still in this window', err, 'Drag it again, or right-click the handle and choose the window.');
   }
 }
 
