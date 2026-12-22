@@ -876,6 +876,7 @@ const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
 const sessionRelaunch = require('./session-relaunch');
+const { canHaveWorktree } = require('./worktree-possible');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -2582,6 +2583,10 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     }
   }
 
+  // --worktree outside a repository ends the program. The page says that it was left out (open-failure.js).
+  const noWorktree = !!(isNew && !isPlainTerminal && sessionOptions?.worktree) && !canHaveWorktree(projectPath, path.dirname(PROJECTS_DIR));
+  if (noWorktree) sessionOptions = { ...sessionOptions, worktree: false };
+
   // A session that never wrote a transcript cannot be resumed — the CLI has no
   // record of the id, and asking it to resume one produces an error the user
   // can do nothing about ("No saved session found with ID ..."). Start it
@@ -3059,7 +3064,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
-  return { ok: true, reattached: false, mcpActive: !!mcpServer };
+  return { ok: true, reattached: false, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
 }
 
 // ── Multi-window + session tear-off ──────────────────────────────────
