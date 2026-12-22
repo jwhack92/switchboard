@@ -648,7 +648,15 @@ sessionTasks = require('./session-tasks').createSessionTasks({
   projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
   isSeen: () => registry.allWindows().some((win) => win.isVisible() && !win.isMinimized()),
 });
-app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore']) win.on(name, sessionTasks.seen); });
+// Windows says only 'maximize' of a minimized window that was maximized before.
+app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize', 'focus']) win.on(name, sessionTasks.seen); });
+
+// What no watch told of is found by a look at the files of the running sessions.
+const slowLook = require('./slow-look').createSlowLook({
+  projectsDir: PROJECTS_DIR, activeSessions, log,
+  readStatuses: () => { cliStatus.readAgain(); sessionTasks.seen(); },
+  tell: (filename) => projectsWatcher?.missed(filename),
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -4385,6 +4393,7 @@ if (!gotSingleInstanceLock) {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
     require('electron').powerMonitor.on('resume', pullChecks.wake);
+    require('electron').powerMonitor.on('resume', slowLook.now); // a drive may be back without its watch
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
@@ -4409,6 +4418,7 @@ if (!gotSingleInstanceLock) {
     // empty: also when an update recreated the search table.
     sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() });
     ctxWatch.start();
+    slowLook.start();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Everything that asks for the running sessions has to find those that went on without the app.
     const returns = keptReturn.start();
@@ -4697,6 +4707,7 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   ctxWatch.close();
+  slowLook.stop();
   memoryIndex.close();
   sessionLinks.close();
   sessionCache.close();

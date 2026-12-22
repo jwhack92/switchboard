@@ -212,7 +212,8 @@ function isTerminalUncovered(sessionId) {
 }
 
 function isUserLookingAt(sessionId) {
-  return document.hasFocus() && isTerminalShown(sessionId);
+  // A window that is hidden can still say that it has the focus.
+  return document.hasFocus() && !document.hidden && isTerminalShown(sessionId);
 }
 
 // The idle title that ends a turn also comes with a question, and the question
@@ -1036,6 +1037,8 @@ function sessionOnScreenSeen() {
 window.addEventListener('focus', sessionOnScreenSeen);
 // The terminal area comes back from behind another view.
 new ResizeObserver(() => { if (document.hasFocus()) sessionOnScreenSeen(); }).observe(terminalArea);
+// Hidden with the focus, and back with it: no 'focus' comes then.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.hasFocus()) sessionOnScreenSeen(); });
 
 // --- CLI busy state (OSC 0 title spinner detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
@@ -1460,14 +1463,24 @@ function noteOutputForCheck(sessionId) {
   if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
 }
 
+function showWhoRuns() {
+  updateRunningIndicators();
+  updateTerminalHeader();
+  if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+}
+
+/** Main says of a session that it runs, before the next check has asked (signals-client.js). */
+function noteRunning(sessionId) {
+  activePtyIds.add(sessionId);
+  showWhoRuns();
+}
+
 async function pollActiveSessions(byTimer = false) {
   sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
-    updateRunningIndicators();
-    updateTerminalHeader();
-    if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+    showWhoRuns();
   } catch {}
   try {
     if (typeof window.api.getStopStates === 'function') {
