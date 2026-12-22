@@ -1827,13 +1827,15 @@ try {
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
+// A pass is asynchronous: what of it holds this thread is named for the stall log here.
+const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
-  folderMeta: getAllFolderMeta,
-  deriveProjectPath,
-  surface: (filePath) => memoryPaths.surface(filePath),
+  folderMeta: inMemoryIndex(getAllFolderMeta),
+  deriveProjectPath: inMemoryIndex(deriveProjectPath),
+  surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
   keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
   writeRows: upsertSearchEntries,
   log,
@@ -2287,6 +2289,11 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
+    // The restore of the last run may have waited here (launch-gate.js) while the
+    // user opened this one in another window. It stays there.
+    if (sessionOptions?.unlessOpenElsewhere && ![null, win.id].includes(registry.ownerId(sessionId))) {
+      return { ok: false, openElsewhere: true, error: 'session is open in another window' };
+    }
     const session = activeSessions.get(sessionId);
     session.firstResize = !session.isPlainTerminal;
 
@@ -2624,7 +2631,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // output is delivered nowhere — the terminal opens and stays blank.
   if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
-  ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
+  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    if (started || session.stopRequested) return;
+    undoOpened();
+    // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
+    session.startError = `Error spawning PTY: ${reason}`;
+  });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
@@ -2803,7 +2815,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".

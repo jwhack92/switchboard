@@ -64,10 +64,11 @@ function createPtySpawner({
     for (const done of waiters.splice(0)) done(true);
   }
 
-  /** The program is there (true), or none will come (false). */
-  function settle(job, started) {
+  /** The program is there (true), or none will come (false, and Windows' reason). */
+  function settle(job, started, reason) {
     job.started = started;
-    for (const tell of job.onStarted.splice(0)) tell(started);
+    job.reason = reason;
+    for (const tell of job.onStarted.splice(0)) tell(started, reason);
   }
 
   function connected(job, pid, ms) {
@@ -90,7 +91,7 @@ function createPtySpawner({
     const agent = term._agent;
     const out = agent._outSocket;
     log.warn(`[pty-spawn] id=${job.id} not started: ${message}`);
-    settle(job, false);
+    settle(job, false, message);
     const end = () => {
       forget(job);
       term.emit('data', `\r\x1b[KThe program could not be started. ${message}\r\n`);
@@ -231,11 +232,11 @@ function createPtySpawner({
   /** How many programs Windows is creating at this moment. Nothing can break that off, not even the exit of the app. */
   const creatingCount = () => workers.filter((w) => w.job).length;
 
-  /** Calls tell(true) once the terminal has its program, tell(false) when it gets none: at once when that is known. */
+  /** Calls tell(true) once the terminal has its program, tell(false, reason) when it gets none: at once when that is known. */
   function onStarted(term, tell) {
     const job = jobOf.get(term);
     if (job && job.started === null) job.onStarted.push(tell);
-    else tell(!job || job.started);
+    else tell(!job || job.started, job?.reason);
   }
 
   /** node-pty holds a close back until the first output, which may never come. */

@@ -6,8 +6,13 @@
 // so that Retry asks for the same launch again. What a first start was meant to
 // do (a prompt, a fork, a project) is with its pending entry (relaunch-options.js).
 //
+// On Windows main answers before it knows whether the program came (pty-spawn.js).
+// Until then the entry holds what a failure needs:
+//   entry.startedWith    { options, known, projectPath }, as above
+//   entry.onNotStarted   (error) => tells who started it in the background; called once
+//
 // Depends on globals: openSessions, pendingSessions, activeSessionId, activePtyIds,
-// gridViewActive, pollActiveSessions, refreshSidebar (app.js), showSession (terminal-manager.js),
+// pollActiveSessions, refreshSidebar (app.js), showSession, flushTerminalBuffer (terminal-manager.js),
 // resolveDefaultSessionOptions, showResumeSessionDialog (dialogs.js), RelaunchOptions (relaunch-options.js),
 // showJsonlViewer (jsonl-viewer.js), setSessionMcpActive (file-panel.js)
 
@@ -64,9 +69,28 @@ function sessionOpenFailed(entry, error, { options = null, known = null, project
   focusOpenFailure(entry);
 }
 
+/** The program of a session that main had already answered ok for did not start. The view stays where it is. */
+function sessionNotStarted(entry, error) {
+  const { session, onNotStarted } = entry;
+  const typing = entry.element.contains(document.activeElement);
+  // Its schedule has no run yet: the one that Retry starts is it.
+  const launch = pendingSessions.get(session.sessionId)?.launch;
+  if (launch && session.scheduleId) launch.options.scheduleId = session.scheduleId;
+  sessionOpenFailed(entry, error, { ...entry.startedWith, focus: false });
+  if (typing) focusOpenFailure(entry);
+  // The terminal has the reason as text. The panel says it, and after a Retry
+  // that works it would stand above the session.
+  flushTerminalBuffer(session.sessionId);
+  entry.terminal.write('\x1bc');
+  entry.onNotStarted = null;
+  if (onNotStarted) onNotStarted(error);
+}
+
 /** The panel takes the keyboard, so Tab reaches Retry and nothing is typed into a dead terminal. */
 function focusOpenFailure(entry) {
-  if (!gridViewActive && entry.openFailure) entry.openFailure.panel.focus();
+  const panel = entry.openFailure?.panel;
+  // One of its buttons may have it: in the grid, that is what selects the card.
+  if (panel && !panel.contains(document.activeElement)) panel.focus();
 }
 
 /** Gives the keyboard to the session on screen: its terminal, or the panel over it. */
@@ -113,6 +137,7 @@ async function retryOpen(entry, newOptions = null) {
   }
   failure.panel.remove();
   entry.openFailure = null;
+  entry.startedWith = { options, known, projectPath };
   const pending = pendingSessions.get(sessionId);
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);

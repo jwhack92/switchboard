@@ -649,6 +649,27 @@ test('open-terminal takes a session it attaches to off the waiting list', async 
   assert.deepEqual(h.savedIds(), [['b']]);
 });
 
+test('open-terminal: a restore that waited for the start in another window leaves the session there; a click still moves it', async () => {
+  const h = relaunch([['a', 'b']]);
+  const [win] = h.windows;
+  const other = h.window();
+  h.ask('restore-accept', win);
+  h.shared.setMcpWindow = () => {};
+  h.shared.panelPaths = { watchWindow: (w) => w };
+  let open = null;
+  run('open', { ...h.shared, require: () => require('../launch-gate'), ipcMain: { handle: (_name, fn) => { open = fn; } } });
+  h.session('a', other, { outputBuffer: [] });
+  const ask = (options) => open({ sender: win.webContents }, 'a', '/work/a', false, options);
+  const answer = await ask({ hasTranscript: true, unlessOpenElsewhere: true });
+  assert.deepEqual([answer.ok, answer.openElsewhere], [false, true]);
+  assert.equal(h.registry.ownerId('a'), other.id);
+  assert.equal((await ask({ hasTranscript: true })).reattached, true);
+  assert.equal(h.registry.ownerId('a'), win.id);
+  assert.equal((await ask({ unlessOpenElsewhere: true })).reattached, true, 'a window that has reloaded gets its own back');
+  h.registry.clearOwner('a');
+  assert.equal((await ask({ unlessOpenElsewhere: true })).reattached, true, 'no window shows it');
+});
+
 test('preload hands the window the six restore calls, each on its own channel', () => {
   const calls = [];
   let api = null;
