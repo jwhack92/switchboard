@@ -48,6 +48,7 @@
 .start-box-option-name, .start-box-option-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-box-option-name { color: var(--c-text-89); font-size: 13px; }
 .start-box-option-path { color: var(--c-quiet-73); font-size: 11px; }
+.selected > .start-box-option-path { color: var(--c-quiet-79); }
 .start-box-none { padding: 6px 10px; color: var(--c-quiet-78e); font-size: 12px; }
 .start-box-problem { color: var(--c-failed-82); font-size: 12.5px; overflow-wrap: anywhere; }
 .start-box-problem:not(:empty) { margin-top: 8px; }
