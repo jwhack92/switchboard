@@ -643,6 +643,17 @@ test('adopt: the session is opened as one that must exist, and nothing is writte
   assert.equal(h.sessions.get('s1').session.type, 'terminal');
 });
 
+test('adopt: a terminal that could not be taken over does not wait for its history', async () => {
+  for (const answer of [{ ok: false, error: 'x' }, { ok: false, exited: true, history: '' }, () => { throw new Error('no answer'); }, { ok: true }]) {
+    let entry = null;
+    const h = adopting([() => { entry = h.sessions.get('s1'); assert.ok(entry.history); return typeof answer === 'function' ? answer() : answer; }]);
+    h.context.console = { error() {} };
+    await h.adopt(MESSAGE);
+    if (answer.ok) assert.ok(entry.history, 'endHistory() ends it');
+    else assert.equal(entry.history, null);
+  }
+});
+
 test('adopt of a session this window has no row for: it gets one, that ends with it', async () => {
   const meta = { sessionId: 's1', projectPath: '/proj', isPlainTerminal: false, exited: false };
   const message = { ...MESSAGE, isPlainTerminal: false };

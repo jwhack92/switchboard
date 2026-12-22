@@ -140,3 +140,21 @@ test('planRestore clears activeSessionId when that session was dropped', () => {
   );
   assert.equal(plan.windows[0].activeSessionId, null);
 });
+
+test('a window that was closed while its sessions run on comes back as a window of its own', () => {
+  const snapshot = build({
+    windows: [win(3, { activeSessionId: 'c' })],
+    closed: [{ bounds: OTHER, activeSessionId: 'b', sessions: ['a', 'b'] }, { bounds: BOUNDS, activeSessionId: 'x', sessions: ['x'] }],
+    sessions: [live('a', null), live('b', null), live('c', 3), live('free', null), live('x', null, { stopRequested: true })],
+    pending: [waiting(1, 'p')],
+  });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [['c'], ['p'], ['a', 'b']], 'after the ones that still wait, and not an empty one');
+  assert.deepEqual(ids(snapshot.unowned), ['free']);
+  const { windows } = planRestore(snapshot, ALL);
+  assert.deepEqual(windows[2], { bounds: OTHER, activeSessionId: 'b', sessions: [entry('a'), entry('b')] });
+});
+
+test('a session that a window shows again is not in the closed one too', () => {
+  const snapshot = build({ windows: [win(1)], closed: [{ bounds: OTHER, activeSessionId: 'a', sessions: ['a'] }], sessions: [live('a', 1)] });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [['a']]);
+});

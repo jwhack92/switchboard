@@ -7,7 +7,7 @@
 .of-session #terminal-header-id:not(:hover) { max-width: 9ch; }
 
 /* A window 800 wide keeps all of them in one line under the name. */
-@container terminal-header (max-width: 480px) {
+@container terminal-header (max-width: 660px) {
   .of-session #terminal-header-controls { column-gap: 4px; }
   .of-session #terminal-header-controls :is(.header-icon-btn, #header-more-btn) { padding-inline: 5px; }
 }

@@ -671,15 +671,20 @@ async function runChecks(run, out, results) {
     await quit();
   });
 
-  await check('a second start offers the sessions again', async () => {
+  await check('a second start offers the sessions again, in the windows that were closed one after the other', async () => {
     if (!app.exit) throw new Error('the first app is still running');
     start();
     [page] = await app.windows(1);
-    await page.waitFor('the offer', 'document.querySelector(".restore-bar-text")?.textContent === "Reopen 2 sessions from last time?"', 15000);
+    await page.waitFor('the offer', 'document.querySelector(".restore-bar-text")?.textContent === "Reopen 2 sessions in 2 windows from last time?"', 15000);
     await page.click('.restore-bar-btn--primary', 'Reopen');
+    await app.windows(2);
     for (const id of [short.id, newId]) {
       await programOf(run, id);
-      await says(page, id, 'stand-in ready');
+      const where = await waitFor('the window that shows it', async () => {
+        for (const one of app.pages) if (await one.eval(`typeof openSessions !== 'undefined' && openSessions.has(${JSON.stringify(id)})`)) return one;
+        return null;
+      }, 15000);
+      await says(where, id, 'stand-in ready');
     }
   });
 

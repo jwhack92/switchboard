@@ -1670,7 +1670,7 @@ test('header-and-status: a rename saved while a reload is on its way: header and
   assert.equal(page.headerName.textContent, 'New name');
 });
 
-test('header-and-status: in a narrow header History and Files are icons with a name, and what does not fit wraps', () => {
+test('header-and-status: in a narrow header Git history and Files are icons with a name, and what does not fit wraps', () => {
   const css = cut('public/style.css', '#terminal-header {', '#terminal-header-status {');
   assert.match(css, /container: terminal-header \/ inline-size;/);
   assert.match(css, /#terminal-header-controls \{[^}]*flex-wrap: wrap;/);
@@ -1678,7 +1678,7 @@ test('header-and-status: in a narrow header History and Files are icons with a n
   assert.match(css, /@container terminal-header \(max-width: \d+px\) \{\s*\.header-btn-label \{ display: none; \}/);
   const history = cut('public/git-graph-panel.js', 'function addHistoryButton() {', 'addHistoryButton();\n\n');
   const files = cut('public/file-panel.js', '  filesToggleEl = document.createElement(', '  controls.appendChild(filesToggleEl);');
-  for (const [name, code] of [['History', history], ['Files', files]]) {
+  for (const [name, code] of [['Git history', history], ['Files', files]]) {
     assert.match(code, /header-btn-label/, name);
     assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
     assert.match(code, /\.title = /);

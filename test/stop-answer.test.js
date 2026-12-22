@@ -290,7 +290,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
     loadProjects: () => { log.push('reload'); },
     console: { calls: [], error(...args) { this.calls.push(args); } },
     activeSessionId: null,
-    archiveRunningQuestion: () => 'Archive it?',
+    archiveAsks: () => true, archiveRunningQuestion: () => 'Archive it?',
     noteArchived: (sessions, extra) => { notes.push({ archived: Array.from(sessions, (s) => s.sessionId), stopped: Array.from(extra.stopped, (s) => s.sessionId) }); },
   };
   // The real helper, cut out of public/app.js, on this world's window; undefined until the helper exists.

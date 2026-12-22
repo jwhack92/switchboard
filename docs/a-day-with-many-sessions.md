@@ -52,7 +52,7 @@ If one session is too loud, choose **Mute** under **More** in the menu of its ro
 
 ## Tell all of them something
 
-Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.
+Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **All sessions** unticks or ticks all of them at once. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.
 
 ## Look at what was changed
 

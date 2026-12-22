@@ -290,14 +290,11 @@ function createSessionWorkView(sessionId) {
     return parts;
   }
 
-  /** The Changes view of the project at this file; without a project the Git history, which shows it too. */
+  /** The Changes view of the project at this file; without a project one question first (review-place.js). */
   async function openWorkDiff(repo, name) {
     const full = `${repo.replace(/[\\/]+$/, '')}/${name}`;
-    const found = await window.api.sessionReviewPlace(sessionId, [full]).catch((err) => ({ error: err.message }));
-    if (gone) return;
-    if (found && !found.error) reviewChanges({ projectId: found.projectId, folderPath: found.folderPath, sessionId, select: name });
-    else if (!found && repo === facts.ownRoot) openSessionHistory(sessionId);
-    else await alertDialog(found?.error || 'This repository is not attached to a project, so its changes cannot be shown here. Attach its folder to a project first.', { title: T.baseName(name) });
+    const found = await placeToReview(sessionId, [full], T.baseName(name));
+    if (found && !gone) reviewChanges({ projectId: found.projectId, folderPath: found.folderPath, sessionId, select: name });
   }
 
   copy.addEventListener('click', async () => {

@@ -2,7 +2,7 @@
 // of the session on screen changed, and the list behind it.
 //
 //   showTurnFilesNote(sessionId)            the header is about this session now
-//   reviewSessionFiles(sessionId, paths)    the Changes view at these files, or why not
+//   reviewSessionFiles(sessionId, paths)    the Changes view at these files, or why not (review-place.js)
 //
 // Main reads the last turn out of the transcript (session-turn-read.js), once
 // when the turn ends and once when the session comes on screen. Nothing is
@@ -110,11 +110,7 @@ function createTurnFilesView(sessionId, turn, note) {
   review.disabled = true;
   const all = sessionFilesEl('button', 'gg-btn', 'All files of this session');
   all.addEventListener('click', () => openSessionFiles(sessionId));
-  // For a folder of no project, which the Changes view does not have.
-  const git = sessionFilesEl('button', 'gg-btn tf-git', 'Git history');
-  git.hidden = true;
-  git.addEventListener('click', () => openSessionHistory(sessionId));
-  actions.append(review, git, all);
+  actions.append(review, all);
   el.append(status, list, where, sessionFilesEl('div', 'sf-hint', CHANGED_BY_HINT), actions);
   let gone = false;
 
@@ -132,12 +128,14 @@ function createTurnFilesView(sessionId, turn, note) {
     const place = await window.api.sessionReviewPlace(sessionId, turn.files.map((file) => file.path)).catch((err) => ({ error: err.message }));
     if (gone) return;
     if (!place || place.error) {
-      where.textContent = place?.error ? `They cannot be reviewed: ${place.error}` : 'To review them here, attach the folder of their repository to a project. Git history shows what is not committed yet, without a project.';
-      if (!place) {
-        review.hidden = true;
-        git.hidden = false;
-        if (document.activeElement === all) git.focus();
-      }
+      if (place) { where.textContent = `They cannot be reviewed: ${place.error}`; return; }
+      review.disabled = false;
+      review.addEventListener('click', async () => {
+        const paths = turn.files.map((file) => file.path);
+        const made = await placeToReview(sessionId, paths);
+        if (made) reviewChanges({ ...made, sessionId, paths: made.inside });
+      });
+      if (document.activeElement === all) review.focus();
       return;
     }
     const inside = new Set(place.inside);
@@ -155,7 +153,7 @@ function createTurnFilesView(sessionId, turn, note) {
       body.append(el);
       findPlace();
     },
-    focus() { if (!el.contains(document.activeElement)) (!review.disabled ? review : git.hidden ? all : git).focus({ preventScroll: true }); },
+    focus() { if (!el.contains(document.activeElement)) (review.disabled ? all : review).focus({ preventScroll: true }); },
     destroy() { gone = true; },
   };
 }
@@ -165,9 +163,8 @@ function openTurnFiles(sessionId, turn, note) {
 }
 
 async function reviewSessionFiles(sessionId, paths) {
-  const place = await window.api.sessionReviewPlace(sessionId, paths).catch((err) => ({ error: err.message }));
-  if (place && !place.error) reviewChanges({ ...place, sessionId });
-  else await alertDialog(place?.error || 'None of these files is in a repository that is attached to a project. Attach its folder to a project first.', { title: 'Review changes' });
+  const place = await placeToReview(sessionId, paths);
+  if (place) reviewChanges({ ...place, sessionId });
 }
 
 function addTurnFilesNote() {

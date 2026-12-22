@@ -190,6 +190,18 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     return best;
   }
 
+  /** The repository most of these files are in, for a project that is still to be made: { folderPath, inside }, or null. */
+  async function repoOf(given) {
+    const known = new Map();
+    const repos = new Map();
+    for (const name of pathsOf(given)) {
+      const top = await topOf(name, known);
+      if (top) repos.set(top, [...(repos.get(top) || []), name]);
+    }
+    const [best] = [...repos].sort((a, b) => b[1].length - a[1].length);
+    return best ? { folderPath: best[0], inside: best[1] } : null;
+  }
+
   function registerIpc(ipcMain) {
     const handle = (channel, answer) => ipcMain.handle(channel, async (...args) => {
       try { return await answer(...args); } catch (err) {
@@ -202,9 +214,10 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     handle('committed-by', (_event, ...args) => committedBy(...args));
     handle('session-turn-files', (_event, sessionId) => (typeof sessionId === 'string' ? sessionFiles.turn(sessionId) : null));
     handle('session-review-place', (_event, sessionId, paths) => (typeof sessionId === 'string' ? placeOf(sessionId, paths) : null));
+    handle('session-review-repo', (_event, paths) => repoOf(paths));
   }
 
-  return { ask, setView, placeOf, committedBy, registerIpc };
+  return { ask, setView, placeOf, repoOf, committedBy, registerIpc };
 }
 
 module.exports = { createChangedBy };

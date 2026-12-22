@@ -53,11 +53,12 @@ test('the sizes of the terminal stand between the pieces, and go with the text t
 });
 
 test('a new size does not cut a sequence that is only half there', () => {
-  for (const [pieces, before] of [[['red \x1b[38;5', ';196mtext'], 'red '], [['\x1b]0;a ', 'long ', 'title', '\x07text'], '']]) {
+  const picture = ['seen \x1b[0m', 'text ', '\x1bPq', 'a'.repeat(5000), 'b'.repeat(5000), '\x1b\\text'];
+  for (const [pieces, before] of [[['red \x1b[38;5', ';196mtext'], 'red '], [['\x1b]0;a ', 'long ', 'title', '\x07text'], ''], [picture, 'seen \x1b[0mtext ']]) {
     const s = session();
-    pieces.slice(0, -1).forEach((piece) => keepOutput(s, piece, 1000));
+    pieces.slice(0, -1).forEach((piece) => keepOutput(s, piece, 20000));
     keepSize(s, 150, 40);
-    keepOutput(s, pieces.at(-1), 1000);
+    keepOutput(s, pieces.at(-1), 20000);
     assert.equal(s.outputBuffer.join(''), before + '\x1b[=40;150t' + pieces.join('').slice(before.length));
     assert.equal(s.outputBufferSize, sizeOf(s));
   }

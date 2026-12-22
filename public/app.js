@@ -815,7 +815,12 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     // adopt:true: attach to what is running. For a session that has ended
     // main answers `exited` and never starts a new process.
     entry.history = {};
-    const result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
+    let result = null;
+    try {
+      result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
+    } finally {
+      if (!result?.ok) entry.history = null;
+    }
     if (!result || !result.ok) {
       // Alive, but re-keyed between our liveness check and this call (a fork
       // or plan-accept landed in the gap). Adopt the id it actually lives
@@ -2048,16 +2053,17 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (focus) showSession(sessionId);
 
   // Open terminal in main process
-  entry.history = {};
   entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
+  entry.history = {};
   let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
   if (result.openElsewhere) {
-    if (activeSessionId !== sessionId) { releaseSessionView(sessionId); return; }
+    if (activeSessionId !== sessionId) { entry.history = null; releaseSessionView(sessionId); return; }
     // Clicked here as well while it was opening: that moves it here.
     result = await askForTerminal(sessionId, projectPath, false, options);
   }
   entry.opening = false;
+  if (!result.reattached) entry.history = null; // it did not run, or does not open: no history comes
   // Another one was clicked while this one was opening: that one stays on screen.
   const isWanted = focus && activeSessionId === sessionId;
   if (result.elsewhere) {

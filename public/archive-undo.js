@@ -2,7 +2,8 @@
 // the "Archived ..., Undo" line after any archive (sidebar.js, projects-view.js).
 // And the way back for a whole folder, "Unarchive all sessions" in its menu.
 //
-// Depends on globals: sessionBusyState, sessionMap, activePtyIds, openSession,
+// Depends on globals: sessionSignals (signals-client.js), SessionState, PromptScreen,
+// handoffScreenRead (ctx-handoff.js), sessionBusyState, sessionMap, activePtyIds, openSession,
 // loadProjects (app.js), cleanDisplayName (utils.js), showStatusNote
 // (status-note.js), archiveSessionList (sidebar.js), sayFailure (failure-note.js)
 
@@ -14,6 +15,18 @@ const ARCHIVE_NEXT = 'Look at its terminal, press Stop, and archive it when it h
 function archivedName(session) {
   const title = typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session);
   return cleanDisplayName(title) || 'New session';
+}
+
+/**
+ * Whether archiving this running session is asked first. Not when it rests at an empty prompt, seen in
+ * this window: nothing is cut off, its conversation stays, and the line below has Undo.
+ */
+function archiveAsks({ sessionId }) {
+  const signals = sessionSignals.get(sessionId);
+  const isAtRest = !!signals?.live && !signals.needsYou && sessionBusyState.get(sessionId) !== true && !SessionState.turnOf(signals).running
+    && !signals.workflows?.count && !signals.work?.more && !signals.work?.list.some((task) => task.endMs === null) && !signals.isTerminal;
+  if (!isAtRest) return true;
+  try { return window.PromptScreen.promptScreen(handoffScreenRead(sessionId)).state !== 'empty'; } catch { return true; }
 }
 
 function archiveRunningQuestion(session) {

@@ -40,8 +40,10 @@ function keepSize(session, cols, rows) {
   session.lastSize = mark;
   const { outputBuffer } = session;
   const pieces = outputBuffer.length;
-  // It would cut a sequence that is only half there, so it goes before that.
-  let left = unfinishedEscape(outputBuffer.join('')).length;
+  // It would cut a sequence that is only half there, so it goes before that. The last
+  // ESC decides, however long ago it was (a picture): what is before it is not joined.
+  const begins = outputBuffer.findLastIndex((piece) => piece.includes('\x1b'));
+  let left = begins < 0 ? 0 : unfinishedEscape(outputBuffer.slice(begins).join('')).length;
   let at = outputBuffer.length;
   while (left > 0 && outputBuffer[at - 1].length <= left) left -= outputBuffer[--at].length;
   if (left > 0) {

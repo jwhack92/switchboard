@@ -845,8 +845,8 @@ async function runChecks(run, out, results) {
     page, session: SESSIONS.main, open, picture,
   }));
 
-  await check('a session is named without opening it, Escape leaves the messages, and changes without a project lead to Git', () => checkEase({
-    page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
+  await check('a session is named without opening it, Escape leaves the messages, and changes without a project are one question away', () => checkEase({
+    page, on: SESSIONS.main, other: SESSIONS.spaced, folder: run.spaced, open, picture,
   }));
 
   await check('a pull request a session opened is in its header, its card and its menu', () => smallGets.checkPulls({
@@ -1561,8 +1561,33 @@ async function runChecks(run, out, results) {
     await closeLikeTheButton(main, '() => true');
     main.ws.terminate(); // the app does not end while a debugger is connected
     await waitFor('the process of the app to end', () => app.exit, 15000);
-    await start();
+    await start({ inspect: true });
     await page.waitFor('the offer of two windows', 'document.querySelector(".restore-bar-text")?.textContent.includes("in 2 windows")', 15000);
+  });
+
+  await check('two windows closed one after the other come back as two', async () => {
+    if (!app.exit) {
+      await page.click('.restore-bar-btn--primary', 'Reopen');
+      await waitFor('both windows', async () => (await app.targets()).length === 2, 15000);
+    }
+    await app.windows(2);
+    const [first, last] = app.pages;
+    for (const where of [first, last]) await where.waitFor('its session', 'typeof openSessions !== "undefined" && openSessions.size > 0', 15000);
+    const close = async (where) => {
+      const id = await where.eval('window._getMyWindowId()');
+      const main = await app.main();
+      await closeLikeTheButton(main, `(w) => w.id === ${id}`);
+      main.ws.terminate();
+    };
+    await close(first);
+    await waitFor('one window', async () => (await app.targets()).length === 1);
+    await sleep(1000); // the record without the first one is written
+    await close(last);
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    await start({ inspect: true });
+    await page.waitFor('the offer of two windows', 'document.querySelector(".restore-bar-text")?.textContent.includes("in 2 windows")', 15000);
+    await picture();
+    await page.eval('window.api.restoreDismiss()');
   });
 
   // Last: it ends the app.
