@@ -25,6 +25,7 @@ async function panelPage() {
     const view = page.window.createEditableViewer(parent, text);
     return { dom: view.dom, b: view, destroy() {} };
   };
+  page.run('diff-draft.js');
   page.run('file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');

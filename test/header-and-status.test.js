@@ -689,6 +689,7 @@ function bootTypedName() {
       cachedProjectTree: { projects: [] },
       cachedProjectTreeAll: { projects: [] },
       pendingSessions: new Map(),
+      RelaunchOptions: require('../public/relaunch-options'),
       activePtyIds: new Set(),
       activeSessionId: null,
       gridViewActive: false,

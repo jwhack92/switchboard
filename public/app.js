@@ -113,7 +113,7 @@ let activeTab = 'sessions';
 let cachedPlans = [];
 let visibleSessionCount = 10;
 let sessionMaxAgeDays = 3;
-const pendingSessions = new Map(); // sessionId → { session, projectPath, folder }
+const pendingSessions = new Map(); // sessionId → { session, projectPath, folder, launch }; launch: relaunch-options.js
 
 // --- Multi-window state ---
 // myWindowId is this renderer's BrowserWindow id. sessionOwners mirrors main's
@@ -791,6 +791,8 @@ window.api.onReleaseSession((sessionId) => {
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
+  // Its open diff goes along (mcp-bridge.js setMcpWindow). Closed here without an answer.
+  if (typeof closeAllDiffs === 'function') closeAllDiffs(sessionId);
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
   if (wasActive) {
@@ -1537,9 +1539,10 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.scheduledAt = new Date().toISOString();
   }
 
-  // Track as pending (no .jsonl yet)
+  // Track as pending (no .jsonl yet), with all it takes to start it again
   const folder = encodeProjectPath(projectPath);
-  pendingSessions.set(sessionId, { session, projectPath, folder });
+  const launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
+  pendingSessions.set(sessionId, { session, projectPath, folder, launch });
 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
@@ -1574,6 +1577,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     entry.closed = true;
     return null;
   }
+  RelaunchOptions.started(launch);
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
   // A scheduled launch runs in the background: it shows up in the lists like
@@ -1735,7 +1739,8 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
-  const resumeOptions = customOptions || await resolveDefaultSessionOptions({ projectPath });
+  const defaults = customOptions || await resolveDefaultSessionOptions({ projectPath });
+  const resumeOptions = await RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, defaults, customOptions);
   const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
@@ -1747,6 +1752,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   // Relaunching a session that had died clears the dead marker on its pending entry
   const pending = pendingSessions.get(sessionId);
   if (pending) pending.exited = false;
+  if (pending?.launch) RelaunchOptions.started(pending.launch);
 
   if (focus) {
     showSession(sessionId);

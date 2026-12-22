@@ -70,6 +70,7 @@ async function launchScheduleCreator(project) {
   // exists — which the CLI rejects with "Session ID … is already in use".
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
+  pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   const openResult = await window.api.openTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
     entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
