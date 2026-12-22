@@ -33,6 +33,15 @@ test('read, pinned, muted and archived flip their labels', () => {
   for (const want of ['Mark as read', 'Unpin', 'Unmute', 'Unarchive']) assert.ok(l.includes(want), want);
 });
 
+test('only an archived session can be deleted for good, and not while it runs', () => {
+  const remove = { ...act, deleteForGood: () => calls.push('deleteForGood') };
+  const item = (facts) => M.sessionItems(s, { ...live, alive: false, ...facts }, remove).find((i) => i.label === 'Delete for good…');
+  assert.equal(item({}), undefined);
+  assert.equal(item({ archived: true, isTerminal: true }), undefined);
+  assert.equal(!!item({ archived: true }).disabled, false);
+  assert.equal(item({ archived: true, alive: true }).disabled, true);
+});
+
 test('set aside: offered where something could call for the user; one that is aside can be taken back, in the menu and on the row', () => {
   const aside = (facts) => labels(M.sessionItems(s, { ...live, ...facts }, act)).filter((label) => /aside|back/i.test(label));
   assert.deepEqual(aside({}), []);

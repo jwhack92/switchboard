@@ -860,6 +860,7 @@ function openSessionMenu(session, position) {
     toggleMute: () => toggleSessionMute(session),
     moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     toggleArchive: () => toggleArchiveSession(session),
+    deleteForGood: () => deleteSessionForGood(session),    // session-delete.js
   }, copyIdItems(session));
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.

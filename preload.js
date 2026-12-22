@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld('api', {
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
+  // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
+  lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
+  deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),

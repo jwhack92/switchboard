@@ -27,6 +27,7 @@
       schedule: ICONS.schedule(14),
       aside: PICONS.clock(14),
       settings: ICONS.gear(14),
+      remove: PICONS.trash(14),
     };
   }
 
@@ -71,7 +72,10 @@
         { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },
         ...copyItems,
       ],
-      [claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive }],
+      [
+        claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive },
+        claude && archived && act.deleteForGood && { label: 'Delete for good…', icon: icon.remove, danger: true, disabled: alive, onClick: act.deleteForGood },
+      ],
     ];
     return sections.map((items) => items.filter(Boolean)).filter((items) => items.length)
       .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));

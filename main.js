@@ -3435,6 +3435,18 @@ function startProjectsWatcher() {
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+// --- "Delete for good…" of an archived session ---
+// It waits at the gate of open-terminal: nothing starts a session whose files are on their way to the bin.
+require('./session-delete').registerSessionDelete({
+  ipcMain, log, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, trash: (file) => shell.trashItem(file), oneAtATime: oneLaunchPerSession,
+  isArchived: (id) => !!getMeta(id)?.archived, elsewhere: (id) => sessionElsewhere.check(id),
+  runsHere: (id) => [...activeSessions].some(([key, session]) => !session.exited && (key === id || session.realSessionId === id)),
+  deleted: (id, folders) => {
+    for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
+    notifyRendererProjectsChanged('sessions');
+  },
+});
+
 // Which Switchboard this is, and whether the one on disk is another by now.
 const appBuild = require('./app-build').createAppBuild({
   app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
