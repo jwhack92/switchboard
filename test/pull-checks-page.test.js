@@ -111,6 +111,9 @@ test('a state from long ago is marked as one, in the row and in the header', asy
   const mark = h.window.PullChecks.buildMark('a');
   assert.equal(mark.dataset.old, 'true');
   assert.match(mark.title, /as of/);
+  const [first, when] = h.window.PullRequests.menuItems('a');
+  assert.equal(first.hint, 'open, 2 checks failed', 'no room for more beside the name');
+  assert.deepEqual([/^As of .*\d/.test(when.label), when.disabled], [true, true]);
   h.window.PullRequests.showInHeader('a');
   assert.equal(h.header[0].children[0].dataset.old, 'true');
   h.take({ on: true, trouble: null, pulls: { [ONE]: failing } });

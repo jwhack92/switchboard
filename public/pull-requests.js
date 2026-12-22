@@ -77,7 +77,7 @@
     const several = new Set(links.map(placeOf)).size > 1;
     return links.flatMap((link) => {
       const pull = standOf(link);
-      const hint = [several || placeOf(link) !== link.repo ? placeOf(link) : '', pull ? window.PullChecks.wordsOf(pull) : ''].filter(Boolean).join(' · ');
+      const hint = [several || placeOf(link) !== link.repo ? placeOf(link) : '', pull ? window.PullChecks.wordsOf(pull, { when: false }) : ''].filter(Boolean).join(' · ');
       return [{ label: `Open pull request #${link.number}`, icon: PICONS.open(14), hint, title: titleOf(link), onClick: () => open(link.url) },
         ...(pull ? window.PullChecks.menuItems(id, link) : [])];
     });
