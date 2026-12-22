@@ -3734,8 +3734,22 @@ window.addEventListener('focus', () => {
   if ((currentProjectTree()?.projects || []).some(p => p.snoozedUntil)) renderProjectList();
 });
 
+/** Files of this project with text typed on the Files tab that is not saved: nothing shows it once the project is gone. */
+function unsavedProjectFiles(project) {
+  const panel = projectEditor?.panel;
+  if (!panel) return [];
+  const paths = [...panel._drafts.keys()].filter(filePath => isPathInside(filePath, project.root));
+  if (projectEditor.projectId === project.id && panel.isDirty()) paths.push(panel.filePath);
+  return [...new Set(paths)].map(pathBasename);
+}
+
 async function removeProjectFlow(project) {
-  if (!await confirmDialog(`Remove ${project.name} from Switchboard?\n\nThe folder ${project.root} and all sessions stay on disk.`, { confirm: 'Remove', danger: true })) return;
+  const goes = [];
+  const unsaved = unsavedProjectFiles(project);
+  if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
+  const schedules = schedulesForProject(project).length;
+  if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
+  if (!await confirmDialog([`Remove ${project.name} from Switchboard?`, ...goes, `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { alert(result.error); return; }
   projectsUi.navigationByProject.delete(project.id);
