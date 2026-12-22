@@ -5,6 +5,7 @@
 // then. The header, the list and the listeners are there once. Nothing runs while the
 // page is closed: scrolling and typing are all that starts something.
 //
+//   SettingsFind.arrange()                   the groups of a form just written get their order
 //   SettingsFind.attach({ project, leave })  a new form is on the page. leave(): Escape was pressed
 //   SettingsFind.clear()                     every setting is shown again
 //   SettingsFind.show(id)                    opens the global settings at this control
@@ -57,9 +58,13 @@ function settingsKey(e, { mac, typing }) {
   // What is changed most comes first, what is needed once in a long while last. A group that is not named here stays before the last.
   const ORDER = ['claude', 'handoff', 'look', 'sessions', 'alerts', 'folders', 'keys', 'voice', 'anywhere', 'carry', 'help'];
 
-  function attach({ project = false, leave }) {
+  /** Before anything in the new form has the keyboard: what is moved loses it. */
+  function arrange() {
     const place = (el) => { const at = ORDER.indexOf(el.dataset.group); return at < 0 ? ORDER.length - 1.5 : at; };
     body.querySelector('.settings-foot').before(...[...body.querySelectorAll('.settings-section')].sort((a, b) => place(a) - place(b)));
+  }
+
+  function attach({ project = false, leave }) {
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;
@@ -213,7 +218,7 @@ function settingsKey(e, { mac, typing }) {
     el.focus({ preventScroll: true });
   }
 
-  window.SettingsFind = { attach, clear, show };
+  window.SettingsFind = { arrange, attach, clear, show };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { settingsGroupAt, settingsKey };
