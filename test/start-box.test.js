@@ -379,6 +379,24 @@ test('a text that comes back while the next one is about to start is not lost wi
   assert.equal(at.text(), 'mend the net');
 });
 
+test('a text whose file could not be put in is not sent without it, and the next Enter is', async () => {
+  const at = boot();
+  let answer;
+  at.window.api.sessionPastePaths = () => new Promise((resolve) => { answer = resolve; });
+  at.box.open();
+  at.type('look at');
+  at.page.clipboard = { kind: 'files', paths: ['/a\nb'] };
+  at.dispatch(at.find('.start-box-text'), { type: 'paste' });
+  at.press('Enter');
+  await settle();
+  answer({ error: 'Not pasted: no.' });
+  await settle();
+  assert.deepEqual([at.launches().length, at.problem(), at.text()], [0, 'Not pasted: no.', 'look at']);
+  at.press('Enter');
+  await settle();
+  assert.equal(at.launches().length, 1);
+});
+
 test('files are offered from the folder that is chosen now', () => {
   const at = boot();
   at.box.open();

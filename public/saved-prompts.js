@@ -629,7 +629,7 @@
           saving = true;
           problem.textContent = '';
           try {
-            if (files.isBusy()) await files.done();
+            if (files.isBusy() && !await files.done()) return;
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
             prompts = await call('list');
             if (open) back(id);

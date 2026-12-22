@@ -157,7 +157,7 @@ function openMessageAll() {
   }
 
   async function submit() {
-    if (files.isBusy()) { await files.done(); if (!overlay.isConnected) return; }
+    if (files.isBusy() && (!await files.done() || !overlay.isConnected)) return;
     const ids = chosen();
     const text = field.value;
     if (messageAllSending || !ids.length || !text.trim()) return;

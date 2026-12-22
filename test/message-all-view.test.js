@@ -205,9 +205,14 @@ test('a message waits for a file that is on its way into it', async () => {
   await h.settle();
   assert.deepEqual(h.sent(), []);
   h.type('look at @a.png ');
-  h.page.pasting = put();
+  h.page.pasting = put(true);
   await h.settle();
   assert.equal(h.sent()[0][1], 'look at @a.png ');
+  h.type('and this');
+  h.page.pasting = Promise.resolve(false);
+  h.press('Enter', { ctrlKey: true });
+  await h.settle();
+  assert.equal(h.sent().length, 1, 'not without the file');
 });
 
 test('nothing written, nothing sent', () => {

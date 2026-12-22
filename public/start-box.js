@@ -241,7 +241,7 @@
       problem.textContent = '';
       busy = true;
       try {
-        await files.done();
+        if (!await files.done()) return;
         const text = field.value;
         const item = chosen;
         if (!text.trim()) { problem.textContent = 'Type what the session is to do.'; field.focus(); return; }
