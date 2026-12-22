@@ -11,13 +11,18 @@ const { ROOT } = require('../test-support/source-cut');
 const { SETTINGS, settingMatches, settingsByLabel } = require('../public/settings-list');
 const { settingsGroupAt, settingsKey } = require('../public/settings-find');
 const { notifySettings } = require('../public/notify-settings');
+const { anywhereSettings } = require('../public/from-anywhere');
 const { findSwitcherExtras, SWITCHER_MAX_SETTINGS } = require('../public/switcher-actions');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
+// What the page has around public/from-anywhere.js.
+Object.assign(global, { isMac: false, escapeHtml: String, window: { api: { platform: 'win32' } } });
+
 /** [{ id, label, group }] of the form, from its source. */
 function inTheForm() {
-  const source = read('public/settings-panel.js').replace('${notifySettings.html(notifyValues).trim()}', notifySettings.html({}));
+  const source = read('public/settings-panel.js').replace('${notifySettings.html(notifyValues).trim()}', notifySettings.html({}))
+    .replace('${anywhereSettings.html(anywhereValues).trim()}', anywhereSettings.html({}));
   return source.split('<div class="settings-section" data-group=').slice(1).flatMap((section) => {
     const group = /settings-section-title">([^<]+)</.exec(section)[1];
     return section.split(/<div class="settings-field(?: settings-field-wide)?">/).slice(1).flatMap((row) => {

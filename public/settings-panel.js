@@ -163,6 +163,7 @@
     const speechRateValue = fieldValue('speechRate', 1);
     const speechWindowValue = fieldValue('speechWindowSec', 30);
     const notifyValues = notifySettings.values(fieldValue);
+    const anywhereValues = anywhereSettings.values(fieldValue);
 
     // Discover available shell profiles
     let shellProfiles = [];
@@ -372,6 +373,10 @@
         <div class="settings-section-title">Notifications</div>
         ${notifySettings.html(notifyValues).trim()}
       </div>
+      <div class="settings-section" data-group="anywhere">
+        <div class="settings-section-title">From other programs</div>
+        ${anywhereSettings.html(anywhereValues).trim()}
+      </div>
       <div class="settings-section" data-group="voice">
         <div class="settings-section-title">Voice</div>
         <div class="settings-field">
@@ -559,7 +564,7 @@
 
     const field = (id) => settingsViewerBody.querySelector('#' + id);
 
-    // Which control has which setting. Those of notify-settings.js are named by their key.
+    // Which control has which setting. Those of notify-settings.js and from-anywhere.js are named by their key.
     const CONTROLS = {
       permissionMode: 'sv-perm-mode', worktree: 'sv-worktree', worktreeName: 'sv-worktree-name', chrome: 'sv-chrome',
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
@@ -568,7 +573,7 @@
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
         askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
-        ...Object.fromEntries(Object.keys(notifyValues).map((key) => [key, 'sv-' + key])),
+        ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
       }),
     };
     /** The value of a setting among these, as its control has it. */
@@ -592,6 +597,7 @@
     });
 
     notifySettings.wire(settingsViewerBody);
+    anywhereSettings.wire(settingsViewerBody);
 
     const saveError = field('sv-save-error');
 
@@ -643,7 +649,7 @@
       form.speakAlerts = field('sv-speak-alerts').checked;
       form.speechVoice = field('sv-speech-voice').value || '';
       for (const [key, id] of NUMBERS) form[key] = field(id).validity?.badInput ? 'not a number' : field(id).value.trim();
-      Object.assign(form, notifySettings.read(settingsViewerBody));
+      Object.assign(form, notifySettings.read(settingsViewerBody), anywhereSettings.read(settingsViewerBody));
       for (const key of putBack) form[key] = undefined;
       if (putBack.has('permissionMode')) form.dangerouslySkipPermissions = undefined;
       return form;

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell, Tray } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -423,6 +423,10 @@ sessionAside = require('./session-aside').createSessionAside({
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
   changed: (id) => sessionSignals.changed(id),
 });
+const titleOf = (id) => {
+  const cached = getCachedSession(id);
+  return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
+};
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
@@ -430,10 +434,7 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   signals: () => sessionSignals.snapshot(),
   tasks: () => taskManager.running(),
   custody,
-  titleOf: (id) => {
-    const cached = getCachedSession(id);
-    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
-  },
+  titleOf,
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
@@ -479,12 +480,23 @@ ipcMain.handle('get-sessions-elsewhere', () => {
   return sessionElsewhere.snapshot();
 });
 const { createTaskbar, overlayBitmap, pictureOf } = require('./taskbar');
+const makeImage = (mark) => (mark === 'error' ? nativeImage.createFromBitmap(overlayBitmap(), { width: 16, height: 16 }) : nativeImage.createFromPath(pictureOf(mark)));
+// A key that works everywhere, and the icon in the notification area.
+const fromAnywhere = require('./from-anywhere').createFromAnywhere({
+  electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, titleOf, makeImage,
+  findSession: resolveLiveSession,
+  snapshot: () => sessionSignals.snapshot(),
+  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  ending: () => sessionRestore.isFrozen(),
+  newWindow: () => createWindow(),
+});
 const taskbar = createTaskbar({
   allWindows: () => registry.allWindows(),
   ownerWindow: (id) => registry.ownerWindow(id),
   counts: () => sessionOutside.isOn('taskbarCount'),
   setBadge: (count) => app.setBadgeCount(count),
-  makeImage: (mark) => (mark === 'error' ? nativeImage.createFromBitmap(overlayBitmap(), { width: 16, height: 16 }) : nativeImage.createFromPath(pictureOf(mark))),
+  makeImage,
+  onCount: (mark) => fromAnywhere.changed(mark),
 });
 // Its tick is also where main reads the hook's turn markers, and where a fault
 // or a stop that hangs reaches the taskbar: neither is a change of the signals.
@@ -2173,6 +2185,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   }
   if (key === 'global') keepAwake.settingsSaved(now);
   if (key === 'global') appLook.settingsSaved(now);
+  if (key === 'global') fromAnywhere.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
@@ -2253,6 +2266,9 @@ const SETTING_DEFAULTS = {
   notifyNeedsYou: false,
   notifyFinished: false,
   taskbarCount: true,
+  // From other programs (from-anywhere.js): a key that works everywhere, '' for none, and the icon in the notification area.
+  everywhereKey: '',
+  trayIcon: false,
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,
@@ -3733,6 +3749,7 @@ if (!gotSingleInstanceLock) {
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
+    fromAnywhere.start();
     startProjectsWatcher();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
     require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });

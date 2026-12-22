@@ -49,7 +49,7 @@ async function openProject(row, global = {}) {
     api: {
       getSetting: async (key) => (key === 'global' ? global : row),
       getSettingDefaults: async () => ({ permissionMode: null, dangerouslySkipPermissions: false }),
-      getShellProfiles: async () => [], notifyAllowed: async () => true,
+      getShellProfiles: async () => [], notifyAllowed: async () => true, everywhereKey: async () => ({ key: '', held: false }),
       mergeSetting: async (...args) => { saves.push(JSON.parse(JSON.stringify(args))); },
     },
   };
@@ -60,6 +60,7 @@ async function openProject(row, global = {}) {
     sessionStorage: { getItem: () => null }, setTimeout() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'notify-settings.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'from-anywhere.js'), 'utf8'), context);
   vm.runInContext(SOURCE, context, { filename: 'public/settings-panel.js' });
   await window.openSettingsViewer('project', '/work/app');
   return { html, boxes, byId, saves, box: (field) => boxes.find((b) => b.dataset.field === field), save: () => byId('sv-save-btn').handlers.click() };
