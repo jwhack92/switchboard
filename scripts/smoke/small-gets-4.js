@@ -120,6 +120,9 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       };
       await tab('sessions');
       for (const session of [dashed, ends, main]) await open(session);
+      // The session of a scheduled run may still be there.
+      await page.eval(`Promise.all([...sessionMap.values()].filter((one) => one.projectPath === ${JSON.stringify(run.harbor)} && isSessionRunning(one.sessionId) && !${JSON.stringify(both.map(({ id }) => id))}.includes(one.sessionId))
+        .map((one) => window.api.stopSession(one.sessionId, { wait: true })))`);
       await away();
       await menu('Stop all sessions…');
       const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
