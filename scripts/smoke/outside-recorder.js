@@ -33,6 +33,9 @@ const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
+// The browser: a run opens none.
+electron.shell.openExternal = async (url) => { note('opened', { url }); };
+
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
 
