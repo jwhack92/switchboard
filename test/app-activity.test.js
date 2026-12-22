@@ -70,9 +70,10 @@ function fakeRow() {
  *   voiceOn   real speech only: the status-bar speech switch
  *   rows      the ids that have a row in the sidebar
  *   more      further sessions the window knows (they have no sidebar row)
+ *   inFront   signals-client.js's isSessionInFront, when the page has it
  * counts.dots is the number of times the Projects tab's dots were redrawn.
  */
-function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, rows = ['back', 'front'], more = [] } = {}) {
+function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, rows = ['back', 'front'], more = [], inFront } = {}) {
   const clock = { now: T0 };
   class FakeDate extends Date {
     constructor(...args) { if (args.length) super(...args); else super(clock.now); }
@@ -128,6 +129,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       Date: FakeDate,
       sessionMap,
       activeSessionId: onScreen,
+      ...(inFront ? { isSessionInFront: inFront } : {}),
       terminalHeaderPtyTitle: header,
       refreshProjectViews: (how) => { refreshes.push({ ...how }); },
       updateProjectStatusDots: () => { counts.dots++; },
@@ -447,4 +449,16 @@ test('app activity (pin): the four attention wordings mark and speak for a backg
     assert.equal(page.spoken.at(-1), 'Review Pass finished.');
     assert.equal(page.spoken.length, ATTENTION.length + 1);
   });
+});
+
+test('the session on screen in a window that is not focused or is minimised is not in front: the four wordings mark it and speak', () => {
+  for (const { message } of ATTENTION) {
+    const page = bootPage({ onScreen: 'front', inFront: () => false });
+    page.notify('front', message);
+    assert.deepEqual(page.said, [['announceAttention', 'front', 'Phase 7', message]], message);
+    assert.equal(page.needsYou.has('front'), true, message);
+  }
+  const page = bootPage({ onScreen: 'front', inFront: (id) => id === 'front' });
+  page.notify('front', ATTENTION[0].message);
+  assert.deepEqual(page.said, []);
 });

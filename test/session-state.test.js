@@ -8,6 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const S = require('../public/session-state.js');
+const { cut, load } = require('../test-support/source-cut.js');
 
 const NOW = 1800000000000;
 const MIN = 60000;
@@ -188,4 +189,64 @@ test('in a page, with no module object, it is window.SessionState', () => {
   const window = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-state.js'), 'utf8'), { window });
   assert.deepEqual(Object.keys(window.SessionState).sort(), Object.keys(S).sort());
+});
+
+// --- The Projects tab reads the same answer ---
+
+const PROJECTS = fs.readFileSync(path.join(__dirname, '..', 'public', 'projects-view.js'), 'utf8');
+
+function bootProjectStates(states) {
+  return load(cut('public/projects-view.js', 'function sessionState(session) {', "function stateDot(state, extraClass = '') {"), {
+    file: 'public/projects-view.js',
+    globals: {
+      SessionState: S,
+      stateForSession: (s) => ({ state: states[s.sessionId] || '', alarm: S.isAlarm(states[s.sessionId]) }),
+      isSessionRunning: (id) => id !== 'gone' && !!states[id],
+      projectWokeAt: () => null,
+      projectSessionsAll: (p) => p.sessions,
+    },
+  });
+}
+
+test('projects-view: a session\'s activity and dot state come from stateForSession', () => {
+  const ctx = bootProjectStates({ e: 'error', n: 'attention', l: 'long', w: 'running', r: 'ready', i: 'idle', gone: 'error' });
+  const act = (id) => ctx.sessionActivity({ sessionId: id });
+  assert.deepEqual(['e', 'n', 'l', 'w', 'r', 'i', 'x'].map(act), ['error', 'attention', 'long', 'running', 'ready', 'idle', '']);
+  const dot = (id) => ctx.sessionState({ sessionId: id });
+  assert.deepEqual(['e', 'n', 'l', 'w', 'r', 'i', 'x', 'gone'].map(dot), ['error', 'attention', 'running', 'running', 'running', 'running', '', 'error']);
+});
+
+test('projects-view: groupState puts error first; the snooze wake still asks for needs-you only', () => {
+  const ctx = bootProjectStates({ e: 'error', n: 'attention', l: 'long', w: 'running' });
+  const of = (...ids) => ids.map((sessionId) => ({ sessionId }));
+  assert.equal(ctx.groupState(of('n', 'e')), 'error');
+  assert.equal(ctx.groupState(of('w', 'n', 'l')), 'attention');
+  assert.equal(ctx.groupState(of('w', 'l')), 'long');
+  assert.equal(ctx.groupState([]), '');
+  assert.equal(ctx.groupHas(of('n', 'e'), 'attention'), true);
+  assert.equal(ctx.groupHas(of('e', 'w'), 'attention'), false);
+
+  assert.doesNotMatch(PROJECTS, /groupState\(projectSessionsAll\(project\)\) === 'attention'/);
+  assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 2);
+  assert.match(PROJECTS, /if \(groupHas\(sessions, 'attention'\)\) parts\.push\('needs input'\);/);
+});
+
+test('projects-view: the State grouping lists a session in error, so none drops out of the pane', () => {
+  assert.match(PROJECTS, /const errored = all\.filter\(s => sessionState\(s\) === 'error'\);/);
+  assert.match(PROJECTS, /\{ key: 'error', title: 'Error', color: '[^']+', sessions: errored \}/);
+});
+
+test('projects-view: the Projects tab row draws its working ring and needs-you from the one answer when stateForSession is there', () => {
+  assert.ok(PROJECTS.includes("typeof stateForSession === 'function' ? ['running', 'long'].includes(stateForSession(session).state) : (typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true)"));
+  assert.ok(!PROJECTS.includes("sessionBusyState.get(id) === true ? 'cli-busy'"));
+  assert.ok(PROJECTS.includes("typeof stateForSession === 'function' ? stateForSession(session).state === 'attention' : (typeof attentionSessions !== 'undefined' && attentionSessions.has(id))"));
+});
+
+test('the dots have a look for error and long turn, and the rules that hide a stateless dot do not hide them', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.match(css, /\.proj-status > \.proj-dot:not\(\.running, \.ready, \.attention, \.idle, \.woke, \.error, \.long\)/);
+  assert.match(css, /\.pane-dot:not\(\.running\):not\(\.needs-attention\):not\(\.error\) \{ display: none; \}/);
+  for (const selector of ['.proj-dot.error', '.proj-dot.long', '.pane-dot.error', '.session-status-dot.error', '.grid-card-dot.attention', '.grid-card-dot.error']) {
+    assert.ok(css.includes(selector), selector);
+  }
 });

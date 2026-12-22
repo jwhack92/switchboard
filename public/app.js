@@ -822,7 +822,7 @@ window.api.onTerminalNotification((sessionId, message) => {
   // 2. "Claude Code needs your approval for the plan" → approval, needs your
   // 3. "Claude needs your permission to use {tool}"   → permission, needs your
   // 4. "Claude Code wants to enter plan mode"         → wants to enter
-  if (/attention|approval|permission|needs your|wants to enter/i.test(message) && sessionId !== activeSessionId) {
+  if (/attention|approval|permission|needs your|wants to enter/i.test(message) && !(typeof isSessionInFront === 'function' ? isSessionInFront(sessionId) : sessionId === activeSessionId)) {
     attentionSessions.add(sessionId);
     // The CLI asking for something is an event: it should move the session up
     // the Projects tab even mid-turn, which is the one case sessionEventTime's
@@ -1168,6 +1168,7 @@ async function pollActiveSessions() {
       updateTerminalHeader();
     }
   } catch {}
+  try { if (typeof refreshSessionSignals === 'function') await refreshSessionSignals(); } catch {}
   scheduleActiveSessionsPoll();
 }
 
@@ -1200,6 +1201,13 @@ function updateRunningIndicators() {
     const busy = sessionBusyState.get(sid) || false;
     const dot = card.querySelector('.grid-card-dot');
     if (dot) dot.className = 'grid-card-dot ' + (busy ? 'busy' : (running ? 'running' : 'stopped'));
+    if (dot && typeof stateForId === 'function') {
+      const st = stateForId(sid).state;
+      dot.classList.toggle('attention', st === 'attention');
+      dot.classList.toggle('error', st === 'error');
+      dot.classList.toggle('busy', st === 'running' || st === 'long');
+      dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
+    }
     const footer = card.querySelector('.grid-card-footer');
     if (footer) footer.children[0].textContent = running ? 'Running' : 'Stopped';
     const stopBtn = card.querySelector('.grid-card-stop-btn');

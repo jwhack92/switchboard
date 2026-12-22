@@ -1,0 +1,217 @@
+// public/signals-client.js: a window's copy of main's signals and the one
+// question every surface asks. The whole file runs in a vm context of fakes.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { load, peek } = require('../test-support/source-cut.js');
+const S = require('../public/session-state.js');
+
+const FILE = 'public/signals-client.js';
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'signals-client.js'), 'utf8');
+const NOW = 1800000000000;
+
+const sig = (fields = {}) => ({
+  live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
+  spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, ...fields,
+});
+
+function boot({ running = [], ready = [], loaded } = {}) {
+  const page = { redraws: [] };
+  const api = {
+    snapshot: null, asks: 0, listeners: {},
+    getSessionSignals: async () => { api.asks += 1; return api.snapshot; },
+    onSessionSignals: (cb) => { api.listeners.signals = cb; },
+    onSessionForked: (cb) => { api.listeners.forked = cb; },
+    onMainFault: (cb) => { api.listeners.fault = cb; },
+  };
+  class FakeDate extends Date {
+    static now() { return NOW; }
+  }
+  const globals = {
+    window: { api },
+    SessionState: S,
+    Date: FakeDate,
+    isSessionRunning: (id) => running.includes(id),
+    responseReadySessions: new Set(ready),
+    refreshSidebar: (how) => { page.redraws.push({ ...how }); },
+  };
+  if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
+  const ctx = load(SOURCE, { file: FILE, globals });
+  return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
+}
+
+test('refreshSessionSignals replaces the map with main\'s snapshot and redraws only when a state changed', async () => {
+  const { ctx, api, page, signals } = boot();
+  api.snapshot = { a: sig({ live: true, needsYou: true }) };
+  await ctx.refreshSessionSignals();
+  assert.deepEqual(page.redraws, [{ reason: 'sessions' }]);
+  await ctx.refreshSessionSignals();
+  assert.equal(page.redraws.length, 1);
+  api.snapshot = { b: sig({ live: true }) };
+  await ctx.refreshSessionSignals();
+  assert.deepEqual([...signals.keys()], ['b']);
+  assert.equal(page.redraws.length, 2);
+});
+
+test('a window asks for the signals as it loads, without waiting for its first 30 s check', () => {
+  assert.equal(boot().api.asks, 1);
+});
+
+test('the order main lists its sessions in is not a change', async () => {
+  const { ctx, api, page } = boot();
+  api.snapshot = { a: sig({ live: true }), b: sig({ live: true }) };
+  await ctx.refreshSessionSignals();
+  api.snapshot = { b: sig({ live: true }), a: sig({ live: true }) };
+  await ctx.refreshSessionSignals();
+  assert.equal(page.redraws.length, 1);
+});
+
+test('a snapshot that cannot be had leaves the map as it was', async () => {
+  const { ctx, api, signals } = boot();
+  ctx.applySessionSignal('a', sig({ live: true }));
+  api.getSessionSignals = async () => { throw new Error('gone'); };
+  await ctx.refreshSessionSignals();
+  api.getSessionSignals = async () => null;
+  await ctx.refreshSessionSignals();
+  assert.deepEqual([...signals.keys()], ['a']);
+});
+
+test('applySessionSignal sets one entry and null deletes it, redrawing each time', () => {
+  const { ctx, page, signals } = boot();
+  ctx.applySessionSignal('c', sig({ live: true, busy: true }));
+  assert.equal(signals.size, 1);
+  assert.equal(page.redraws.length, 1);
+  ctx.applySessionSignal('c', null);
+  assert.equal(signals.size, 0);
+  assert.equal(page.redraws.length, 2);
+});
+
+test('a workflow that moves on, or an error that changes its word, redraws though the state is the same', () => {
+  const { ctx, page } = boot();
+  const wf = (finished) => ({ count: 1, started: 8, finished, list: [] });
+  ctx.applySessionSignal('a', sig({ live: true, workflows: wf(3) }));
+  ctx.applySessionSignal('a', sig({ live: true, workflows: wf(4) }));
+  assert.equal(page.redraws.length, 2);
+  ctx.applySessionSignal('a', sig({ live: true, faultId: 'f1' }));
+  ctx.applySessionSignal('a', sig({ live: true, stop: 'failed' }));
+  assert.equal(page.redraws.length, 4);
+});
+
+test('nothing is redrawn before the first project list is in', () => {
+  const { ctx, page } = boot({ loaded: false });
+  ctx.applySessionSignal('a', sig({ live: true }));
+  assert.equal(page.redraws.length, 0);
+});
+
+test('countedStates counts every session in main\'s snapshot, whether or not this window has a row for it', async () => {
+  const { ctx, api } = boot();
+  api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true, busy: true }), gone: sig({ live: false, faultId: 'f1' }), old: sig({ live: false }) };
+  await ctx.refreshSessionSignals();
+  assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state]), [['a', 'attention'], ['b', 'running'], ['gone', 'error']]);
+});
+
+test('inFront: only the active session of a focused, visible window', () => {
+  const { ctx } = boot();
+  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: true }), true);
+  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: false, visible: true }), false);
+  assert.equal(ctx.inFront('a', { activeSessionId: 'a', focused: true, visible: false }), false);
+  assert.equal(ctx.inFront('b', { activeSessionId: 'a', focused: true, visible: true }), false);
+});
+
+test('isSessionInFront reads this window\'s active session, focus and visibility', () => {
+  const { ctx } = boot();
+  let focused = true;
+  ctx.activeSessionId = 'a';
+  ctx.document = { hasFocus: () => focused, visibilityState: 'visible' };
+  assert.equal(ctx.isSessionInFront('a'), true);
+  assert.equal(ctx.isSessionInFront('b'), false);
+  focused = false;
+  assert.equal(ctx.isSessionInFront('a'), false);
+  focused = true;
+  ctx.document.visibilityState = 'hidden';
+  assert.equal(ctx.isSessionInFront('a'), false);
+});
+
+test('needs you from main shows on the session in front too', () => {
+  const { ctx } = boot({ running: ['a'] });
+  ctx.activeSessionId = 'a';
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  assert.equal(ctx.stateForSession({ sessionId: 'a' }).state, 'attention');
+});
+
+test('a session shown in another window is working here from main\'s busy, though this window never got cli-busy-state', () => {
+  const { ctx } = boot();
+  ctx.applySessionSignal('b', sig({ live: true, busy: true, busySinceMs: NOW - 1000 }));
+  assert.equal(ctx.stateForSession({ sessionId: 'b' }).state, 'running');
+});
+
+test('with no signal yet, a running session is open and an unread one is finished', () => {
+  const { ctx } = boot({ running: ['a'], ready: ['r'] });
+  assert.equal(ctx.stateForId('a', NOW).state, 'idle');
+  assert.equal(ctx.stateForId('r', NOW).state, 'ready');
+  assert.equal(ctx.stateForId('x', NOW).state, '');
+});
+
+test('a signal that arrives before sidebar.js and app.js are there throws nothing', () => {
+  const api = { onSessionSignals: (cb) => { api.cb = cb; } };
+  const ctx = load(SOURCE, { file: FILE, globals: { window: { api }, SessionState: S } });
+  api.cb('a', sig({ live: true }));
+  assert.equal(ctx.stateForId('a').state, 'idle');
+});
+
+test('a session-forked event drops the old id and fetches a fresh snapshot; a main-fault event fetches one too', async () => {
+  const { api, signals, ctx } = boot();
+  api.asks = 0;
+  ctx.applySessionSignal('old', sig({ live: true }));
+  api.snapshot = { new: sig({ live: true, priorIds: ['old'] }) };
+  const forked = api.listeners.forked('old', 'new');
+  assert.equal(signals.has('old'), false, 'the old id goes at once: main sends nothing for it');
+  await forked;
+  assert.deepEqual([...signals.keys()], ['new']);
+  await api.listeners.fault({ id: 'f1' });
+  assert.equal(api.asks, 2);
+});
+
+// Amendment A
+test('a session waiting on its workflow is not working here though main still reports its title busy; it counts as waiting', async () => {
+  const { ctx, api } = boot();
+  api.snapshot = { w: sig({ live: true, busy: true, busySinceMs: NOW - 600000, spawnedAtMs: NOW - 3600000,
+    turn: { promptAtMs: NOW - 600000, stopAtMs: NOW - 300000 },
+    workflows: { count: 1, started: 12, finished: 11, list: [{ id: 'wf_a', started: 12, finished: 11 }] } }) };
+  await ctx.refreshSessionSignals();
+  assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state, x.st.waiting]), [['w', 'idle', true]]);
+});
+
+test('signalsStateKey changes when a session stops waiting while its state word stays idle', () => {
+  const { ctx } = boot();
+  const workflows = { count: 1, started: 12, finished: 11, list: [] };
+  const base = { live: true, spawnedAtMs: NOW - 3600000, workflows };
+  ctx.applySessionSignal('w', sig({ ...base, busy: true, busySinceMs: NOW - 600000, turn: { promptAtMs: NOW - 600000, stopAtMs: NOW - 300000 } }));
+  assert.deepEqual([ctx.stateForId('w', NOW).state, ctx.stateForId('w', NOW).waiting], ['idle', true]);
+  const before = ctx.signalsStateKey(NOW);
+  ctx.applySessionSignal('w', sig(base));    // no marker: the same idle row, no longer counted as waiting
+  assert.deepEqual([ctx.stateForId('w', NOW).state, ctx.stateForId('w', NOW).waiting], ['idle', false]);
+  assert.notEqual(ctx.signalsStateKey(NOW), before);
+});
+
+// --- wiring in the page ---
+
+const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
+
+test('index.html loads session-state.js and then signals-client.js, directly after utils.js', () => {
+  assert.match(read('public', 'index.html'),
+    /<script src="utils\.js"><\/script>\r?\n\s*<script src="session-state\.js"><\/script>\r?\n\s*<script src="signals-client\.js"><\/script>/);
+});
+
+test('the grid card\'s dot reads the one answer when stateForId is there (source pin)', () => {
+  const app = read('public', 'app.js');
+  assert.match(app, /if \(dot && typeof stateForId === 'function'\) \{[^}]*dot\.classList\.toggle\('busy', st === 'running' \|\| st === 'long'\);[^}]*dot\.classList\.toggle\('running', running && !\(st === 'running' \|\| st === 'long'\)\);/);
+});
+
+test('the 3 s check fetches the signals before it schedules the next one (source pin)', () => {
+  assert.match(read('public', 'app.js'),
+    /try \{ if \(typeof refreshSessionSignals === 'function'\) await refreshSessionSignals\(\); \} catch \{\}\r?\n\s*scheduleActiveSessionsPoll\(\);/);
+});
