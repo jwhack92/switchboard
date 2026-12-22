@@ -18,10 +18,10 @@ const rowOf = (id) => `#sidebar-content .session-item[data-session-id="${id}"]`;
 const RUNNING = `(id) => { const e = openSessions.get(id); return !!e && !e.closed && !e.opening && !e.openFailure; }`;
 
 /** Where the element can be clicked now, or null when it is not there or something covers it. */
-const PLACE = `(selector) => {
+const PLACE = `(selector, block = 'nearest') => {
   const el = document.querySelector(selector);
   if (!el || !el.getClientRects().length || el.disabled) return null;
-  (el.closest('.session-item') || el).scrollIntoView({ block: 'nearest' }); // the row knows what lies over the edges of the list
+  (el.closest('.session-item') || el).scrollIntoView({ block }); // the row knows what lies over the edges of the list
   const box = el.getBoundingClientRect();
   return { x: box.left + Math.min(box.width / 2, 200), y: box.top + box.height / 2 };
 }`;
@@ -30,12 +30,33 @@ const PLACE = `(selector) => {
 function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
+  /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
+  async function unfold(page, row) {
+    const isSeen = () => page.value(`!!document.querySelector(${JSON.stringify(row)})?.getClientRects().length`);
+    if (!await isSeen()) await click(page, '#sidebar-content .older-fold-head.collapsed');
+    for (let i = 0; i < PROJECTS.length && !await isSeen(); i++) {
+      if (!await click(page, '#sidebar-content .sessions-more-toggle:not(.expanded):has(.sessions-more-label)')) return;
+    }
+  }
+
   async function click(page, selector, { count = 1 } = {}) {
     const js = JSON.stringify(selector);
-    let at = await page.value(`(${PLACE})(${js})`);
+    // Who wants something in the list goes there first.
+    if (selector.startsWith('#sidebar-content ') && await page.value('activeTab !== "sessions"')) await click(page, '.sidebar-tab[data-tab="sessions"]');
+    // The buttons of a row or a header only show while the pointer is on it.
+    const [row] = /^#sidebar-content (\.session-item\[[^\]]*\]|#ph-\S+)/.exec(selector) || [selector];
+    if (row.includes('.session-item')) await unfold(page, row);
+    let at = await page.value(`(${PLACE})(${JSON.stringify(row)})`);
     if (!at) return false;
-    await mouse(page, 'mouseMoved', at); // some buttons only show under the pointer
-    at = await page.value(`(() => { const at = (${PLACE})(${js}); return at && document.querySelector(${js}).contains(document.elementFromPoint(at.x, at.y)) ? at : null; })()`);
+    await mouse(page, 'mouseMoved', at);
+    // At the edge of the list its heads can lie over it.
+    at = await page.value(`(() => {
+      for (const block of ['nearest', 'center']) {
+        const at = (${PLACE})(${js}, block);
+        if (at && document.querySelector(${js}).contains(document.elementFromPoint(at.x, at.y))) return at;
+      }
+      return null;
+    })()`);
     if (!at) return false;
     for (let i = 1; i <= count; i++) {
       await mouse(page, 'mousePressed', at, { button: 'left', clickCount: i });
@@ -287,7 +308,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       const n = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].findIndex((h) => h.textContent.includes(${JSON.stringify(PROJECTS[p])}))`);
       if (n < 0) return false;
       const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')][${n}].id`);
-      return await click(page, `#${id} .project-new-btn`) && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
+      return await click(page, `#sidebar-content #${id} .project-new-btn`) && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
     },
     projectTab: (page, { n }) => clickNth(page, '.ws-tab', n),
     projectRow: (page, { n }) => clickNth(page, '.pane-session .pane-title', n),
