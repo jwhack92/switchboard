@@ -29,13 +29,13 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
 
   await hasKeyboard(second, theirs.id);
   await second.typeLine('permit twice');
-  await second.waitFor('the count there', `document.getElementById('waiting-count-btn').textContent === '1 waiting'`);
+  await second.waitFor('the count there', `document.getElementById('waiting-count-btn').textContent === '1 needs you'`);
   await open(first);
   await page.typeLine('permit');
   await says(page, first.id, 'Do you want to proceed?');
   await open(long);
   await page.typeLine('permit long');
-  await page.waitFor('three in the count', `document.getElementById('waiting-count-btn').textContent === '3 waiting' && !!document.getElementById('waiting-count-btn').offsetParent`);
+  await page.waitFor('three in the count', `document.getElementById('waiting-count-btn').textContent === '3 need you' && !!document.getElementById('waiting-count-btn').offsetParent`);
   await page.eval('getSelection().removeAllRanges()');
   await watchSent(page);
 

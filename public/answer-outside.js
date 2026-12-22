@@ -23,7 +23,7 @@
 // Reads when called: openSessions, sessionMap, isMac (app.js), quickSwitchItems,
 // goToSession, ignoreHeldKey (quick-switcher.js), myWindowId, handoffScreenRead
 // (ctx-handoff.js), holdDialogKeys (dialog-keys.js), shortProjectPath (utils.js),
-// PromptTyping, QuestionScreen.
+// PromptTyping, QuestionScreen, SessionState (session-state.js).
 
 (function () {
   'use strict';
@@ -51,7 +51,7 @@
   function showCount(ids) {
     const count = (ids || []).length;
     countButton.hidden = !count;
-    countButton.textContent = `${count} waiting`;
+    countButton.textContent = SessionState.alarmText('attention', count); // the words of the line above the list
     countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'} (${isMac ? 'Cmd' : 'Ctrl'}+Shift+A)`;
   }
   countButton.addEventListener('click', () => open());
