@@ -180,6 +180,13 @@ test('initialPrompt is the last positional argument for a fresh session only', (
   assert.ok(!forked.includes('x'), 'a fork carries its parent prompt');
 });
 
+test('a first prompt that starts with a dash is a prompt, not an option', () => {
+  const prompt = '- check the build\n- write the notes';
+  const args = claude.buildLaunchArgs({ sessionId: 'abc', isNew: true, options: { initialPrompt: prompt } });
+  assert.ok(!args.at(-1).startsWith('-'), 'claude ends with "unknown option" over it');
+  assert.equal(args.at(-1).trim(), prompt);
+});
+
 // ------------------------------------------------------------------ worktree
 
 test('--worktree is dropped on resume, kept on a new session', () => {
