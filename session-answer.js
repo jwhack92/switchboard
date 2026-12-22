@@ -19,6 +19,7 @@
 
 const READ_MS = 3000;      // a window that is busy for longer gives no answer
 const QUIET_MS = 500;      // after a key in the terminal
+const KEY_MS = 2000;       // so long at most a program takes to draw what a key did
 const TRIES = 6;
 const BETWEEN_MS = 150;
 const CHANGED_MS = 300;    // output comes in many pieces: one word to the windows for all of them
@@ -72,7 +73,10 @@ function createSessionAnswer({
     && (session._answered.since === waitsSince(session) || session._answered.mark === session.outputMark);
 
   /** Another one for every question, also when two have the same words. */
-  const askedAs = (session) => `${waitsSince(session)}:${session.sig?.answers || 0}`;
+  const askedAs = (session) => `${waitsSince(session)}:${session.sig?.answers?.count || 0}`;
+
+  /** A key has just answered, and nothing was printed since: the box on the screen is the one it answered. */
+  const isBehind = ({ sig, outputMark }) => !!sig?.answers && sig.answers.mark === outputMark && now() - sig.answers.atMs < KEY_MS;
 
   /** [{ sessionId, asked, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
   async function list(event) {
@@ -81,7 +85,7 @@ function createSessionAnswer({
     const rows = await Promise.all(signals.waitingIds().map(async (sessionId) => {
       const { session } = findSession(sessionId);
       if (!session) return null;
-      const asked = askedAs(session); // before the screen is read: a key in between makes it old
+      const asked = isBehind(session) ? null : askedAs(session); // before the screen is read: a key in between makes it old
       const question = await read(sessionId, session);
       return {
         sessionId, asked, since: waitsSince(session) ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,

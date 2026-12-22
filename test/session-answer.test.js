@@ -271,3 +271,23 @@ test('two questions with the same words: an answer to the first, given late, doe
     assert.deepEqual(h.typed, [['a', '1']]);
   }
 });
+
+test('a list read right after a key, with the old box still on the screen, is no list of the next question', async () => {
+  const h = boot();
+  h.knows = true;
+  h.ask('a');
+  h.signals.noteInput(h.a, 'a', '1');
+  h.clock += 20;
+  const [{ asked }] = await h.list();
+  h.a.outputMark += 1; // the next one, in the same words
+  assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+  assert.deepEqual(await h.answer({ asked: (await h.list())[0].asked }), { ok: true });
+
+  // A key that did nothing: it holds nothing up for long.
+  const still = boot();
+  still.knows = true;
+  still.ask('a');
+  still.signals.noteInput(still.a, 'a', '9');
+  still.clock += 5000;
+  assert.deepEqual(await still.answer({ asked: (await still.list())[0].asked }), { ok: true });
+});

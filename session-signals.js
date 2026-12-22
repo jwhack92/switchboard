@@ -329,7 +329,9 @@ function createSessionSignals({
   function noteInput(session, sessionId, data) {
     if (session.exited || typeof data !== 'string') return;
     if (ANSWER_KEY.test(data)) {
-      sigOf(session).answers = (session.sig.answers || 0) + 1; // session-answer.js: what is asked after it can have the same words
+      // For session-answer.js: what is asked after it can have the same words.
+      const sig = sigOf(session);
+      sig.answers = { count: (sig.answers?.count || 0) + 1, atMs: now(), mark: session.outputMark };
       if (!statusFile.knows(session)) {
         if (DISMISS_KEY.test(data)) session._asked = null;
         if (answered(session)) changed(sessionId);
