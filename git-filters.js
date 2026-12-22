@@ -41,7 +41,7 @@ function parseEntries(output, withScope) {
 async function readEntries(read, root) {
   const ask = async (before, ...options) => {
     // Exit code 1: there is none.
-    const { stdout, truncated } = await read([...before, 'config', ...options, '-z', '--get-regexp', KEYS], root, { timeout: 5_000, maxBytes: MAX_BYTES, allowExitCodes: [1] });
+    const { stdout, truncated } = await read([...before, 'config', ...options, '-z', '--get-regexp', KEYS], root, { maxBytes: MAX_BYTES, allowExitCodes: [1] });
     if (truncated) throw new Error('this repository has too many filters, so the files on disk are not read');
     return stdout;
   };

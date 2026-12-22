@@ -156,8 +156,9 @@ function steps({ run, app, windows }) {
       const { page, sessions } = second;
       await switchTo(page, sessions[0].id);
       await page.click('.fp-files-btn', 'Files');
-      await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && [...document.querySelectorAll('.file-browser-row')].some((el) => el.dataset.path === 'README.md')`, WAIT_MS);
-      await page.click('.file-browser-row[data-path="README.md"]', 'README.md');
+      const row = "[...document.querySelectorAll('.file-browser-row.file')].find((el) => el.querySelector('.file-browser-name').textContent === 'README.md')";
+      await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && !!${row}`, WAIT_MS);
+      await page.click(`#${await page.eval(`${row}.id`)}`, 'README.md');
       await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('The gate')`, WAIT_MS);
       await page.click('.fp-files-btn', 'Files, back to the list');
       await page.waitFor('the list', shown('#file-panel-browser'));
