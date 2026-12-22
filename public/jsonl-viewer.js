@@ -614,7 +614,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
         table.replaceWith(box);
         box.append(table);
       }
-      for (const pre of textEl.querySelectorAll('pre')) historyCodeBox(pre);
+      for (const pre of textEl.querySelectorAll('pre')) window.RunCommand?.addButton(historyCodeBox(pre), pre);
       hasText = true;
       div.appendChild(textEl);
     } else if (block.type === 'tool_use') {
