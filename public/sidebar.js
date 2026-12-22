@@ -498,11 +498,12 @@ function renderProjects(projects, resort) {
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
   const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
-  const sameView = view === shownView && !!sidebarContent.firstElementChild;
-  shownView = view;
   // A row that moves takes the keyboard from the name being typed in it, and what
-  // is there so far would be saved. startRename() draws what waited for it.
+  // is there so far would be saved, and the rest typed into the session on screen.
+  // startRename() draws what waited for it, also the answer of a search.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
+  const sameView = (isRenaming || view === shownView) && !!sidebarContent.firstElementChild;
+  if (!isRenaming) shownView = view;
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
