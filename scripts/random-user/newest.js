@@ -226,6 +226,8 @@ function createNewest({ run, inMain, promised, tools }) {
     },
 
     async pull(page, { act, n }) {
+      // Only a gh.exe is started there, and the stand-in is a script: turned on, it would be the user's own that asks GitHub.
+      if (process.platform === 'win32') return false;
       if (act === 'on' || act === 'off') { await page.value(`(window.api.mergeSetting('global', { pullChecks: ${act === 'on'} }), true)`); return true; }
       if (!await page.value("!!document.querySelector('.session-pull, .pull-sign')")) return steps.pull(page, { act: 'on' });
       if (act === 'repair') { const id = await page.value('activeSessionId'); if (id) await sayTo(id, 'box'); }

@@ -85,7 +85,7 @@ function fill(run) {
   // The app makes the merge, with the name of the user.
   git('config', 'user.name', 'Smoke');
   git('config', 'user.email', 'smoke@example.invalid');
-  // gh is only started as a program of its own, which a script is not on Windows: there it is not found.
+  // Not on Windows, where a script is not started for gh: there the checks stay off (newest.js).
   if (process.platform !== 'win32') fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\ncat <<'END'\n${JSON.stringify(PULL)}\nEND\n`, { mode: 0o755 });
   run.carried = path.join(run.root, 'carried.json');
   run.cargo = path.join(path.dirname(run.harbor), 'berth-kept', 'cargo.txt');
