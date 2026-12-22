@@ -153,6 +153,34 @@ test('a key another program has: the start only logs it, a save tells the window
   assert.deepEqual([[...h.keys.keys()], free('Ctrl+Alt+L'), h.sent.length], [['Ctrl+Alt+L'], true, 1]);
 });
 
+test('a key the other program has let go is taken: when the settings ask, when it is pressed there again, and when a window comes to the front', () => {
+  const ways = {
+    'the settings open': (h) => assert.deepEqual(h.handlers['everywhere-key'](), { key: 'Ctrl+Alt+J', held: true }),
+    // A save writes only what was changed, and this is the key that is stored: no save would follow.
+    'pressed in the field': (h) => assert.equal(h.handlers['everywhere-key-free']({}, 'Ctrl+Alt+J'), true),
+    'a window in front': (h) => h.windows[0].focus(),
+  };
+  for (const [name, run] of Object.entries(ways)) {
+    const refuses = ['Ctrl+Alt+J'];
+    const h = boot({ refuses });
+    h.windows[0].focus();
+    assert.equal(h.handlers['everywhere-key']().held, false);
+    assert.equal(h.warned.length, 1, 'said once in the log, however often it is tried');
+    refuses.length = 0;
+    run(h);
+    assert.deepEqual([...h.keys.keys()], ['Ctrl+Alt+J'], name);
+    h.press();
+    assert.ok(h.did.length, name);
+  }
+});
+
+test('no key is taken again once the app quits', () => {
+  const h = boot();
+  h.events['will-quit']();
+  h.windows[0].focus();
+  assert.deepEqual([h.handlers['everywhere-key']().held, h.handlers['everywhere-key-free']({}, 'Ctrl+Alt+J'), h.keys.size], [false, false, 0]);
+});
+
 test('both follow a save at once, and other settings change nothing', () => {
   const h = boot();
   h.save({ uiScale: 2 });

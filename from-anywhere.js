@@ -92,6 +92,7 @@ function createFromAnywhere({
 
   app.on('browser-window-focus', (_event, win) => {
     if (registry.isAppWindow(win)) order = [...order.filter((id) => id !== win.id && registry.windowById(id)), win.id];
+    keyAgain();
   });
 
   const lastUsed = () => order.map((id) => registry.windowById(id)).filter(Boolean).at(-1) || registry.allWindows()[0] || null;
@@ -172,11 +173,19 @@ function createFromAnywhere({
     log[held ? 'info' : 'warn'](held ? `[everywhere] the key is ${key}` : `[everywhere] another program has the key ${key}`);
   }
 
-  ipcMain.handle('everywhere-key', () => ({ key, held }));
+  /** The program that had the key may have ended since. Tried when a window comes to the front and when the settings ask. */
+  function keyAgain() {
+    if (over || held || !key || !take(key, pressed)) return;
+    held = true;
+    log.info(`[everywhere] the key ${key} was free again`);
+  }
+
+  ipcMain.handle('everywhere-key', () => { keyAgain(); return { key, held }; });
   // Taken for a moment: there is no other way to ask.
   ipcMain.handle('everywhere-key-free', (_event, wanted) => {
     if (typeof wanted !== 'string' || !wanted || over) return false;
-    if (held && wanted === key) return true;
+    // The one that is stored: the form has nothing to save then, so it is taken for good.
+    if (wanted === key) { keyAgain(); return held; }
     if (!take(wanted, () => {})) return false;
     globalShortcut.unregister(wanted);
     return true;
