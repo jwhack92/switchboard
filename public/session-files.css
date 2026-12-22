@@ -49,8 +49,13 @@
 }
 .sf-note:hover { background: rgba(224,176,96,0.2); }
 .sf-note-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container terminal-header (max-width: 760px) {
+/* Short enough to stay in the one line with the name and the buttons: a second
+   line would resize the terminal whenever the note comes and goes. */
+@container terminal-header (max-width: 940px) {
   .sf-note { max-width: 130px; }
+}
+@container terminal-header (max-width: 760px) {
+  .sf-note { max-width: 100px; }
 }
 
 #history-seek-note { color: #a8a8bc; font-size: 11.5px; }

@@ -1382,7 +1382,8 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  /* Room for the name: the buttons go to a second line before it is gone. */
+  min-width: 110px;
   flex: 1;
   overflow: hidden;
 }
@@ -1396,7 +1397,7 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   flex-shrink: 1;
   min-width: 60px;
-  max-width: 30%;
+  max-width: 100%;
 }
 
 #terminal-header-pty-title {
@@ -1415,7 +1416,11 @@ body { display: flex; flex-direction: column; }
   color: #b9b9c5;
   font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
   white-space: nowrap;
-  flex-shrink: 0;
+  /* Gives way first: a name that is cut to make room for an id tells nobody anything. */
+  flex-shrink: 1000;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #terminal-header-shell {
