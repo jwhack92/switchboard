@@ -318,7 +318,7 @@ function openQuickSwitcher() {
       row.scrollIntoView({ block: 'nearest' });
     } else input.removeAttribute('aria-activedescendant');
     const type = shown[index]?.type;
-    footer.textContent = !shown.length ? 'Nothing matches'
+    footer.textContent = !shown.length ? (input.value.trim() ? 'Nothing matches' : 'No sessions yet. Type to find a folder to start one in, or an action')
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
       : left ? `${left} more: type to narrow the list`
       : type === 'action' ? 'Enter runs it · Esc closes'

@@ -166,8 +166,8 @@ if (process.env.STATS_VIEW_SCENARIO) {
   test('limits: the values, and when they were read', async () => {
     const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: async () => ({ ...limits, ageMs: 90 * 1000 }) });
     await app.load();
-    assert.deepEqual(usageOf(app), { text: 'Rate Limits \u00b7 as of 12:00Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
-    assert.match((await refreshed(app)).text, /^Rate Limits \u00b7 as of 11:58/);
+    assert.deepEqual(usageOf(app), { text: 'Usage Limits \u00b7 as of 12:00Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
+    assert.match((await refreshed(app)).text, /^Usage Limits \u00b7 as of 11:58/);
     assert.equal(app.body.all('usage-container').length, 1);
   });
 
@@ -176,9 +176,9 @@ if (process.env.STATS_VIEW_SCENARIO) {
       [async () => ({}), /named no limits/],
       [async () => null, /named no limits/],
       [async () => ({ _verdict: 'ok', billing: {} }), /named no limits/],
-      [async () => { throw new Error('gone'); }, /Could not fetch usage data/],
-      [async () => ({ ...limits, _error: true }), /Could not fetch usage data/],
-      [async () => ({ ...limits, _rateLimited: true, retryAfterSeconds: 90 }), /rate limited\. Try again in ~2 mins/],
+      [async () => { throw new Error('gone'); }, /The limits could not be read/],
+      [async () => ({ ...limits, _error: true }), /The limits could not be read/],
+      [async () => ({ ...limits, _rateLimited: true, retryAfterSeconds: 90 }), /asked for too often\. Try again in about 2 minutes/],
     ]) {
       const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: answer });
       await app.load();
@@ -194,7 +194,7 @@ if (process.env.STATS_VIEW_SCENARIO) {
     works = false;
     await app.load();
     assert.deepEqual(usageOf(app).pcts, []);
-    assert.match(usageOf(app).text, /Could not fetch usage data/);
+    assert.match(usageOf(app).text, /The limits could not be read/);
   });
 
   test('limits: a value that is no percentage is unknown, not 0 and not NaN', async () => {

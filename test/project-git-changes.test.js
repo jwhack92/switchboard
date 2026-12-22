@@ -352,6 +352,7 @@ test('a repository that git refuses to open says why; a folder that is none does
   assert.match(String(repositories[0].error), /bad config/);
   assert.match(String(repositories[1].error), /version/);
   assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
+  assert.deepEqual(repositories.slice(2).map(repo => repo.missing), [undefined, 'no-folder']);
   assert.equal(await git.isGitRepo(damaged), false);
 });
 
@@ -407,10 +408,19 @@ test('the page shows the message of the one that cannot be read, and opens with 
     { path: '/work/plain', git: false },
     { path: '/work/good', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main' },
   ];
-  const paint = (selectedRepo) => { ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body); return body.innerHTML; };
+  const shell = body.querySelector('.git-tab-shell');
+  const paint = (selectedRepo) => {
+    shell.children = [];
+    ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body);
+    return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
+  };
   assert.match(paint(null), /Working tree clean/);
-  assert.match(paint('/work/bad'), /Git information unavailable[^]*fatal: index file corrupt/);
-  assert.match(paint('/work/plain'), /Not a Git repository/);
+  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
+  repositories[1].missing = 'no-git';
+  assert.match(paint('/work/plain'), /Git was not found on this computer[^]*Get Git/);
+  repositories[1].missing = 'no-folder';
+  assert.match(paint('/work/plain'), /does not exist any more[^]*\/work\/plain/);
 });
 
 test('the page says in one line which filter was left off', () => {

@@ -394,9 +394,12 @@ function gitOperation(gitDir) {
  */
 async function snapshot(dir, { commitLimit = 20 } = {}) {
   const inside = await insideWorkTree(dir).catch((err) => {
-    if (err.code === 'ENOENT' || /not a git repository/i.test(err.message)) return false;
+    // Of a program that is not there, and also of a folder that is gone.
+    if (err.code === 'ENOENT') return fs.existsSync(dir) ? 'no-git' : 'no-folder';
+    if (/not a git repository/i.test(err.message)) return false;
     throw err;
   });
+  if (typeof inside === 'string') return { git: false, missing: inside };
   if (!inside) return { git: false };
 
   const { root, checkout } = await openCheckout(dir);

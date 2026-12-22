@@ -187,14 +187,14 @@ async function fetchAndTransformUsage() {
   try {
     const raw = await fetchUsage();
     if (raw === null) {
-      return { _error: true, message: 'Could not fetch usage (no token or API error)' };
+      return getOAuthToken()?.accessToken ? { _error: true } : { _error: true, _reason: 'no_token' };
     }
     if (raw?._rateLimited) {
       return { _rateLimited: true, retryAfterSeconds: raw.retryAfterSeconds };
     }
     return transformUsageResponse(raw);
   } catch (err) {
-    return { _error: true, message: err.message };
+    return { _error: true, _reason: 'network' };
   }
 }
 

@@ -98,18 +98,19 @@ async function renderActivity() {
   statsViewerBody.appendChild(spinner);
 
   // Refresh the stats cache via PTY and fetch rate limits via API.
-  let stats, usage, statsError;
+  let stats, usage, statsError, statsCode;
   try {
     const result = await window.api.refreshStats();
     stats = result?.stats;
     usage = result?.usage || {};
     statsError = result?.statsError;
+    statsCode = result?.statsCode;
   } catch {
     // Fallback to cached stats. There is none for the limits: an older reading
     // would look like the current one.
     stats = await window.api.getStats().catch(() => null);
     usage = { _error: true };
-    statsError = 'Could not refresh stats.';
+    statsError = 'Switchboard could not ask Claude for them.';
   }
 
   statsViewerBody.innerHTML = '';
@@ -120,11 +121,12 @@ async function renderActivity() {
     const notice = document.createElement('div');
     notice.className = 'stats-refresh-error';
     notice.setAttribute('role', 'status');
-    notice.textContent = `Stats refresh failed. ${statsError}${stats ? ' Showing cached data.' : ''}`;
+    notice.textContent = `Your activity could not be updated. ${statsError}${stats ? ' These are the numbers from last time.' : ''}`;
+    statsNextStep(notice, statsCode);
     statsViewerBody.appendChild(notice);
   }
 
-  if (!stats && !statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some Claude sessions first.</div>';
+  if (!stats && !statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No activity yet. It is counted from your Claude sessions.</div>';
 
   if (stats) {
     // dailyActivity may be an array of {date, messageCount, ...} or an object
@@ -151,8 +153,31 @@ async function renderActivity() {
     const notice = document.createElement('div');
     notice.className = 'stats-notice';
     const lastDate = stats.lastComputedDate || 'unknown';
-    notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Data sourced from Claude\u2019s stats cache (last updated ${escapeHtml(lastDate)}).`;
+    notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Counted by Claude Code, up to ${escapeHtml(lastDate)}.`;
     statsViewerBody.appendChild(notice);
+  }
+}
+
+/** The button that helps with what is missing: Claude Code itself, or the sign-in. */
+function statsNextStep(notice, code) {
+  const start = window.FirstStart;
+  if (!start || !code) return;
+  const [first] = start.words('sessions').actions;
+  // Nobody can sign in to a program that is not there.
+  if (code === 'signed-out' && first?.[0] === 'install') return;
+  const action = code === 'no-claude' ? ['install', 'How to install Claude Code']
+    : ['start', 'folder'].includes(first?.[0]) ? first : ['find', 'Open a session…'];
+  const row = document.createElement('div');
+  row.append(start.button(action, false));
+  notice.append(row);
+}
+
+function usageProblem(usage) {
+  switch (usage._reason) {
+    case 'no_token': return 'The limits belong to a Claude subscription, and nobody is signed in to one here. Type /login in a session to sign in.';
+    case 'http_401': return 'The sign-in to Claude has expired. The next session you use renews it.';
+    case 'network': return 'The limits could not be read: no answer from Anthropic. Check the connection and try again.';
+    default: return 'The limits could not be read. Try again later.';
   }
 }
 
@@ -190,15 +215,15 @@ function buildUsageSection(usage) {
   // The page can stay open for hours, and nothing reads the limits again by itself.
   const readAt = new Date(Date.now() - (Number.isFinite(usage.ageMs) ? Math.max(0, usage.ageMs) : 0));
   title.textContent = items.length
-    ? `Rate Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
-    : 'Rate Limits';
+    ? `Usage Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
+    : 'Usage Limits';
   titleRow.appendChild(title);
 
   const refreshBtn = document.createElement('button');
   refreshBtn.className = 'usage-refresh-btn';
   refreshBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
-  refreshBtn.title = 'Refresh usage';
-  refreshBtn.setAttribute('aria-label', 'Refresh usage');
+  refreshBtn.title = 'Read the limits again';
+  refreshBtn.setAttribute('aria-label', 'Read the limits again');
   refreshBtn.onclick = async () => {
     refreshBtn.classList.add('usage-refresh-spinning');
     refreshBtn.disabled = true;
@@ -218,10 +243,11 @@ function buildUsageSection(usage) {
       const secs = usage.retryAfterSeconds || 0;
       const mins = Math.ceil(secs / 60);
       notice.textContent = secs > 0
-        ? `Usage API rate limited. Try again in ~${mins} min${mins !== 1 ? 's' : ''}.`
-        : 'Usage API rate limited. Try again later.';
+        ? `The limits were asked for too often. Try again in about ${mins} minute${mins !== 1 ? 's' : ''}.`
+        : 'The limits were asked for too often. Try again later.';
     } else if (usage._error) {
-      notice.textContent = usage.message || 'Could not fetch usage data.';
+      notice.textContent = usageProblem(usage);
+      if (usage._reason === 'no_token') statsNextStep(notice, 'signed-out');
     } else {
       notice.textContent = 'The answer about your usage named no limits, so none are shown.';
     }

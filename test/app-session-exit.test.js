@@ -156,7 +156,10 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
       page.exit('c1', how);
 
       assert.equal(entry.closed, true, how.name + ': the terminal is marked closed');
-      assert.deepEqual(entry.writes, [exitLine(how.reason)], how.name + ': one exit line, and nothing else, is written');
+      const [line, ...rest] = entry.writes;
+      assert.deepEqual(rest, [], how.name + ': one exit line is written');
+      if (how.exitCode === 127) assert.match(line.replace(exitLine(how.reason), ''), /^\x1b\[33mA program was not found\./);
+      else assert.equal(line, exitLine(how.reason), how.name + ': and nothing else');
       assert.deepEqual(page.calls.destroyed, [], how.name + ': the terminal is not taken down');
       assert.equal(page.openSessions.get('c1'), entry, how.name + ': the terminal stays mounted');
       assertPaneUntouched(page, how.name);
@@ -170,7 +173,9 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
   await t.test('output still waiting for its frame is written before the exit line', () => {
     const page = bootExit({ rows: [CLAUDE], open: ['c1'], active: 'c1', unwritten: { c1: 'command not found' } });
     page.exit('c1', DIED[1]);
-    assert.deepEqual(page.entries.get('c1').writes, ['command not found', exitLine('code 127')]);
+    assert.equal(page.entries.get('c1').writes[0], 'command not found');
+    assert.ok(page.entries.get('c1').writes[1].startsWith(exitLine('code 127')));
+    assert.match(page.entries.get('c1').writes[1], /install Claude Code/, 'what to do about it');
   });
 
   await t.test('a dead Claude session: grid view, a pending session, a session not open here, a terminal that cannot be written', () => {

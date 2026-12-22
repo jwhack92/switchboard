@@ -890,7 +890,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     // trailing "\" used to seed a second folder for a project that was already
     // here. path.resolve('') is the app's own folder, so an empty path is
     // refused before it gets there.
-    if (typeof typedPath !== 'string' || !typedPath.trim()) return { error: 'Path is not a directory' };
+    if (typeof typedPath !== 'string' || !typedPath.trim()) return { error: 'Enter the full path of the folder.' };
     // A path that is not a full one is refused as well. path.resolve('foo') is
     // foo inside the app's own working folder, so a bare name that happened to
     // be a folder there was added as a project. Found in review; Jason: "Fix
@@ -899,8 +899,9 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     const projectPath = path.resolve(typedPath);
 
     // Validate the path exists and is a directory
-    const stat = fs.statSync(projectPath);
-    if (!stat.isDirectory()) return { error: 'Path is not a directory' };
+    const stat = fs.statSync(projectPath, { throwIfNoEntry: false });
+    if (!stat) return { error: 'There is no folder at this path.' };
+    if (!stat.isDirectory()) return { error: 'This is a file, not a folder.' };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
@@ -1317,7 +1318,7 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   // outside the project.
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
   const directoryStat = await fsp.lstat(resolved);
-  if (!directoryStat.isDirectory()) throw new Error('Path is not a directory');
+  if (!directoryStat.isDirectory()) throw new Error('This is not a folder');
 
   const dirents = await fsp.readdir(resolved, { withFileTypes: true });
 
@@ -1664,7 +1665,7 @@ ipcMain.handle('refresh-stats', async () => {
       const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
       const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: ['/stats'], shellCommand: 'claude "/stats"', profile, env: cleanPtyEnv, target: 'pty' });
       log.info(launchLogLine({ kind: 'stats', plan }, LAUNCH_HOST.fs));
-      if (plan.how === 'none') return { error: plan.error };
+      if (plan.how === 'none') return { error: plan.error, code: 'no-claude' };
       return runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
         // 10 s for the page, 10 s for Windows to create the program, which spawn no longer waits for.
@@ -1684,6 +1685,15 @@ ipcMain.handle('refresh-stats', async () => {
   finally { statsRefreshInFlight = null; }
 });
 
+
+// --- IPC: find-claude (for the page before the first session; starts no Claude) ---
+ipcMain.handle('find-claude', () => require('./claude-found').findClaude({
+  env: cleanPtyEnv,
+  plan: (shellCommand) => planLaunch({
+    ...LAUNCH_HOST, binary: 'claude', args: [], shellCommand, env: cleanPtyEnv, target: 'child',
+    profile: resolveShell((getSetting('global') || {}).shellProfile || SETTING_DEFAULTS.shellProfile),
+  }),
+}));
 
 // --- IPC: get-usage (lightweight, API-only, no PTY) ---
 ipcMain.handle('get-usage', async () => {
@@ -1842,7 +1852,7 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
     if (!resolved.endsWith('.md')) return { ok: false, error: 'not a .md file' };
     if (!memoryPaths.allows(resolved)) {
       log.warn(`[memory] refused a save to a file the memory list does not hold: ${resolved}`);
-      return { ok: false, error: 'Switchboard did not list this as a memory file, so it will not save it.' };
+      return { ok: false, error: 'Switchboard did not list this as an agent file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
     return saveTextFile(resolved, content, base);
@@ -2309,7 +2319,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   // Spawn new PTY
   if (!fs.existsSync(projectPath)) {
-    return { ok: false, error: `project directory no longer exists: ${projectPath}` };
+    return { ok: false, error: `the folder of this session does not exist any more: ${projectPath}` };
   }
 
   const isPlainTerminal = sessionOptions?.type === 'terminal';
@@ -3453,7 +3463,7 @@ if (!gotSingleInstanceLock) {
         log.warn(`[schedule] VETOED ${name} — global stop in force: ${gate.reason}`);
         driverStore.appendEvent('SPAWN_VETOED', { name, reason: gate.reason });
         if (onDone) onDone();   // never leave the task marked as running
-        return `The global stop is in force: ${gate.reason}`;
+        return `Scheduled tasks are stopped: ${gate.reason}`;
       }
 
       if (plan.how === 'none') {

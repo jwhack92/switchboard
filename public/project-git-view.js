@@ -59,10 +59,7 @@ function renderProjectHistoryTab(project, body) {
   body.className = 'git-workspace-view git-history-body';
   const folders = (project.folders || []).map(folder => folder.path);
   if (!folders.length) {
-    const empty = document.createElement('div');
-    empty.className = 'git-empty-state';
-    empty.textContent = 'No folders attached. The history of an attached repository will appear here.';
-    body.replaceChildren(empty);
+    paintNoGitFolder(project, body);
     return;
   }
   const isRepo = (path) => (state.repositories || []).some(repo => repo.path === path && repo.git);
@@ -239,12 +236,52 @@ function paintGitFileList(list, changes, { onPick, onIgnore }) {
   }
 }
 
+/** A Git tab with nothing to show: why, and a button for the next step: [label, what it does]. */
+function gitEmptyState(title, text, action) {
+  const box = document.createElement('div');
+  box.className = 'git-empty-state';
+  const line = (className, words) => {
+    const el = document.createElement('div');
+    el.className = className;
+    el.textContent = words;
+    box.append(el);
+  };
+  line('git-empty-title', title);
+  if (text) line('', text);
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'first-start-btn';
+    button.textContent = action[0];
+    button.onclick = action[1];
+    box.append(button);
+  }
+  return box;
+}
+
+function paintNoGitFolder(project, body) {
+  body.replaceChildren(gitEmptyState('No folders attached', 'Attach a repository to see its changes and its history here.',
+    ['Attach folder…', () => attachFolderAsk(project)]));
+}
+
+/** Why a folder shows no changes. */
+function gitFolderProblem(repo) {
+  if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
+  if (repo.missing === 'no-git') {
+    return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
+      ['Get Git', () => window.api.openExternal(INSTALL_GIT_URL)]);
+  }
+  if (repo.missing === 'no-folder') return gitEmptyState('This folder does not exist any more', repo.path);
+  return gitEmptyState('This folder is not a Git repository', '“git init” in a terminal makes it one.',
+    ['Open a terminal here', () => launchInView(() => launchTerminalSession({ projectPath: repo.path }))]);
+}
+
 const gitFoldersKey = (repositories) => JSON.stringify(repositories.map(item => item.path));
 
 function paintGitRepository(project, state, body) {
   const repositories = state.repositories || [];
   if (!repositories.length) {
-    body.innerHTML = '<div class="git-empty-state"><div class="git-empty-title">No folders attached</div><div>Git information will appear here when this project has an attached repository.</div></div>';
+    paintNoGitFolder(project, body);
     return;
   }
 
@@ -271,8 +308,8 @@ function paintGitRepository(project, state, body) {
       <div class="git-tab-shell">
         <div class="git-tab-top"><div><div class="git-tab-title">Git</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
         ${picker}
-        <div class="git-empty-state"><div class="git-empty-title">${repo.error ? 'Git information unavailable' : 'Not a Git repository'}</div><div>${escapeHtml(repo.error || repo.path)}</div></div>
       </div>`;
+    body.querySelector('.git-tab-shell').append(gitFolderProblem(repo));
   } else {
     const changed = repo.changes.length;
     body.innerHTML = `
@@ -317,7 +354,7 @@ function renderProjectGitTab(project, body) {
   state.error = '';
   window.api.getProjectGitInfo(project.id).then((result) => {
     if (request !== state.request) return;
-    if (!result?.ok) throw new Error(result?.error || 'Could not read Git information.');
+    if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
     state.repositories = result.repositories || [];
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
     if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
@@ -330,7 +367,7 @@ function renderProjectGitTab(project, body) {
     }
   }).catch((err) => {
     if (request !== state.request) return;
-    state.error = err?.message || 'Could not read Git information.';
-    if (body.isConnected) body.innerHTML = `<div class="git-empty-state"><div class="git-empty-title">Git information unavailable</div><div>${escapeHtml(state.error)}</div></div>`;
+    state.error = err?.message || 'Git gave no answer.';
+    if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });
 }
