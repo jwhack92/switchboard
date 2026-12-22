@@ -684,13 +684,15 @@ function restoreFocusAfterAppDialog(previous) {
 /**
  * What had the keyboard is gone or out of sight, and nothing took it: then it goes to
  * the tab that is open, from where Tab leads into its list. Without that a screen
- * reader is at the top of the page, and the next Tab too.
+ * reader is at the top of the page, and the next Tab too. The key that closed a dialog
+ * may still be down, and would press the button again and again.
  */
 function keyboardSomewhere() {
   const at = document.activeElement;
   if (at && at !== document.body && at.isConnected !== false && at.getClientRects?.().length !== 0) return;
   const seen = (el) => !!el?.getClientRects().length;
   const tab = document.querySelector?.('.sidebar-tab.active');
+  if (typeof ignoreHeldKey === 'function') ignoreHeldKey(); // quick-switcher.js
   (seen(tab) ? tab : document.getElementById?.('sidebar-expand-btn'))?.focus({ preventScroll: true });
 }
 
