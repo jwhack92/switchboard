@@ -918,7 +918,7 @@ body { display: flex; flex-direction: column; }
 .session-elsewhere { color: var(--c-accent-83); }
 
 /* A muted session's name reads as switched off, matching the mark. */
-.session-item:has(.session-mute) .session-summary { opacity: 0.72; }
+.session-item:has(.session-mute) .session-summary { opacity: 0.8; } /* less is under 4.5 to 1 on the chosen row in light */
 
 /* ========== SESSIONS TAB: ONE-LINE ROWS IN THIN GROUPS ==========
    Left to right: state symbol, marks, name, pill, context and age. The Plans and
@@ -4253,7 +4253,7 @@ body { display: flex; flex-direction: column; }
 }
 
 /* ---- A session that is open in a different window ---- */
-.session-item.owned-elsewhere .session-summary { opacity: .72; }
+.session-item.owned-elsewhere .session-summary { opacity: .8; }
 
 /* ---- While a drag is in flight ---- */
 /* The ghost that follows the cursor is a separate always-on-top window
