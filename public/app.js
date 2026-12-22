@@ -1687,8 +1687,8 @@ async function loadProjectsNow({ resort, reason }) {
     }
   } catch {}
 
-  await pollActiveSessions();
-  forgetGoneSessions();
+  // None of these three needs another one's answer.
+  const polled = pollActiveSessions().then(forgetGoneSessions);
   // task-runner.js builds each project's task button out of project.tasks /
   // .taskError / .hasTaskFile, and only hydrateProjectTasks ever sets them. It
   // has to run BEFORE the render, not after: renderProjects reads those fields
@@ -1702,11 +1702,12 @@ async function loadProjectsNow({ resort, reason }) {
   // The second argument adds every project root and attached folder, so a
   // project's task menu is complete even for a folder with no sessions of its
   // own — those folders are in the tree and in no `projects` list at all.
-  if (typeof hydrateProjectTasks === 'function') {
-    const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
-    await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
-  }
-  if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
+  const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
+  await Promise.all([
+    polled,
+    typeof hydrateProjectTasks === 'function' ? hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths) : null,
+    typeof syncProjects === 'function' ? syncProjects(cachedAllProjects) : null,
+  ]);
   refreshSidebar({ resort, reason });
   window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
