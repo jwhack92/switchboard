@@ -269,16 +269,26 @@ function createTaskManager(options = {}) {
     for (const subscriberKey of run.subscribers) syncCompound(runs.get(subscriberKey));
   }
 
-  function spawnLeaf(run, task) {
+  /** From here on the run is about its own process, not about the tasks it needed. */
+  function dropDependencies(run) {
+    run.virtual = false;
+    run.children = new Set();
+    for (const other of runs.values()) other.subscribers.delete(run.key);
+  }
+
+  function spawnLeaf(run, task, { hadDependencies = false } = {}) {
     if (run.state === 'running' && run.process) return run;
-    resetRun(run);
+    // The log already holds what the dependencies said.
+    if (hadDependencies) dropDependencies(run);
+    else resetRun(run);
     try {
       const spec = spawnSpec(task, run.projectPath);
       logger.info(`[task] ${task.label}: ${spec.executable} ${Array.isArray(spec.args) ? spec.args.join(' ') : spec.args}`);
       run.process = (spawnPty || defaultPty()).spawn(spec.executable, spec.args, {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        // A resize that came while the dependencies ran went to them only.
+        cols: (hadDependencies && run.cols) || 120,
+        rows: (hadDependencies && run.rows) || 30,
         cwd: spec.cwd,
         env: effectiveEnv(task),
       });
@@ -294,32 +304,66 @@ function createTaskManager(options = {}) {
     return run;
   }
 
-  async function launchNode(node, rootRun, isRoot = false) {
-    if (rootRun.stopRequested) return rootRun;
-    const { task, dependencies } = node;
-    if (task.type !== 'compound') {
-      const run = isRoot ? rootRun : createRun(rootRun.projectPath, task);
-      if (!isRoot) {
-        run.subscribers.add(rootRun.key);
-        rootRun.children.add(run.key);
-        if (run.state === 'running' && run.outputBuffer.length) {
-          appendOutput(rootRun, run.outputBuffer.join(''));
-        }
-      }
-      return spawnLeaf(run, task);
-    }
+  const NOT_STARTED = { ended: Promise.resolve(false) };
 
-    const launchDependency = dependency => launchNode(dependency, rootRun, false);
+  /**
+   * Starts a task after everything it depends on. The answer comes when the
+   * task has been started, as { ended }: a promise of whether it then ended
+   * well. A background task is not waited for. `launched` holds what this start
+   * has begun, so that a task two others need runs once, as the confirmation
+   * shows it.
+   */
+  function launchNode(node, rootRun, launched = new Map()) {
+    const { label } = node.task;
+    if (!launched.has(label)) launched.set(label, launchOnce(node, rootRun, launched));
+    return launched.get(label);
+  }
+
+  async function launchOnce({ task, dependencies }, rootRun, launched) {
+    // Stopped, or failed because another part of it could not be started.
+    const over = () => rootRun.stopRequested || rootRun.state !== 'running';
+    if (over()) return NOT_STARTED;
+    const hasCommand = task.type !== 'compound';
+
+    let begun = [];
     if (task.dependsOrder === 'sequence') {
       for (const dependency of dependencies) {
-        if (rootRun.stopRequested) break;
-        const child = await launchDependency(dependency);
-        if (!dependency.task.isBackground && child.exitPromise) await child.exitPromise;
+        if (over()) break;
+        const child = await launchNode(dependency, rootRun, launched);
+        begun.push(child);
+        // A compound task does not wait for a step that is a compound itself,
+        // and goes on whatever a step ends with.
+        const wait = hasCommand || dependency.task.type !== 'compound';
+        if (wait && !await child.ended && hasCommand) break;
       }
     } else {
-      await Promise.all(dependencies.map(launchDependency));
+      begun = await Promise.all(dependencies.map(dependency => launchNode(dependency, rootRun, launched)));
     }
-    return rootRun;
+    const failed = Promise.all(begun.map(child => child.ended))
+      .then(results => dependencies.find((_dependency, index) => !results[index]) || null);
+    if (!hasCommand) return { ended: task.isBackground ? Promise.resolve(true) : failed.then(dependency => !dependency) };
+
+    const isRoot = task.label === rootRun.label;
+    if (dependencies.length) {
+      const dependency = await failed;
+      if (over()) return NOT_STARTED;
+      if (dependency) {
+        const reason = `Task "${task.label}" was not started, because "${dependency.task.label}" did not finish successfully`;
+        if (isRoot) rootRun.error = reason;
+        appendOutput(rootRun, `\r\n[${reason}]\r\n`);
+        return NOT_STARTED;
+      }
+    }
+    const run = isRoot ? rootRun : createRun(rootRun.projectPath, task);
+    if (!isRoot) {
+      run.subscribers.add(rootRun.key);
+      rootRun.children.add(run.key);
+      if (run.state === 'running' && run.outputBuffer.length) {
+        appendOutput(rootRun, run.outputBuffer.join(''));
+      }
+    }
+    spawnLeaf(run, task, { hadDependencies: isRoot && dependencies.length > 0 });
+    return { ended: task.isBackground ? Promise.resolve(true) : run.exitPromise.then(() => run.state === 'exited') };
   }
 
   // (a)+(c) Everything a human needs to decide, and the fingerprint that
@@ -396,9 +440,11 @@ function createTaskManager(options = {}) {
       }
 
       const rootRun = createRun(projectPath, graph.task);
-      resetRun(rootRun, { virtual: graph.task.type === 'compound' });
-      Promise.resolve()
-        .then(() => launchNode(graph, rootRun, true))
+      // While its dependencies run, a task with a command is like a compound:
+      // Stop, input and a resize are for them.
+      resetRun(rootRun, { virtual: graph.task.type === 'compound' || graph.dependencies.length > 0 });
+      rootRun.launch = Promise.resolve()
+        .then(() => launchNode(graph, rootRun))
         .catch(error => {
           // A root spawn failure was already recorded by spawnLeaf.
           if (rootRun.state === 'failed') return;
@@ -410,7 +456,11 @@ function createTaskManager(options = {}) {
         })
         .finally(() => {
           rootRun.orchestrationPending = false;
+          const neverStarted = rootRun.virtual && graph.task.type !== 'compound';
+          // It is over, also when a background task it needed goes on.
+          if (neverStarted) rootRun.children = new Set([...rootRun.children].filter(key => runs.get(key)?.state !== 'running'));
           syncCompound(rootRun);
+          if (neverStarted) dropDependencies(rootRun);
         });
       return serializeRun(rootRun, true);
     } catch (error) {
@@ -468,7 +518,7 @@ function createTaskManager(options = {}) {
       }
       stopTask(projectPath, label);
       const waitForExit = run.virtual
-        ? Promise.all([...run.children].map(key => runs.get(key)?.exitPromise).filter(Boolean))
+        ? Promise.all([run.launch, ...[...run.children].map(key => runs.get(key)?.exitPromise)])
         : run.exitPromise;
       Promise.resolve(waitForExit).finally(() => startTask(projectPath, label, runOptions));
       return { ok: true, restarting: true };
@@ -504,6 +554,7 @@ function createTaskManager(options = {}) {
 
   function resize(projectPath, label, cols, rows) {
     const run = runs.get(taskKey(projectPath, label));
+    if (run?.virtual) Object.assign(run, { cols: Math.max(2, cols), rows: Math.max(1, rows) });
     const targets = run?.virtual ? [...run.children].map(key => runs.get(key)) : [run];
     for (const target of targets) {
       if (target?.state !== 'running' || target.killSent === true) continue;
@@ -603,6 +654,8 @@ function createTaskManager(options = {}) {
 
   function shutdown() {
     for (const run of runs.values()) {
+      // Nothing that waits for one of these may start now.
+      if (run.state === 'running') run.stopRequested = true;
       if (run.state === 'running' && run.process) {
         try { run.process.kill(); } catch {}
       }
