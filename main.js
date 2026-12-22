@@ -2453,6 +2453,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
     }
   } catch (err) {
+    // No terminal, so no exit that would end it: each try would leave a server
+    // that listens, and its lock file.
+    if (mcpServer) shutdownMcpServer(sessionId);
     return { ok: false, error: `Error spawning PTY: ${err.message}` };
   }
 
@@ -2733,8 +2736,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     if (startIdIsOurs) activeSessions.delete(sessionId);
     sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
       { exitCode, signal, stopRequested });
-    registry.clearOwner(realId);
-    if (startIdIsOurs) registry.clearOwner(sessionId);
+    // Told like every other change of owner: each window keeps a list of who
+    // shows what, and an ended session would stay "open in another window" in it.
+    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
+      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
+    }
   });
 
   if (sessionOptions?.forkFrom) {

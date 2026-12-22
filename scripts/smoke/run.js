@@ -7,6 +7,10 @@
 //
 // --all: afterwards the second set too (more.js), in folders and an app of its own.
 //
+//   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
+//
+// Something else: 20 busy sessions for that long, and what grows (endurance.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
@@ -27,6 +31,7 @@ const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
 const more = require('./more');
+const endurance = require('./endurance');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
@@ -313,12 +318,14 @@ async function runChecks(run, out, results) {
 const SETS = {
   first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 100000 },
   more,
+  // The start, the last round and the two snapshots come on top of the minutes.
+  endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
-async function runSet(set, out, results) {
+async function runSet(set, out, results, options) {
   const from = Date.now();
-  const run = setUp(set.projects);
+  const run = Object.assign(setUp(set.projects), { endurance: options });
   let timer;
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -348,7 +355,12 @@ async function main() {
 
   const from = Date.now();
   const results = [];
-  await runSet(SETS.first, out, results);
+  const forHowLong = process.argv.indexOf('--endurance');
+  if (forHowLong > 0) {
+    const minutes = Number(process.argv[forHowLong + 1]);
+    if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
+    await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else await runSet(SETS.first, out, results);
   if (process.argv.includes('--all')) await runSet(SETS.more, out, results);
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';

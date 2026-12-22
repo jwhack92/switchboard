@@ -1385,6 +1385,16 @@ function rekeyByHand(h, oldId, newId) {
   return session;
 }
 
+test('main pty wiring: a terminal that cannot be started leaves no MCP server behind', async () => {
+  const env = spawnFakes();
+  env.globals.pty.spawn = () => { throw new Error('no such program'); };
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const answer = await h.invoke('open-terminal', h.window(), 's1', PROJECT, true, undefined);
+  assert.equal(answer.error, 'Error spawning PTY: no such program');
+  assert.deepEqual(env.mcpStarted, ['s1']);
+  assert.deepEqual(env.mcpShutdowns, ['s1']);
+});
+
 // --- Pin 6: the exit report ---
 
 // PIN 6, changed on purpose by the crash guard. Formerly: "main pty wiring (pin, second case changed on purpose by the crash guard): the exit report goes to every window with the stop flag under the live id and the record and owner are cleared; today, when another live terminal is stored under the first id, it is reported ended, removed and un-owned as well". Its second case changed: another live terminal stored under the first id now stays in the list with its owner and gets no exit report; the first id is reported and cleared only while it still points at the terminal that ended.

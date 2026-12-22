@@ -11,6 +11,7 @@
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   run, halt         prints numbered lines, and stops
 //   fail    prints a reason and ends by itself with code 3
+// With SMOKE_LIVE set it works on its own instead (claude-live.js).
 
 const fs = require('fs');
 const os = require('os');
@@ -44,6 +45,8 @@ if (isStats) {
     dailyModelTokens: [], modelUsage: {}, hourCounts: {},
   }));
   process.stdout.write('Current streak: 3 days\r\n');
+} else if (process.env.SMOKE_LIVE) {
+  require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
   // A prompt it was started with is a turn, and the transcript begins with it.
@@ -73,20 +76,23 @@ if (isStats) {
 }
 
 /** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
-function remember(text) {
+function remember(text, id = sessionId) {
   const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()));
   fs.mkdirSync(dir, { recursive: true });
-  const line = (type, content) => JSON.stringify({
-    type, sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content },
+  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
+  const line = (type, content, more) => JSON.stringify({
+    type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
   }) + '\n';
-  fs.appendFileSync(path.join(dir, `${sessionId}.jsonl`),
-    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }]));
+  fs.appendFileSync(path.join(dir, `${id}.jsonl`),
+    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
 }
 
-/** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. */
-function tellStatus(status, waitingFor) {
-  fs.writeFileSync(path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`), JSON.stringify({
-    pid: process.pid, sessionId, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
+/** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */
+function tellStatus(status, waitingFor, id = sessionId) {
+  const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
+  if (!status) { fs.rmSync(file, { force: true }); return; }
+  fs.writeFileSync(file, JSON.stringify({
+    pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
     status, statusUpdatedAt: Date.now(), waitingFor,
   }));
 }

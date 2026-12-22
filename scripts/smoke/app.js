@@ -34,6 +34,7 @@ class Page {
     this.targetId = target.id;
     this.pending = new Map();
     this.seq = 0;
+    this.onEvent = null; // takes the events for a while, a heap snapshot for one
     this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
@@ -42,6 +43,8 @@ class Page {
       if (call) {
         this.pending.delete(id);
         if (error) call.reject(new Error(error.message)); else call.resolve(result);
+      } else if (this.onEvent) {
+        this.onEvent(method, params);
       } else if (method === 'Runtime.exceptionThrown') {
         const { exception, text } = params.exceptionDetails;
         onError(`uncaught: ${(exception && exception.description) || text}`);
@@ -158,6 +161,15 @@ class Page {
   }
 }
 
+/** The main process, over the debugger of Node (inspect: true). A connection like the one to a window, without a page. */
+class MainProcess extends Page {
+  async open() {
+    await waitFor('the connection to the main process', () => this.ws.readyState === WebSocket.OPEN);
+    await this.send('Runtime.enable');
+    return this;
+  }
+}
+
 // What stands after --electron on the command line of run.js, for the apps of both sets.
 const at = process.argv.indexOf('--electron');
 const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
@@ -165,10 +177,10 @@ const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
 /**
  * One start of the app. errors: what its windows reported since they were last taken.
  * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
- * before the app; switches: the ones after it.
+ * before the app; switches: the ones after it. inspect: with main().
  */
 class App {
-  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
@@ -179,6 +191,7 @@ class App {
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      ...(inspect ? ['--inspect=127.0.0.1:0'] : []),
       ...switches,
     ];
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
@@ -193,17 +206,24 @@ class App {
     for (const stream of [this.child.stdout, this.child.stderr]) {
       stream.on('data', (chunk) => {
         log.write(chunk);
-        if (this.port) return;
+        if (this.port && (this.mainUrl || !inspect)) return;
         printed += chunk;
         this.onPrinted?.(printed);
         const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
         if (found) this.port = Number(found[1]);
+        this.mainUrl = /Debugger listening on (ws:\/\/\S+)/.exec(printed)?.[1];
       });
     }
   }
 
   assertRunning() {
     if (this.exit) throw new Error(`the app has ended (code ${this.exit.code}, signal ${this.exit.signal})`);
+  }
+
+  /** The connection to the main process. Only of an app that was started with inspect. */
+  async main() {
+    const webSocketDebuggerUrl = await waitFor('the debugger of the main process', () => { this.assertRunning(); return this.mainUrl; }, 20000);
+    return new MainProcess({ webSocketDebuggerUrl }, () => {}).open();
   }
 
   /** The app's windows as the debugging port lists them. */

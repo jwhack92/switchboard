@@ -29,7 +29,7 @@ const APP = 'public/app.js';
 // the block arms nothing.
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
-const { dropEndedMarks } = require('../public/session-marks');
+const { dropEndedMarks, dropGoneSessions } = require('../public/session-marks');
 
 // The header status alone (the last function of the block above).
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
@@ -700,6 +700,8 @@ function bootTypedName() {
       finishedAway: new Set(),
       unreadByHand: new Set(),
       dropEndedMarks,
+      dropGoneSessions,
+      sessionEventTimes: new Map(),
       gridCards: new Map(),
       // The page's elements.
       document: { querySelectorAll: () => [], querySelector: () => null },
@@ -1634,4 +1636,31 @@ test('header-and-status: the shell name of a session whose answer comes late doe
   answer(profiles);
   await settled();
   assert.deepEqual([page.headerShell.textContent, page.headerShell.style.display], ['Ubuntu', '']);
+});
+
+test('header-and-status: a reload lets go of the sessions that are in no list any more, and of nothing that runs or is open', async () => {
+  const page = bootTypedName();
+  const { app } = page;
+  const files = app.filePanelState = new Map(); // what the page has beside each session (file-panel.js)
+  const forgotten = [];
+  app.window.speech = { forget: (id) => forgotten.push(id) };
+  const open = await page.launch();
+  const [{ folder, projectPath, sessions: [row] }] = realRow('listed', {});
+  const rowsOf = (...ids) => () => [{ folder, projectPath, sessions: ids.map((sessionId) => ({ ...row, sessionId })) }];
+  page.rows = rowsOf('listed', 'deleted');
+  await page.reload();
+  for (const id of ['listed', 'deleted', open]) { files.set(id, { currentTab: {} }); app.sessionEventTimes.set(id, 1); }
+
+  page.rows = rowsOf('listed'); // the transcript of the other one was deleted
+  await page.reload();
+  assert.equal(page.session('deleted'), undefined);
+  assert.deepEqual(forgotten, ['deleted']);
+  for (const map of [files, app.sessionEventTimes]) assert.deepEqual([...map.keys()].sort(), ['listed', open].sort());
+  assert.ok(page.session('listed'));
+  assert.ok(page.session(open), 'open, though main has no row for it yet');
+
+  page.rows = () => []; // the index is being built anew
+  app.pendingSessions.clear();
+  await page.reload();
+  assert.ok(page.session('listed'), 'an empty answer says nothing about any session');
 });

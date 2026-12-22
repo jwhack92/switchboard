@@ -391,6 +391,31 @@ test('a session that ends leaves the record, also one no window shows', () => {
   assert.deepEqual(h.saved().unowned, []);
 });
 
+test('a session that ends is shown by no window any more, and every window is told', () => {
+  // Each window keeps a list of who shows what. Nobody took an ended session out of it.
+  const h = boot();
+  const shown = h.window();
+  h.window();
+  const session = h.session('b', shown, { realSessionId: 'b' });
+  const told = [];
+  let ended = null;
+  run('exit', {
+    ...h.shared,
+    registry: { ...h.registry, broadcast: (...args) => told.push(args) },
+    session, sessionId: 'a', sessionOptions: {},
+    ptyProcess: { onExit: (fn) => { ended = fn; } },
+    ptyGuard: { noteExit() {} },
+    sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
+    sessionSignals: { noteExit() {} },
+    shutdownMcpServer() {},
+    sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
+  });
+  ended({ exitCode: 0 });
+  assert.equal(h.registry.ownerId('b'), null);
+  assert.equal(JSON.stringify(told.filter(([channel]) => channel === 'session-owner-changed')),
+    JSON.stringify([['session-owner-changed', { sessionId: 'b', windowId: null }]]));
+});
+
 test('a second instance that quits at once never writes its empty list over the record', () => {
   const h = boot({ record: recordOf([['a']]), startup: false });
   const order = [];

@@ -1436,6 +1436,24 @@ function dedup(projects) {
   }
 }
 
+/**
+ * After a reload: what this window still keeps of sessions that are gone. It
+ * stays open for days, and the file beside an ended session is kept whole.
+ */
+function forgetGoneSessions() {
+  // Empty while the index is built: nothing is gone then.
+  if (!cachedAllProjects.length) return;
+  const inProjects = (cachedProjectTreeAll?.projects || []).flatMap((p) => [p.sessions, ...(p.tracks || []).map((t) => t.sessions)]);
+  const kept = [sessionMap, sessionEventTimes];
+  if (typeof filePanelState !== 'undefined') kept.push(filePanelState);
+  if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
+  const gone = dropGoneSessions(kept, {
+    lists: [...cachedAllProjects.map((p) => p.sessions), ...inProjects],
+    held: [...pendingSessions.keys(), ...openSessions.keys(), ...activePtyIds, activeSessionId],
+  });
+  if (window.speech) for (const id of gone) window.speech.forget(id);
+}
+
 // Every reload goes through here, so two of them never run into each other (project-reload.js).
 const projectReload = ProjectReload.create({
   load: loadProjectsNow,
@@ -1527,6 +1545,7 @@ async function loadProjectsNow({ resort, reason }) {
   } catch {}
 
   await pollActiveSessions();
+  forgetGoneSessions();
   // task-runner.js builds each project's task button out of project.tasks /
   // .taskError / .hasTaskFile, and only hydrateProjectTasks ever sets them. It
   // has to run BEFORE the render, not after: renderProjects reads those fields
