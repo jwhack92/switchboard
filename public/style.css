@@ -985,7 +985,9 @@ body { display: flex; flex-direction: column; }
   opacity: 0;
 }
 
-.session-item:hover .session-mute { opacity: 1; }
+.session-item:hover .session-mute,
+.session-mute:focus-visible { opacity: 1; }
+.session-mute:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
 
 .session-mute:hover {
   color: #8ccbff;

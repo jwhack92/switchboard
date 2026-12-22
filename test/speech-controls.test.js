@@ -72,3 +72,17 @@ test('a voice that fails says so on its button, until it speaks again', () => {
   speech.onTrouble();
   assert.equal(bar.button().textContent, 'Voice on');
 });
+
+test('a session is muted with the keyboard as well, and the button says which and whether', () => {
+  let muted = false;
+  const ctx = load(cut('public/sidebar.js', 'function drawMute(', 'function buildSessionItem('), { file: 'public/sidebar.js', globals: {
+    window: { speech: { isMuted: () => muted } }, ICONS: { speakerOn: () => 'on', speakerMuted: () => 'off' },
+    pressable: (el, { label }) => { el.tabIndex = 0; el.setAttribute('aria-label', label); return el; },
+  } });
+  const el = element();
+  ctx.drawMute(el, 'id', 'Harbor');
+  assert.deepEqual([el.tabIndex, el.attributes['aria-label'], el.attributes['aria-pressed']], [0, 'Mute Harbor', 'false']);
+  muted = true;
+  ctx.drawMute(el, 'id', 'Harbor');
+  assert.deepEqual([el.attributes['aria-label'], el.attributes['aria-pressed'], el.className], ['Mute Harbor', 'true', 'session-mute muted']);
+});
