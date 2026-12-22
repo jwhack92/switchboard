@@ -167,7 +167,7 @@ function createHolder({
     const term = {
       key, pid: 0, cols, rows, note: noteOf(note), screen: null, startedAt: now(), ring: createRing({ keep }), pty: null,
       started: null, reason: undefined, exit: null, wanted: true, programEnded: false, paused: false,
-      attached: true, pausedByApp: false, sent: 0, exitSent: false,
+      attached: true, pausedByApp: false, sent: 0, exitSent: false, closed: false, endTimer: null,
     };
     terminals.set(key, term);
     endSoon = false;
@@ -219,7 +219,12 @@ function createHolder({
   function endForGood(term) {
     if (!term.pty) return;
     try { term.pty.kill(); } catch (error) { log(`a terminal was not closed: ${whereOf(error)}`); }
-    later(() => endForGood(term), FORCE_MS);
+    endLater(term);
+  }
+
+  function endLater(term) {
+    if (term.endTimer !== null) clearTimer(term.endTimer);
+    term.endTimer = later(() => { term.endTimer = null; endForGood(term); }, FORCE_MS);
   }
 
   // --- What the app asks for. Of a type that is not here it is from a newer app. ---
@@ -231,7 +236,7 @@ function createHolder({
       Object.assign(term, { cols, rows });
       term.pty.resize(cols, rows);
     },
-    kill: (term) => term.pty?.kill(),
+    kill: (term) => { term.closed = true; term.pty?.kill(); },
     clear: (term) => term.pty?.clear(),
     pause: (term) => { term.pausedByApp = true; },
     resume: (term) => { term.pausedByApp = false; },
@@ -309,6 +314,8 @@ function createHolder({
       term.attached = false;
       term.pausedByApp = false;
       if (term.exit && !term.wanted) terminals.delete(term.key);
+      // One that was stopped and stays: nobody is there now to see that and to stop it again.
+      if (term.closed && !term.exit && term.endTimer === null) endLater(term);
       // Its connection is gone, and what it had not read is still in the ring.
       try { keepPace(term); } catch (error) { log(`resume failed: ${whereOf(error)}`); }
     }

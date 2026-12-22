@@ -38,9 +38,10 @@ const SNAPSHOT_DEBOUNCE_MS = 500;
  * writeSnapshot(snapshot)   stores it
  * collect()                 -> { windows, sessions, closed } as buildSnapshot takes them
  * transcriptExists(projectFolder, sessionId)   whether there is a conversation to resume
+ * isArchived(sessionId)     the user has put it away
  * onError(err)              a read or a save that failed; nothing here throws
  */
-function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, setTimeout, clearTimeout, nowIso, onError }) {
+function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, isArchived = () => false, setTimeout, clearTimeout, nowIso, onError }) {
   let timer = null;
   let frozen = false;
   let held = false;
@@ -48,6 +49,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder, type }]
   let unreached = [];     // those that may still run, out of reach. As pending, but never reopened
+  let lost = [];          // those that ended with the process that kept them: as pending, but by windowId
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
@@ -66,7 +68,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
       const { windows, sessions, closed } = collect();
       if (phase === 'waiting') {
         // With nothing open yet the stored record is still the whole truth.
-        savedWhileWaiting ||= sessions.some(isRecorded);
+        savedWhileWaiting ||= lost.length > 0 || sessions.some(isRecorded);
         if (!savedWhileWaiting) return;
       }
       // Before the answer the last run's first window stands for the oldest one
@@ -94,7 +96,10 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
         windows: [...windows.map((w, i) => ({ ...w, activeSessionId: activeOf(w.id, i) })), ...unmade],
         sessions,
         closed,
-        pending: [...pending, ...unreached].map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
+        pending: [
+          ...[...pending, ...unreached].map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
+          ...lost.filter((e) => !isArchived(e.sessionId)).map((e) => ({ ...e, windowIndex: Math.max(0, windows.findIndex((w) => w.id === e.windowId)) })),
+        ],
         nowIso: nowIso(),
       }));
     } catch (err) {
@@ -158,6 +163,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    */
   function noteOpened(sessionId) {
     unreached = unreached.filter((entry) => entry.sessionId !== sessionId);
+    lost = lost.filter((entry) => entry.sessionId !== sessionId);
     const opened = pending.filter((entry) => entry.sessionId === sessionId);
     if (!opened.length) return () => {};
     pending = pending.filter((entry) => entry.sessionId !== sessionId);
@@ -168,6 +174,17 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
       pending = [...pending, ...opened];
       schedule();
     };
+  }
+
+  /**
+   * A session (as collect() gives it) ended because the process that kept it did, and with it all others:
+   * nobody wanted that. When the computer shuts down that process can go before the app does. isKept: it may only
+   * have stopped answering, and then the next start must not start them again.
+   */
+  function noteLost({ id, ownerWindowId, projectPath, projectFolder, isPlainTerminal, ...session }) {
+    if (!isRecorded({ ...session, isPlainTerminal, exited: false })) return;
+    lost.push({ windowId: ownerWindowId, sessionId: id, projectPath, projectFolder, type: isPlainTerminal ? 'terminal' : undefined, isKept: true });
+    schedule();
   }
 
   /** Whether this one of the last run is still to be reopened. Before the record is read nobody knows, so it may be. */
@@ -248,7 +265,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
 
   return {
     unreached: () => unreached.map((entry) => entry.sessionId),
-    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened, waits,
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened, noteLost, waits,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }
