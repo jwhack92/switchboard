@@ -214,6 +214,8 @@
     sidebar.addEventListener('pointerenter', enter);
     // The list too: after letGo() the pointer may still be in the sidebar.
     document.getElementById('sidebar-content').addEventListener('pointerenter', enter);
+    // A press says so too: the row must not go away between the two clicks of a double click.
+    document.getElementById('sidebar-content').addEventListener('pointerdown', enter);
     sidebar.addEventListener('pointerleave', () => {
       over = false;
       release();

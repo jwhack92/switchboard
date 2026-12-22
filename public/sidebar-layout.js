@@ -210,9 +210,10 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
+const GAPS = '#sidebar-content, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays with the terminal, also after a click where no row is.
 sidebarList.addEventListener('mousedown', (e) => {
-  if (e.target.closest(JUMP) || (e.target === sidebarList && document.activeElement?.matches('.xterm-helper-textarea'))) e.preventDefault();
+  if (e.target.closest(JUMP) || (e.target.matches(GAPS) && document.activeElement?.matches('.xterm-helper-textarea'))) e.preventDefault();
 });
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
