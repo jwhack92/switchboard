@@ -343,8 +343,16 @@ test('one message beside the list: nothing is added while Claude works, and one 
   const typed = h.next.sendAlone('a', 'now');
   await tick();
   h.done('typed', 'It stands at the prompt.');
-  assert.deepEqual(await typed, { sent: false, why: 'It stands at the prompt.' });
+  assert.deepEqual(await typed, { sent: false, why: 'It stands at the prompt.', kept: true });
   assert.deepEqual([(await h.view()).items.map((one) => one.text), await h.why()], [['now'], 'It stands at the prompt.']);
+  await h.call('goOn', 'a');
+  await h.call('pause', 'a');
+  await h.pass(6000);
+  const lost = h.next.sendAlone('a', 'later');
+  await h.pass(91000);
+  const { sent, unsure, kept, why } = await lost;
+  assert.deepEqual([sent, unsure, kept], [false, true, true], 'its window gave no answer: nobody knows');
+  assert.match(why, /^Nobody knows whether/);
 });
 
 test('the session ends: the list pauses, is kept, and does not go by itself when it is opened again', async () => {

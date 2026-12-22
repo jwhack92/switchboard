@@ -47,7 +47,7 @@ function grownAt(bounds, workArea, height, scale = 1) {
  * waitingIds()         the sessions that ask something (session-signals.js)
  * finished()           those that finished and were not looked at: [{ sessionId, at, since, projectPath }] (while-away.js)
  * questions(tell)      the open questions, and tell() once when they are old; answer(wanted) (both session-answer.js)
- * send(id, text)       a message, now or not at all: { sent, why } (next-messages.js)
+ * send(id, text)       a message, now or not at all: { sent, why, unsure, kept } (next-messages.js)
  * lastWords(id, since) what the session said last, as plain text
  * seen(id)             the user has read it
  * show(id)             the session, in its window in front
@@ -80,6 +80,8 @@ function createAnswerBox({
     const folder = path.basename(String(session?.projectPath || projectPath || '').replace(/\\/g, '/'));
     return { name: session?.isPlainTerminal ? 'Terminal' : plainLine(titleOf(id), 200) || 'New session', project: plainLine(folder, 60) };
   }
+
+  const finishedRow = (id) => finished().find(({ sessionId }) => sessionId === id);
 
   /** The oldest first, without a look at any screen. */
   function heads() {
@@ -143,15 +145,20 @@ function createAnswerBox({
       show(id); // first, or another program is in front for a moment
       close({ back: false });
     });
-    page.ipc.on('answer-box-seen', (_event, id) => { if (typeof id === 'string') seen(id); });
+    // since: which end of a turn the page shows. What came after it was not read there.
+    page.ipc.on('answer-box-seen', (_event, id, since) => { const row = finishedRow(id); if (row && row.at === since) seen(id); });
     page.ipc.handle('answer-box-rows', () => (isWanted() ? rows() : []));
     page.ipc.handle('answer-box-words', (_event, id) => {
-      const row = typeof id === 'string' ? finished().find(({ sessionId }) => sessionId === id) : null;
+      const row = finishedRow(id);
       return row ? lastWords(id, row.since) : '';
     });
     page.ipc.handle('answer-box-answer', (_event, given) => answer(given || undefined));
-    page.ipc.handle('answer-box-send', (_event, id, text) => (
-      typeof id === 'string' && typeof text === 'string' ? send(id, text) : { sent: false, why: 'This is no message.' }));
+    page.ipc.handle('answer-box-send', (_event, id, text, since) => {
+      const why = typeof id !== 'string' || typeof text !== 'string' ? 'This is no message.'
+        : findSession(id).id !== id ? 'The session has begun another conversation. Open it.'
+          : (finishedRow(id)?.at ?? since) !== since ? 'It has finished another turn: look, and press again.' : '';
+      return why ? { sent: false, why } : send(id, text);
+    });
 
     made.loadFile(path.join(__dirname, 'public', 'answer-box.html')).catch((err) => log.error('[answer-box] could not be loaded:', err));
   }
