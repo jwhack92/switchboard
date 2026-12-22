@@ -105,6 +105,8 @@
 
     const rootEl = el('div', 'gg-view');
     rootEl.tabIndex = -1; // has the keyboard while there is no list
+    rootEl.setAttribute('role', 'region');
+    rootEl.setAttribute('aria-label', 'Commits');
     const bar = el('div', 'gg-bar');
     const refSelect = el('select', 'gg-ref');
     refSelect.id = `gg-ref-${id}`;

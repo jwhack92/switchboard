@@ -1111,12 +1111,14 @@ let searchTitlesOnly = false;
   if (saved) {
     searchTitlesOnly = true;
     searchTitlesToggle.classList.add('active');
+    searchTitlesToggle.ariaPressed = 'true';
   }
 })();
 
 searchTitlesToggle.addEventListener('click', async () => {
   searchTitlesOnly = !searchTitlesOnly;
   searchTitlesToggle.classList.toggle('active', searchTitlesOnly);
+  searchTitlesToggle.ariaPressed = String(searchTitlesOnly);
   await window.api.setSetting('searchTitlesOnly', searchTitlesOnly);
   if (searchInput.value.trim()) runSearch();
 });
@@ -2141,7 +2143,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
     const leftTab = activeTab;
     activeTab = tabName;
-    document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+    document.querySelectorAll('.sidebar-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.tab === tabName);
+      t.ariaCurrent = t.dataset.tab === tabName ? 'page' : null;
+    });
 
     // The search belongs to its tab, and is back with it.
     if (searchMatchIds !== null) listWasSearched = true;
@@ -2225,6 +2230,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       runSearch();
     }
     window.FirstStart?.show();
+    // Not opened with its button, which would have the keyboard, but from the quick switcher.
+    if (tabName !== 'sessions') window.keyboardSomewhere?.();
   });
 });
 

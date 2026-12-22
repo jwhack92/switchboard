@@ -331,6 +331,7 @@ function openQuickSwitcher() {
   const listEl = make('quick-switch-list', box);
   listEl.id = 'quick-switch-list';
   listEl.setAttribute('role', 'listbox');
+  listEl.setAttribute('aria-label', 'Found');
   const footer = make('quick-switch-footer', box);
 
   function select(index) {

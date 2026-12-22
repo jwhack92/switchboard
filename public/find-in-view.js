@@ -85,13 +85,16 @@
     const input = make('input', 'terminal-search-input');
     input.type = 'text';
     input.placeholder = 'Find…';
+    input.setAttribute('aria-label', 'Find in the preview');
     bar.appendChild(input);
     const count = make('span', 'terminal-search-count');
+    count.setAttribute('role', 'status');
     bar.appendChild(count);
     const button = (className, title, text, run) => {
       const element = make('button', className, text);
       element.type = 'button';
       element.title = title;
+      element.setAttribute('aria-label', title.split(' ')[0]);    // the text is only a sign
       element.addEventListener('click', run);
       bar.appendChild(element);
     };

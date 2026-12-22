@@ -87,7 +87,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const source = MODULES.map((file) => cut(file, '// ' + file.slice('public/'.length))).join('\n');
   page.ctx = load(source + '\n' + OPEN_SESSION, { file: 'public/open-failure.js', globals });
   page.panel = (id) => openSessions.get(id).element.kids.find((k) => k.className === 'open-failure') || null;
-  page.note = () => (info.after && info.after.style.display !== 'none' ? info.after : null);
+  page.note = () => (info.after?.kids.length ? info.after : null); // between two notes it is there, and empty
   page.press = async (el) => { el.heard.click(); await settle(); };
   return page;
 }

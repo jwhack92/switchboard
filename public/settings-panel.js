@@ -28,7 +28,7 @@
     if (displayOf('terminal-area') !== 'none') {
       const at = document.activeElement;
       restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
-    }
+    } else window.keyboardSomewhere?.();
   }
 
   /** Back to the form the user left without closing it, with what was typed. False: there is none for these. */
@@ -695,6 +695,8 @@
     nameFields(settingsViewerBody);
     // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
     settingsViewerBody.tabIndex = -1;
+    settingsViewerBody.role = 'region';
+    settingsViewerBody.ariaLabel = 'Settings';
     settingsViewerBody.focus();
     if (other) settingsViewerBody.scrollTop = 0;
 

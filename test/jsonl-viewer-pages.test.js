@@ -390,6 +390,13 @@ test('a new day has a line in front of its first message, over the edge of a pag
   assert.equal(v.items().length, 5 + 1 + 3, 'a result under its call leaves no row with only a time');
 });
 
+test('each message says whose it is, for who does not see its side: the user, Claude, or a text nobody typed', async () => {
+  const v = viewer([[user('hello'), { ...user('a skill'), isMeta: true }, { type: 'assistant', message: { content: [{ type: 'text', text: 'good day' }] } },
+    result('t9'), { ...user('the task of an agent'), isSidechain: true }]]);
+  await v.show();
+  assert.deepEqual(v.items().filter((el) => el.role === 'article').map((el) => el.ariaLabel), ['You', 'To Claude', 'Claude', 'Claude', 'To Claude']);
+});
+
 test('links and code are looked for in every slice, once, before it is shown; another session starts anew', async () => {
   const seen = { slices: [], headings: [], added: [], cleared: 0 };
   const texts = (el) => el.children.map((c) => c.textContent.trim());

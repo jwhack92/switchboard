@@ -670,6 +670,20 @@ function restoreFocusAfterAppDialog(previous) {
   }
   // Only if it is still on the page: the row or menu that asked may be gone.
   if (there) { try { previous.focus({ preventScroll: true }); } catch {} }
+  keyboardSomewhere();
+}
+
+/**
+ * What had the keyboard is gone or out of sight, and nothing took it: then it goes to
+ * the tab that is open, from where Tab leads into its list. Without that a screen
+ * reader is at the top of the page, and the next Tab too.
+ */
+function keyboardSomewhere() {
+  const at = document.activeElement;
+  if (at && at !== document.body && at.isConnected !== false && at.getClientRects?.().length !== 0) return;
+  const seen = (el) => !!el?.getClientRects().length;
+  const tab = document.querySelector?.('.sidebar-tab.active');
+  (seen(tab) ? tab : document.getElementById?.('sidebar-expand-btn'))?.focus({ preventScroll: true });
 }
 
 function openAppDialog(request, done) {
@@ -679,11 +693,14 @@ function openAppDialog(request, done) {
   dialog.className = 'add-project-dialog app-dialog';
   dialog.setAttribute('role', 'alertdialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-describedby', 'app-dialog-message');
+  // The heading is its name and the text what it says; without one the text is both, and said once.
+  dialog.setAttribute('aria-labelledby', request.title ? 'app-dialog-title' : 'app-dialog-message');
+  if (request.title) dialog.setAttribute('aria-describedby', 'app-dialog-message');
 
   // Text, never markup: messages carry session, project and file names.
   if (request.title) {
     const heading = document.createElement('h3');
+    heading.id = 'app-dialog-title';
     heading.textContent = String(request.title);
     dialog.appendChild(heading);
   }
