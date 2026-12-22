@@ -35,6 +35,7 @@ class Page {
     this.pending = new Map();
     this.seq = 0;
     this.onEvent = null; // takes the events for a while, a heap snapshot for one
+    this.requests = []; // what the page asked for, once Network.enable was sent
     this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
@@ -52,6 +53,11 @@ class Page {
         onError(`console: ${params.args.map((a) => a.value ?? a.description ?? a.type).join(' ')}`);
       } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
         onError(`log: ${params.entry.text} ${params.entry.url || ''}`);
+      } else if (method === 'Network.requestWillBeSent') {
+        this.requests.push(params.request.url);
+      } else if (method === 'Page.javascriptDialogOpening') {
+        onError(`dialog: ${params.message}`);
+        this.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
       }
     });
     this.ws.on('error', () => {}); // a close follows

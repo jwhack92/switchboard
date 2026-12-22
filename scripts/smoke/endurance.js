@@ -180,7 +180,7 @@ function steps({ run, app, windows }) {
       await page.click('#projects-content .proj-name', 'the project');
       await page.click('.ws-tab[data-tab="git"]', 'the tab Git');
       await page.click('.git-file-row[title="README.md"]', 'the changed file');
-      await page.waitFor('its diff', '!!document.querySelector(".git-diff-line.add")', WAIT_MS);
+      await page.waitFor('its diff', '!!document.querySelector(".gd-row.add")', WAIT_MS);
       await page.click('.ws-tab[data-tab="plan"]', 'the tab Plan');
       await page.click('.ws-tab[data-tab="overview"]', 'the tab Overview');
       await tab(page, 'sessions');

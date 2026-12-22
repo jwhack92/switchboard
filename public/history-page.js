@@ -11,25 +11,27 @@
 // earlier one is asked for when the reader comes near the top, or when all of
 // it is wanted, and is written above in the same way.
 //
-// Depends on globals: jsonlViewerBody (app.js).
+// Depends on globals: jsonlViewer, jsonlViewerBody (app.js).
 
 const HISTORY_TURN_MS = 10;
 const HISTORY_SLICE_ENTRIES = 100;
+const HISTORY_FIRST_ENTRIES = 25; // of the first screen, which is laid out at once: more than fill it only cost time
 const HISTORY_ENTRY_PX = 80; // about the height of one, for slices not laid out yet
 
 /**
- * render(i) gives the element of entry i, or null. beforeAdd() runs before
+ * render(i) gives the element of entry i, or null, or [the element, the line of a new day after it]. beforeAdd() runs before
  * something is added above, and what it returns runs after that; isTall()
  * says whether the view is full.
  *
  * earlier() reads the page in front and answers { total, more }: from then on
  * render(i) is about its entries. It is only called while near() or all()
  * says so; readOn() asks them again. head stays above everything.
- * page.loading is true until the whole conversation is written.
+ * page.loading is true until the whole conversation is written. written() runs
+ * each time a page has been.
  */
 function createHistoryPage({
   total, render, beforeAdd, isTall,
-  earlier = null, near = () => false, all = () => false, head = null,
+  earlier = null, near = () => false, all = () => false, head = null, written = () => {},
   make = () => document.createElement('div'), now = () => performance.now(), later = (fn) => setTimeout(fn, 0),
   // The browser corrects the scroll offset with the next frame.
   afterFrame = (fn) => requestAnimationFrame(() => setTimeout(fn, 0)),
@@ -55,23 +57,24 @@ function createHistoryPage({
 
   /** One slice, or less when its time is over. */
   function write(until, laidOut) {
-    const some = [];
-    while (next >= 0 && some.length < HISTORY_SLICE_ENTRIES) {
+    const some = [], most = laidOut ? HISTORY_FIRST_ENTRIES : HISTORY_SLICE_ENTRIES;
+    let count = 0;
+    while (next >= 0 && count < most) {
       let el = null;
       try { el = render(next); } catch (err) { console.error('[history] an entry could not be shown', err); }
       next--;
-      if (el) some.unshift(el);
+      if (el) { count++; some.unshift(...(Array.isArray(el) ? el : [el])); }
       if (now() >= until) break;
     }
     if (some.length) {
       const slice = make();
       slice.className = 'jsonl-slice';
-      slice.style.containIntrinsicHeight = `auto ${some.length * HISTORY_ENTRY_PX}px`;
+      slice.style.containIntrinsicHeight = `auto ${count * HISTORY_ENTRY_PX}px`;
       if (laidOut) slice.style.contentVisibility = 'visible';
       slice.append(...some);
       const after = beforeAdd();
       if (head) head.after(slice); else page.el.prepend(slice);
-      page.count += some.length;
+      page.count += count;
       if (after) after();
     }
   }
@@ -85,11 +88,12 @@ function createHistoryPage({
       return;
     }
     writing = false;
+    if (!more) page.loading = false;
+    written();
     if (more) {
       if (all()) readOn(); else afterFrame(readOn);
       return;
     }
-    page.loading = false;
     for (const fn of waiting.splice(0)) fn();
   }
 
@@ -120,25 +124,33 @@ function createHistoryPage({
  * the results that are shown by themselves, because their call has not come yet.
  */
 function historyResults(entries, loose = new Map()) {
-  const calls = new Map(), results = new Map();
+  const calls = new Map(), results = new Map(), times = new Map();
   for (const entry of entries) {
     const blocks = entry && (entry.message?.content || entry.content);
     if (!Array.isArray(blocks)) continue;
     for (const block of blocks) {
       if (!block) continue;
       if (block.type === 'tool_use' && block.id && !calls.has(block.id)) calls.set(block.id, block);
-      if (block.type === 'tool_result' && block.tool_use_id) results.set(block.tool_use_id, block.content || block.output || '');
+      if (block.type === 'tool_result' && block.tool_use_id) {
+        results.set(block.tool_use_id, block.content || block.output || '');
+        times.set(block.tool_use_id, entry.timestamp);
+      }
     }
   }
-  for (const id of calls.keys()) if (loose.has(id)) results.set(id, loose.get(id).data);
+  for (const id of calls.keys()) if (loose.has(id)) {
+    results.set(id, loose.get(id).data);
+    times.set(id, loose.get(id).at);
+  }
   return {
     has: (call) => calls.get(call.id) === call && results.has(call.id),
     of: (call) => results.get(call.id),
+    /** When the result came: a timestamp, or undefined. */
+    at: (call) => times.get(call.id),
     shownWithCall: (result) => calls.has(result.tool_use_id),
     shownAlone(result, el) {
       const id = result.tool_use_id;
       if (!id) return;
-      if (!loose.has(id)) loose.set(id, { data: results.get(id), els: [] });
+      if (!loose.has(id)) loose.set(id, { data: results.get(id), at: times.get(id), els: [] });
       loose.get(id).els.push(el);
     },
     /** The result is under its call now, and no longer by itself. */
@@ -146,11 +158,31 @@ function historyResults(entries, loose = new Map()) {
       for (const el of loose.get(call.id)?.els || []) {
         const entry = el.parentElement;
         el.remove();
-        if (entry && !entry.children.length) entry.remove();
+        // A time alone says nothing.
+        if (entry && [...entry.children].every((c) => /\bjsonl-ts\b/.test(c.className))) entry.remove();
       }
       loose.delete(call.id);
     },
   };
+}
+
+// --- Keys ---
+
+/**
+ * Whether a key is for the history: 'inside' it, 'beside' it (on the page or in
+ * the sidebar), or null. A terminal and the file panel have their own keys, a
+ * dialog has the keyboard to itself.
+ */
+function historyKeyPlace(e) {
+  if (e.defaultPrevented || e._handled || e.isComposing || !jsonlViewer.getClientRects().length) return null;
+  if (jsonlViewer.contains(e.target)) return 'inside';
+  return e.target === document.body || (e.target.closest && e.target.closest('#sidebar')) ? 'beside' : null;
+}
+
+/** Whether something lies over the history. Not every dialog takes the focus. */
+function historyIsCovered() {
+  const box = jsonlViewer.getBoundingClientRect();
+  return !jsonlViewer.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
 }
 
 // --- Places ---

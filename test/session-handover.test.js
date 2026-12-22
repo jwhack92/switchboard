@@ -668,3 +668,21 @@ test('main.js tells a page what was moved to it once it has loaded, each time un
   loaded();
   assert.deepEqual(sent.map(([channel, message]) => [channel, message.sessionId]), [['adopt-session', 's'], ['adopt-session', 's']]);
 });
+
+test('once a window has opened the session, no more than usual is kept of it', () => {
+  // The limit stayed up for the rest of the 30 seconds, and a session that is
+  // moved again within them never came down.
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const piece = 'x'.repeat(64 * 1024);
+  const fill = () => { for (let size = 0; size < 2 * RECENT_MAX; size += piece.length) h.note(s, piece); };
+  for (const windowId of [1, 2]) {
+    h.hold(s);
+    fill();
+    assert.ok(s.recentSize > RECENT_MAX, 'more, while a page takes the snapshot');
+    h.begin(s, { sessionId: 's', windowId, snapshot: { text: 'ALL', mark: s.outputMark } });
+    h.attach(s);
+    fill();
+    assert.ok(s.recentSize <= RECENT_MAX, `${s.recentSize} characters are kept`);
+  }
+});

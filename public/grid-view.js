@@ -146,6 +146,9 @@ function wrapInGridCard(sessionId) {
   }
 
   gridCards.set(sessionId, card);
+  // On screen from here on, so what waited for the slow timer is written. Not
+  // caught up at once: that would parse the output of every card in one go.
+  if (typeof terminalWriteBuffers !== 'undefined' && !(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
   // Set initial status from the single source of truth
   updateRunningIndicators();
 }
@@ -276,8 +279,9 @@ function showGridView() {
 
 function updateGridColumns() {
   if (!gridViewActive) return;
-  const width = terminalsEl.clientWidth;
-  const minCardWidth = 560;
+  const { paddingLeft, paddingRight } = getComputedStyle(terminalsEl);
+  const width = terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  const minCardWidth = 480; // about 60 characters
   const gap = 14;
   const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
   const cardCount = terminalsEl.querySelectorAll('.grid-card').length;

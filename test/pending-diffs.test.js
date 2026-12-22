@@ -282,3 +282,13 @@ test('a diff of a file that was renamed meanwhile goes to the next window with t
   bridge.moveDiffFiles(path.join(TMP, 'text', 'one'), path.join(TMP, 'text', 'uno'));
   assert.equal(files()[0], path.join(TMP, 'text', 'uno'));
 });
+
+test('a server whose lock file cannot be written does not go on listening', async (t) => {
+  const { WebSocketServer } = require('ws');
+  const closed = [];
+  const close = WebSocketServer.prototype.close;
+  t.mock.method(WebSocketServer.prototype, 'close', function (...args) { closed.push(this); return close.apply(this, args); });
+  t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC'); });
+  await assert.rejects(bridge.startMcpServer('no-lock', [TMP], null, log), /ENOSPC/);
+  assert.equal(closed.length, 1);
+});

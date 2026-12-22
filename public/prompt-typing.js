@@ -16,7 +16,7 @@
 //
 // Reads when called: openSessions, isOwnedElsewhere, sessionOnScreen
 // (app.js, quick-switcher.js), handoffInputs, handoffScreenRead, typingGate
-// (ctx-handoff.js), flushWaitingOutput (signals-client.js), PromptScreen and
+// (ctx-handoff.js), catchUpTerminal (terminal-manager.js), PromptScreen and
 // PromptText.
 
 (function () {
@@ -52,12 +52,12 @@
     for (let i = 0; i < SETTLE_TRIES; i++) {
       const id = liveIdOf(target);
       if (!id) return true; // whyNot says it
-      const waited = flushWaitingOutput(id);
+      const caughtUp = catchUpTerminal(id);
       const drawn = await Promise.race([
         new Promise((resolve) => target.entry.terminal.write('', () => resolve(true))),
         wait(SETTLE_MS).then(() => false),
       ]);
-      if (drawn && !waited) return true;
+      if (drawn && caughtUp) return true;
     }
     return false;
   }
@@ -126,7 +126,7 @@
     return false;
   }
 
-  const api = { targetOnScreen, whyNot, check, typeText, send };
+  const api = { settled, targetOnScreen, whyNot, check, typeText, send };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

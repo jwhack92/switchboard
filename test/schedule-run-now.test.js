@@ -35,20 +35,20 @@ const LF = [
 ].join('\n');
 
 let count = 0;
-function runNow(content) {
+async function runNow(content) {
   const dir = path.join(HOME, 'project', '.claude', 'commands');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `schedule-t${count++}.md`);
   fs.writeFileSync(file, content);
   runs.length = 0;
-  const result = handlers.get('run-schedule-now')(null, file);
+  const result = await handlers.get('run-schedule-now')(null, file);
   return { result, args: runs[0] && runs[0].filter(arg => arg !== result.sessionId) };
 }
 
-test('line endings and a byte order mark do not change what a schedule file says', () => {
+test('line endings and a byte order mark do not change what a schedule file says', async () => {
   const expected = parseFrontmatter(LF);
   assert.deepEqual(expected.meta.cli, { 'permission-mode': 'plan', 'allowed-tools': 'Read,Glob', 'max-budget-usd': '1' });
-  const { args } = runNow(LF);
+  const { args } = await runNow(LF);
   assert.deepEqual(args, ['--resume', '-p', 'Run the scheduled task', '--permission-mode', 'plan',
     '--max-budget-usd', '1', '--allowedTools', 'Read,Glob']);
   for (const [name, content] of Object.entries({
@@ -58,11 +58,11 @@ test('line endings and a byte order mark do not change what a schedule file says
     'spaces after the dashes': LF.replace(/---\n/g, '---  \n'),
   })) {
     assert.deepEqual(parseFrontmatter(content), expected, name);
-    assert.deepEqual(runNow(content).args, args, name);
+    assert.deepEqual((await runNow(content)).args, args, name);
   }
 });
 
-test('a settings block that cannot be read stops the run', () => {
+test('a settings block that cannot be read stops the run', async () => {
   for (const [name, content] of Object.entries({
     'never closed': LF.replace('---\n\nWrite', '\nWrite'),
     'never closed, CRLF': LF.replace('---\n\nWrite', '\nWrite').replace(/\n/g, '\r\n'),
@@ -70,14 +70,14 @@ test('a settings block that cannot be read stops the run', () => {
     'cli on one line': LF.replace(/cli:\n[\s\S]*?\n---/, 'cli: { permission-mode: plan }\n---'),
     'UTF-16': Buffer.from('\uFEFF' + LF, 'utf16le'),
   })) {
-    const { result, args } = runNow(content);
+    const { result, args } = await runNow(content);
     assert.equal(result.ok, false, name);
     assert.match(result.error, /settings/, name);
     assert.equal(args, undefined, name);
   }
 });
 
-test('an option that would be lost stops the run', () => {
+test('an option that would be lost stops the run', async () => {
   const block = 'cli:\n  permission-mode: plan\n  allowed-tools: Read,Glob\n  max-budget-usd: 1\n';
   assert.ok(LF.includes(block));
   const swap = (lines) => LF.replace(block, () => lines.join('\n') + '\n');
@@ -99,34 +99,41 @@ test('an option that would be lost stops the run', () => {
     'a comment after the opening line': LF.replace('---', '--- # settings'),
     'everything on one line': LF.replace(/^---[\s\S]*?\n---/, '--- { cli: { permission-mode: plan } }\n---'),
   })) {
-    const { result, args } = runNow(content);
+    const { result, args } = await runNow(content);
     assert.equal(result.ok, false, name);
     assert.match(result.error, /settings/, name);
     assert.equal(args, undefined, name);
   }
 });
 
-test('comments, empty lines and an empty cli block lose nothing', () => {
-  const { args } = runNow(LF);
+test('comments, empty lines and an empty cli block lose nothing', async () => {
+  const { args } = await runNow(LF);
   const commented = LF.replace('cli:\n', 'cli:\n# note: keep it small\n\n  # model: opus\n  # nothing else\n');
-  assert.deepEqual(runNow(commented).args, args);
-  const { result } = runNow('---\nname: a\ncli:\n  # model: opus\nslug: s\ntags:\n- one\n---\nTidy up.\n');
+  assert.deepEqual((await runNow(commented)).args, args);
+  const { result } = await runNow('---\nname: a\ncli:\n  # model: opus\nslug: s\ntags:\n- one\n---\nTidy up.\n');
   assert.equal(result.ok, true);
 });
 
-test('a file without a settings block still runs', () => {
-  const { result, args } = runNow('Tidy the docs folder.\n\n---\n\nThen stop.\n');
+test('a file without a settings block still runs', async () => {
+  const { result, args } = await runNow('Tidy the docs folder.\n\n---\n\nThen stop.\n');
   assert.equal(result.ok, true);
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits');
 });
 
-test('a run that was not started is not reported as launched, and leaves no session behind', () => {
+test('a run that was not started is not reported as launched, and leaves no session behind', async () => {
   const transcripts = () => fs.readdirSync(path.join(HOME, '.claude', 'projects'), { recursive: true }).filter(f => f.endsWith('.jsonl')).length;
-  runNow(LF);
+  await runNow(LF);
   const before = transcripts();
   refusal = 'claude was not found on PATH';
-  const { result } = runNow(LF);
+  const { result } = await runNow(LF);
   refusal = null;
   assert.deepEqual([result.ok, result.error], [false, 'claude was not found on PATH']);
   assert.equal(transcripts(), before);
+});
+
+test('a reason that comes a moment later is waited for: a program the system refuses', async () => {
+  refusal = Promise.resolve('bash could not be started: spawn EACCES');
+  const { result } = await runNow(LF);
+  refusal = null;
+  assert.deepEqual([result.ok, result.error], [false, 'bash could not be started: spawn EACCES']);
 });

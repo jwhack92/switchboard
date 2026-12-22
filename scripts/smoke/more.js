@@ -59,11 +59,11 @@ async function runChecks(run, out, results) {
   const outside = () => {
     try { return fs.readFileSync(path.join(outsideDir, 'log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)); } catch { return []; }
   };
-  const start = async () => {
+  const start = async (options) => {
     if (run.over) throw new Error('the run is over');
     app = run.app = new App({
       env: { ...run.env, SMOKE_OUTSIDE: outsideDir }, userData: run.userData, logFile: path.join(out, 'app.log'),
-      extraArgs: ['-r', path.join(__dirname, 'outside-recorder.js')],
+      extraArgs: ['-r', path.join(__dirname, 'outside-recorder.js')], ...options,
     });
     [page] = await app.windows(1);
     for (const session of Object.values(SESSIONS)) await page.waitFor(`"${session.title}" in the list`, shown(row(session)), 15000);
@@ -88,6 +88,13 @@ async function runChecks(run, out, results) {
     await says(page, session.id, 'stand-in ready');
     await hasKeyboard(page, session.id);
     return programOf(run, session.id);
+  };
+  const openSecond = async () => {
+    const before = [...app.pages];
+    await page.click('#new-window-btn', 'the button for a new window');
+    const other = (await app.windows(before.length + 1)).find((p) => !before.includes(p));
+    await other.waitFor('the list in the second window', `window._getMyWindowId() != null && (${shown(row(SESSIONS.main))})`, 15000);
+    return other;
   };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
@@ -183,6 +190,72 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
+  await check('the message history is copied, unfolded and walked through', async () => {
+    await page.click(`${row(SESSIONS.read)} .session-jsonl-btn`, 'View messages');
+    await page.waitFor('the history', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-mine').length === 3`);
+    // Not over the clipboard: it is the one of whoever runs this.
+    await page.eval('window.smokeCopy = copyText; copyText = async (text) => { window.smokeCopied = text; return true; }; 0');
+    const copied = (what, text) => page.waitFor(`${what} to be copied`, `window.smokeCopied === ${JSON.stringify(text)}`);
+    await page.click('.jsonl-text .jsonl-code > .jsonl-copy', 'Copy code');
+    await copied('the code without its prompt', 'mend lamp');
+    await page.eval('[...document.querySelectorAll(".jsonl-mine > .jsonl-copy")].at(-1).id = "smoke-copy"');
+    await page.click('#smoke-copy', 'Copy message');
+    await copied('the Markdown of the message', 'And **now**?');
+    await page.eval('copyText = window.smokeCopy; 0');
+    await picture();
+    await page.click('.jsonl-folded .jsonl-fold-btn', 'Show all');
+    await page.waitFor('the long result to be unfolded', '!document.querySelector(".jsonl-folded") && document.querySelector(".jsonl-fold-btn").textContent === "Show less"');
+
+    const up = (modifiers) => page.key('ArrowUp', { keyCode: 38, modifiers });
+    const at = (text) => page.waitFor(`the message "${text}" to have the keyboard`, `document.activeElement.matches('.jsonl-mine') && document.activeElement.textContent.includes(${JSON.stringify(text)})`);
+    await page.eval('document.getElementById("jsonl-viewer-body").focus()');
+    await page.key('End', { keyCode: 35 });
+    await up(1);
+    await waitFor('the first message', async () => {
+      if (await page.eval(`document.activeElement.textContent.includes(${JSON.stringify(SESSIONS.read.title)})`)) return true;
+      await up(1);
+      return false;
+    });
+    await page.key('ArrowDown', { keyCode: 40, modifiers: 1 });
+    await at('Question 2');
+    await page.key('ArrowDown', { keyCode: 40, modifiers: 9 }); // Shift too: selects
+    await at('And now?');
+    const text = await page.eval(`(() => {
+      const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(event);
+      return event.clipboardData.getData('text/plain');
+    })()`);
+    const wanted = `Question 2 about the harbor\n\nAnswer 2.\n\nSo:\n\n$ mend lamp\n\nBash\n\ncount lamps\n\n${Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n')}\n\nAnd now?`;
+    if (text !== wanted) throw new Error(`the selection was copied as ${JSON.stringify(text)}`);
+
+    await page.click('#history-save-btn', 'Export');
+    await page.waitFor('the choice of the selected part', `${shown('.history-save-go')} && document.querySelector('.history-panel:not([hidden])').textContent.includes('The selected part (5 messages)')`);
+    // The system's dialog cannot be answered here. A session that is not there gets no dialog.
+    const refused = await page.eval('window.api.exportHistory("no such session", {})');
+    if (!/no longer there/.test(refused.error)) throw new Error(`the export answered ${JSON.stringify(refused)}`);
+    await page.escape();
+    await page.click('#history-mine-btn', 'My messages');
+    await page.waitFor('the list of the own messages', 'document.querySelectorAll(".history-mine-list button").length === 3');
+    await page.key('Home', { keyCode: 36 });
+    await page.enter();
+    await at(SESSIONS.read.title);
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await hasKeyboard(page, SESSIONS.special.id);
+  });
+
+  await check('a line that the terminal wrapped is copied as one line', async () => {
+    const { id } = SESSIONS.special;
+    const line = 'the rope is long and '.repeat(16) + 'ends';
+    await page.typeLine(line);
+    await page.waitFor('it whole in a copy', `(() => {
+      const { terminal } = window._openSessions.get(${JSON.stringify(id)});
+      terminal.selectAll();
+      const text = terminal.getSelection();
+      terminal.clearSelection();
+      return terminal.cols < ${line.length} && text.split(/\\r?\\n/).includes(${JSON.stringify(`heard: ${line}`)});
+    })()`);
+  });
+
   await check('a plan is saved, and a newer one on disk is not overwritten unasked', async () => {
     const onDisk = () => fs.readFileSync(run.plan, 'utf8');
     const notice = (text) => page.waitFor(`the notice "${text}"`, `document.querySelector('#plan-viewer .viewer-notice')?.textContent.includes(${JSON.stringify(text)})`);
@@ -224,12 +297,57 @@ async function runChecks(run, out, results) {
     await page.click('.ws-tab[data-tab="git"]', 'the tab Git');
     await page.click('.git-file-row[title="README.md"]', 'the changed file');
     await page.waitFor('its diff', `(() => {
-      const lines = (kind) => [...document.querySelectorAll('.git-diff-line.' + kind)].map((el) => el.textContent).join();
-      return lines('remove') === '-The gate is red.' && lines('add') === '+The gate is green.';
+      const lines = (kind) => [...document.querySelectorAll('.gd-row.' + kind + ' .gd-code')].map((el) => el.textContent).join();
+      return lines('del') === 'The gate is red.' && lines('add') === 'The gate is green.';
     })()`);
+    await page.waitFor('the word that changed to be marked', `document.querySelector('.gd-row.add .gd-word')?.textContent.includes('green')`);
+    await page.waitFor('the colors of the language', `!!document.querySelector('.gd-code .tok-heading')`);
     await picture();
     await page.click('.git-file-ignore', 'Add to .gitignore');
     await page.waitFor('the ignored file to go from the list', `!document.querySelector('.git-file-row[title="crew.log"]') && !!document.querySelector('.git-file-row[title=".gitignore"]')`);
+    await tab('sessions');
+  });
+
+  await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
+    const press = (key) => page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: key });
+    const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
+    const readme = `[...document.querySelectorAll('.gd-file')].find((el) => el.getAttribute('aria-label') === 'README.md')`;
+    await tab('projects');
+    await page.click('.gd-switch-btn:nth-child(2)', 'All files');
+    await page.waitFor('both files below each other', `document.querySelectorAll('.gd-file').length === 2 && document.querySelectorAll('.gd-row.add').length === 2`);
+    await press('n');
+    await page.waitFor('the first change', `document.querySelector('.gd-row.current')?.closest('.gd-file') === ${readme}`);
+    await press('o');
+    await page.waitFor('the file at its line', `document.querySelector('.git-file-viewer .cm-activeLine')?.textContent === 'The gate is green.'`);
+    await picture();
+    await page.escape();
+    await page.waitFor('the changes again', `!document.querySelector('.git-file-viewer')`);
+    await countIs('0 of 2 reviewed');
+    await press('r');
+    await countIs('1 of 2 reviewed');
+    await page.waitFor('it to be folded', `${readme}.classList.contains('folded')`);
+    // What a session's write does. Without a change the mark stays.
+    const readAgain = async () => {
+      await page.eval('window._smokeRepo = gitTabState(selectedProject().id).repositories; refreshSideData(selectedProject())');
+      await page.waitFor('the list to be read again', 'gitTabState(selectedProject().id).repositories !== window._smokeRepo');
+    };
+    await readAgain();
+    await countIs('1 of 2 reviewed');
+    // Another window takes the mark off and sets it: this one shows both.
+    await page.eval('window._smokeMark = gitTabState(selectedProject().id).repositories[0].reviewed[0]; 1');
+    const inMain = (mark) => page.eval(`window.api.setProjectGitReviewed(selectedProject().id, gitTabState(selectedProject().id).selectedRepo, 'README.md', ${mark})`);
+    await inMain('null');
+    await readAgain();
+    await countIs('0 of 2 reviewed');
+    await page.waitFor('it to be unfolded', `!!${readme}.querySelector('.gd-row.add')`);
+    await inMain('window._smokeMark[1]');
+    await readAgain();
+    await countIs('1 of 2 reviewed');
+    await page.waitFor('it to be folded again', `!${readme}.querySelector('.gd-row')`);
+    fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nThe gate is blue.\n');
+    await readAgain();
+    await countIs('0 of 2 reviewed');
+    await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
     await tab('sessions');
   });
 
@@ -334,7 +452,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question', 'document.activeElement.matches(".sp-form input")');
     await page.send('Input.insertText', { text: 'paint' });
     await page.enter();
-    await onScreen('it to be sent whole', `heard: "Look at the pier.\\rThen paint in ${run.lighthouse}."`);
+    const whole = `heard: ${JSON.stringify(`Look at the pier.\rThen paint in ${run.lighthouse}.`)}`;
+    await page.waitFor('it to be sent whole', `${screenOf(id)}.replace(/\\n/g, '').includes(${JSON.stringify(whole)})`);
 
     await hasKeyboard(page, id);
     await page.typeLine('menu');
@@ -345,6 +464,73 @@ async function runChecks(run, out, results) {
     await never('menu got');
     await page.typeLine('y');
     await onScreen('the box again', 'menu got y');
+  });
+
+  await check('a picture and files go into a session, and into no question', async () => {
+    const { id } = SESSIONS.words; // it has its input box since the check before
+    const waitText = (what, text, on = id) => page.waitFor(what, `${screenOf(on)}.replace(/\\n/g, '').includes(${JSON.stringify(text)})`);
+    const copyPicture = () => page.send('Runtime.evaluate', {
+      awaitPromise: true, userGesture: true, expression: `(async () => {
+        const canvas = new OffscreenCanvas(40, 30);
+        canvas.getContext('2d').fillRect(0, 0, 40, 30);
+        const picture = await canvas.convertToBlob({ type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]);
+      })()`,
+    }).then((answer) => { if (answer.exceptionDetails) throw new Error(`no picture on the clipboard: ${answer.exceptionDetails.exception?.description}`); });
+    // The keys of the debugger do not reach the menu, so its command goes along.
+    const paste = () => page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2, commands: ['paste'] });
+    const note = (text) => page.waitFor(`the note "${text}"`, `document.querySelector('.copy-note')?.textContent.includes(${JSON.stringify(text)})`);
+    const key = process.platform === 'win32' ? '\\u001bv' : '\\u0016';
+
+    await hasKeyboard(page, id);
+    await copyPicture();
+    await paste();
+    await sleep(500); // the key goes after a look at the screen, and shows nothing there
+    await page.enter();
+    await waitText('the key for a picture', `heard: "${key}"`);
+
+    await page.typeLine('menu');
+    await waitText('a question', 'Enter to confirm');
+    await paste();
+    await note('asking you something');
+    await picture();
+    if (!await page.eval(`${screenOf(id)}.includes('Enter to confirm')`)) throw new Error('the picture answered the question');
+    await page.typeLine('y');
+    await page.waitFor('the box again', `!${screenOf(id)}.includes('Enter to confirm')`);
+
+    const files = ['the pier.txt', "harbor's $gate.txt"].map((name) => path.join(run.harbor, name));
+    for (const file of files) fs.writeFileSync(file, '');
+    const box = await page.eval(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(window._openSessions.get(${JSON.stringify(id)}).element.getBoundingClientRect())`);
+    const drop = (type) => page.send('Input.dispatchDragEvent', { type, ...box, data: { items: [], files, dragOperationsMask: 1 } });
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await drop(type);
+    await waitText('the paths of the dropped files', 'the pier.txt');
+    if (process.platform === 'linux') {
+      const copies = outside().filter((o) => o.what === 'copied').length;
+      fs.writeFileSync(path.join(outsideDir, 'copied.part'), JSON.stringify(files));
+      fs.renameSync(path.join(outsideDir, 'copied.part'), path.join(outsideDir, 'copied'));
+      await waitFor('the files on the clipboard', () => outside().filter((o) => o.what === 'copied').length > copies);
+      await page.eval(`window._openSessions.get(${JSON.stringify(id)}).terminal.focus()`);
+      await paste();
+      await page.waitFor('the paths of the copied files', `${screenOf(id)}.split('the pier.txt').length === 3`);
+    }
+
+    // In a plain terminal the picture becomes a file.
+    await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
+    await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("Terminal")).id = "smoke-terminal"');
+    await page.click('#smoke-terminal', 'Terminal');
+    const plain = await page.waitFor('the plain terminal', `activeSessionId !== ${JSON.stringify(id)} && window._openSessions.get(activeSessionId)?.session.type === 'terminal' && activeSessionId`);
+    await hasKeyboard(page, plain);
+    await page.waitFor('its prompt', `${screenOf(plain)}.trim() !== ''`);
+    await copyPicture();
+    await paste();
+    await note('Picture saved as a file');
+    await waitText('its path', 'pasted-pictures', plain);
+    await picture();
+    const saved = fs.readdirSync(path.join(run.data, 'electron', 'pasted-pictures'));
+    if (saved.length !== 1 || !/^picture-.*\.png$/.test(saved[0])) throw new Error(`the folder has: ${saved}`);
+    await page.key('c', { code: 'KeyC', keyCode: 67, modifiers: 2 });
+    await page.typeLine('exit 0');
+    await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
   });
 
   await check('notifications, the switcher, changed files, prompts, dialogs and menus do not get in each other\'s way', () => checkTogether({
@@ -379,6 +565,38 @@ async function runChecks(run, out, results) {
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
+  });
+
+  await check('a session behind another one is read and shown with all it has printed', async () => {
+    const { id } = SESSIONS.read;
+    await open(SESSIONS.read);
+    await page.typeLine('run');
+    await says(page, id, 'line 20 of the run');
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await hasKeyboard(page, SESSIONS.special.id);
+    // It waits for the slow timer, and who reads the screen gets it all the same.
+    const [waited, left] = await page.eval(`new Promise((resolve) => {
+      const waiting = () => terminalWriteBuffers.get(${JSON.stringify(id)})?.size || 0;
+      const from = Date.now();
+      const look = () => {
+        const size = waiting();
+        if (size < 200 && Date.now() - from < 5000) return setTimeout(look, 5);
+        handoffScreenRead(${JSON.stringify(id)});
+        resolve([size, waiting()]);
+      };
+      look();
+    })`);
+    if (waited < 200) throw new Error('its output is written as fast as that of the session in view');
+    if (left) throw new Error(`${left} characters still waited after its screen was read`);
+    await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
+    await says(page, id, 'the run ended after');
+    await page.click(`${row(SESSIONS.read)} .session-time`, 'the session that printed');
+    await hasKeyboard(page, id);
+    const text = await page.eval(screenOf(id));
+    const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
+    const got = [...text.matchAll(/line (\d+) of the run/g)].map((found) => Number(found[1]));
+    if (got.length !== count || got.some((n, i) => n !== i + 1)) throw new Error(`${got.length} lines of ${count}, or not in order`);
+    await picture();
   });
 
   await check('output that runs while a session moves arrives once and in order', async () => {
@@ -585,7 +803,97 @@ async function runChecks(run, out, results) {
   });
 
   if (!early) { await scheduleRuns(); await scheduleClock(); }
+
+  // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
+  const closeLikeTheButton = async (main, which) => {
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', {
+      expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().filter(${which}).forEach((w) => w.close())`,
+    });
+    if (thrown) throw new Error(thrown.exception.description);
+  };
+  const { main: here, words: there } = SESSIONS;
+
+  await check('a new session whose window closes can be opened in the other window', async () => {
+    await quit();
+    await start({ inspect: true });
+    if (await page.eval(shown('.restore-bar-btn--primary'))) await page.eval('window.api.restoreDismiss()');
+    const other = await openSecond();
+    const id = await other.eval(`launchNewSession({ projectPath: ${JSON.stringify(run.harbor)} }, null)`);
+    await says(other, id, 'stand-in ready');
+    const gone = await other.eval('window._getMyWindowId()');
+    const main = await app.main();
+    await closeLikeTheButton(main, `(w) => w.id === ${gone}`);
+    main.ws.terminate();
+    await app.windows(1).catch(() => {});
+    app.pages = [page];
+    const item = `.session-item[data-session-id="${id}"]`;
+    await page.click(`${item} .session-time`, 'its row in the window that is left');
+    await says(page, id, 'stand-in ready');
+    if (startsOf(id) !== 1) throw new Error('it was started again');
+  });
+
+  await check('two windows closed together come back as two', async () => {
+    const other = await openSecond();
+    for (const [where, session] of [[page, here], [other, there]]) {
+      await where.click(`${row(session)} .session-time`, `the row of "${session.title}"`);
+      await says(where, session.id, 'stand-in ready');
+    }
+    await picture(other);
+    const main = await app.main();
+    await closeLikeTheButton(main, '() => true');
+    main.ws.terminate(); // the app does not end while a debugger is connected
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    await start();
+    await page.waitFor('the offer of two windows', 'document.querySelector(".restore-bar-text")?.textContent.includes("in 2 windows")', 15000);
+  });
+
+  // Last: it ends the app.
+  await check('a quit that would stop work asks first, and only once', async () => {
+    const question = 'dialog.quit-question';
+    const gone = `!document.querySelector(${JSON.stringify(question)})`;
+    const { id } = SESSIONS.dashed;
+    const closeLast = async () => {
+      fs.writeFileSync(path.join(outsideDir, 'close'), '');
+      await page.waitFor('the question', `!!document.querySelector(${JSON.stringify(question)})?.open`);
+      await page.waitFor('Cancel to have the keyboard', 'document.activeElement.textContent === "Cancel"');
+      await sleep(450); // a key or click sooner than this is taken for a slip (public/quit-question.js)
+    };
+    const { pid } = await open(SESSIONS.dashed);
+    await talk(page, id, 'work');
+    await page.waitFor('it to be shown as working', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    // A plain terminal in the same folder, with a program in it.
+    await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.dashed)} })`);
+    const terminal = await page.waitFor('the terminal', `activeSessionId !== ${JSON.stringify(id)} && activeSessionId`);
+    await hasKeyboard(page, terminal);
+    await page.send('Input.insertText', { text: `"${process.execPath}" -e "console.log(6*7);setInterval(()=>{},999)"` });
+    await page.enter();
+    await says(page, terminal, '\n42');
+
+    await closeLast();
+    const rows = await page.eval(`[...document.querySelectorAll('.quit-question-session')].map((el) => el.textContent)`);
+    if (!rows.includes(`${SESSIONS.dashed.title} works`)) throw new Error(`named: ${rows.join() || 'nothing'}`);
+    // On Windows the list of processes may take too long: then the terminal has a line of its own.
+    const said = await page.eval(`document.querySelector('.quit-question-list').textContent`);
+    if (!/Terminal in my-app runs (node|MainThread)|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
+    await picture();
+    await page.escape();
+    await page.waitFor('it to close', gone);
+    await hasKeyboard(page, terminal, 'after Cancel');
+
+    await closeLast();
+    await page.click('.quit-question-session', 'the name of the session');
+    await page.waitFor('it to close', gone);
+    await hasKeyboard(page, id, 'after its name was clicked');
+    if (!isAlive(pid)) throw new Error('the session was stopped');
+
+    await closeLast();
+    await page.click(`${question} .app-dialog-danger`, 'Stop them and quit');
+    app.pages = [];
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    await waitFor('the session to end', () => !isAlive(pid), 3000);
+  });
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 200000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 240000 };

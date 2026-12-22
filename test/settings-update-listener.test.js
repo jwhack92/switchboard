@@ -29,7 +29,7 @@ test('Settings opened many times listen for updates once, and the form on the pa
   vm.runInContext(SOURCE, vm.createContext({
     ...require('../test-support/no-notify-settings'),
     window, document: { getElementById: (id) => (elements[id] ||= fakeEl()) },
-    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
+    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], notifySettings: { values: () => ({}), html: () => '', wire() {}, read: () => ({}) }, sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
 
   await window.openSettingsViewer('global');

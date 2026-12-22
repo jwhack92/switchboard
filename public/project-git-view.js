@@ -1,7 +1,8 @@
 // Git tab for a project. Repositories are the folders attached to the project;
 // all commands run in main and the renderer only receives data. Read only, but
 // for "Add to .gitignore" on an untracked file.
-// The tab has two views: Changes, here, and History (git-graph-panel.js).
+// The tab has two views: Changes, here, and History (git-graph-panel.js). The
+// diffs of Changes are git-changes-view.js.
 
 const projectGitTabState = new Map();
 
@@ -11,8 +12,6 @@ function gitTabState(projectId) {
       workspaceView: 'changes',
       repositories: null,
       selectedRepo: null,
-      selectedFiles: new Map(),
-      diffs: new Map(),
       request: 0,
       error: '',
     });
@@ -175,66 +174,6 @@ function gitOverviewHtml(repo) {
     </section>`;
 }
 
-function gitDiffLines(diff) {
-  return String(diff || '').split('\n').map((line) => {
-    let cls = '';
-    if (line.startsWith('@@')) cls = ' hunk';
-    else if (line.startsWith('+') && !line.startsWith('+++')) cls = ' add';
-    else if (line.startsWith('-') && !line.startsWith('---')) cls = ' remove';
-    else if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity index|rename (from|to))/.test(line)) cls = ' header';
-    return `<span class="git-diff-line${cls}">${line ? escapeHtml(line) : ' '}</span>`;
-  }).join('');
-}
-
-/** Read a diff, and paint it if it is still the one on screen and not what is there already. */
-async function loadGitDiff(project, state, repo, body, change) {
-  const key = `${repo.path}\0${change.path}`;
-  const known = state.diffs.get(key);
-  if (known) known.stale = false;
-  let next;
-  try {
-    const result = await window.api.getProjectGitDiff(project.id, repo.path, change.path);
-    next = result?.ok ? { diff: result.diff || '', truncated: !!result.truncated } : { error: result?.error || 'Could not load this diff.' };
-  } catch (err) {
-    next = { error: err?.message || 'Could not load this diff.' };
-  }
-  state.diffs.set(key, next);
-  if (!body.isConnected || state.selectedRepo !== repo.path || state.selectedFiles.get(repo.path) !== change.path) return;
-  if (known && known.diff === next.diff && known.error === next.error) return;
-  keepGitScroll(body, () => paintGitDiff(project, state, repo, body, change));
-}
-
-/** Draw, and leave the tab scrolled to where it was: the list and the diff scroll with it. */
-function keepGitScroll(body, draw) {
-  const top = body.scrollTop;
-  draw();
-  body.scrollTop = top;
-}
-
-function paintGitDiff(project, state, repo, body, change) {
-  const pane = body.querySelector('#git-diff-pane');
-  if (!pane) return;
-  if (!change) {
-    pane.innerHTML = '<div class="git-diff-empty">Select a changed file to view its diff.</div>';
-    return;
-  }
-  const key = `${repo.path}\0${change.path}`;
-  const cached = state.diffs.get(key);
-  pane.dataset.path = change.path;
-  if (!cached || cached.stale) loadGitDiff(project, state, repo, body, change);
-  if (!cached) {
-    pane.innerHTML = '<div class="git-diff-empty">Loading diff…</div>';
-    return;
-  }
-  if (cached.error) {
-    pane.innerHTML = `<div class="git-diff-empty">${escapeHtml(cached.error)}</div>`;
-    return;
-  }
-  pane.innerHTML = cached.diff
-    ? `<div class="git-diff-title mono">${escapeHtml(change.path)}</div><pre class="git-diff">${gitDiffLines(cached.diff)}</pre>`
-    : `<div class="git-diff-title mono">${escapeHtml(change.path)}</div><div class="git-diff-empty">No textual diff is available.</div>`;
-}
-
 /** Add an untracked file to .gitignore, then read the list again. */
 async function addGitIgnore(project, repo, change, button) {
   button.disabled = true;
@@ -253,40 +192,35 @@ async function addGitIgnore(project, repo, change, button) {
   }
 }
 
-function paintGitChanges(project, state, repo, body) {
-  const list = body.querySelector('#git-file-list');
-  if (!list) return;
-  const groupOrder = ['conflicted', 'modified', 'added', 'deleted', 'renamed', 'untracked'];
+/** [[status, changes]] in the order they are listed. */
+function gitChangeGroups(changes) {
+  return ['conflicted', 'modified', 'added', 'deleted', 'renamed', 'untracked']
+    .map(status => [status, changes.filter(change => change.status === status)])
+    .filter(([, group]) => group.length);
+}
+
+/** The list of changed files. onPick(change), onIgnore(change, button). */
+function paintGitFileList(list, changes, { onPick, onIgnore }) {
   const groupLabels = {
     conflicted: 'Conflicted', modified: 'Modified', added: 'Added',
     deleted: 'Deleted', renamed: 'Renamed', untracked: 'Untracked',
   };
-  const selectedPath = state.selectedFiles.get(repo.path);
-  let selected = repo.changes.find(change => change.path === selectedPath) || repo.changes[0] || null;
-  if (selected) state.selectedFiles.set(repo.path, selected.path);
-
   list.replaceChildren();
-  for (const kind of groupOrder) {
-    const changes = repo.changes.filter(change => change.status === kind);
-    if (!changes.length) continue;
+  for (const [kind, group] of gitChangeGroups(changes)) {
     const label = document.createElement('div');
     label.className = 'git-file-group';
     label.textContent = groupLabels[kind];
     list.appendChild(label);
-    for (const change of changes) {
+    for (const change of group) {
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = 'git-file-row' + (selected?.path === change.path ? ' selected' : '');
+      row.className = 'git-file-row';
       row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
+      row._path = change.path;
       row.innerHTML = `
         <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
-        <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}</span></span>`;
-      row.onclick = () => {
-        selected = change;
-        state.selectedFiles.set(repo.path, change.path);
-        list.querySelectorAll('.git-file-row').forEach(el => el.classList.toggle('selected', el === row));
-        paintGitDiff(project, state, repo, body, change);
-      };
+        <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
+      row.onclick = () => onPick(change);
       if (change.status !== 'untracked') {
         list.appendChild(row);
         continue;
@@ -298,13 +232,14 @@ function paintGitChanges(project, state, repo, body) {
       ignore.type = 'button';
       ignore.className = 'git-file-ignore';
       ignore.textContent = 'Add to .gitignore';
-      ignore.onclick = () => addGitIgnore(project, repo, change, ignore);
+      ignore.onclick = () => onIgnore(change, ignore);
       line.append(row, ignore);
       list.appendChild(line);
     }
   }
-  paintGitDiff(project, state, repo, body, selected);
 }
+
+const gitFoldersKey = (repositories) => JSON.stringify(repositories.map(item => item.path));
 
 function paintGitRepository(project, state, body) {
   const repositories = state.repositories || [];
@@ -316,6 +251,15 @@ function paintGitRepository(project, state, body) {
   let repo = repositories.find(item => item.path === state.selectedRepo);
   if (!repo) repo = repositories.find(item => item.git) || repositories[0];
   state.selectedRepo = repo.path;
+
+  body.classList.toggle('git-tab-body--changes', !!repo.git && repo.changes.length > 0);
+  // The same page read again: only what is above the diffs is written anew.
+  const shown = body.querySelector('#git-changes');
+  if (shown && repo.git && repo.changes.length && shown.dataset.repo === repo.path && shown.dataset.folders === gitFoldersKey(repositories)) {
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    mountGitChanges(project, repo, shown);
+    return;
+  }
 
   const picker = repositories.length > 1 ? `
     <div class="git-repo-picker" role="tablist" aria-label="Repositories">
@@ -335,13 +279,19 @@ function paintGitRepository(project, state, body) {
       <div class="git-tab-shell">
         <div class="git-tab-top"><div><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div></div>
         ${picker}
-        ${gitOverviewHtml(repo)}
+        <div class="git-overview" id="git-overview">${gitOverviewHtml(repo)}</div>
+        ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">
-          <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">${changed ? `${changed} file${changed === 1 ? '' : 's'}` : 'Working tree clean'}</span></div>
-          ${changed ? '<div class="git-changes"><div class="git-file-list" id="git-file-list"></div><div class="git-diff-pane" id="git-diff-pane"></div></div>' : '<div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>'}
-        </section>
+          <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">Working tree clean</span></div>
+          <div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>
+        </section>`}
       </div>`;
-    if (changed) paintGitChanges(project, state, repo, body);
+    if (changed) {
+      const host = body.querySelector('#git-changes');
+      host.dataset.repo = repo.path;
+      host.dataset.folders = gitFoldersKey(repositories);
+      mountGitChanges(project, repo, host);
+    }
   }
 
   body.querySelectorAll('.git-repo-option').forEach(button => {
@@ -358,29 +308,25 @@ function paintGitRepository(project, state, body) {
 function renderProjectGitTab(project, body) {
   const state = gitTabState(project.id);
   body.className = 'git-workspace-view git-tab-body';
-  // Asked at every change of a session. What is on screen stays until the answer
-  // is another one: somebody may be reading a diff.
-  const shown = () => !!body.querySelector('.git-tab-shell');
-  if (state.repositories) { if (!shown()) paintGitRepository(project, state, body); }
+  attachGitFile(project, body); // a file opened from a diff lies over the page
+  if (state.repositories) paintGitRepository(project, state, body);
   else body.innerHTML = '<div class="git-loading"><span class="git-loading-dot"></span>Reading repository…</div>';
 
   const request = ++state.request;
+  const marksAsked = gitMarksSet;
   state.error = '';
   window.api.getProjectGitInfo(project.id).then((result) => {
     if (request !== state.request) return;
     if (!result?.ok) throw new Error(result?.error || 'Could not read Git information.');
-    for (const diff of state.diffs.values()) diff.stale = true;
-    const before = JSON.stringify(state.repositories);
     state.repositories = result.repositories || [];
+    for (const repo of state.repositories) repo.marksAsked = marksAsked;
     if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
-      if (!shown() || JSON.stringify(state.repositories) !== before) {
-        keepGitScroll(body, () => paintGitRepository(project, state, body));
-        return;
-      }
-      // The same list, but the file may have other text by now.
-      const repo = state.repositories.find(item => item.path === state.selectedRepo);
-      const change = repo?.changes?.find(item => item.path === state.selectedFiles.get(repo.path));
-      if (change) loadGitDiff(project, state, repo, body, change);
+      // Asked at every change of a session, while somebody reads. The diffs hold
+      // their own place (git-changes-view.js).
+      const top = body.scrollTop;
+      const same = !!body.querySelector('.git-tab-shell');
+      paintGitRepository(project, state, body);
+      if (same) body.scrollTop = top;
     }
   }).catch((err) => {
     if (request !== state.request) return;

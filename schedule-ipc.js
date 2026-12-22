@@ -182,7 +182,7 @@ function init(log, runCommand) {
       return null;
     }
   });
-  ipcMain.handle('run-schedule-now', (_event, filePath) => {
+  ipcMain.handle('run-schedule-now', async (_event, filePath) => {
     try {
       const content = fs.readFileSync(filePath, 'utf8');
       const { meta, body, unread } = parseFrontmatter(content);
@@ -212,7 +212,7 @@ function init(log, runCommand) {
       let error;
       try {
         const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
-        error = runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
+        error = await runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
       } catch (err) { error = err.message; }
       if (error) {
         log.error(`[schedule] ${schedule.name} was not started: ${error}`);

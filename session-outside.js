@@ -99,10 +99,12 @@ function createSessionOutside({
       if (win) comeToFront(win);
     });
   });
-  app.on('before-quit', () => notify.shutdown());
+  app.on('before-quit', (event) => { if (!event?.defaultPrevented) notify.shutdown(); });
   registry.onOwnersChanged(() => notify.changed());
 
   return {
+    /** Brings the session on screen, in its window or in the one in front. */
+    open,
     /** A session's signals changed. */
     changed() { notify.changed(); taskbar.update(); },
     /** The list of the sessions that wait for an answer changed. */

@@ -74,3 +74,17 @@ test('the grid that opens on the Projects tab takes the page of the project away
   page.showGridView();
   assert.deepEqual(log, ['viewers away', 'project page away']);
 });
+
+test('the columns of the overview: as many as have room for a card, never more than there are cards', () => {
+  const columns = (width, cards) => {
+    const terminalsEl = { clientWidth: width, style: {}, querySelectorAll: () => ({ length: cards }) };
+    load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
+      file: 'public/grid-view.js',
+      globals: { gridViewActive: true, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+    }).updateGridColumns();
+    return Number(/repeat\((\d+),/.exec(terminalsEl.style.gridTemplateColumns)[1]);
+  };
+  // 1043 px is what a 1400 px window has left at 125 % beside the sidebar.
+  assert.deepEqual([400, 1007, 1008, 1043, 1501, 1502].map((width) => columns(width, 7)), [1, 1, 2, 2, 2, 3]);
+  assert.deepEqual([0, 1, 2].map((cards) => columns(2600, cards)), [1, 1, 2]);
+});

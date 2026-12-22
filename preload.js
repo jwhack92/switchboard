@@ -46,7 +46,9 @@ contextBridge.exposeInMainWorld('api', {
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
-  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions),
+  // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
+  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
+    .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
   search: (type, query, titleOnly) => ipcRenderer.invoke('search', type, query, titleOnly),
   // Project-scoped search: which of THESE session ids match. Returns an
@@ -59,6 +61,8 @@ contextBridge.exposeInMainWorld('api', {
   // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
   readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),
+  // options: { agentKey, title, tools, only: uuids or null }. Main asks where to. { messages, name }, { canceled } or { error }.
+  exportHistory: (sessionId, options) => ipcRenderer.invoke('export-history', sessionId, options),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
@@ -121,6 +125,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
+  setProjectGitReviewed: (id, folderPath, filePath, mark) => ipcRenderer.invoke('set-project-git-reviewed', id, folderPath, filePath, mark),
   projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
@@ -247,6 +252,11 @@ contextBridge.exposeInMainWorld('api', {
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
+  // The question before a quit (quit-question.js). step 'look': which files have text that is not
+  // saved; 'ask': show the question in data. The reply names the same step, or 'answer'.
+  onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
+  replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
+
   // ── Multi-window + session tear-off ──────────────────────────────────
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),
@@ -317,6 +327,10 @@ contextBridge.exposeInMainWorld('api', {
 
   // File drag-and-drop
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  // Pictures and files for a terminal: see session-paste.js.
+  sessionPasteHow: (id) => ipcRenderer.invoke('session-paste-how', id),
+  sessionPastePaths: (id, paths) => ipcRenderer.invoke('session-paste-paths', id, paths),
+  sessionPastePicture: (id, bytes) => ipcRenderer.invoke('session-paste-picture', id, bytes),
 
   // Platform
   platform: process.platform,

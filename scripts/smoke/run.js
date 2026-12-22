@@ -36,6 +36,7 @@ const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
+const { KINDS, WIDE, HOSTILE } = require('./diagrams');
 
 const QUIT_MS = 15000;
 
@@ -47,6 +48,9 @@ const setUp = (projects) => makeRunFolder('switchboard-smoke-', (at) => ({
 
 function fill(run) {
   fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nAn invented project.\n');
+  const fence = (source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`;
+  fs.writeFileSync(path.join(run.harbor, 'diagrams.md'), ['# Diagrams\n',
+    ...Object.entries({ ...KINDS, wide: WIDE, broken: 'flowchart TD\nA[' }).map(([name, source]) => `## ${name}\n\n${fence(source)}`)].join('\n'));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args],
     { cwd: run.harbor, env: run.env, stdio: 'pipe' });
   git('init', '-q');
@@ -244,6 +248,152 @@ async function runChecks(run, out, results) {
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
+  });
+
+  // What a drawing may not hold, looked for in the page.
+  const UNSAFE = `(root) => [...root.querySelectorAll('*')].filter((el) => /^(script|foreignobject|image|iframe|animate|set)$/i.test(el.localName)
+    || [...el.attributes].some((a) => /^on/i.test(a.name) || (/href$/i.test(a.name) && !a.value.startsWith('#')) || /url\\((?!["']?#)/i.test(a.value))).map((el) => el.outerHTML.slice(0, 200))`;
+
+  await check('diagrams are drawn in the preview of a file', async () => {
+    if (await page.eval('!!window.SwitchboardDiagrams')) throw new Error('the bundle was loaded before the first diagram');
+    await backToSession();
+    await page.click('.fp-files-btn', 'Files');
+    await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && document.querySelector('.file-browser-list').textContent.includes('diagrams.md')`);
+    await page.eval('[...document.querySelectorAll(".file-browser-list > *")].find((el) => el.textContent.includes("diagrams.md")).id = "smoke-diagrams"');
+    await page.click('#smoke-diagrams', 'diagrams.md');
+    await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
+    const preview = '#file-panel-viewer .markdown-preview';
+    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Toggle markdown preview"]\').click()');
+    const from = Date.now();
+    await page.waitFor('the first drawing', `!!document.querySelector('${preview} .md-diagram-view')`);
+    console.log(`     the first drawing after about ${Date.now() - from} ms, with the bundle`);
+    await sleep(500);
+    if (await page.eval(`document.querySelectorAll('${preview} .md-diagram-view').length`) > 6) throw new Error('drawings out of sight were made');
+    // From the end up, as a reader does. Each is drawn on the way, and what is read stays where it is.
+    const jumps = await page.eval(`(async () => {
+      const view = document.querySelector('${preview}'), wrong = [], pause = (ms) => new Promise((done) => setTimeout(done, ms));
+      // The end moves away as long as something is drawn there.
+      for (let i = 0; i < 5; i++) { view.scrollTop = view.scrollHeight; await pause(300); }
+      while (view.scrollTop > 0) {
+        view.scrollTop -= 100;
+        await new Promise((done) => requestAnimationFrame(done));
+        const box = view.getBoundingClientRect(), titles = [...view.querySelectorAll('h2')].map((el) => [el, el.getBoundingClientRect().top]);
+        await pause(100);
+        for (const [el, y] of titles) if (y > box.top && y < box.bottom && Math.abs(el.getBoundingClientRect().top - y) > 1) wrong.push(el.textContent + ' by ' + Math.round(el.getBoundingClientRect().top - y));
+      }
+      return wrong;
+    })()`);
+    if (jumps.length) throw new Error(`the text moved at: ${jumps.join(', ')}`);
+    await page.waitFor('all drawings', `document.querySelectorAll('${preview} .md-diagram-view').length === ${Object.keys(KINDS).length + 1}`, 15000);
+    await page.waitFor('the broken one as text', `document.querySelector('${preview} .md-diagram-error')?.textContent.startsWith('Unable to render')`);
+    const unsafe = await page.eval(`[...document.querySelectorAll('${preview} .md-diagram-view')].flatMap((view) => (${UNSAFE})(view.shadowRoot))`);
+    if (unsafe.length) throw new Error(unsafe.join(' '));
+    // By keyboard: from the button to the text and back, then into the wide drawing.
+    await page.eval(`document.querySelector('${preview} .md-diagram-source').focus()`);
+    await page.enter();
+    await page.waitFor('the source', `document.activeElement.getAttribute('aria-pressed') === 'true' && ${shown(`${preview} .md-diagram pre:not([hidden])`)}`);
+    await page.enter();
+    await page.waitFor('the drawing again', `document.querySelector('${preview} .md-diagram pre').hidden`);
+    const copied = await page.eval(`(() => {
+      const range = document.createRange(), titles = document.querySelectorAll('${preview} h2');
+      range.setStart(titles[0], 0);
+      range.setEnd(titles[1], 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const text = getSelection().toString();
+      getSelection().removeAllRanges();
+      return text;
+    })()`);
+    if (!copied.includes('A[Harbor gate]') || /Source/.test(copied)) throw new Error(`a copy of the text around a drawing is ${JSON.stringify(copied)}`);
+    await page.eval(`(() => { const all = document.querySelectorAll('${preview} .md-diagram-view'); all[${Object.keys(KINDS).length}].parentElement.querySelector('button').focus(); })()`);
+    await page.key('Tab', { keyCode: 9 });
+    await page.waitFor('the keyboard in the wide drawing', 'document.activeElement.classList.contains("md-diagram-view")');
+    await page.key('ArrowRight', { keyCode: 39 });
+    await page.waitFor('it to scroll', 'document.activeElement.scrollLeft > 0');
+    await picture();
+    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.waitFor('the list', shown('#file-panel-browser'));
+    await page.click('.fp-files-btn', 'Files, to close');
+  });
+
+  await check('hostile diagrams load nothing, run nothing and leave the window usable', async () => {
+    await page.send('Network.enable');
+    page.requests.length = 0;
+    // Each through the way a file takes: Markdown, sanitizer, drawing.
+    await page.eval(`(() => {
+      window.ran = () => { window.smokeRan = true; };
+      window.smokeBlocked = [];
+      document.addEventListener('securitypolicyviolation', (e) => smokeBlocked.push(e.blockedURI));
+      window.smokeDiagram = async (source) => {
+        const root = document.createElement('div');
+        root.className = 'markdown-preview';
+        root.style.cssText = 'position:fixed;inset:40px;z-index:5;background:#111118';
+        document.body.append(root);
+        const before = document.body.children.length;
+        let gap = 0, last = performance.now(), on = true;
+        const beat = () => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; if (on) setTimeout(beat, 0); };
+        beat();
+        root.innerHTML = renderMarkdownSafe('\`\`\`mermaid\\n' + source + '\\n\`\`\`');
+        const from = performance.now();
+        await renderDiagrams(root);
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+        on = false;
+        beat();
+        const view = root.querySelector('.md-diagram-view');
+        const answer = {
+          drawn: !!view, note: root.querySelector('.md-diagram-note')?.textContent || '', ms: Math.round(performance.now() - from), gap: Math.round(gap),
+          unsafe: view ? (${UNSAFE})(view.shadowRoot) : [], text: view || root.querySelector('pre')?.offsetHeight > 0,
+          covers: view ? [...view.shadowRoot.querySelectorAll('*')].some((el) => { const p = document.elementFromPoint(5, 5); return p === el; }) || document.elementFromPoint(5, 5) === view : false,
+          left: document.body.children.length - before, body: getComputedStyle(document.body).display,
+        };
+        root.remove();
+        return answer;
+      };
+    })()`);
+    const wrong = [];
+    for (const { name, source, refused } of HOSTILE) {
+      const got = await page.eval(`smokeDiagram(${JSON.stringify(source)})`);
+      console.log(`     ${got.drawn ? 'drawn ' : 'source'} ${String(got.ms).padStart(5)} ms, longest pause ${String(got.gap).padStart(4)} ms  ${name}${got.note && ` (${got.note})`}`);
+      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
+        refused && got.drawn && 'drawn', got.covers && 'covers the window', got.left && 'left something in the page', got.body === 'none' && 'hid the page'].filter(Boolean);
+      if (why.length) wrong.push(`${name}: ${why.join(', ')}`);
+    }
+    if (await page.eval('window.smokeRan')) wrong.push('a script ran');
+    wrong.push(...(await page.eval('smokeBlocked')).map((uri) => `tried to load ${uri}`), ...page.requests.map((url) => `asked for ${url.slice(0, 200)}`));
+    await page.send('Network.disable');
+    if (wrong.length) throw new Error(wrong.join('; '));
+  });
+
+  await check('diagrams in the message history are drawn when they are seen, and move nothing', async () => {
+    await page.click(`${row(SESSIONS.diagrams)} .session-jsonl-btn`, 'View messages');
+    const drawn = 'document.querySelectorAll("#jsonl-viewer-body .md-diagram-view").length', all = Object.keys(KINDS).length;
+    await page.waitFor('the boxes', `document.querySelectorAll("#jsonl-viewer-body .md-diagram").length === ${all}`);
+    await page.eval('jsonlViewerBody.scrollTop += document.querySelectorAll("#jsonl-viewer-body .md-diagram")[8].getBoundingClientRect().top - 300');
+    await page.waitFor('the one in view', `${drawn} > 0`);
+    await sleep(500);
+    if (await page.eval(drawn) > 3) throw new Error(`${await page.eval(drawn)} were drawn, most of them out of sight`);
+    await picture();
+    // Up, a little at a time. What is in the middle of the view may move as far as the reader scrolled, no further.
+    const moved = await page.eval(`(async () => {
+      const body = jsonlViewerBody, wrong = [], frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 60)));
+      while (body.scrollTop > 0) {
+        body.scrollTop -= 250;
+        await new Promise((done) => requestAnimationFrame(done));
+        const places = [...document.querySelectorAll('#jsonl-viewer-body .jsonl-text > p')].map((el) => [el, el.getBoundingClientRect().top]).filter(([, y]) => y > 0 && y < innerHeight);
+        await frame();
+        for (const [el, y] of places) if (Math.abs(el.getBoundingClientRect().top - y) > 1) wrong.push(el.textContent.slice(0, 30) + ' by ' + (el.getBoundingClientRect().top - y));
+      }
+      return wrong;
+    })()`);
+    if (moved.length) throw new Error(`text moved: ${moved.slice(0, 3).join(', ')}`);
+    await page.waitFor('every one to be drawn by now', `${drawn} === ${all}`);
+    // Ctrl+F finds the text of a diagram, and shows it.
+    await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
+    await page.waitFor('the search', '!!document.activeElement.closest("#history-find")');
+    await page.typeLine('unloading');
+    await page.waitFor('the source with the match', '[...document.querySelectorAll("#jsonl-viewer-body .md-diagram pre")].some((pre) => !pre.hidden && pre.textContent.includes("Unloading"))');
+    await page.escape();
+    await backToSession();
   });
 
   await check('Settings open and close', async () => {

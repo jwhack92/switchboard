@@ -67,10 +67,12 @@ static class SwitchboardLauncher
             return 1;
         }
 
-        // The renderer needs public/codemirror-bundle.js, which npm start builds.
-        // Only build it when it is missing, so launching stays instant.
+        // The renderer needs public/codemirror-bundle.js, which npm start builds,
+        // and diagram-bundle.js for diagrams; one command makes both.
+        // Only build them when one is missing, so launching stays instant.
         string bundle = Path.Combine(repo, @"public\codemirror-bundle.js");
-        if (!File.Exists(bundle)) RunBundler(repo);
+        string diagrams = Path.Combine(repo, @"public\diagram-bundle.js");
+        if (!File.Exists(bundle) || !File.Exists(diagrams)) RunBundler(repo);
 
         string argline = "\".\"";
         foreach (string a in args) argline += " " + Quote(a);

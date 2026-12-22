@@ -20,7 +20,7 @@ const BLOCKS = {
   controller: ['main.js', "const { createRestoreController } = require('./session-restore');", 'function isOnSomeDisplay(x, y) {'],
   mcpStart: ['main.js', 'const started = sessionRestore.noteStarting(sessionId);', '      const ptyEnv = {'],
   windowEvents: ['main.js', "win.on('resize', saveWindowLayout);", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"],
-  beforeQuit: ['main.js', "app.on('before-quit', () => {", "app.on('will-quit', () => {"],
+  beforeQuit: ['main.js', "app.on('before-quit', (event) => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
@@ -121,11 +121,12 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
         isFocused: () => false,
         getBounds: () => (minimized ? { x: -32000, y: -32000, width: 160, height: 28 } : bounds),
         getNormalBounds: () => bounds,
-        webContents: { send() {} },
+        webContents: { send() {}, on: (name, fn) => win.on(name, fn) },
         on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
         fire(name) { for (const fn of listeners[name] || []) fn({}); },
         /** As Electron closes a window: 'close', gone, 'closed'. */
-        shut() { win.fire('close'); destroyed = true; win.fire('closed'); },
+        shut() { win.fire('close'); win.gone(); },
+        gone() { destroyed = true; win.fire('closed'); },
       };
       windows.push(win);
       registry.register(win);
@@ -206,6 +207,71 @@ test('closing one of two windows does not freeze, and its sessions stay in the r
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.deepEqual(h.savedIds(), [['b']]);
   assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+});
+
+test('two windows closed together: both are still there at the second close, and each keeps its sessions', () => {
+  // "Close all windows" of the Windows taskbar. A window outlives its 'close' event.
+  const h = boot();
+  const first = h.window();
+  const second = h.window();
+  h.session('a', first);
+  h.session('b', second);
+  first.fire('close');
+  assert.equal(h.controller.isFrozen(), false, 'the other one may stay');
+  second.fire('close');
+  assert.equal(h.controller.isFrozen(), true);
+  first.gone();
+  second.gone();
+  h.controller.flush(); // as before-quit does
+  h.advance(60000);
+  assert.deepEqual(h.savedIds(), [['a'], ['b']]);
+  assert.deepEqual(h.saved().unowned, []);
+});
+
+test('two of three windows closing do not freeze', () => {
+  const h = boot();
+  const [first, second, third] = [h.window(), h.window(), h.window()];
+  h.session('a', first);
+  h.session('c', third);
+  first.fire('close');
+  second.fire('close');
+  first.gone();
+  second.gone();
+  assert.equal(h.controller.isFrozen(), false);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['c']]);
+  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+});
+
+test('a window whose page keeps it open is not closing: the record goes on', () => {
+  const h = boot();
+  const first = h.window();
+  const second = h.window();
+  h.session('a', first);
+  first.fire('close');
+  second.fire('close');
+  first.fire('will-prevent-unload');
+  second.gone();
+  assert.equal(h.controller.isFrozen(), false);
+  h.session('later', first);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['a', 'later']]);
+  first.shut();
+  assert.equal(h.controller.isFrozen(), true, 'closed after all');
+  assert.deepEqual(h.savedIds(), [['a', 'later']]);
+});
+
+test('a window made while all others close keeps the record going; a quit does not', () => {
+  const h = boot();
+  h.window().fire('close');
+  assert.equal(h.controller.isFrozen(), true);
+  h.controller.letGo(); // createWindow
+  assert.equal(h.controller.isFrozen(), false);
+  h.controller.freeze();
+  h.controller.letGo();
+  assert.equal(h.controller.isFrozen(), true);
+  const block = cut('main.js', 'function createWindow(opts = {}) {', 'function buildMenu() {');
+  assert.match(block, /registry\.register\(win\);\s+sessionRestore\.letGo\(\);/);
 });
 
 test('on a Mac the app outlives its last window, so closing it does not freeze', () => {
@@ -414,6 +480,17 @@ test('a session that ends is shown by no window any more, and every window is to
   assert.equal(h.registry.ownerId('b'), null);
   assert.equal(JSON.stringify(told.filter(([channel]) => channel === 'session-owner-changed')),
     JSON.stringify([['session-owner-changed', { sessionId: 'b', windowId: null }]]));
+});
+
+test('a closed window leaves nothing behind in the record of what each window shows', () => {
+  const h = boot();
+  h.window();
+  const second = h.window();
+  h.controller.noteActive(second.id, 'a');
+  assert.equal(h.controller.activeIn(second.id), 'a');
+  const { id } = second;
+  second.shut();
+  assert.equal(h.controller.activeIn(id), null);
 });
 
 test('a second instance that quits at once never writes its empty list over the record', () => {

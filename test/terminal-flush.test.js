@@ -67,6 +67,8 @@ function boot({ hidden = false, grid = null } = {}) {
   return {
     writes, settled,
     limit: peek(ctx, 'MAX_PENDING_OUTPUT'),
+    piece: peek(ctx, 'MAX_WRITE'),
+    pending: () => Math.max(0, ...[...peek(ctx, 'terminalWriteBuffers').values()].map((buf) => buf.size)),
     delay: peek(ctx, 'HIDDEN_FLUSH_MS'),
     waiting: () => peek(ctx, 'terminalWriteBuffers').size,
     receive: (data, id = 's1') => receive(id, data),
@@ -166,10 +168,12 @@ test('too much waiting is written at once, also inside a synchronized update', (
     page.receive(open + 'x'.repeat(page.limit / 2));
     assert.equal(page.writes.length, 0, name);
     page.receive('x'.repeat(page.limit / 2));
-    assert.equal(page.writes.length, 1, name);
+    const all = open + 'x'.repeat(page.limit);
+    assert.ok(page.writes.join('') === all, name);
+    assert.ok(page.writes.every((data) => data.length <= page.piece), name + ': in pieces xterm can pause between');
     assert.equal(page.waiting(), 0, name);
     page.frame(); page.advance(5000);
-    assert.equal(page.writes.length, 1, name + ': nothing is written twice');
+    assert.ok(page.writes.join('') === all, name + ': nothing is written twice');
   }
 });
 
@@ -189,11 +193,63 @@ test('output waiting when the session gets a new id is written, not stranded', (
   }
 });
 
+test('a terminal behind the one in view is written to on the timer, the one in view on the next frame', () => {
+  const page = boot();
+  page.receive('seen'); page.receive('behind', 's2');
+  page.frame();
+  assert.deepEqual(page.writes, ['seen']);
+  for (let i = 0; i < 9; i++) { page.advance(16); page.frame(); page.receive('.', 's2'); }
+  assert.deepEqual(page.writes, ['seen']);
+  page.advance(page.delay);
+  assert.deepEqual(page.writes, ['seen', 'behind.........']);
+});
+
+test('every card of the grid is written to on the next frame', () => {
+  const page = boot({ grid: ['s1', 's2'] });
+  for (const id of ['s1', 's2', 's3']) page.receive(id, id);
+  page.frame();
+  assert.deepEqual(page.writes, ['s1', 's2']);
+});
+
+test('a terminal behind that prints a lot never has more waiting than one write may have', () => {
+  const page = boot();
+  const chunk = 'x'.repeat(10000);
+  for (let i = 0; i < 100; i++) {
+    page.receive(chunk, 's2');
+    assert.ok(page.pending() < page.piece);
+  }
+  page.advance(page.delay);
+  assert.equal(page.writes.join('').length, 1000000);
+  assert.ok(page.writes.every((data) => data.length <= page.piece));
+});
+
+test('a program behind that asks its terminal something has the answer at once, also when the question comes in two chunks', () => {
+  for (const question of ['\x1b[6n', '\x1b[c', '\x1b[>c', '\x1b[>q', '\x1b[?2026$p', '\x1b]11;?\x07', '\x1b]4;1;?\x07', '\x1bP$qm\x1b\\', '\x1b]52;c;aGk=\x07']) {
+    for (const chunks of [['text' + question], ['text' + question.slice(0, 2), question.slice(2)]]) {
+      const page = boot();
+      for (const chunk of chunks) page.receive(chunk, 's2');
+      assert.deepEqual(page.writes, ['text' + question], JSON.stringify(chunks));
+    }
+  }
+  const page = boot();
+  page.receive('\x1b[31mred\x1b[0m \x1b[2J\x1b[3;4H\x1b[?25l\x1b]0;can you?\x07\x1b]8;;http://a.b/?c\x07', 's2');
+  assert.deepEqual(page.writes, [], 'what asks nothing waits');
+});
+
+test('back in a window that was hidden, only the terminal in view is written at once', () => {
+  const page = boot({ hidden: true });
+  page.receive('seen'); page.receive('behind', 's2');
+  page.setHidden(false);
+  assert.deepEqual(page.writes, ['seen']);
+  page.advance(page.delay);
+  assert.deepEqual(page.writes, ['seen', 'behind']);
+});
+
 test('every pane on screen is repainted and kept at the bottom after a write', () => {
   const settledAfterWrites = (options) => {
     const page = boot(options);
     for (const id of ['s1', 's2', 's3']) page.receive('x', id);
-    page.frame();
+    page.frame(); page.advance(page.delay);
     assert.equal(page.writes.length, 3);
     return page.settled;
   };

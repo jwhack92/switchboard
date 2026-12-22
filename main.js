@@ -369,6 +369,21 @@ const sessionSignals = createSessionSignals({
     if (sessionFiles) sessionFiles.runningChanged();
   },
 });
+// --- The question before a quit that would stop work (quit-question.js) ---
+// Before every other handler of 'before-quit', and before the first window.
+const quitQuestion = require('./quit-wiring').askBeforeQuit({
+  app, ipcMain, registry, log, sessions: activeSessions,
+  signals: () => sessionSignals.snapshot(),
+  tasks: () => taskManager.running(),
+  custody,
+  titleOf: (id) => {
+    const cached = getCachedSession(id);
+    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
+  },
+  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  ending: () => sessionRestore.isFrozen(),
+  openSession: (id) => sessionOutside.open(id),
+});
 // Notifications of the system, and the count on the taskbar button.
 const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, nativeImage, Notification }, registry, log,
@@ -393,7 +408,7 @@ sessionFiles = require('./session-files').createSessionFiles({
     .map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectFolder })),
 });
 sessionFiles.registerIpc(ipcMain);
-app.on('before-quit', () => sessionFiles.shutdown());
+app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown(); });
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -533,7 +548,8 @@ function recoverFromCrashes(win) {
   });
   // It may only be busy, and a reload would lose what is typed in it.
   win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
-  win.on('close', () => { closing = true; });
+  win.on('close', (event) => { closing = !event?.defaultPrevented; });
+  win.webContents.on('will-prevent-unload', () => { closing = false; });
   win.on('closed', () => crashedWindows.delete(id));
 }
 
@@ -566,6 +582,7 @@ function createWindow(opts = {}) {
     },
   });
   registry.register(win);
+  sessionRestore.letGo(); // the others may all be closing, but this one stays
 
   // Set position after creation to prevent macOS from clamping size
   if (hasPosition) {
@@ -669,18 +686,27 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
-  win.on('close', () => {
+  win.on('close', (event) => {
+    if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
-    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+    // Several can be closing at once ("Close all windows" of the taskbar), and
+    // then none of them is alone at its 'close': the last one asked makes it.
+    registry.noteClosing(win.id);
+    if (process.platform !== 'darwin' && registry.allClosing()) {
       sessionRestore.flush();
-      sessionRestore.freeze();
+      sessionRestore.hold();
       // The drag ghost is a window too, hidden but alive after the first drag.
       // With it window-all-closed never comes, and the app would live on with
       // no window and a frozen record.
       dragProxy.destroy();
     }
     flushWindowLayout();
+  });
+  // Its page keeps it open after all.
+  win.webContents.on('will-prevent-unload', () => {
+    registry.cancelClosing(win.id);
+    sessionRestore.letGo();
   });
   // Windows is shutting down or logging off: no quit event follows.
   win.on('session-end', () => {
@@ -695,6 +721,7 @@ function createWindow(opts = {}) {
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
     sessionHandover.windowGone(win.id);
+    sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
@@ -823,6 +850,13 @@ projects.initPlanWatch({
 require('./saved-prompts').registerSavedPromptsIpc({
   ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
+
+// --- Pictures and files pasted into a session ---
+const sessionPaste = require('./session-paste');
+const pastedPictures = sessionPaste.registerSessionPasteIpc({
+  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session,
+});
+app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
@@ -1036,6 +1070,7 @@ ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
+ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
 ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
@@ -1948,7 +1983,7 @@ ipcMain.handle('driver-clear-halt', () => {
 // --- The process view: which session uses how much (process-view.js) ---
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
-app.on('before-quit', () => processView.shutdown());
+app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---
 const scheduleIpc = require('./schedule-ipc');
@@ -2000,6 +2035,8 @@ const SETTING_DEFAULTS = {
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',
+  // One question before a quit that would stop work (quit-question.js).
+  askBeforeQuit: true,
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -2208,7 +2245,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived) => {
 });
 
 // --- IPC: the conversations of a session's agents (session-agents.js) ---
-const { listSessionAgents, readSessionAgent } = require('./session-agents');
+const { listSessionAgents, readSessionAgent, sessionAgentFile } = require('./session-agents');
 const sessionDirOf = (sessionId) => {
   const folder = getCachedFolder(sessionId);
   return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
@@ -2221,11 +2258,23 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   const dir = sessionDirOf(sessionId);
   return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'Session not found in cache' };
 });
+require('./history-export').registerHistoryExport({
+  ipcMain, dialog, registry, log,
+  sourceOf: (sessionId, agentKey) => {
+    const dir = sessionDirOf(sessionId);
+    return dir && (agentKey ? sessionAgentFile(dir, agentKey) : `${dir}.jsonl`);
+  },
+});
 
 // --- IPC: open-terminal ---
 ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
+  // It is being started this moment, by another window for one. A second start
+  // would be a second program on the same conversation: attach to the first.
+  while (sessionRestore.whenStarted(sessionId)) await sessionRestore.whenStarted(sessionId);
+
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
+  const windowId = win.id;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -2504,12 +2553,16 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     return { ok: false, error: `Error spawning PTY: ${err.message}` };
   }
 
+  // The window can have closed while the MCP server started. The session then
+  // runs on without one, like those the window showed, for any window to open.
+  const isShown = !!registry.windowById(windowId);
   const session = {
-    pty: ptyProcess, rendererAttached: true, exited: false,
+    pty: ptyProcess, rendererAttached: isShown, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal,
+    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
@@ -2557,7 +2610,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
     ptyLaunches.onStarted(ptyProcess, (started) => {
-      if (!started) return;
+      if (!started) {
+        // Too late for the answer below, and nobody looks at a terminal that opened unseen.
+        if (!session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        return;
+      }
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
         log.error('[schedule] could not record the run', err);
       }
@@ -2572,10 +2629,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // The window that spawned it owns it. Without this a brand-new session has no
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
-  registry.setOwner(sessionId, win.id);
+  if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
   ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
-  registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+  registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
@@ -3106,9 +3163,12 @@ ipcMain.handle('updater-download', () => {
 });
 ipcMain.handle('updater-install', () => {
   if (!autoUpdater) return;
-  // A line in the fault file, so an exit that follows is known to be the updater's.
-  mainFaults.noteExitPath('updater-install');
-  autoUpdater.quitAndInstall();
+  // On Windows the installer starts before the quit, so the question comes first.
+  quitQuestion.run('restart', () => {
+    // A line in the fault file, so an exit that follows is known to be the updater's.
+    mainFaults.noteExitPath('updater-install');
+    autoUpdater.quitAndInstall();
+  });
 });
 
 // --- Scheduled task ticker ---
@@ -3405,7 +3465,7 @@ if (!gotSingleInstanceLock) {
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
-    // Returns null when the run has started, else the reason, for whoever asked for it.
+    // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3443,13 +3503,16 @@ if (!gotSingleInstanceLock) {
       });
 
       // First of all: a program that cannot be started reports it here, a moment
-      // later, and without a listener that is an uncaught error.
+      // later, and without a listener that is an uncaught error. The caller waits for the reason.
+      let sayWhy = () => {};
+      const reason = new Promise((resolve) => { sayWhy = resolve; });
       child.on('error', (err) => {
         if (child.pid !== undefined) custody.unregister(child.pid);
         log.error(`[schedule] ${name} error:`, err.message);
         if (onDone) onDone();
+        sayWhy(`${plan.file} could not be started: ${err.message}`);
       });
-      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
+      if (child.pid === undefined) return reason;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
@@ -3564,8 +3627,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
-  if (quitWait.begun()) return;
+app.on('before-quit', (event) => {
+  if (event?.defaultPrevented || quitWait.begun()) return;
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
   // Before anything ends: the sessions open now are what the next start offers.

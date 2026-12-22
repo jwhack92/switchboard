@@ -1,0 +1,195 @@
+/* What the message history has besides its messages (history-read.js, history-jump.js, history-save.js). */
+
+/* --- The header: the title gives way first, the buttons never do --- */
+#jsonl-viewer-title { flex: 0 1 auto; min-width: 60px; }
+#jsonl-viewer-session-id { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#history-find-btn, #history-mine-btn, #history-save-btn { flex-shrink: 0; white-space: nowrap; }
+#history-mine-btn, #history-save-btn {
+  padding: 3px 10px;
+  font-size: 11px;
+  color: #b9b9c5;
+  background: none;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#history-mine-btn:hover, #history-save-btn:hover,
+#history-mine-btn[aria-expanded="true"], #history-save-btn[aria-expanded="true"] { background: rgba(255,255,255,0.06); color: #ceceda; }
+
+#jsonl-viewer button:focus-visible,
+#jsonl-viewer-body:focus-visible,
+#jsonl-viewer .jsonl-mine:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.jsonl-mine:focus { outline: none; }
+
+/* --- Copy --- */
+.jsonl-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 4px;
+  background: #26262f;
+  color: #ceceda;
+  cursor: pointer;
+  opacity: 0;
+}
+.jsonl-copy::before {
+  content: '';
+  display: block;
+  width: 13px;
+  height: 13px;
+  margin: 0 auto;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='9' y='9' width='12' height='12' rx='2'/%3E%3Cpath d='M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.jsonl-copy.done { color: #5fdc78; }
+.jsonl-copy.done::before { mask-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 12l6 6L20 6'/%3E%3C/svg%3E"); }
+.jsonl-copy:hover { background: #33333e; }
+.jsonl-entry:hover > .jsonl-copy,
+.jsonl-code:hover > .jsonl-copy,
+.jsonl-tool-result:hover > .jsonl-copy,
+.jsonl-copy:focus-visible,
+.jsonl-copy.done { opacity: 1; }
+/* Left of the time, so that neither covers the other. */
+.jsonl-entry > .jsonl-ts-msg { right: 38px; }
+.jsonl-entry > .jsonl-copy { right: 8px; }
+
+.jsonl-code, .jsonl-tool-result { position: relative; }
+.jsonl-code > pre { margin: 0; }
+.jsonl-text .jsonl-code { margin: 0.4em 0; }
+
+/* --- Time --- */
+/* Not copied, so not shown as selected. */
+.jsonl-ts-msg, .jsonl-day, .jsonl-tool-bullet { user-select: none; }
+.jsonl-entry > .jsonl-ts-msg { cursor: default; padding: 0 4px; border-radius: 3px; }
+/* With the keyboard on a button of the message, a row of its own: the longer text would cover the message. */
+.jsonl-entry:has(.jsonl-copy:focus-visible) > .jsonl-ts-msg { position: static; display: block; margin: 0 24px 4px 0; text-align: right; opacity: 1; }
+.jsonl-entry:has(.jsonl-copy:focus-visible) > .jsonl-ts-msg[data-step]::after { content: ' \00b7  ' attr(data-step); }
+
+/* Room for it: the first line of a text ends before it. */
+.jsonl-entry > .jsonl-text:nth-child(3)::before { content: ''; float: right; width: 140px; height: 1.3em; }
+.jsonl-ts-msg + .jsonl-thinking { margin-right: 140px; }
+
+.jsonl-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #a5a5b4;
+}
+.jsonl-day::before, .jsonl-day::after { content: ''; flex: 1; border-top: 1px solid rgba(255,255,255,0.1); }
+
+/* --- Fold --- */
+button.jsonl-toggle { width: 100%; border: none; font-family: inherit; text-align: left; }
+.jsonl-long .jsonl-tool-body { max-height: 70vh; }
+.jsonl-long.jsonl-folded .jsonl-tool-body { max-height: calc(6 * 1.4em + 6px); padding-bottom: 0; overflow: hidden; }
+.jsonl-fold-btn {
+  display: block;
+  width: 100%;
+  padding: 3px 10px;
+  border: none;
+  background: rgba(120,130,255,0.06);
+  color: #8ccbff;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.jsonl-fold-btn:hover { background: rgba(120,130,255,0.14); }
+
+/* --- Panels below the header --- */
+.history-panel {
+  position: absolute;
+  top: 42px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 60px);
+  padding: 8px;
+  background: #1e1e28;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  font-size: 12px;
+  color: #ceceda;
+}
+.history-panel[hidden] { display: none; }
+.history-panel:focus { outline: none; }
+.history-panel-note { padding: 2px 8px 6px; font-size: 11px; color: #a5a5b4; }
+.history-mine-list { max-height: 420px; overflow-y: auto; }
+.history-mine-list, .jsonl-text pre { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.18) transparent; }
+.history-mine-list button {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.history-mine-list button:hover, .history-mine-list button:focus { background: rgba(255,255,255,0.08); }
+.history-mine-time { flex-shrink: 0; font-size: 11px; color: #a5a5b4; font-variant-numeric: tabular-nums; }
+.history-mine-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.history-panel label { padding: 5px 8px; cursor: pointer; }
+.history-panel label:has(:disabled) { color: #8f8f9c; cursor: default; }
+.history-panel input { margin: 0 6px 0 0; vertical-align: -2px; }
+.history-save-go {
+  align-self: flex-end;
+  margin: 6px 4px 2px;
+  padding: 5px 14px;
+  border: 1px solid rgba(120,130,255,0.45);
+  border-radius: 4px;
+  background: rgba(120,130,255,0.18);
+  color: #8ccbff;
+  font: inherit;
+  cursor: pointer;
+}
+.history-save-go:hover { background: rgba(120,130,255,0.3); }
+
+/* --- At the lower edge --- */
+#history-newest-btn {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  z-index: 3;
+  padding: 5px 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 14px;
+  background: #26262f;
+  color: #ceceda;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+}
+#history-newest-btn:hover { background: #33333e; }
+#history-newest-btn[hidden] { display: none; }
+#history-note {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 6;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 5px 12px;
+  border-radius: 14px;
+  background: #33333e;
+  color: #e0e0ea;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#history-note:empty { padding: 0; background: none; }

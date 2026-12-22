@@ -1,0 +1,241 @@
+// history-jump.js: ways through a long message history (jsonl-viewer.js): keys
+// to the user's own messages, a list of them, and a button to the newest.
+//
+// The page has the newest part first. A jump past it reads on until there is
+// an earlier message of the user, and the list reads all while it is open.
+//
+// Depends on globals: jsonlViewer, jsonlViewerBody (app.js), historyPage
+// (jsonl-viewer.js), historyFind (history-find.js), history-page.js,
+// history-read.js, history-text.js.
+
+const HISTORY_JUMP_TOP = 6; // px above a message that was jumped to
+
+/**
+ * A small box below a button of the header. fill(box) makes what is in it each
+ * time it opens and answers what gets the keyboard; closed() runs after it.
+ */
+function createHistoryPanel(button, name, fill, closed = () => {}) {
+  const box = document.createElement('div');
+  box.className = 'history-panel';
+  box.hidden = true;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', name);
+  document.getElementById('jsonl-viewer').append(box);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-expanded', 'false');
+
+  const outside = (e) => { if (!box.contains(e.target) && !button.contains(e.target)) panel.close({ focus: false }); };
+  const panel = {
+    box,
+    isOpen: () => !box.hidden,
+    open() {
+      historyFind.close({ focus: false }); // it has the same place
+      box.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('focusin', outside);
+      fill(box)?.focus();
+    },
+    close({ focus = true } = {}) {
+      if (box.hidden) return;
+      box.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside);
+      if (focus) button.focus();
+      closed();
+      box.replaceChildren();
+    },
+  };
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    panel.close();
+  });
+  // The selection stays: the export can be about it.
+  button.addEventListener('mousedown', (e) => e.preventDefault());
+  button.addEventListener('click', () => (panel.isOpen() ? panel.close() : panel.open()));
+  createHistoryPanel.all.push(panel);
+  return panel;
+}
+createHistoryPanel.all = [];
+/** Also ends a jump that still waits: it would come in between, and hold on to a history that was left. */
+function closeHistoryPanels() {
+  for (const panel of createHistoryPanel.all) panel.close({ focus: false });
+  historyJump.forget();
+}
+
+const historyJump = (() => {
+  if (typeof document === 'undefined') return null;
+  const body = document.getElementById('jsonl-viewer-body');
+  const newest = document.getElementById('history-newest-btn');
+  const mineButton = document.getElementById('history-mine-btn');
+  const mac = /mac/i.test(navigator.platform);
+  mineButton.title = `Go to a message you wrote. ${mac ? 'Option' : 'Alt'}+Up and ${mac ? 'Option' : 'Alt'}+Down go to the one before and after`;
+
+  let seeking = null;  // { page, select }: a jump that waits for earlier messages
+  let from = null;     // where a selection with the keys began
+  let shown = null;    // while the list is open: { page, list, note, items: Map of message -> button }
+
+  const mine = () => [...body.querySelectorAll('.jsonl-mine')];
+  const isAfter = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  /** The message to go on from: the one with the keyboard while it is in view, else the first in view. */
+  function here() {
+    const view = body.getBoundingClientRect();
+    const held = document.activeElement?.closest?.('.jsonl-mine');
+    if (held && body.contains(held)) {
+      const at = held.getBoundingClientRect();
+      if (at.bottom > view.top && at.top < view.bottom) return { el: held, reached: true };
+    }
+    const el = historyFirstInView();
+    return el && { el, reached: el.getBoundingClientRect().top >= view.top && el.getBoundingClientRect().top <= view.top + HISTORY_JUMP_TOP + 2 };
+  }
+
+  function show(el, select) {
+    if (select) {
+      const start = from && from.isConnected && historySelection() ? from : here()?.el || el;
+      from = start;
+      const [first, last] = isAfter(start, el) ? [start, el] : [el, start];
+      getSelection().setBaseAndExtent(first, 0, last, last.childNodes.length);
+    } else {
+      from = null;
+    }
+    historyGoTo({ entry: el, from: HISTORY_JUMP_TOP });
+    el.focus({ preventScroll: true });
+    // What came into view may have another height than was reckoned with.
+    requestAnimationFrame(() => { if (document.activeElement === el) historyGoTo({ entry: el, from: HISTORY_JUMP_TOP }); });
+  }
+
+  function jump(by, select) {
+    const at = here();
+    if (!at) return;
+    seeking = null;
+    const list = mine();
+    const target = by > 0
+      ? list.find((el) => (el === at.el ? !at.reached && el.getBoundingClientRect().top > body.getBoundingClientRect().top : isAfter(at.el, el)))
+      : list.findLast((el) => (el === at.el ? !at.reached : isAfter(el, at.el)));
+    if (target) { show(target, select); return; }
+    if (by < 0 && historyPage && historyPage.loading) {
+      historySay('Loading earlier messages\u2026');
+      seeking = { page: historyPage, select, before: at.el };
+      historyPage.readOn();
+      return;
+    }
+    historySay(by < 0 ? 'There is no earlier message of yours' : 'There is no later message of yours');
+  }
+
+  /** Whether earlier messages are wanted (jsonl-viewer.js reads on while they are). */
+  const needs = (page) => (seeking?.page === page) || (shown?.page === page);
+
+  /** A part of the history has been written above the rest. */
+  function written(page) {
+    if (page !== historyPage) return;
+    if (seeking && seeking.page === page) {
+      const { select, before } = seeking;
+      const target = mine().findLast((el) => isAfter(el, before));
+      if (target || !page.loading) seeking = null;
+      if (target) show(target, select);
+      else if (!page.loading) historySay('There is no earlier message of yours');
+    }
+    if (shown && shown.page === page) list();
+    placeNewest();
+  }
+
+  // --- The list ---
+
+  const panel = createHistoryPanel(mineButton, 'Messages you wrote', (box) => {
+    const note = document.createElement('div');
+    note.className = 'history-panel-note';
+    note.setAttribute('role', 'status');
+    const el = document.createElement('div');
+    el.className = 'history-mine-list';
+    box.append(note, el);
+    shown = { page: historyPage, list: el, note, items: new Map() };
+    list();
+    const at = historyFirstInView();
+    const items = [...shown.items];
+    const [, button] = items.findLast(([message]) => at && (message === at || isAfter(message, at))) || items.at(-1) || [];
+    button?.scrollIntoView({ block: 'center' });
+    if (historyPage) historyPage.readOn();
+    if (!button) { box.tabIndex = -1; return box; }
+    return button;
+  }, () => { shown = null; });
+
+  function list() {
+    const { page, list: el, note, items } = shown;
+    const more = [];
+    for (const message of mine()) {
+      if (items.has(message)) break; // earlier ones only ever come above
+      more.push(message);
+    }
+    const buttons = more.map((message) => {
+      const facts = historyFacts.get(message);
+      const button = document.createElement('button');
+      button.type = 'button';
+      const time = document.createElement('span');
+      time.className = 'history-mine-time';
+      time.textContent = formatEntryTime(facts.ts);
+      const text = document.createElement('span');
+      text.className = 'history-mine-text';
+      text.textContent = facts.typed.slice(0, 300).replace(/\s+/g, ' ');
+      button.append(time, text);
+      button.addEventListener('click', () => { panel.close({ focus: false }); show(message); });
+      return [message, button];
+    });
+    if (more.length) {
+      const before = [...items];
+      items.clear();
+      for (const [message, button] of [...buttons, ...before]) items.set(message, button);
+      const height = el.scrollHeight, top = el.scrollTop;
+      el.prepend(...buttons.map(([, button]) => button));
+      el.scrollTop = top + el.scrollHeight - height;
+    }
+    const count = `${HISTORY_NUMBER.format(items.size)} ${items.size === 1 ? 'message' : 'messages'}`;
+    note.textContent = page?.failed ? `${count}. Earlier ones could not be loaded`
+      : page?.loading ? 'Loading earlier messages\u2026' : items.size ? count : 'No message of yours is in this conversation';
+  }
+  panel.box.addEventListener('keydown', (e) => {
+    const at = e.target.parentElement;
+    if (!at?.classList.contains('history-mine-list')) return;
+    const to = { ArrowUp: e.target.previousElementSibling, ArrowDown: e.target.nextElementSibling, Home: at.firstElementChild, End: at.lastElementChild }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    to?.focus();
+  });
+
+  // --- The newest ---
+
+  function placeNewest() {
+    newest.hidden = body.scrollHeight - body.scrollTop - body.clientHeight < 2 * body.clientHeight;
+  }
+  body.addEventListener('scroll', placeNewest, { passive: true });
+  newest.addEventListener('click', () => {
+    const last = body.querySelector('.jsonl-page')?.lastElementChild;
+    if (last) historyLayOut(last);
+    body.scrollTop = body.scrollHeight;
+    body.focus({ preventScroll: true });
+    requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const place = historyKeyPlace(e);
+    if (!place || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return;
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || historyIsCovered()) return;
+    e.preventDefault();
+    jump(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
+  });
+  // Ctrl+A with the keyboard in the messages means the messages.
+  body.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'a' || !(mac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return;
+    const page = body.querySelector('.jsonl-page');
+    if (!page) return;
+    e.preventDefault();
+    getSelection().selectAllChildren(page);
+  });
+
+  const forget = () => { seeking = null; from = null; };
+
+  return { needs, written, forget };
+})();

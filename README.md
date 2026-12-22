@@ -20,10 +20,11 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude (Configure...)** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
+- **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all projects or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New Session dialog and the scheduled task dialog offer the same list.
-- **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns.
+- **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. Files changed by a shell command are not seen.
 
 ## Several Windows
@@ -70,7 +71,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Git
 
-- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. It is read only, except for **Add to .gitignore** on untracked files.
+- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do.
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Schedules and Tasks
@@ -115,10 +116,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
 | `Ctrl+F` | | Find | Terminal, editors, diffs, message history |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `Shift+Enter` | same | New line | Terminal |
 | `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
-| `Ctrl+V` | | Paste text | Terminal |
+| `Ctrl+V` | | Paste text, a picture, or the paths of copied files | Terminal |
 | `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Ctrl+S` | | Save | Editors, not diffs |
@@ -163,7 +165,7 @@ Grab the latest release for your platform:
 
 ```bash
 npm install        # also builds the native modules for Electron
-npm start          # bundles CodeMirror and starts the app
+npm start          # bundles CodeMirror and Mermaid and starts the app
 npm test           # unit tests
 npm run smoke      # starts the real app and checks the main things
 ```
@@ -175,7 +177,7 @@ npm run smoke      # starts the real app and checks the main things
 
 ## Building
 
-All build commands bundle CodeMirror first, then invoke electron-builder.
+All build commands bundle CodeMirror and Mermaid first, then invoke electron-builder.
 
 ```bash
 # Current platform

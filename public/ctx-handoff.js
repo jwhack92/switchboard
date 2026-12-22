@@ -2262,9 +2262,11 @@ function handoffUltracodeControl(id) {
 // (TermDiag.viewportRows starts at viewportY): the text goes straight to the
 // pty and scrolls nothing. With the view scrolled up the program's line is
 // printed below it, and a line of an earlier switch that scrolls into view
-// would be counted as this one's.
+// would be counted as this one's. Output that waits for the terminal is
+// written first (terminal-manager.js): a hidden one is behind until then.
 function handoffScreenRead(id) {
   try {
+    if (typeof catchUpTerminal === 'function') catchUpTerminal(id);
     const open = window._openSessions ? window._openSessions.get(id) : null;
     const terminal = open ? open.terminal : null;
     const buffer = terminal && terminal.buffer ? terminal.buffer.active : null;

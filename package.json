@@ -13,6 +13,8 @@
     "electron": "npm run bundle:codemirror && electron .",
     "electron-dev": "npm run bundle:codemirror && SWITCHBOARD_DATA_DIR=\"$HOME/.switchboard-dev\" electron .",
     "bundle:codemirror": "esbuild public/codemirror-setup.js --bundle --outfile=public/codemirror-bundle.js --format=iife --platform=browser --minify",
+    "postbundle:codemirror": "npm run bundle:diagrams",
+    "bundle:diagrams": "esbuild public/diagram-setup.js --bundle --outfile=public/diagram-bundle.js --format=iife --platform=browser --minify",
     "generate-icons": "node scripts/generate-icons.js && node scripts/generate-dmg-background.js",
     "build": "npm run bundle:codemirror && electron-builder",
     "build:mac": "npm run bundle:codemirror && electron-builder --mac && node scripts/postinstall.js",
@@ -49,10 +51,12 @@
     "@ddietr/codemirror-themes": "^1.5.2",
     "@napi-rs/canvas": "^0.1.62",
     "codemirror": "^6.0.2",
+    "dompurify": "3.4.17",
     "electron": "^41.0.0",
     "electron-builder": "^26.0.0",
     "electron-reloader": "^1.2.3",
     "esbuild": "^0.27.3",
+    "mermaid": "12.1.0",
     "png2icons": "^2.0.1"
   },
   "build": {

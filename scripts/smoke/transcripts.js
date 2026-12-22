@@ -6,10 +6,12 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
+const { KINDS } = require('./diagrams');
 
 const SESSIONS = {
   short: { id: '11111111-1111-4111-8111-111111111111', project: 'harbor', title: 'Count the red boats' },
   long: { id: '22222222-2222-4222-8222-222222222222', project: 'harbor', title: 'Read the long harbor log' },
+  diagrams: { id: '44444444-4444-4444-8444-444444444444', project: 'lighthouse', title: 'Draw the way into the harbor' },
   agents: { id: '33333333-3333-4333-8333-333333333333', project: 'lighthouse', title: 'Ask a helper about the tide' },
 };
 const LONG_BYTES = 5 * 1024 * 1024;
@@ -55,6 +57,11 @@ function writeTranscripts(home, projects, nowMs) {
   };
   write(SESSIONS.short, {});
   write(SESSIONS.long, { minBytes: LONG_BYTES });
+  // Diagrams at the end, and earlier ones that are far out of view.
+  write(SESSIONS.diagrams, { blocks: Object.values(KINDS).flatMap((source, i) => [
+    ['user', `Diagram ${i + 1}, please`],
+    ['assistant', [{ type: 'text', text: `${FILLER}\n\n\`\`\`mermaid\n${source}\n%% in the history: not the text of the file, whose drawings are kept\n\`\`\`\n\nThat was diagram ${i + 1}. ${FILLER}` }]],
+  ]) });
   write(SESSIONS.agents, { blocks: [
     ['assistant', [{ type: 'tool_use', id: AGENT.toolUseId, name: 'Agent', input: { description: AGENT.description, prompt: 'When is high tide?' } }]],
     ['user', [{ type: 'tool_result', tool_use_id: AGENT.toolUseId, content: 'High tide is at noon.' }]],
@@ -75,8 +82,17 @@ const MORE_SESSIONS = {
   special: { id: '77777777-7777-4777-8777-777777777777', project: 'special', title: 'Weigh the parts' },
   spaced: { id: '88888888-8888-4888-8888-888888888888', project: 'spaced', title: 'Count the spaces' },
   dashed: { id: '99999999-9999-4999-8999-999999999999', project: 'dashed', title: 'Count the dashes' },
+  read: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', project: 'lighthouse', title: 'Mend the old lamp' },
   gone: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', project: 'gone', title: 'Look for the old pier' },
 };
+// What there is to copy, to fold and to jump over in the history of `read`.
+const READ_BLOCKS = [
+  ['assistant', [{ type: 'text', text: 'So:\n\n```sh\n$ mend lamp\n```' }]],
+  ['assistant', [{ type: 'tool_use', id: 'toolu_smoke_02', name: 'Bash', input: { command: 'count lamps' } }]],
+  ['user', [{ type: 'tool_result', tool_use_id: 'toolu_smoke_02', content: Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n') }]],
+  ['user', 'And **now**?'],
+  ['assistant', [{ type: 'text', text: 'It is lit.' }]],
+];
 const RARE_WORD = 'zephyrine'; // once, in the text of one session
 
 function writeMoreTranscripts(home, projects, nowMs) {
@@ -86,6 +102,7 @@ function writeMoreTranscripts(home, projects, nowMs) {
     fs.mkdirSync(dir, { recursive: true });
     const text = makeTranscript({
       sessionId: session.id, cwd, title: session.title, startMs: nowMs - 6 * 3600 * 1000, minBytes: session === MORE_SESSIONS.words ? 1024 * 1024 : 0,
+      blocks: session === MORE_SESSIONS.read ? READ_BLOCKS : [],
     });
     fs.writeFileSync(path.join(dir, session.id + '.jsonl'), session === MORE_SESSIONS.words ? text.replace('Answer 1.', `Answer 1, ${RARE_WORD}.`) : text);
   }

@@ -653,6 +653,7 @@ test('main-faults wiring (main.js): every window is noted, the breadcrumb comes 
     load(cut('main.js', "ipcMain.handle('updater-install', () => {", '// --- Scheduled task ticker ---'), { file: 'main.js', globals: {
       ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
       autoUpdater: present ? { quitAndInstall() { order.push('quitAndInstall'); } } : null,
+      quitQuestion: { run: (_what, go) => go() },
       mainFaults: { noteExitPath: (name) => { order.push('crumb ' + name); } } } });
     handlers.get('updater-install')();
     assert.deepEqual(order, present ? ['crumb updater-install', 'quitAndInstall'] : []);

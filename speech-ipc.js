@@ -199,6 +199,8 @@ class WarmSummarizer {
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
     });
     child.on('error', (err) => this._died('process-error: ' + (err && err.message)));
+    // A write to a program that has just ended fails here, not in write(). Unheard it would end the app.
+    child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no input:', err.message));
     child.on('exit', (code) => this._died('exited with code ' + code));
 
     this._touchIdle();

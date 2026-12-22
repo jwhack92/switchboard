@@ -1,0 +1,66 @@
+/* Diagrams in Markdown (markdown-diagrams.js): in the file preview and in the message history. */
+
+.md-diagram {
+  position: relative;
+  margin: 1em 0;
+}
+.jsonl-text .md-diagram { margin: 0.5em 0; }
+.md-diagram pre { margin: 0; }
+.md-diagram-view[hidden] { display: none; }
+/* Out of sight, not gone: a copied text has the source where the drawing is.
+   Not by position: when that changes, the browser no longer keeps the view
+   still, and the text jumps when something above it is drawn. */
+.md-diagram pre[hidden] {
+  display: block;
+  height: 1px; /* text without a height is not copied */
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
+/* A drawing has its own size. A wide one scrolls in here, by keyboard too. */
+.md-diagram-view {
+  box-sizing: border-box;
+  overflow: auto;
+  /* Nothing in the drawing can be placed outside. */
+  contain: content;
+  padding: 36px 18px 14px; /* the button is above the drawing, not on it */
+  background: #1c1c26;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
+}
+.md-diagram-view:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+
+/* In the message history the height is set before the drawing is there, and stays. */
+.md-diagram-fixed { display: flex; flex-direction: column; }
+.md-diagram-fixed > pre:not([hidden]),
+.md-diagram-fixed > .md-diagram-view { flex: 1; min-height: 0; overflow: auto; }
+
+.md-diagram-bar {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  z-index: 1;
+  user-select: none; /* the word on the button is not text of the page */
+}
+.md-diagram-source {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: #ceceda;
+  background: #2b2b38;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.md-diagram-source:hover,
+.md-diagram-source[aria-pressed="true"] { background: #3a3a4c; color: #fff; }
+.md-diagram-source:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+
+.md-diagram-note {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #b9b9c5;
+}

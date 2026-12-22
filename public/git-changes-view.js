@@ -1,0 +1,976 @@
+// git-changes-view.js: the diffs in the Changes view of a project's Git tab.
+//
+//   mountGitChanges(project, repo, host)   shows them in host, or updates them
+//
+// One view at a time. It is kept when the page is built again and moved to the
+// new one, so the place, the folds and the open diffs stay (as the History view
+// does, git-graph-panel.js).
+//
+// Large diffs: a file's rows are in blocks of BLOCK. A block far from the
+// screen is an empty box as tall as it was; near it, it gets its rows, and then
+// their colors when there is time. A file's diff is asked for when the file
+// comes near. Nothing is asked for, and nothing colored, while the view or its
+// window is not shown.
+//
+// A diff is kept with the state of the file it was read in (`key`: the commit
+// and git-stamps.js). After a refresh only files with another key are read
+// again, and their old diff stays on screen until the new one is there. The
+// mark "Reviewed" goes when the new diff is another one, not for a new key alone.
+//
+// Texts and names come from the repository: they only go into textContent and
+// attributes. git-diff-model.js reads the diffs, DiffColors (in the bundle,
+// diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
+// and the list on the left is project-git-view.js's.
+
+const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
+const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
+
+const GIT_BLOCK = 50;             // rows
+const GIT_ROW_PX = 18;            // as in git-changes.css
+const GIT_SPLIT_MIN_PX = 700;     // less room than this is shown unified
+const GIT_LOADS_AT_ONCE = 3;
+const GIT_FILES_AT_MOST = 2000;   // one below the other
+const GIT_LINE_CHARS = 5000;      // shown of one line
+const GIT_COLOR_LINES = 40000;    // a diff above either limit stays plain, and says so
+const GIT_COLOR_CHARS = 900000;
+const GIT_KEPT_CHARS = 24000000;  // of all diffs; above it those far away are let go
+const GIT_SLICE_MS = 8;
+
+let gitChanges = null; // { key, view }
+
+function mountGitChanges(project, repo, host) {
+  const key = `${project.id}\n${repo.path}`;
+  if (!gitChanges || gitChanges.key !== key) {
+    if (gitChanges) gitChanges.view.destroy();
+    gitChanges = { key, view: createGitChangesView(project, repo) };
+  }
+  gitChanges.view.update(project, repo);
+  gitChanges.view.mount(host);
+}
+
+function gitEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function gitButton(className, text, title) {
+  const button = gitEl('button', className, text);
+  button.type = 'button';
+  if (title) button.title = title;
+  return button;
+}
+
+/** Marks and colors of one line: [[from, to, classes]] in order, none over another of its kind. */
+function gitPieces(text, colors, marks) {
+  const cuts = new Set([0, text.length]);
+  for (const [from, to] of [...colors, ...marks]) { cuts.add(Math.max(0, from)); cuts.add(Math.min(text.length, to)); }
+  const at = [...cuts].sort((a, b) => a - b);
+  const pieces = [];
+  let c = 0;
+  let m = 0;
+  for (let i = 0; i + 1 < at.length; i += 1) {
+    const from = at[i];
+    while (c < colors.length && colors[c][1] <= from) c += 1;
+    while (m < marks.length && marks[m][1] <= from) m += 1;
+    const color = colors[c] && colors[c][0] <= from ? colors[c][2] : '';
+    const mark = marks[m] && marks[m][0] <= from ? 'gd-word' : '';
+    pieces.push([text.slice(from, at[i + 1]), [color, mark].filter(Boolean).join(' ')]);
+  }
+  return pieces;
+}
+
+function createGitChangesView(firstProject, firstRepo) {
+  let project = firstProject;
+  let repo = firstRepo;
+  let files = [];             // in the order of the list
+  const byPath = new Map();
+  let selected = null;        // the file of the scope "one", and the marked row of the list
+  let scope = localStorage.getItem(GIT_SCOPE_KEY) === 'all' ? 'all' : 'one';
+  let layout = localStorage.getItem(GIT_LAYOUT_KEY) === 'split' ? 'split' : 'unified';
+  let split = false;          // the layout in use: 'split' needs the room
+  let current = null;         // { file, index }: the change gone to last, -1 for the file itself
+  let step = 0;               // counts the ways to a change, so that a newer one ends the older
+  let scroller = null;
+  let near = null;            // IntersectionObserver
+  let lastTop = 0;
+  let loading = 0;
+  let destroyed = false;
+  let listKey = '';
+  let rows = new Map();       // path → its row in the list
+  const toColor = new Set();  // blocks
+  let coloring = 0;
+
+  // --- The frame ---
+
+  const el = gitEl('div', 'gd');
+  const bar = gitEl('div', 'gd-bar');
+  const count = gitEl('span', 'gd-count');
+  const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
+  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
+  const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
+  const previous = gitButton('gd-btn', 'Previous ', 'Previous change (P)');
+  const next = gitButton('gd-btn', 'Next ', 'Next change (N)');
+  previous.append(gitEl('kbd', '', 'P'));
+  next.append(gitEl('kbd', '', 'N'));
+  previous.setAttribute('aria-label', 'Previous change');
+  next.setAttribute('aria-label', 'Next change');
+  previous.setAttribute('aria-keyshortcuts', 'P');
+  next.setAttribute('aria-keyshortcuts', 'N');
+  previous.onclick = () => goChange(-1);
+  next.onclick = () => goChange(1);
+  const place = gitEl('span', 'gd-place');
+  const spoken = gitEl('span', 'gd-spoken');
+  spoken.setAttribute('role', 'status');
+  const steps = gitEl('span', 'gd-steps');
+  steps.append(place, previous, next);
+  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, layoutSwitch.el, narrow, steps, spoken);
+  const main = gitEl('div', 'gd-main');
+  const list = gitEl('div', 'git-file-list');
+  list.id = 'git-file-list';
+  const pane = gitEl('div', 'gd-files');
+  main.append(list, pane);
+  el.append(bar, main);
+
+  function switchOf(label, choices, chosen, choose) {
+    const group = gitEl('span', 'gd-switch');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', label);
+    const buttons = choices.map(([value, text]) => {
+      const button = gitButton('gd-switch-btn', text);
+      button.onclick = () => choose(value);
+      group.append(button);
+      return [value, button];
+    });
+    const paint = () => { for (const [value, button] of buttons) button.setAttribute('aria-pressed', String(value === chosen())); };
+    paint();
+    return { el: group, paint };
+  }
+
+  // --- Where it is ---
+
+  // Asked for often, so it does not make the page work out its layout: `sizes` keeps hasRoom.
+  let hasRoom = false;
+  const isShown = () => !destroyed && !document.hidden && !!scroller && el.isConnected && hasRoom;
+
+  const sizes = new ResizeObserver(() => {
+    if (!scroller) return;
+    hasRoom = scroller.clientHeight > 0; // none while another view is in its place
+    if (!isShown()) return;
+    el.style.setProperty('--gd-bar-px', `${bar.offsetHeight}px`);
+    // Chromium holds what is below this in its place when something above grows.
+    scroller.style.scrollPaddingTop = `${bar.offsetHeight + 40}px`;
+    el.style.setProperty('--gd-view-px', `${scroller.clientHeight}px`);
+    applyLayout();
+    pump();
+    colorSoon();
+  });
+
+  function onScroll() {
+    // Hidden, or while the page is built again, it says 0.
+    if (scroller.clientHeight) lastTop = scroller.scrollTop;
+    if (scope === 'all') followSoon();
+  }
+
+  function mount(host) {
+    if (el.parentElement === host) return;
+    unmount();
+    host.replaceChildren(el);
+    scroller = host.closest('.git-workspace-view');
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    near = new IntersectionObserver(onNear, { root: scroller, rootMargin: '700px 0px' });
+    for (const file of files) if (file.el?.parentElement === pane) near.observe(file.el);
+    for (const block of pane.querySelectorAll('.gd-block')) near.observe(block);
+    sizes.observe(scroller);
+    sizes.observe(bar);
+    sizes.observe(pane);
+    hasRoom = scroller.clientHeight > 0;
+    scroller.scrollTop = lastTop;
+  }
+
+  function unmount() {
+    if (!scroller) return;
+    scroller.removeEventListener('scroll', onScroll);
+    near.disconnect();
+    sizes.disconnect();
+    for (const file of files) file.near = false;
+    scroller = null;
+  }
+
+  function onNear(entries) {
+    if (!isShown()) return; // it reports again when it is shown
+    const selection = getSelection();
+    const selecting = !selection.isCollapsed && selection;
+    for (const { target, isIntersecting, boundingClientRect } of entries) {
+      if (target._file) target._file.near = isIntersecting;
+      else if (isIntersecting) fill(target);
+      else empty(target, boundingClientRect.height, selecting);
+    }
+    letGo();
+    pump();
+  }
+
+  // --- The files ---
+
+  function update(newProject, newRepo) {
+    project = newProject;
+    // The marks set while main was asked are not in its answer.
+    const marks = new Map(newRepo.reviewed || []);
+    if (newRepo !== repo && newRepo.marksAsked !== undefined && newRepo.marksAsked !== gitMarksSet) {
+      for (const file of files) { if (file.mark) marks.set(file.path, file.mark); else marks.delete(file.path); }
+      newRepo.reviewed = [...marks];
+    }
+    repo = newRepo;
+    const order = gitChangeGroups(repo.changes).flatMap(([, changes]) => changes);
+    const there = new Set(order.map(change => change.path));
+    for (const file of files) {
+      if (there.has(file.path)) continue;
+      file.el?.remove();
+      if (near && file.el) near.unobserve(file.el);
+      byPath.delete(file.path);
+      if (current?.file === file) current = null;
+    }
+    files = order.map((change) => {
+      const key = change.stamp && repo.head ? [repo.head, change.code, change.oldPath, change.stamp].join('\n') : null;
+      let file = byPath.get(change.path);
+      if (!file) byPath.set(change.path, file = { path: change.path, diff: null, error: '', hash: '', model: null, stale: true, folded: false, changedSince: false, near: false, mark: null, el: null });
+      if (!key || key !== file.key) file.stale = true;
+      if (file.change && file.change.status !== change.status) file.renew = true; // its header says another thing
+      file.key = key;
+      file.change = change;
+      const mark = marks.get(change.path) || null;
+      if (!!mark !== !!file.mark) { // set or taken off in another window
+        file.folded = !!mark;
+        file.refold = true;
+      }
+      file.mark = mark;
+      return file;
+    });
+    if (!files.includes(selected)) selected = files.find(file => file.path === selected?.path) || files[0] || null;
+    showFiles();
+    for (const file of files) settleMark(file);
+    paintList();
+    pump();
+  }
+
+  /** The sections the scope asks for, in order, with as few moves as it takes. */
+  function showFiles() {
+    const wanted = (scope === 'all' ? files.slice(0, GIT_FILES_AT_MOST) : selected ? [selected] : []);
+    const keep = new Set(wanted.map(file => file.el));
+    for (const child of [...pane.children]) {
+      if (keep.has(child)) continue;
+      if (near && child._file) { near.unobserve(child); child._file.near = false; }
+      child.remove();
+    }
+    let at = pane.firstChild;
+    for (const file of wanted) {
+      if (!file.el) makeSection(file);
+      if (file.renew || file.refold) paintHead(file);
+      if (file.refold) paintBody(file);
+      file.renew = file.refold = false;
+      if (at === file.el) { at = at.nextSibling; continue; }
+      pane.insertBefore(file.el, at);
+      if (near) near.observe(file.el);
+    }
+    if (wanted.length < files.length && scope === 'all') pane.append(gitEl('div', 'gd-note', `The first ${GIT_FILES_AT_MOST} of ${files.length} files. Pick any other one in the list with "One file".`));
+  }
+
+  function makeSection(file) {
+    file.el = gitEl('section', 'gd-file');
+    file.el._file = file;
+    file.head = gitEl('div', 'gd-head');
+    file.body = gitEl('div', 'gd-body');
+    file.el.append(file.head, file.body);
+    paintHead(file);
+    paintBody(file);
+  }
+
+  const canOpen = (file) => file.change.status !== 'deleted' && !file.path.endsWith('/') && !file.model?.submodule;
+
+  function paintHead(file) {
+    if (!file.el) return;
+    const { change, model } = file;
+    const name = change.oldPath ? `${change.oldPath} → ${file.path}` : file.path;
+    file.el.setAttribute('aria-label', name);
+    // Built once, then only changed, so that the keyboard stays on its button.
+    if (!file.parts) {
+      const fold = gitButton('gd-fold', '');
+      const arrow = gitEl('span', 'gd-arrow', '▾');
+      arrow.setAttribute('aria-hidden', 'true');
+      const code = gitEl('span');
+      const path = gitEl('span', 'gd-path mono');
+      fold.append(arrow, code, path);
+      fold.onclick = () => setFolded(file, !file.folded);
+      const since = gitEl('span', 'gd-since', 'Changed since you reviewed it');
+      const lines = gitEl('span', 'gd-lines');
+      const reviewed = gitEl('label', 'gd-reviewed');
+      const box = gitEl('input');
+      box.type = 'checkbox';
+      box.onchange = () => setReviewed(file, box.checked);
+      reviewed.append(box, gitEl('span', '', 'Reviewed'));
+      reviewed.title = 'Folds the file until it changes again (R)';
+      const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
+      open.onclick = () => openFile(file);
+      file.parts = { fold, code, path, since, lines, box, open };
+      file.head.append(fold, since, lines, reviewed, open);
+    }
+    const { fold, code, path, since, lines, box, open } = file.parts;
+    fold.title = name;
+    fold.setAttribute('aria-expanded', String(!file.folded));
+    code.className = `git-file-code ${change.status}`;
+    code.textContent = gitChangeCode(change);
+    code.title = gitChangeMeta(change);
+    path.textContent = file.path;
+    since.hidden = !file.changedSince;
+    lines.replaceChildren();
+    if (model && (model.added || model.removed)) {
+      const more = model.clipped ? '+' : '';
+      const plus = gitEl('span', 'git-plus', `+${model.added}${more}`);
+      const minus = gitEl('span', 'git-minus', `−${model.removed}${more}`);
+      plus.setAttribute('aria-label', `${model.added}${more} lines added`);
+      minus.setAttribute('aria-label', `${model.removed}${more} lines removed`);
+      plus.setAttribute('role', 'img');
+      minus.setAttribute('role', 'img');
+      lines.append(plus, minus);
+    }
+    box.checked = !!file.mark;
+    box.disabled = !file.hash; // nobody has seen it yet
+    box.setAttribute('aria-label', `Reviewed: ${file.path}`);
+    open.hidden = !canOpen(file);
+    open.setAttribute('aria-label', `Open ${file.path}`);
+    file.el.classList.toggle('folded', file.folded);
+  }
+
+  const rowsOf = (file) => {
+    if (file.rowsSplit !== split || !file.rows) {
+      const made = gitDiffRows(file.model, split);
+      file.rows = made.rows;
+      file.changes = made.changes;
+      file.rowsSplit = split;
+    }
+    return file.rows;
+  };
+
+  function paintBody(file) {
+    if (!file.el) return;
+    for (const block of file.blocks || []) { near?.unobserve(block); toColor.delete(block); }
+    file.blocks = [];
+    file.body.hidden = file.folded;
+    file.body.style.minHeight = '';
+    if (file.folded) { file.body.replaceChildren(); return; }
+    const say = (text) => file.body.replaceChildren(gitEl('div', 'git-diff-empty', text));
+    if (file.error) { say(file.error); return; }
+    if (!file.model) {
+      if (file.height) file.body.style.minHeight = `${file.height}px`;
+      say('Loading diff…');
+      return;
+    }
+    const { model } = file;
+    const parts = [];
+    const note = (text) => parts.push(gitEl('div', 'gd-note', text));
+    for (const text of model.notes) note(text);
+    file.plain = model.lines > GIT_COLOR_LINES || model.chars > GIT_COLOR_CHARS;
+    if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
+    if (file.plain) note('Shown without colors: this diff is too large for them.');
+    const rows = rowsOf(file);
+    if (!rows.length && !parts.length) { say(file.diff ? 'The file is empty.' : 'No textual diff is available.'); return; }
+    const digits = Math.max(3, String(Math.max(0, ...model.hunks.map(hunk => Math.max(hunk.oldNext, hunk.newNext)))).length);
+    file.body.style.setProperty('--gd-digits', digits);
+    for (let from = 0; from < rows.length; from += GIT_BLOCK) {
+      const block = gitEl('div', 'gd-block');
+      block._at = { file, from, to: Math.min(rows.length, from + GIT_BLOCK) };
+      block.style.height = `${(block._at.to - from) * GIT_ROW_PX}px`;
+      file.blocks.push(block);
+      parts.push(block);
+    }
+    file.body.replaceChildren(...parts);
+    if (near) for (const block of file.blocks) near.observe(block);
+  }
+
+  // --- The rows ---
+
+  function fill(block) {
+    const { file, from, to } = block._at;
+    if (block._filled || !file.rows) return;
+    block._filled = true;
+    const open = canOpen(file);
+    block.replaceChildren(...file.rows.slice(from, to).map(row => rowEl(row, open)));
+    block.style.height = '';
+    markCurrent(block);
+    if (!file.plain) { toColor.add(block); colorSoon(); }
+  }
+
+  /** Far from the screen: an empty box of the same height. Text that is selected stays. */
+  function empty(block, height, selection) {
+    if (!block._filled || !height) return;
+    if (selection && selection.containsNode(block, true)) return;
+    block.style.height = `${height}px`;
+    block.replaceChildren();
+    block._filled = false;
+    toColor.delete(block);
+  }
+
+  function numberEl(line, value, open) {
+    if (value === null || !open) return gitEl('span', 'gd-no', value === null ? '' : value);
+    const button = gitButton('gd-no', value, `Open the file at line ${line.at}`);
+    button.tabIndex = -1; // "Open file" and O are the way for the keyboard
+    button.setAttribute('aria-label', `Open the file at line ${line.at}`);
+    button._line = line;
+    return button;
+  }
+
+  const SIGN = { add: '+', del: '−', ctx: '' };
+
+  function codeEl(line) {
+    const code = gitEl('span', 'gd-code');
+    code._line = line;
+    paintCode(code, []);
+    return code;
+  }
+
+  function wordsOf(line) {
+    if (!line.mate) return [];
+    if (line.words === undefined) {
+      const [before, after] = line.kind === 'del' ? [line, line.mate] : [line.mate, line];
+      const found = window.DiffColors.wordChanges(before.text, after.text);
+      before.words = found ? found.old : [];
+      after.words = found ? found.new : [];
+    }
+    return line.words;
+  }
+
+  function paintCode(code, colors) {
+    const line = code._line;
+    const text = line.text.length > GIT_LINE_CHARS ? line.text.slice(0, GIT_LINE_CHARS) : line.text;
+    const words = wordsOf(line);
+    if (!colors.length && !words.length) code.textContent = text;
+    else code.replaceChildren(...gitPieces(text, colors, words).map(([piece, classes]) => (classes ? gitEl('span', classes, piece) : document.createTextNode(piece))));
+    if (text !== line.text) code.append(gitEl('span', 'gd-aside', ` … ${(line.text.length - text.length).toLocaleString('en-US')} more characters`));
+    if (line.mate && line.mate.cr !== line.cr) code.append(gitEl('span', 'gd-aside', line.cr ? ' line end CRLF' : ' line end LF'));
+    if (line.noEnd) code.append(gitEl('span', 'gd-aside', ' no line end at the end of the file'));
+  }
+
+  function rowEl(row, open) {
+    const el = gitEl('div', `gd-row ${row.kind}`);
+    if (row.kind === 'hunk') {
+      el.append(gitEl('span', 'gd-hunk', row.hunk.header));
+      return el;
+    }
+    if (!split) {
+      const { line } = row;
+      el.append(numberEl(line, line.old, open), numberEl(line, line.new, open), gitEl('span', 'gd-sign', SIGN[line.kind]), codeEl(line));
+      return el;
+    }
+    const [left, right] = row.kind === 'pair' ? [row.left, row.right] : [row.line, row.line];
+    for (const [side, line] of [['old', left], ['new', right]]) {
+      const half = gitEl('div', `gd-half ${side} ${line ? line.kind : 'none'}`);
+      if (line) half.append(numberEl(line, line[side], open), gitEl('span', 'gd-sign', SIGN[line.kind]), codeEl(line));
+      el.append(half);
+    }
+    return el;
+  }
+
+  // --- Colors ---
+
+  /** Colors the lines of a block, or leaves it for the next time when `ms` for each text is not enough. */
+  function colorBlock(block, ms) {
+    const { file } = block._at;
+    if (file.language === undefined) {
+      file.language = null;
+      window.DiffColors.languageFor(file.path).then((language) => {
+        if (!language) return;
+        file.language = language;
+        for (const each of file.blocks || []) if (each._filled) toColor.add(each);
+        colorSoon();
+      }, () => {}); // it stays plain
+    }
+    if (!file.language) { toColor.delete(block); return; }
+    const texts = new Map(); // hunk → { old, new }: the lines of this block
+    const codes = block.querySelectorAll('.gd-code');
+    for (const code of codes) {
+      const { hunk, kind } = code._line;
+      if (!texts.has(hunk)) texts.set(hunk, { old: [], new: [] });
+      texts.get(hunk)[kind === 'del' ? 'old' : 'new'].push(code);
+    }
+    const ready = [];
+    for (const [hunk, sides] of texts) {
+      for (const side of ['old', 'new']) {
+        const lines = sides[side];
+        if (!lines.length) continue;
+        lines.sort((a, b) => a._line.from - b._line.from);
+        const state = (hunk.states ||= {})[side] ||= window.DiffColors.colorText(gitHunkText(hunk, side), file.language);
+        const last = lines.at(-1)._line;
+        const found = window.DiffColors.colors(state, lines[0]._line.from, last.from + last.text.length, ms);
+        if (!found) return; // it is still in toColor, for the next time
+        ready.push([lines, found]);
+      }
+    }
+    toColor.delete(block);
+    for (const [lines, found] of ready) {
+      let i = 0;
+      for (const code of lines) {
+        const { from, text } = code._line;
+        const end = from + text.length;
+        while (i < found.length && found[i][1] <= from) i += 1;
+        const own = [];
+        for (let j = i; j < found.length && found[j][0] < end; j += 1) own.push([found[j][0] - from, found[j][1] - from, found[j][2]]);
+        if (own.length) paintCode(code, own);
+      }
+    }
+  }
+
+  function colorSoon() {
+    if (coloring || !toColor.size) return;
+    coloring = requestIdleCallback(() => {
+      coloring = 0;
+      if (!isShown()) return;
+      const until = performance.now() + GIT_SLICE_MS;
+      for (const block of [...toColor]) {
+        if (!block._filled || !block.isConnected) { toColor.delete(block); continue; }
+        colorBlock(block, GIT_SLICE_MS);
+        if (performance.now() > until) break;
+      }
+      colorSoon();
+    }, { timeout: 200 });
+  }
+
+  // --- Reading the diffs ---
+
+  /** What to read next: a file near the screen first, then a reviewed one that may have changed. */
+  function nextToRead() {
+    const isDue = (file) => file.stale && !file.reading;
+    if (scope === 'one' && selected && isDue(selected)) return selected;
+    return files.find(file => file.near && isDue(file)) || files.find(file => file.mark && isDue(file) && (!file.key || file.key !== file.mark.key));
+  }
+
+  function pump() {
+    while (loading < GIT_LOADS_AT_ONCE && isShown()) {
+      const file = nextToRead();
+      if (!file) return;
+      read(file);
+    }
+  }
+
+  function read(file) {
+    const { key } = file;
+    loading += 1;
+    file.stale = false;
+    return file.reading = window.api.getProjectGitDiff(project.id, repo.path, file.path)
+      .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'Could not load this diff.' }))
+      .catch(err => ({ error: err?.message || 'Could not load this diff.' }))
+      .then(({ diff = '', error = '' }) => {
+        loading -= 1;
+        file.reading = null;
+        if (destroyed || byPath.get(file.path) !== file) return;
+        // It changed again meanwhile, or nothing says whether it did.
+        if (file.key !== key) file.stale = true;
+        const text = error || diff;
+        const same = file.model && file.diff === diff && file.error === error;
+        file.hash = gitDiffHash(text);
+        file.hashKey = key;
+        if (!same) {
+          const keep = file.model ? holdPlace() : null;
+          file.diff = diff;
+          file.error = error;
+          file.model = parseGitDiff(diff);
+          file.rows = null;
+          if (current?.file === file) current = null;
+          settleMark(file);
+          paintBody(file);
+          keep?.();
+        } else settleMark(file);
+        paintHead(file);
+        pump();
+      });
+  }
+
+  /** The diffs far away go when all of them are too much. They are read again on the way back. */
+  function letGo() {
+    let chars = files.reduce((sum, file) => sum + (file.diff?.length || 0), 0);
+    if (chars < GIT_KEPT_CHARS) return;
+    for (const file of files) {
+      if (chars < GIT_KEPT_CHARS) return;
+      if (file.near || file === selected || !file.diff) continue;
+      chars -= file.diff.length;
+      file.height = file.folded ? 0 : file.body?.offsetHeight || 0;
+      Object.assign(file, { diff: null, model: null, rows: null, stale: true });
+      paintBody(file);
+    }
+  }
+
+  // --- Folding and marking ---
+
+  function setFolded(file, folded) {
+    if (file.folded === folded) return;
+    file.folded = folded;
+    paintHead(file);
+    paintBody(file);
+    // Its header was held at the top, with the start of the file above the screen.
+    if (scroller && file.el.getBoundingClientRect().top < topLine()) scrollBy(file.el.getBoundingClientRect().top - topLine());
+  }
+
+  /** Takes the mark off a file whose diff is not the one that was marked. */
+  function settleMark(file) {
+    if (!file.mark || !file.hash || file.stale || file.reading || file.hashKey !== file.key) return;
+    if (file.mark.hash !== file.hash) {
+      file.changedSince = true;
+      file.folded = false;
+      saveMark(file, null);
+      paintBody(file);
+      paintHead(file);
+      paintCounts();
+    } else if (file.mark.key !== file.key) saveMark(file, { hash: file.hash, key: file.key });
+  }
+
+  function saveMark(file, mark) {
+    file.mark = mark;
+    gitMarksSet += 1;
+    repo.reviewed = files.filter(each => each.mark).map(each => [each.path, each.mark]);
+    window.api.setProjectGitReviewed(project.id, repo.path, file.path, mark).catch(() => {}); // it stays in this window
+  }
+
+  function setReviewed(file, on) {
+    if (!file.hash) return;
+    file.changedSince = false;
+    saveMark(file, on ? { hash: file.hash, key: file.hashKey } : null);
+    setFolded(file, on);
+    paintHead(file);
+    paintCounts();
+  }
+
+  function paintCounts() {
+    const reviewed = files.filter(file => file.mark).length;
+    count.textContent = `${reviewed} of ${files.length} reviewed`;
+    for (const [path, row] of rows) row.classList.toggle('reviewed', !!byPath.get(path)?.mark);
+    markRow();
+  }
+
+  let marked = null; // the row of the selected file
+  function markRow() {
+    const row = rows.get(selected?.path) || null;
+    if (row === marked) return;
+    marked?.classList.remove('selected');
+    marked?.removeAttribute('aria-current');
+    row?.classList.add('selected');
+    row?.setAttribute('aria-current', 'true');
+    marked = row;
+  }
+
+  // --- The list ---
+
+  function paintList() {
+    const key = JSON.stringify(repo.changes.map(change => [change.path, change.oldPath, change.code]));
+    if (key !== listKey) {
+      listKey = key;
+      const top = list.scrollTop;
+      const focused = list.contains(document.activeElement) ? document.activeElement._path : null;
+      paintGitFileList(list, repo.changes, {
+        onPick: (change) => pick(byPath.get(change.path)),
+        onIgnore: (change, button) => addGitIgnore(project, repo, change, button),
+      });
+      rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
+      list.scrollTop = top;
+      if (focused) rows.get(focused)?.focus();
+    }
+    paintCounts();
+  }
+
+  function pick(file) {
+    if (!file) return;
+    step += 1;
+    select(file);
+    toTop(file);
+    pump();
+  }
+
+  function select(file) {
+    if (selected === file) return;
+    selected = file;
+    if (scope === 'one') { current = null; showFiles(); paintPlace(); }
+    markRow();
+    const row = marked;
+    if (!row) return;
+    // Not scrollIntoView: that would move the page too.
+    const [box, frame] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (box.top < frame.top) list.scrollTop += box.top - frame.top;
+    else if (box.bottom > frame.bottom) list.scrollTop += box.bottom - frame.bottom;
+  }
+
+  let following = 0;
+  function followSoon() {
+    if (!following) following = requestAnimationFrame(() => {
+      following = 0;
+      const file = isShown() && topFile();
+      if (file) select(file);
+    });
+  }
+
+  // --- Places ---
+
+  /** Where the files begin on the screen: below the bar. */
+  const topLine = () => scroller.getBoundingClientRect().top + bar.offsetHeight;
+  const headPx = (file) => file.head.offsetHeight;
+  function scrollBy(px) { scroller.scrollTop += px; lastTop = scroller.scrollTop; }
+
+  /** The file at the top of the screen. */
+  function topFile() {
+    const shownFiles = scope === 'all' ? files.slice(0, GIT_FILES_AT_MOST) : [selected];
+    let low = 0;
+    let high = shownFiles.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (shownFiles[middle].el.getBoundingClientRect().bottom > topLine() + 1) high = middle; else low = middle + 1;
+    }
+    return shownFiles[low] || null;
+  }
+
+  /** Puts something at a height, and again when what comes near has another height than its box had. */
+  async function settle(measure, mine = step) {
+    for (let i = 0; i < 4; i += 1) {
+      if (mine !== step || !scroller) return;
+      const off = measure();
+      if (i && Math.abs(off) < 2) return;
+      scrollBy(off);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+  }
+
+  function toTop(file) {
+    const off = () => file.el.getBoundingClientRect().top - topLine();
+    // In the scope "one" the file is on screen already, unless its start is above it.
+    if (scope === 'all' || off() < 0) return settle(off);
+  }
+
+  /** Not while the file is read again: settle() asks over several frames. */
+  const hasRow = (file, index) => !!file.blocks?.[Math.floor(index / GIT_BLOCK)];
+
+  function rowBox(file, index) {
+    const block = file.blocks[Math.floor(index / GIT_BLOCK)];
+    const row = block._filled && block.children[index % GIT_BLOCK];
+    if (row) return row.getBoundingClientRect().top;
+    return block.getBoundingClientRect().top + (index % GIT_BLOCK) * GIT_ROW_PX;
+  }
+
+  /** Call it before a change of the rows above or on the screen, and its answer after it. */
+  function holdPlace() {
+    if (!isShown()) return () => {};
+    const file = topFile();
+    if (!file?.rows || !file.blocks?.length || file.folded) return () => {};
+    const line = topLine() + headPx(file);
+    const at = firstRowBelow(file, line);
+    if (at < 0) return () => {};
+    const row = file.rows[at];
+    const wanted = row.line || row.right || row.left || row.hunk;
+    const above = rowBox(file, at) - line;
+    if (rowBox(file, 0) >= line) return () => {}; // its first row is on screen: nothing to hold
+    return () => {
+      if (!file.rows || !file.blocks.length) return;
+      const now = file.rows.findIndex(each => [each.line, each.left, each.right, each.hunk].some(other => other
+        && (other === wanted || (wanted.at && other.at === wanted.at && other.kind === wanted.kind && other.text === wanted.text))));
+      if (now < 0) return;
+      fill(file.blocks[Math.floor(now / GIT_BLOCK)]);
+      settle(() => (hasRow(file, now) ? rowBox(file, now) - topLine() - headPx(file) - above : 0));
+    };
+  }
+
+  function firstRowBelow(file, y) {
+    let low = 0;
+    let high = file.rows.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rowBox(file, middle) >= y - 1) high = middle; else low = middle + 1;
+    }
+    return low < file.rows.length ? low : -1;
+  }
+
+  // --- The layout and the scope ---
+
+  function setLayout(value) {
+    layout = value;
+    localStorage.setItem(GIT_LAYOUT_KEY, value);
+    layoutSwitch.paint();
+    applyLayout();
+  }
+
+  function applyLayout() {
+    if (!scroller) return;
+    const fits = pane.clientWidth >= GIT_SPLIT_MIN_PX;
+    narrow.hidden = !(layout === 'split' && !fits);
+    const now = layout === 'split' && fits;
+    if (now === split) return;
+    const keep = holdPlace();
+    step += 1;
+    split = now;
+    el.classList.toggle('split', split);
+    for (const file of files) {
+      if (!file.model) continue;
+      file.rows = null;
+      if (file.el) paintBody(file);
+    }
+    keep();
+  }
+
+  function setScope(value) {
+    if (scope === value) return;
+    const file = topFile() || selected;
+    scope = value;
+    localStorage.setItem(GIT_SCOPE_KEY, value);
+    scopeSwitch.paint();
+    selected = file;
+    step += 1;
+    showFiles();
+    markRow();
+    if (file) settle(() => file.el.getBoundingClientRect().top - topLine());
+    pump();
+  }
+
+  // --- From change to change ---
+
+  function markCurrent(block) {
+    const { file, from } = block._at;
+    const change = current?.file === file && file.changes?.[current.index];
+    [...block.children].forEach((row, i) => row.classList.toggle('current', !!change && from + i >= change.from && from + i < change.to));
+  }
+
+  function paintPlace(say) {
+    for (const block of pane.querySelectorAll('.gd-block')) if (block._filled) markCurrent(block);
+    const known = current && current.index >= 0 && current.file.changes;
+    place.textContent = known ? `${current.index + 1} of ${current.file.changes.length}` : '';
+    if (say) spoken.textContent = say;
+  }
+
+  /** Where a step begins: the change gone to last while it is on screen, else what is at the top. */
+  function startOfStep() {
+    const line = topLine();
+    const bottom = scroller.getBoundingClientRect().bottom;
+    if (current && current.file.el?.isConnected) {
+      const { file, index } = current;
+      const top = index < 0 || file.folded || !file.blocks.length ? file.el.getBoundingClientRect().top : rowBox(file, file.changes[index].from);
+      if (top > line - 2 && top < bottom) return { ...current, on: true };
+    }
+    const file = topFile();
+    if (!file) return null;
+    if (!file.rows || file.folded || !file.blocks.length) return { file, index: -1, on: false };
+    const y = line + headPx(file);
+    let index = 0;
+    while (index < file.changes.length && rowBox(file, file.changes[index].from) < y) index += 1;
+    return { file, index, on: false }; // the first change below the top
+  }
+
+  async function goChange(way) {
+    if (!isShown() || !files.length) return;
+    const mine = step += 1;
+    const start = startOfStep();
+    if (!start) return;
+    let { file, index } = start;
+    if (way > 0) index = start.on ? index + 1 : Math.max(index, 0);
+    else index -= 1;
+    for (;;) {
+      if (!file.mark && !file.folded) {
+        if (scope === 'one') select(file);
+        if (!file.model || file.stale) {
+          if (!file.model) await toTop(file);
+          if (file.stale && !file.reading) read(file);
+          await file.reading;
+          if (mine !== step || destroyed || !scroller) return;
+        }
+        rowsOf(file);
+        const { changes } = file;
+        if (index === Infinity) index = changes.length - 1;
+        if (index >= 0 && index < changes.length) { await arrive(file, index, mine); return; }
+        // Nothing to step through in it (a picture, a new name): it is a stop of its own.
+        if (!changes.length && !(start.on && file === start.file)) { await arrive(file, -1, mine); return; }
+      }
+      const other = files[files.indexOf(file) + way];
+      if (!other || (scope === 'all' && files.indexOf(other) >= GIT_FILES_AT_MOST)) {
+        spoken.textContent = '';
+        paintPlace(way > 0 ? 'No change after this one' : 'No change before this one');
+        place.textContent = way > 0 ? 'Last change' : 'First change';
+        return;
+      }
+      file = other;
+      index = way > 0 ? 0 : Infinity;
+    }
+  }
+
+  async function arrive(file, index, mine) {
+    current = { file, index };
+    select(file);
+    current = { file, index }; // select() forgets it
+    if (index < 0) {
+      paintPlace(`${file.path}: no lines to compare`);
+      await settle(() => file.el.getBoundingClientRect().top - topLine(), mine);
+      return;
+    }
+    const { from, line } = file.changes[index];
+    for (const at of [Math.floor(from / GIT_BLOCK), Math.floor(from / GIT_BLOCK) + 1]) if (file.blocks[at]) fill(file.blocks[at]);
+    paintPlace(`${file.path}, line ${line}, change ${index + 1} of ${file.changes.length}`);
+    await settle(() => {
+      if (!hasRow(file, from)) return 0;
+      const top = topLine() + headPx(file);
+      return rowBox(file, from) - top - (scroller.getBoundingClientRect().bottom - top) / 4;
+    }, mine);
+  }
+
+  // --- Opening a file, and the keys ---
+
+  function openFile(file, line) {
+    if (!canOpen(file)) return;
+    const change = file.changes?.[current?.file === file && current.index >= 0 ? current.index : 0];
+    openGitFile(project, repo, file.path, line || change?.line || 1);
+  }
+
+  /** The file a key is meant for: that of the change gone to, else the one at the top. */
+  function fileOfKey() {
+    if (scope === 'one') return selected;
+    const box = current?.file.el?.getBoundingClientRect();
+    return box && box.bottom > topLine() && box.top < scroller.getBoundingClientRect().bottom ? current.file : topFile();
+  }
+
+  function onKey(e) {
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !isShown() || scroller.inert) return;
+    const at = document.activeElement;
+    const page = scroller.closest('#project-viewer');
+    if (at && at !== document.body && !page?.contains(at)) return;
+    if (at && (at.isContentEditable || at.matches('input:not([type="checkbox"]), textarea, select'))) return;
+    const act = {
+      n: () => goChange(1),
+      p: () => goChange(-1),
+      o: () => { const file = fileOfKey(); if (file && !e.repeat) openFile(file); },
+      r: () => { const file = fileOfKey(); if (file && !e.repeat) setReviewed(file, !file.mark); },
+    }[e.key.toLowerCase()];
+    if (!act) return;
+    e.preventDefault();
+    act();
+  }
+
+  pane.addEventListener('click', (e) => {
+    const button = e.target.closest('button.gd-no');
+    if (button) openFile(button.closest('.gd-file')._file, button._line.at);
+  });
+  // A selection side by side takes the text of the side it began on.
+  pane.addEventListener('mousedown', (e) => {
+    const half = e.target.closest('.gd-half');
+    el.classList.toggle('from-old', !!half?.classList.contains('old'));
+    el.classList.toggle('from-new', !!half?.classList.contains('new'));
+  });
+  const onVisible = () => { if (isShown()) { pump(); colorSoon(); } };
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVisible);
+
+  function destroy() {
+    destroyed = true;
+    unmount();
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisible);
+    if (coloring) cancelIdleCallback(coloring);
+    el.remove();
+  }
+
+  return { mount, update, destroy };
+}
+
+// Counts the marks set in this window. An answer that was asked for before the
+// last one does not know it.
+let gitMarksSet = 0;

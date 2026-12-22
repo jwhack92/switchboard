@@ -603,6 +603,12 @@ function createTaskManager(options = {}) {
     return serializeRun(runs.get(taskKey(projectPath, label)), true);
   }
 
+  /** The tasks that run now. One that only starts others is not named beside them. */
+  function running() {
+    return [...runs.values()].filter(run => run.state === 'running' && (!run.virtual || run.children.size === 0))
+      .map(({ label, projectPath }) => ({ label, projectPath }));
+  }
+
   function ensureWatch(projectPath) {
     if (watchers.has(projectPath)) return;
     if (!fs.existsSync(projectPath)) return;
@@ -725,6 +731,7 @@ function createTaskManager(options = {}) {
     listTasksForProjects,
     resize,
     restartTask,
+    running,
     sendInput,
     shutdown,
     startTask,

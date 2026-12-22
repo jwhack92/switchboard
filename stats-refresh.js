@@ -72,8 +72,8 @@ function runStatsCommand({ spawn, shell, args, options, timeoutMs = 10000 }) {
         if (/streak/i.test(text)) finish();
       }));
       subscriptions.push(p.onExit(() => finish('Claude exited before stats finished.')));
-    } catch {
-      finish('Could not start Claude to refresh stats.');
+    } catch (err) {
+      finish(`Could not start Claude to refresh stats: ${err.message}`);
     }
   });
 }

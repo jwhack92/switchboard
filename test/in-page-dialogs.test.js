@@ -118,11 +118,11 @@ function codeOnly(src, file) {
   return out;
 }
 
-/** Every renderer file we wrote, as [name, code only]. The bundle is a build
- *  product of somebody else's code and is not ours to scan. */
+/** Every renderer file we wrote, as [name, code only]. The bundles are build
+ *  products of somebody else's code and are not ours to scan. */
 function rendererCode() {
   return fs.readdirSync(PUBLIC)
-    .filter((f) => f.endsWith('.js') && f !== 'codemirror-bundle.js')
+    .filter((f) => f.endsWith('.js') && !f.endsWith('-bundle.js'))
     .map((f) => [f, codeOnly(fs.readFileSync(path.join(PUBLIC, f), 'utf8'), f)]);
 }
 
@@ -278,6 +278,9 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // the panel's close button
     "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
+  'git-file-viewer.js': [
+    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
+  ],
   'projects-view.js': [
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
@@ -344,9 +347,10 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
   // The History button and a schedule file's Run now have nothing after their
-  // message, and so has a New project dialog that was canceled while main was
-  // at it. "Add to .gitignore" reads the list again after it.
-  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js')]);
+  // message, and so have a New project dialog that was canceled while main was
+  // at it, a changed file that cannot be opened and the export of a history.
+  // "Add to .gitignore" reads the list again after it.
+  assert.deepEqual(files(uses.awaited), ['git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js')]);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

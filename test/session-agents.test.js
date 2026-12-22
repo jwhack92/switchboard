@@ -127,8 +127,8 @@ test('main.js hands the page asked for to the reader, and takes only a byte offs
   const handlers = {};
   load(cut('main.js', 'const pageEnd = ', '// --- IPC: open-terminal ---'), {
     file: 'main.js',
-    globals: { path, PROJECTS_DIR: s.root, getCachedFolder: (id) => (id === 'session' ? '.' : null), ipcMain: { handle: (name, fn) => { handlers[name] = fn; } } },
-    modules: { './session-agents': undefined },
+    globals: { path, PROJECTS_DIR: s.root, getCachedFolder: (id) => (id === 'session' ? '.' : null), ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, dialog: { showSaveDialog: async () => ({ canceled: true }) }, registry: { windowOf() {} }, log: null },
+    modules: { './session-agents': undefined, './history-export': undefined },
   });
   const read = (...a) => handlers['read-session-agent']({}, ...a);
   assert.deepEqual((await handlers['list-session-agents']({}, 'session')).map((a) => a.key), ['agent-a1']);
@@ -138,4 +138,9 @@ test('main.js hands the page asked for to the reader, and takes only a byte offs
   assert.deepEqual([first.entries.length, first.start], [1, 0]);
   for (const bad of [-1, 1.5, '7', NaN, null]) assert.equal((await read('session', 'agent-a1', bad)).start, last.start);
   assert.ok((await read('unknown', 'agent-a1')).error);
+
+  // The export looks for the same files, by the same names.
+  const found = async (id, agentKey) => !(await handlers['export-history']({}, id, { agentKey })).error;
+  assert.deepEqual([await found('session', 'agent-a1'), await found('session', null)], [true, true]);
+  assert.deepEqual([await found('session', '../agent-a1'), await found('unknown', null)], [false, false]);
 });

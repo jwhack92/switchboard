@@ -34,7 +34,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
     handoffInputs: (id) => ({ running: false, pendingRow: true, busy: false, screen: PromptScreen.promptScreen(page.openSessions.get(id).screen), request: { phase: 'idle', atMs: 0 }, ...page.inputs[id] }),
     handoffScreenRead: (id) => page.openSessions.get(id)?.screen || null,
     typingGate,
-    flushWaitingOutput: (id) => { page.flushed?.(id); return page.waiting.has(id); },
+    catchUpTerminal: (id) => { page.flushed?.(id); return !page.waiting.has(id); },
     window: { PromptScreen, PromptText, api: { sendInput: (id, data) => { page.sent.push([id, data]); onInput?.(page, id, data); } } },
   };
   vm.runInNewContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });

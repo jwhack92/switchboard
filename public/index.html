@@ -69,6 +69,11 @@
   <link rel="stylesheet" href="notify-settings.css">
   <link rel="stylesheet" href="session-files.css">
   <link rel="stylesheet" href="saved-prompts.css">
+  <link rel="stylesheet" href="git-changes.css">
+  <link rel="stylesheet" href="front-matter.css">
+  <link rel="stylesheet" href="history-read.css">
+  <link rel="stylesheet" href="markdown-diagrams.css">
+  <link rel="stylesheet" href="quit-question.css">
 </head>
 <body>
   <div id="app-container">
@@ -150,8 +155,12 @@
         <span id="jsonl-viewer-title">Message History</span>
         <span id="jsonl-viewer-session-id"></span>
         <button id="history-find-btn" type="button" title="Find in the message history (Ctrl+F)">Find</button>
+        <button id="history-mine-btn" type="button">My messages</button>
+        <button id="history-save-btn" type="button">Export</button>
       </div>
-      <div id="jsonl-viewer-body"></div>
+      <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
+      <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
+      <div id="history-note" role="status"></div>
     </div>
     <div id="terminal-area">
       <div id="terminal-header" style="display:none;">
@@ -199,6 +208,8 @@
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
   <script src="codemirror-bundle.js"></script>
+  <!-- Early: its key listener has to come before every other one on the window. -->
+  <script src="quit-question.js"></script>
   <script src="icons.js"></script>
   <!-- Must precede viewer-toolbar.js, viewer-panel.js and jsonl-viewer.js: all
        three call renderMarkdownSafe(), and it publishes onto window at load.
@@ -206,6 +217,8 @@
        and nothing displays — the CSP is a backstop against injected script, not
        a substitute for the sanitiser running at all. -->
   <script src="markdown-sanitize.js"></script>
+  <script src="front-matter.js"></script>
+  <script src="markdown-diagrams.js"></script>
   <script src="viewer-toolbar.js"></script>
   <!-- json-reader.js reads .json and .jsonc. Its full path wants jsonc-parser
        (key order, duplicate keys, exact number text taken from the file,
@@ -276,8 +289,12 @@
   <script src="grid-view.js"></script>
   <script src="stats-view.js"></script>
   <script src="token-stats-view.js"></script>
+  <script src="history-text.js"></script>
   <script src="history-page.js"></script>
   <script src="history-find.js"></script>
+  <script src="history-read.js"></script>
+  <script src="history-jump.js"></script>
+  <script src="history-save.js"></script>
   <script src="history-agents.js"></script>
   <script src="history-seek.js"></script>
   <script src="jsonl-viewer.js"></script>
@@ -349,6 +366,9 @@
   <script src="project-slug.js"></script>
   <script src="projects-view.js"></script>
   <script src="project-git-view.js"></script>
+  <script src="git-diff-model.js"></script>
+  <script src="git-changes-view.js"></script>
+  <script src="git-file-viewer.js"></script>
   <!-- The History view, in this order; after dialogs.js and the terminal header. -->
   <script src="git-graph-layout.js"></script>
   <script src="git-graph-render.js"></script>
@@ -371,10 +391,12 @@
   <!-- After worktree-groups.js, prompt-screen.js and ctx-handoff.js, whose rules they use. -->
   <script src="prompt-text.js"></script>
   <script src="prompt-typing.js"></script>
+  <script src="session-paste.js"></script>
   <script src="saved-prompts.js"></script>
   <script src="project-reload.js"></script>
   <script src="session-restore-runner.js"></script>
   <script src="relaunch-options.js"></script>
+  <script src="released-sessions.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
