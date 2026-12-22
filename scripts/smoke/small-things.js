@@ -69,6 +69,9 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
+      // The session of the step before has just ended: its row goes to its folder below, and the others slide.
+      await page.waitFor('the list to stand still', `!activePtyIds.has(${JSON.stringify(SESSIONS.read.id)}) && !document.querySelector(${JSON.stringify(row(SESSIONS.read))})?.closest('.project-group')
+        && !document.getAnimations().some((a) => a.effect.target?.closest('#sidebar-content'))`);
       const header = await page.eval(`(() => {
         const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
         el.scrollIntoView({ block: 'center' });
