@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], letGo: 0, letGoAtRefresh: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     resizeTerminal() {},
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
@@ -419,7 +419,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     cachedProjects: [],
     cachedAllProjects: [],
     injectPendingIntoTree: (session) => { calls.namesAtInject.push(session.name); },
-    refreshSidebar: () => { calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
+    refreshSidebar: () => { calls.letGoAtRefresh.push(calls.letGo); calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
     createTerminalEntry: (session) => ({ session, terminal: { write() {} }, closed: false }),
     activeSessionId: null,
     showSession: (id) => { calls.shown.push(id); ctx.activeSessionId = id; },
@@ -427,7 +427,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     pollActiveSessions() {},
     askForTerminal: (...args) => api.openTerminal(...args),
     sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
-    window: { api },
+    window: { api, SidebarMotion: { letGo: () => { calls.letGo += 1; } } },
   };
   vm.createContext(ctx);
   vm.runInContext(LAUNCH, ctx, { filename: APP });
@@ -468,6 +468,16 @@ test('launchNewSession: without a name nothing is saved and the row is the place
     assert.deepEqual(app.calls.order, ['open']);
     assert.equal(app.calls.opens[0][3], null, 'no options is still null');
   }
+});
+
+test('a session the user starts is in the list at once, though the pointer is on it; a scheduled one waits', async () => {
+  const app = bootLaunch();
+  await app.ctx.launchNewSession(TARGET, null);
+  assert.deepEqual(app.calls.letGoAtRefresh, [1]);
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.equal(app.calls.letGo, 1);
+  const dialogs = fs.readFileSync(path.join(path.dirname(APP), 'dialogs.js'), 'utf8');
+  assert.equal(dialogs.match(/letGo\(\);\s+refreshSidebar\(\);/g).length, 2, 'the schedule creator and a plain terminal too');
 });
 
 test('launchNewSession: the name is trimmed, and a scheduled launch can carry one without taking the view', async () => {
@@ -879,7 +889,7 @@ test('rename box: a click inside it does not reach the session row', async () =>
 });
 
 test('rename box: a right-click inside it does not reach the session row either', async () => {
-  // The row's own right-click opens "Move to project" (sidebar.js
+  // The row's own right-click opens its menu (sidebar.js
   // item.oncontextmenu), on top of a name that is half typed.
   const box = bootRename({ sessionId: 's1', name: null, aiTitle: 'Auto' });
   box.input.value = 'Half an idea';

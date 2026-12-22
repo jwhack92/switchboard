@@ -18,7 +18,7 @@ const sig = (fields = {}) => ({
   spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, ...fields,
 });
 
-function boot({ running = [], ready = [], loaded } = {}) {
+function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   const page = { redraws: [] };
   const api = {
     snapshot: null, asks: 0, listeners: {},
@@ -40,6 +40,7 @@ function boot({ running = [], ready = [], loaded } = {}) {
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
+  if (activePtyIds) globals.activePtyIds = activePtyIds;
   const ctx = load(SOURCE, { file: FILE, globals });
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
@@ -154,6 +155,13 @@ test('needs you from main shows on the session in front too', () => {
   assert.equal(ctx.stateForSession({ sessionId: 'a' }).state, 'attention');
 });
 
+test('sessionNeedsYou is main\'s needs-you and nothing else', () => {
+  const { ctx } = boot({ ready: ['b'] });
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  ctx.applySessionSignal('b', sig({ live: true }));
+  assert.deepEqual(['a', 'b', 'unknown'].map((id) => ctx.sessionNeedsYou(id)), [true, false, false]);
+});
+
 test('a session shown in another window is working here from main\'s busy, though this window never got cli-busy-state', () => {
   const { ctx } = boot();
   ctx.applySessionSignal('b', sig({ live: true, busy: true, busySinceMs: NOW - 1000 }));
@@ -195,6 +203,15 @@ test('a session waiting on its workflow is not working here though main still re
     workflows: { count: 1, started: 12, finished: 11, list: [{ id: 'wf_a', started: 12, finished: 11 }] } }) };
   await ctx.refreshSessionSignals();
   assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state, x.st.waiting]), [['w', 'idle', true]]);
+});
+
+test('signalsStateKey changes when an ended session leaves the running ones after its signals did: it goes below the fold then', () => {
+  const activePtyIds = new Set(['a', 'gone']);
+  const { ctx } = boot({ activePtyIds });
+  ctx.applySessionSignal('a', sig({ live: true }));
+  const before = ctx.signalsStateKey(NOW);
+  activePtyIds.delete('gone');
+  assert.notEqual(ctx.signalsStateKey(NOW), before);
 });
 
 test('signalsStateKey changes when a session stops waiting while its state word stays idle', () => {

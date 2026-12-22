@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('api', {
   getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
+  // { ok: true, path } or { ok: false, error }
+  ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
   onProjectOrder: (callback) => {
     ipcRenderer.on('project-order', (_event, order) => callback(order));
   },
@@ -230,11 +233,6 @@ contextBridge.exposeInMainWorld('api', {
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
-  },
-  // The ids of the sessions that wait for an answer, whichever window shows them.
-  getWaitingSessions: () => ipcRenderer.invoke('get-waiting-sessions'),
-  onWaitingSessions: (callback) => {
-    ipcRenderer.on('waiting-sessions', (_event, ids) => callback(ids));
   },
   // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
   getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),

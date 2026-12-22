@@ -20,6 +20,7 @@ function boot({ env = {}, global = {} } = {}) {
       path, os: { homedir: () => path.join(path.sep, 'home', 'x') }, process: { env }, __dirname: path.join(path.sep, 'app'),
       PROJECTS_DIR: '/projects', log: {}, registry: { broadcast: (...args) => sent.push(args) },
       getSetting: () => global,
+      visibleHiddenSet: require('../scratch-folder').visibleHiddenSet,
       getAllCached: () => [
         { sessionId: 'a', folder: 'F', modified: '2026-01-01', projectPath: '/work/a' },
         { sessionId: 'b', folder: 'G', modified: '2026-01-02', projectPath: '/work/hidden' },

@@ -2,20 +2,27 @@
 //
 // A script or a CI job starts them by the dozen, nobody goes on with them, and
 // between them the sessions of the user are hard to find. Their transcripts say
-// what they are (harnesses/claude.js, `scripted`). The button beside the filters
-// shows them; it is there only when there is something to show. Search, the
-// quick switcher and the Projects tab follow it.
+// what they are (harnesses/claude.js, `scripted`). A line of the View menu shows
+// them (view-menu.js); it is there only when there is something to show. Search,
+// the quick switcher and the Projects tab follow it.
 //
 // One that is pinned, or open in this window, stays listed.
 
 /**
- *   button      the filter button
  *   isOpen(id)  whether this window has the session open, or it runs
  *   reload()    reads the lists again
+ *   onChange()  how many there are, or whether they are shown, may be different now
  */
-function createScriptedRuns({ button, isOpen, reload }) {
+function createScriptedRuns({ isOpen, reload, onChange = () => {} }) {
   let shown = false;
   const runs = {
+    count: 0,
+    isShown: () => shown,
+    toggle() {
+      shown = !shown;
+      onChange();
+      reload();
+    },
     /** The sessions the last leaveOut() took away. Each once. */
     leftOut: [],
     leaveOut,
@@ -54,24 +61,10 @@ function createScriptedRuns({ button, isOpen, reload }) {
       }
     }
     runs.leftOut = [...out];
-    paint(found.size);
+    runs.count = found.size;
+    onChange();
   }
 
-  function paint(count) {
-    button.hidden = !count && !shown;
-    button.classList.toggle('active', shown);
-    button.setAttribute('aria-pressed', String(shown));
-    button.title = `Show scripted runs (${count} of claude -p or the Agent SDK)`;
-  }
-
-  button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 4 4-4 4"/><path d="M12 16h7"/></svg>';
-  button.addEventListener('click', () => {
-    shown = !shown;
-    button.classList.toggle('active', shown);
-    button.setAttribute('aria-pressed', String(shown));
-    reload();
-  });
-  paint(0);
   return runs;
 }
 

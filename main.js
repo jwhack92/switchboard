@@ -168,7 +168,6 @@ const { encodeProjectPath } = require('./encode-project-path');
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
-const { createSessionWaiting } = require('./session-waiting');
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
 const { keepOutput } = require('./output-tail');
@@ -330,11 +329,6 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
 const activeSessions = new Map();
-const sessionWaiting = createSessionWaiting({
-  activeSessions,
-  broadcast: (...args) => { registry.broadcast(...args); sessionOutside.waitingChanged(); }, // made further down
-});
-ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
 // Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
 const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
@@ -342,7 +336,6 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onStatus: createStatusEffects({
-    waiting: sessionWaiting,
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
       noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
@@ -403,6 +396,7 @@ const sessionSignals = createSessionSignals({
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  statusFile: cliStatus,
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
     sessionOutside.changed();
@@ -429,16 +423,16 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
 const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, nativeImage, Notification }, registry, log,
   findSession: resolveLiveSession,
-  waitingIds: () => sessionWaiting.ids(),
+  waitingIds: () => sessionSignals.waitingIds(),
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // "Waiting for you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
-  ipcMain, registry, log, findSession: resolveLiveSession, waiting: sessionWaiting,
+  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals,
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
-    if (!cliStatus.knows(session)) sessionWaiting.typed(session, data); // as for a key in the terminal
+    sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal
     return true;
   },
 });
@@ -876,6 +870,7 @@ const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
 const sessionRelaunch = require('./session-relaunch');
+const { scratchPath, ensureScratchFolder, visibleHiddenSet } = require('./scratch-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -2004,7 +1999,7 @@ const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
-  hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
+  hiddenProjects: () => visibleHiddenSet((getSetting('global') || {}).hiddenProjects),
   folderMeta: inMemoryIndex(getAllFolderMeta),
   deriveProjectPath: inMemoryIndex(deriveProjectPath),
   surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
@@ -2057,7 +2052,7 @@ const searchStore = require('./search-store').createSearchStore({
 });
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
-    const isHidden = hiddenTest((getSetting('global') || {}).hiddenProjects);
+    const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
     return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
       { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
   },
@@ -2121,10 +2116,14 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 // --- IPC: project order ---
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
 // The Scratch folder joins the order at the end, not at the top like other new folders.
-const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+const orderLastPaths = [scratchPath()];
 ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
+// --- IPC: Scratch folder ---
+ipcMain.handle('get-scratch-path', () => scratchPath());
+ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
 
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
@@ -2916,7 +2915,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
             session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
-            sessionWaiting.working(session);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
             sessionSignals.noteBusy(session, currentId, true);
           } else if (isIdle && session._cliBusy) {
@@ -2957,7 +2955,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
               session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
-              sessionWaiting.working(session);
               registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
               sessionSignals.noteBusy(session, currentId, true);
             }
@@ -2973,9 +2970,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
           }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-          sessionWaiting.noticed(session, notice);
           if (notice.kind === 'attention') {
-            if (!session.isPlainTerminal) sessionSignals.noteNeedsYou(session, currentId);
+            sessionSignals.noteNeedsYou(session, currentId, notice.text);
             flashUntilFocused(registry.ownerWindow(currentId));
           }
         }
@@ -3015,7 +3011,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
     session.exited = true;
-    sessionWaiting.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
@@ -3227,8 +3222,6 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
-  // The file says at once what a key did. One that answers the first of two questions ends nothing.
-  if (!cliStatus.knows(session)) sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---
@@ -3320,7 +3313,9 @@ sessionTransitions.init({
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
     sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
-    sessionWaiting.rekeyed(session);
+    // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
+    sessionSignals.changed(session.priorIds.at(-1));
+    sessionSignals.changed(session.realSessionId);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value

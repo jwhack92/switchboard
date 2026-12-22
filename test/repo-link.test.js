@@ -68,7 +68,7 @@ function page(answers) {
   const timers = [];
   const context = vm.createContext({
     window: { api: { getRepoWebUrl: (folder) => answers(folder), openExternal: (url) => opened.push(url), openPath() {} } },
-    showContextMenu: (items, position) => menus.push({ labels: Array.from(items, (i) => i.label + (i.hint ? ` (${i.hint})` : '')), items, position }),
+    showContextMenu: (items, position) => menus.push({ labels: Array.from(items, (i) => (i.sep ? '-' : i.label + (i.hint ? ` (${i.hint})` : ''))), items, position }),
     PICONS: { open: () => '', folder: () => '' }, pathBasename: (p) => p.split('/').pop(), copyText() {},
     setTimeout: (fn) => timers.push(fn),
   });
@@ -80,23 +80,20 @@ const ROW = 'Open the repository in the browser';
 
 test('the menu of a folder has the row, and it opens the page', async () => {
   const p = page(async () => 'https://github.com/owner/name');
-  const header = {};
-  p.context.bindFolderMenu(header, '/work/name');
-  let prevented = 0;
-  header.oncontextmenu({ preventDefault: () => prevented++, clientX: 3, clientY: 4 });
+  const open = (position) => p.context.showFolderMenu('/work/name', [{ label: 'Tasks…' }], position);
+  open({ x: 3, y: 4 });
   await settled();
-  assert.equal(prevented, 1);
-  assert.deepEqual(p.menus[0].labels, [ROW, 'Open the folder', 'Copy the path']);
+  assert.deepEqual(p.menus[0].labels, ['Tasks…', '-', ROW, 'Open the folder', 'Copy the path']);
   assert.deepEqual({ ...p.menus[0].position }, { x: 3, y: 4 });
-  p.menus[0].items[0].onClick();
+  p.menus[0].items[2].onClick();
   assert.deepEqual(p.opened, ['https://github.com/owner/name']);
   // Known now: the menu does not wait, and an address that has changed is there the next time.
   p.context.window.api.getRepoWebUrl = async () => null;
-  header.oncontextmenu({ preventDefault() {}, clientX: 0, clientY: 0 });
+  open({ x: 0, y: 0 });
   assert.equal(p.menus.length, 2, 'at once');
   await settled();
-  header.oncontextmenu({ preventDefault() {}, clientX: 0, clientY: 0 });
-  assert.deepEqual(p.menus[2].labels, ['Open the folder', 'Copy the path']);
+  open({ x: 0, y: 0 });
+  assert.deepEqual(p.menus[2].labels, ['Tasks…', '-', 'Open the folder', 'Copy the path']);
 });
 
 test('a slow git does not hold the menu up; of two quick clicks one menu comes', async () => {

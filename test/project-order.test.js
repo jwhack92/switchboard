@@ -1,7 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const os = require('os');
-const path = require('path');
+const { scratchPath } = require('../scratch-folder');
 const { cut, load } = require('../test-support/source-cut');
 const P = require('../project-order');
 
@@ -53,12 +52,13 @@ test('the store reads any other shape of stored value as empty', () => {
 });
 
 test('main.js: the three channels read, sync and move the stored order, and Scratch joins at the end', () => {
-  const block = cut('main.js', '// --- IPC: project order ---', '// --- IPC: global stop');
+  const block = cut('main.js', '// --- IPC: project order ---', '// --- IPC: Scratch folder ---');
   const handlers = {}; const rows = {}; const sent = [];
+  const scratch = scratchPath();
   load(block, {
     file: 'main.js',
     globals: {
-      os, path,
+      scratchPath: () => scratch,
       ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
       getSetting: (k) => (k in rows ? rows[k] : null),
       setSetting: (k, v) => { rows[k] = v; },
@@ -66,7 +66,6 @@ test('main.js: the three channels read, sync and move the stored order, and Scra
     },
     modules: { './project-order': null },
   });
-  const scratch = path.join(os.homedir(), 'claude-tmp');
   assert.deepEqual(Object.keys(handlers).sort(), ['get-project-order', 'move-project', 'sync-project-order']);
   assert.deepEqual(handlers['get-project-order']({}), []);
   handlers['sync-project-order']({}, ['a']);

@@ -40,13 +40,14 @@
 
   function ctxState(sessionId) {
     const tokens = contexts[sessionId];
+    const state = (data.ultracode || []).includes(sessionId) ? { ultracode: true } : null;
     return {
       sidecar: tokens ? {
         total_input_tokens: tokens, context_window_size: 1000000,
         used_percentage: tokens / 10000, ts: Date.now() / 1000,
       } : null,
-      state: null,
-      codes: { sidecar: tokens ? null : 'ENOENT', state: 'ENOENT', handoff: null },
+      state,
+      codes: { sidecar: tokens ? null : 'ENOENT', state: state ? null : 'ENOENT', handoff: null },
       handoffReadable: null,
     };
   }
@@ -60,6 +61,7 @@
     getProjectLists: () => ({
       projects: projectList(false), allProjects: projectList(true), tree: { projects: [] }, treeAll: { projects: [] },
     }),
+    getEffectiveSettings: () => ({}),
     getActiveSessions: () => data.active,
     getActiveTerminals: () => [],
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
@@ -67,6 +69,8 @@
     getProjectOrder: () => data.order,
     syncProjectOrder: () => data.order,
     moveProject: () => data.order,
+    getScratchPath: () => 'C:/work/claude-tmp',
+    ensureScratchFolder: () => ({ ok: true, path: 'C:/work/claude-tmp' }),
     getWindowInfo: () => ({
       windowId, windowCount: data.owners ? 2 : 1,
       windows: (data.owners ? [1, 2] : [1]).map(id => ({
@@ -75,6 +79,7 @@
       })),
     }),
     getSessionOwners: () => owners,
+    getSessionsElsewhere: () => data.elsewhere || {},
     listSchedules: () => data.schedules || [],
     listTasksForProjects: (paths) => Object.fromEntries(paths.map(p => (
       [p, (data.tasks && data.tasks[p]) || { tasks: [], error: null, hasTaskFile: false }]))),
@@ -102,20 +107,15 @@
     },
   });
 
-  // States the sidebar does not read from signals yet are put where the app
-  // keeps them (app.js's sets), once the first render is there.
+  // What no signal says is put where the app keeps it, once the first render is
+  // there: which finished turns were not read, and which groups are closed.
   function applyStates() {
-    for (const [id, sig] of Object.entries(data.signals)) {
-      if (!sig.live) continue;
-      if (sig.needsYou) attentionSessions.add(id);
-      if (sig.busy) sessionBusyState.set(id, true);
-    }
     for (const id of data.ready || []) responseReadySessions.add(id);
-    refreshSidebar();
     for (const projectPath of data.collapsed || []) {
       const header = document.getElementById('ph-' + folderId(projectPath));
       if (header) header.classList.add('collapsed');
     }
+    refreshSidebar();
     if (data.inject) data.inject();
   }
 

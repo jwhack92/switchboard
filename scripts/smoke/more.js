@@ -11,8 +11,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
-const { checkLayers } = require('./keyboard');
+const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
@@ -77,6 +77,7 @@ async function runChecks(run, out, results) {
       extraArgs: ['-r', path.join(__dirname, 'outside-recorder.js')], ...options,
     });
     [page] = await app.windows(1);
+    await openOlder(page);
     for (const session of Object.values(SESSIONS)) await page.waitFor(`"${session.title}" in the list`, shown(row(session)), 15000);
   };
   const { check: checkOnly, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
@@ -95,22 +96,24 @@ async function runChecks(run, out, results) {
 
   const headerOf = async (folder) => `#${await page.eval(`'ph-' + folderId(${JSON.stringify(folder)})`)}`;
   const open = async (session) => {
-    await page.click(`${row(session)} .session-time`, `the row of "${session.title}"`);
+    await page.click(`${row(session)} .session-summary`, `the row of "${session.title}"`);
     await says(page, session.id, 'stand-in ready');
     await hasKeyboard(page, session.id);
     return programOf(run, session.id);
   };
   const openSecond = async () => {
     const before = [...app.pages];
-    await page.click('#new-window-btn', 'the button for a new window');
+    await newWindow(page);
     const other = (await app.windows(before.length + 1)).find((p) => !before.includes(p));
+    await openOlder(other);
     await other.waitFor('the list in the second window', `window._getMyWindowId() != null && (${shown(row(SESSIONS.main))})`, 15000);
     return other;
   };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
-  const chip = (session) => `document.querySelector(${JSON.stringify(row(session) + ' .waiting-chip')})?.textContent`;
+  // '' when it does not ask. With what every other place says of it: main has one word for all.
+  const chip = (session) => `(document.querySelector(${JSON.stringify(row(session) + ' .session-pill.attention .pill-text')})?.textContent ?? '')`;
 
   await checkOnly('the app starts for the second set', start);
   if (results.at(-1).outcome !== 'PASS') {
@@ -120,7 +123,8 @@ async function runChecks(run, out, results) {
 
   await check('a schedule is made', async () => {
     const header = await headerOf(run.harbor);
-    await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
+    await page.click(`${header} .project-more-btn`, 'the menu of the folder');
+    await choose(page, 'Create scheduled task');
     await page.fill('#sd-name', 'Smoke round', 'the name');
     await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
     await page.enter();
@@ -141,7 +145,7 @@ async function runChecks(run, out, results) {
 
   await check('folders whose names look alike are two projects', async () => {
     for (const [session, folder] of [[SESSIONS.spaced, run.spaced], [SESSIONS.dashed, run.dashed]]) {
-      const title = await page.eval(`document.querySelector(${JSON.stringify(row(session))}).closest('.project-group').querySelector('.project-header').title`);
+      const title = await page.eval(`document.querySelector(${JSON.stringify(row(session))}).closest('.older-folder, .project-group').firstElementChild.title`);
       if (title !== folder) throw new Error(`"${session.title}" is listed under ${title}`);
       const { cwd } = await open(session);
       if (!sameFolder(cwd, folder)) throw new Error(`"${session.title}" was started in ${cwd}`);
@@ -150,12 +154,12 @@ async function runChecks(run, out, results) {
 
   await check('a session of another program is marked, asks before it opens twice, and is attached to in the background', async () => {
     const { ends } = SESSIONS;
-    const mark = `document.querySelector(${JSON.stringify(row(ends) + ' .elsewhere-chip')})?.textContent`;
+    const mark = `(document.querySelector(${JSON.stringify(row(ends) + ' .session-outside .mark-label')})?.textContent ?? '')`;
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
     const file = path.join(run.home, '.claude', 'sessions', `${other.pid}.json`);
     const put = (kind, startedAt = Date.now(), status = 'idle') => fs.writeFileSync(file, JSON.stringify({ pid: other.pid, sessionId: ends.id, startedAt, kind, status, statusUpdatedAt: Date.now() }));
     const question = async (button) => {
-      await page.click(`${row(ends)} .session-time`, 'its row');
+      await page.click(`${row(ends)} .session-summary`, 'its row');
       await page.waitFor('the question', shown('.app-dialog'));
       if (startsOf(ends.id)) throw new Error('it was started before the answer');
       const labels = await page.eval('[...document.querySelectorAll(".app-dialog button")].map((el) => el.textContent).join()');
@@ -185,15 +189,15 @@ async function runChecks(run, out, results) {
       await hasKeyboard(page, ends.id);
       await page.waitFor('the note in the header', 'document.getElementById("elsewhere-note")?.textContent === "In the background"');
       put('bg', Date.now(), 'waiting');
-      await page.waitFor('its row to say that it asks', `document.querySelector(${JSON.stringify(row(ends) + ' .waiting-chip')})?.textContent`);
+      await page.waitFor('its row to say that it asks', chip(ends));
       if (await page.eval(mark) !== 'background') throw new Error('the row says it twice');
       await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
       await page.waitFor('it to have ended here', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
       // Nobody has it in view now, and it goes on.
-      await page.waitFor('the row to say that it still asks', `${mark} === 'background: asks'`);
+      await page.waitFor('the row to say that it still asks', `${mark} === 'asks'`);
       await picture();
       put('bg', Date.now(), 'busy');
-      await page.waitFor('the row to say that it works', `${mark} === 'background: works'`);
+      await page.waitFor('the row to say that it works', `${mark} === 'works'`);
 
       put('interactive', Date.now() - 3600000); // a file from before this process: its number was given out again
       await page.waitFor('the mark to go', `${mark} === ''`);
@@ -239,7 +243,7 @@ async function runChecks(run, out, results) {
     await page.click('.sf-more', 'Messages');
     await page.click('.sf-event', 'the change');
     await page.waitFor('its place in the history', `(${shown('#jsonl-viewer')}) && document.querySelector('.history-sought')?.dataset.toolUseId === 'toolu_smoke_special' && document.activeElement.className.includes('history-sought')`);
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'the session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'the session');
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
@@ -255,7 +259,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('the message history finds a word', async () => {
-    await page.click(`${row(SESSIONS.words)} .session-jsonl-btn`, 'View messages');
+    await viewMessages(page, SESSIONS.words);
     await page.waitFor('the history', `(${shown('#jsonl-viewer')}) && !!document.querySelector('.jsonl-slice > *')`);
     await page.click('#history-find-btn', 'Find');
     await page.send('Input.insertText', { text: RARE_WORD });
@@ -271,12 +275,12 @@ async function runChecks(run, out, results) {
     })()`);
     await picture();
     await page.escape();
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
   await check('the message history is copied, unfolded and walked through', async () => {
-    await page.click(`${row(SESSIONS.read)} .session-jsonl-btn`, 'View messages');
+    await viewMessages(page, SESSIONS.read);
     await page.waitFor('the history', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-mine').length === 3`);
     // Not over the clipboard: it is the one of whoever runs this.
     await page.eval('window.smokeCopy = copyText; copyText = async (text) => { window.smokeCopied = text; return true; }; 0');
@@ -324,7 +328,7 @@ async function runChecks(run, out, results) {
     await page.key('Home', { keyCode: 36 });
     await page.enter();
     await at(SESSIONS.read.title);
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
@@ -506,7 +510,8 @@ async function runChecks(run, out, results) {
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;
-    await page.click(button, 'the tasks of the folder');
+    await page.click(`${await headerOf(run.lighthouse)} .project-more-btn`, 'the menu of the folder: its button shows only while a task runs or failed');
+    await choose(page, 'Tasks');
     await page.click('.task-popover-row .task-row-action', 'Run');
     await page.click('.task-confirm-allow-btn', 'Run task');
     await page.waitFor('it to be counted at the folder', `document.querySelector(${JSON.stringify(button)}).textContent.trim() === '1'`);
@@ -534,13 +539,13 @@ async function runChecks(run, out, results) {
   await check('a session that waits for an answer says so in its row until it has one', async () => {
     await open(SESSIONS.main);
     await talk(page, SESSIONS.main.id, 'ask');
-    await page.waitFor('the mark in its row', `${chip(SESSIONS.main)} === 'waiting'`);
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await page.waitFor('the mark in its row', `${chip(SESSIONS.main)} === 'needs you'`);
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'another session');
     await hasKeyboard(page, SESSIONS.special.id);
     await picture();
     await page.key('J', { code: 'KeyJ', keyCode: 74, modifiers: 10 }); // to the next one that needs you
     await hasKeyboard(page, SESSIONS.main.id);
-    if (await page.eval(chip(SESSIONS.main)) !== 'waiting') throw new Error('looking at it took the mark away');
+    if (await page.eval(chip(SESSIONS.main)) !== 'needs you') throw new Error('looking at it took the mark away');
     await talk(page, SESSIONS.main.id, 'yes');
     await page.waitFor('the mark to go', `${chip(SESSIONS.main)} === ''`);
   });
@@ -559,7 +564,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await open(SESSIONS.main);
     await talk(page, id, 'later');
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'another session');
     await hasKeyboard(page, SESSIONS.special.id);
     const { title, body } = await waitFor('the notification', () => last('shown')?.title.startsWith(SESSIONS.main.title) && last('shown'));
     if (body !== 'Claude needs your permission') throw new Error(`it says "${title}: ${body}"`);
@@ -758,7 +763,7 @@ async function runChecks(run, out, results) {
   }, { known: 'the end is shown above the last output', rare: true });
 
   await check('a session that cannot start says why', async () => {
-    await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
+    await page.click(`${row(SESSIONS.gone)} .session-summary`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
   });
 
@@ -767,7 +772,7 @@ async function runChecks(run, out, results) {
     await open(SESSIONS.read);
     await page.typeLine('run');
     await says(page, id, 'line 20 of the run');
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'another session');
     await hasKeyboard(page, SESSIONS.special.id);
     // It waits for the slow timer, and who reads the screen gets it all the same.
     const [waited, left] = await page.eval(`new Promise((resolve) => {
@@ -785,7 +790,7 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} characters still waited after its screen was read`);
     await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
     await says(page, id, 'the run ended after');
-    await page.click(`${row(SESSIONS.read)} .session-time`, 'the session that printed');
+    await page.click(`${row(SESSIONS.read)} .session-summary`, 'the session that printed');
     await hasKeyboard(page, id);
     const text = await page.eval(screenOf(id));
     const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
@@ -838,7 +843,7 @@ async function runChecks(run, out, results) {
     const { id } = SESSIONS.main;
     const first = page;
     const { pid } = await open(SESSIONS.main);
-    await page.click('#new-window-btn', 'the button for a new window');
+    await newWindow(page);
     second = (await app.windows(2)).find((p) => p !== first);
     await second.waitFor('the list in the second window', `window._getMyWindowId() != null && (${shown(row(SESSIONS.main))})`, 15000);
     await page.eval(`showSession(${JSON.stringify(id)})`);
@@ -872,7 +877,7 @@ async function runChecks(run, out, results) {
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
     await talk(page, SESSIONS.special.id, 'before the crash');
     const before = await Promise.all(mine.map((s) => programOf(run, s.id)));
     await page.eval('window.smokeOldPage = true');
@@ -925,7 +930,16 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, id, 'after Escape in the quick switcher');
     await visit('#terminal-history-btn', 'History', '.gg-panel');
     await visit('#session-files-btn', 'the changed files', '.sf-view');
-    await visit(`${row(SESSIONS.words)} .session-jsonl-btn`, 'the message history', '#jsonl-viewer', () => goTo(SESSIONS.special, 'weigh the parts'));
+    // From the row, by its menu.
+    await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.words))}).focus()`);
+    await page.key('F10', { keyCode: 121, modifiers: 8 });
+    await page.waitFor('the menu of the row to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
+    while (!await page.eval('document.activeElement.textContent.startsWith("View messages")')) await page.key('ArrowDown', { keyCode: 40 });
+    await page.enter();
+    await page.waitFor('the message history to open', shown('#jsonl-viewer'));
+    await goTo(SESSIONS.special, 'weigh the parts');
+    await page.waitFor('the message history to close', `!(${shown('#jsonl-viewer')})`);
+    await hasKeyboard(page, id, 'after the message history');
     await visit('#process-view-btn', 'the process view', '.process-view');
     await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-save-btn', async () => {
       await page.tabTo('#sv-cancel-btn', 'Cancel');
@@ -1020,7 +1034,7 @@ async function runChecks(run, out, results) {
   await check('back and forward go through sessions and pages', async () => {
     const { id } = SESSIONS.special;
     const alt = (key, keyCode) => page.key(key, { keyCode, modifiers: 1 });
-    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
     await hasKeyboard(page, id);
     await settled();
     await inSwitcher('open stats');
@@ -1048,7 +1062,11 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, id);
     const plus = `${await headerOf(run.lighthouse)} .project-new-btn`;
     // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
-    await page.eval(`document.querySelector(${JSON.stringify(plus)}).focus()`);
+    // Its buttons show for the keyboard, which is there once a key has been pressed in the list.
+    await page.eval(`document.querySelector(${JSON.stringify(plus)}).parentElement.focus()`);
+    await page.key('ArrowUp', { keyCode: 38 });
+    await down();
+    if (!await page.tabTo(plus, 'the + of the header')) throw new Error('a terminal took the keyboard from the header');
     await page.enter();
     await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
     await down();
@@ -1107,7 +1125,7 @@ async function runChecks(run, out, results) {
       const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
       return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
     })()`);
-    await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
+    await page.click(`${row(SESSIONS.dashed)} .session-summary`, 'an open session');
     await hasKeyboard(page, id);
     await page.typeLine('full');
     await says(page, id, 'full screen');
@@ -1123,8 +1141,15 @@ async function runChecks(run, out, results) {
     if (process.platform !== 'win32' && !after.startsWith('alternate')) throw new Error(`the terminal is now ${after}`);
   });
 
-  await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({
-    page, hasKeyboard, folder: run.harbor, id: SESSIONS.special.id, session: `${row(SESSIONS.special)} .session-time`, history: SESSIONS.words.id,
+  await check('Tab stays in whatever lies over a session, and a held Escape ends there', async () => {
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'the session');
+    await checkLayers({
+      page, hasKeyboard, folder: run.harbor, id: SESSIONS.special.id, session: `${row(SESSIONS.special)} .session-summary`, history: SESSIONS.words.id,
+    });
+  });
+
+  await check('the keyboard goes through the sessions list, and stays in it when the list is drawn again', () => checkListKeys({
+    page, hasKeyboard, id: SESSIONS.special.id, row: row(SESSIONS.special), picture,
   }));
 
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
@@ -1151,7 +1176,7 @@ async function runChecks(run, out, results) {
     // Its title comes from the transcript: the row is the one that stays, not the first one of the window that started it.
     await page.waitFor('its row', `(${shown(item)}) && document.querySelector(${JSON.stringify(item + ' .session-summary')}).textContent === 'walk the pier'`);
     if (await page.eval('activeSessionId') === program.sessionId) throw new Error('it took the place of the session on screen');
-    await page.click(`${item} .session-time`, 'its row');
+    await page.click(`${item} .session-summary`, 'its row');
     await says(page, program.sessionId, 'heard: walk the pier');
     if (programs(run).filter((p) => p.args.includes('walk the pier')).length !== 1) throw new Error('it was started more than once');
     if (late) throw new Error('it ran a minute late');
@@ -1228,7 +1253,7 @@ async function runChecks(run, out, results) {
     await app.windows(1).catch(() => {});
     app.pages = [page];
     const item = `.session-item[data-session-id="${id}"]`;
-    await page.click(`${item} .session-time`, 'its row in the window that is left');
+    await page.click(`${item} .session-summary`, 'its row in the window that is left');
     await says(page, id, 'stand-in ready');
     if (startsOf(id) !== 1) throw new Error('it was started again');
   });
@@ -1236,7 +1261,7 @@ async function runChecks(run, out, results) {
   await check('two windows closed together come back as two', async () => {
     const other = await openSecond();
     for (const [where, session] of [[page, here], [other, there]]) {
-      await where.click(`${row(session)} .session-time`, `the row of "${session.title}"`);
+      await where.click(`${row(session)} .session-summary`, `the row of "${session.title}"`);
       await says(where, session.id, 'stand-in ready');
     }
     await picture(other);

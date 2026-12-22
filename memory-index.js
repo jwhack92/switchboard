@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { SCRATCH_LABEL, isScratchPath } = require('./scratch-folder');
 
 /**
  * The memory and notes files: the list the Memory tab shows, and their rows in the search index.
@@ -55,7 +56,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
 
   async function listProject(folder, projectPath) {
     // The same two-part short path as the Sessions tab, e.g. "dev/MyClaude".
-    const shortName = projectPath ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : folderToShortPath(folder);
+    const shortName = isScratchPath(projectPath) ? SCRATCH_LABEL : projectPath ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : folderToShortPath(folder);
     const files = [];
     const seen = new Set();
     const add = (found, displayPath, source) => {

@@ -62,6 +62,7 @@ async function launchScheduleCreator(project) {
     }
     proj.sessions.unshift(session);
   }
+  window.SidebarMotion?.letGo();
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
@@ -173,6 +174,7 @@ async function launchTerminalSession(project) {
     }
     proj.sessions.unshift(session);
   }
+  window.SidebarMotion?.letGo();
   refreshSidebar();
 
   const entry = createTerminalEntry(session);

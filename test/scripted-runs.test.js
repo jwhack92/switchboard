@@ -38,11 +38,9 @@ test('a scripted run that somebody goes on with is a session like others, and st
 });
 
 function setup(open = []) {
-  const button = { classes: {}, attributes: {}, listeners: {}, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, fn) { this.listeners[k] = fn; } };
-  button.classList = { toggle: (name, on) => { button.classes[name] = on; } };
-  let reloads = 0;
-  const runs = createScriptedRuns({ button, isOpen: (id) => open.includes(id), reload: () => { reloads++; } });
-  return { button, runs, reloads: () => reloads };
+  const calls = [];
+  const runs = createScriptedRuns({ isOpen: (id) => open.includes(id), reload: () => { calls.push('reload'); }, onChange: () => { calls.push('change'); } });
+  return { runs, calls };
 }
 
 const S = (sessionId, more) => ({ sessionId, scripted: false, ...more });
@@ -56,8 +54,8 @@ const lists = () => {
 const seen = (folders) => folders.map((f) => [f.projectPath, f.sessions.map((s) => s.sessionId).join()]);
 
 test('they are not listed; a folder with nothing else goes, a folder without a session stays, a pinned one too', () => {
-  const { button, runs } = setup();
-  assert.equal(button.hidden, true, 'no button without such a run');
+  const { calls, runs } = setup();
+  assert.equal(runs.count, 0);
   const [folders, tree] = lists();
   runs.leaveOut([folders], [tree, undefined]);
   assert.deepEqual(seen(folders), [['/a', 'own,pinned'], ['/new', '']]);
@@ -65,20 +63,20 @@ test('they are not listed; a folder with nothing else goes, a folder without a s
   assert.deepEqual(tree.projects[0].tracks[0].sessions, []);
   assert.equal(tree.projects[0].sessionCount, 1);
   assert.deepEqual(runs.leftOut.map((s) => s.sessionId), ['run', 'only'], 'known by their id all the same');
-  assert.equal(button.hidden, false);
-  assert.match(button.title, /^Show scripted runs \(3 /);
+  assert.equal(runs.count, 3, 'also the pinned one, and each once');
+  assert.deepEqual(calls, ['change']);
 });
 
-test('the button shows them, and takes them away again', () => {
-  const { button, runs, reloads } = setup();
-  button.listeners.click();
-  assert.equal(reloads(), 1);
-  assert.deepEqual([button.classes.active, button.attributes['aria-pressed']], [true, 'true']);
+test('the View menu shows them, and takes them away again', () => {
+  const { runs, calls } = setup();
+  runs.toggle();
+  assert.deepEqual(calls, ['change', 'reload']);
+  assert.equal(runs.isShown(), true);
   const [folders, tree] = lists();
   runs.leaveOut([folders], [tree]);
   assert.deepEqual(seen(folders), [['/a', 'own,run,pinned'], ['/scripts', 'only'], ['/new', '']]);
   assert.deepEqual(runs.leftOut, []);
-  button.listeners.click();
+  runs.toggle();
   const [again] = lists();
   runs.leaveOut([again], []);
   assert.deepEqual(seen(again), [['/a', 'own,pinned'], ['/new', '']]);

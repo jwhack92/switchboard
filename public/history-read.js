@@ -152,7 +152,7 @@ if (typeof document !== 'undefined') {
   });
 
   async function copyFrom(button) {
-    const box = button.parentElement, isMessage = box.classList.contains('jsonl-entry');
+    const box = button.closest('.code-block') || button.parentElement, isMessage = box.classList.contains('jsonl-entry');
     let text;
     if (isMessage) {
       text = historyFacts.get(box).markdown;
@@ -162,10 +162,20 @@ if (typeof document !== 'undefined') {
       text = historyCodeText(pre.textContent, { lang, read: pre.dataset.from === 'Read' });
     }
     if (!await copyText(text)) return; // it says so itself
-    button.classList.add('done');
-    setTimeout(() => button.classList.remove('done'), 1500);
+    const done = button.matches('.code-block-copy') ? 'copied' : 'done';
+    button.classList.add(done);
+    setTimeout(() => button.classList.remove(done), 1500);
     historySay(isMessage ? 'Message copied' : 'Code copied');
   }
+
+  // The Copy button of a code block is the one of all Markdown (viewer-toolbar.js), which
+  // takes the text as it stands. Here the prompt of a command does not belong to it.
+  body.addEventListener('click', (e) => {
+    const button = e.target.closest('.code-block-copy');
+    if (!button) return;
+    e.stopPropagation();
+    copyFrom(button);
+  }, true);
 
   body.addEventListener('click', (e) => {
     const button = e.target.closest('button');

@@ -16,7 +16,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { App, sleep } = require('./app');
-const { row, shown, isAlive, programOf, createChecks } = require('./checks');
+const { row, shown, newWindow, toggleFilter, isAlive, programOf, createChecks } = require('./checks');
 const { makeTranscript, LONG_BYTES } = require('./transcripts');
 
 const NAMES = ['harbor', 'lighthouse', 'pier', 'dock', 'anchor', 'buoy', 'canal', 'delta', 'estuary', 'ferry'];
@@ -95,7 +95,7 @@ async function runChecks(run, out, results) {
     [page] = await app.windows(1);
     await ready(page);
     for (let n = 2; n <= 3; n++) {
-      await page.click('#new-window-btn', 'the button for a new window');
+      await newWindow(page);
       await app.windows(n);
       await ready(app.pages.at(-1));
     }
@@ -191,8 +191,8 @@ async function runChecks(run, out, results) {
     }
     const listed = 'document.querySelectorAll("#sidebar-content .session-item").length';
     const all = await page.eval(listed);
-    await timed(page, 'only the running ones', `${listed} < 40`, () => page.click('#running-toggle', 'the filter'));
-    await timed(page, `all ${all} again`, `${listed} === ${all}`, () => page.click('#running-toggle', 'the filter'));
+    await timed(page, 'only the running ones', `${listed} < 40`, () => toggleFilter(page, 'Running'));
+    await timed(page, `all ${all} again`, `${listed} === ${all}`, () => toggleFilter(page, 'Running'));
     await timed(page, 'the quick switcher', shown('.quick-switch'), () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 }));
     await page.escape();
     await timed(page, 'archive a session', `!document.querySelector('${row(OLD[0])}')`, () => page.click(`${row(OLD[0])} .session-archive-btn`, 'Archive'));
@@ -219,7 +219,7 @@ async function runChecks(run, out, results) {
 
   await check('a reload keeps the sessions, the filter, the folded folder and the place', async () => {
     page = two;
-    await page.click('#running-toggle', 'the filter');
+    await toggleFilter(page, 'Running');
     await page.eval('document.querySelectorAll(".project-header")[2].click()');
     const state = '[showRunningOnly, [...openSessions.keys()].sort(), activeSessionId, document.querySelectorAll(".project-header.collapsed").length]';
     const before = await page.eval(state);

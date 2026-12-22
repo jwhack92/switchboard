@@ -121,7 +121,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     ClosedWindow: { canReopen: () => false },
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
-    attentionSessions: new Set(), waitingSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
+    needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
     activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
@@ -166,6 +166,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {
     showFromMain: (id) => onShow(id),
+    /** It asked something and nobody has looked at it yet: main's mark and this window's. */
+    asks: (id) => { ctx.needsYou.add(id); ctx.attentionSessions.add(id); },
     /** A key event as the window's capture listeners get it: true when one of them kept it from the page. */
     windowKey: (type, k, repeat = false) => { const e = { type, key: k, repeat, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const l of [...winHeard]) if (l.type === type && !e.stopped) l.fn(e); return !!(e.stopped && e.prevented); },
     winHeard,
@@ -183,7 +185,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
 
 test('opening shows the ranked sessions and takes the keyboard; Escape gives it back to the terminal', () => {
   const h = harness([session('idle', { modified: 9 }), session('busy'), session('done'), session('asks')], { running: ['busy', 'done', 'asks'] });
-  h.sessionBusyState.set('busy', true); h.responseReadySessions.add('done'); h.attentionSessions.add('asks');
+  h.sessionBusyState.set('busy', true); h.responseReadySessions.add('done'); h.asks('asks');
   const e = h.press('KeyP');
   assert.equal(e.handled, true);
   assert.equal(e.prevented, true);
@@ -295,7 +297,7 @@ test('a long list is cut and says how much is left out', () => {
 test('neither shortcut acts over a dialog', () => {
   for (const name of ['add-project-overlay app-dialog-overlay', 'new-session-overlay', 'task-confirm-overlay']) {
     const h = harness([session('a')], { running: ['a'] });
-    h.attentionSessions.add('a');
+    h.asks('a');
     const dialog = h.document.createElement('div');
     dialog.className = name;
     h.document.body.appendChild(dialog);
@@ -323,7 +325,7 @@ test('a click on a row opens it; a click beside the box closes', async () => {
 
 test('a session another window shows: that window comes forward and the session is not pulled over', async () => {
   const h = harness([session('a')], { owned: { a: true } });
-  h.attentionSessions.add('a');
+  h.asks('a');
   h.press('KeyP');
   assert.deepEqual(h.states(), ['Needs you · other window']);
   h.typeKey('Enter');
@@ -354,7 +356,7 @@ test('the window that comes forward shows the session, and never restarts one th
 
 test('a session that no longer runs has no status, whatever mark was left on it', async () => {
   const h = harness([session('stopped')]);
-  h.attentionSessions.add('stopped'); h.responseReadySessions.add('stopped'); h.sessionBusyState.set('stopped', true);
+  h.asks('stopped'); h.responseReadySessions.add('stopped'); h.sessionBusyState.set('stopped', true);
   h.press('KeyJ');
   await h.settle();
   assert.deepEqual(h.calls, [], 'going to it would start it again');
@@ -461,7 +463,7 @@ test('from another tab a session that is open here is the active one before the 
 test('a session that is active but not on screen can be gone to like any other', async () => {
   const from = (covered) => harness([session('here', { modified: 9 }), session('other')], { active: 'here', running: ['here'], covered, tab: covered ? 'stats' : 'sessions' });
   const h = from(true);
-  h.waitingSessions.add('here');
+  h.needsYou.add('here');
   h.press('KeyP');
   assert.deepEqual([h.states()[0], h.selected()], ['Needs you', 0], 'not "Current", and not skipped');
   h.press('KeyP');
@@ -470,7 +472,7 @@ test('a session that is active but not on screen can be gone to like any other',
   assert.deepEqual(h.calls.at(-1), ['open', 'here']);
   assert.equal(h.byClass('quick-switch-note').length, 0);
   const seen = from(false);
-  seen.waitingSessions.add('here');
+  seen.needsYou.add('here');
   seen.press('KeyJ');
   assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you');
 });
@@ -539,7 +541,7 @@ test('focusSession restores and focuses the owner, then tells it which session',
 
 test('Ctrl+Shift+J goes to the next session that needs you, never the one on screen', async () => {
   const h = harness([session('here', { modified: 9 }), session('old', { modified: 1 }), session('new', { modified: 2 })], { active: 'here', running: ['here', 'old', 'new'] });
-  for (const id of ['here', 'old', 'new']) h.attentionSessions.add(id);
+  for (const id of ['here', 'old', 'new']) h.asks(id);
   h.press('KeyJ');
   await h.settle();
   assert.deepEqual(h.calls, [['uncover'], ['open', 'new']]);
@@ -555,7 +557,7 @@ test('Ctrl+Shift+J goes to the next session that needs you, never the one on scr
 test('Ctrl+Shift+J goes round every session that still waits, not between the two newest', async () => {
   const ids = ['c', 'b', 'a'];
   const h = harness(ids.map((id, i) => session(id, { modified: 9 - i })), { active: 'c', running: ids });
-  for (const id of ids) h.waitingSessions.add(id);
+  for (const id of ids) h.needsYou.add(id);
   const went = [];
   for (let i = 0; i < 5; i++) {
     h.press('KeyJ');
@@ -570,7 +572,7 @@ test('Ctrl+Shift+J goes round every session that still waits, not between the tw
 
 test('a session nobody has looked at comes before one that only still waits', async () => {
   const h = harness([session('here', { modified: 9 }), session('seen', { modified: 8 }), session('unseen', { modified: 1 })], { active: 'here', running: ['here', 'seen', 'unseen'] });
-  for (const id of ['seen', 'unseen']) h.waitingSessions.add(id);
+  for (const id of ['seen', 'unseen']) h.needsYou.add(id);
   h.attentionSessions.add('unseen');
   h.press('KeyJ');
   await h.settle();

@@ -7,7 +7,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createCliStatus, createStatusEffects } = require('../cli-status');
-const { createSessionWaiting } = require('../session-waiting');
 const { createSessionSignals } = require('../session-signals');
 const { cut, load, peek } = require('../test-support/source-cut');
 
@@ -228,8 +227,12 @@ test('a title that contradicts the file has it read again', async (t) => {
 function effects() {
   const record = {}, out = [];
   const sessions = new Map([['A', record]]);
-  const waiting = createSessionWaiting({ activeSessions: sessions, broadcast: (_c, ids) => out.push('waiting:' + ids) });
-  const changed = createStatusEffects({ waiting, signals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {} }, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
+  const signals = createSessionSignals({ activeSessions: sessions, stopStateOf: () => 'none', faults: () => [] });
+  const told = { ...signals };
+  for (const name of ['noteNeedsYou', 'noteAnswered', 'noteBusy']) {
+    told[name] = (...args) => { const had = String(signals.waitingIds()); signals[name](...args); if (String(signals.waitingIds()) !== had) out.push('waiting:' + signals.waitingIds()); };
+  }
+  const changed = createStatusEffects({ signals: told, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
   return { out, record, to: (status, why) => { out.length = 0; changed('A', record, status, why); return out.slice(); } };
 }
 
@@ -238,7 +241,7 @@ test('a question goes out ahead of the end of work, so it is not taken for a fin
   assert.deepEqual(s.to('busy'), ['busy:true']);
   assert.ok(Math.abs(Date.now() - s.record._busySince) < 5000, 'when the work began, for a window that gets the session later');
   assert.deepEqual(s.to('waiting', 'permission prompt'), ['attention:Claude needs your permission', 'waiting:A', 'busy:false', 'flash']);
-  assert.deepEqual(s.to('busy'), ['waiting:', 'busy:true']);
+  assert.deepEqual(s.to('busy'), ['busy:true', 'waiting:']);
   assert.deepEqual(s.to('waiting', 'input needed'), ['attention:Claude has a question for you', 'waiting:A', 'busy:false', 'flash']);
   assert.deepEqual(s.to('idle'), ['waiting:'], 'dismissed');
   assert.deepEqual(s.to('busy'), ['busy:true']);
@@ -323,7 +326,6 @@ test('main.js: what the file says reaches the signals every window draws from', 
     globals: {
       path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} },
       sessionTransitions: { keyOf: () => 'A' }, flashUntilFocused() {},
-      sessionWaiting: createSessionWaiting({ activeSessions, broadcast() {} }),
       registry: { sendToOwner() {}, ownerWindow: () => null },
     },
   });

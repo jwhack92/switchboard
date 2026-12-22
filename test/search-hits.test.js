@@ -50,7 +50,7 @@ const LIMIT = 200;
 function draw(globals) {
   const out = { lines: 0 };
   const sessions = Array.from({ length: 2000 }, (_, i) => session('s' + i, i));
-  const page = load(cut('public/app.js', 'function refreshSidebar(', '// --- Archive toggle ---'), {
+  const page = load(cut('public/app.js', 'function refreshSidebar(', '// --- The filters this window had before a reload'), {
     file: 'public/app.js',
     globals: {
       pickSearchHits, isSessionRunning: never,

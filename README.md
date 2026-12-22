@@ -17,6 +17,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 
 ## Sessions
 
+- **The list** — Running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list, by folder. **View** above the list filters it, **+** starts a session in the Scratch folder, which belongs to no project. A right-click on a session or a folder, or **⋯**, has everything else. With the keyboard: `Tab` into the list, then `Up` and `Down`.
 - **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
@@ -29,11 +30,11 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. When a turn ends that changed files, the header says how many, also when it was interrupted; a click lists them, and **Review** opens them in the Changes view of the project their folder is attached to. Files changed by a shell command are not seen.
-- **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, a button above the list shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
+- **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, **View** above the list has a line that shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
 
 ## Several Windows
 
-The new window button above the session list opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
+`Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
 
 To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
 
@@ -41,7 +42,7 @@ Closing one of several windows does not end its sessions. The status bar of the 
 
 ## Session Grid Overview
 
-The grid button above the session list shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
+`Ctrl+Shift+G`, or **Session overview** in the View menu above the session list, shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
 
 ![Session Grid Overview](build/screenshot-grid.png)
 
@@ -55,9 +56,9 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ![Status Notifications](build/screenshot-notifications.png)
 
-- **Needs you** — A session that asks a question or wants a permission is highlighted, and the taskbar button of its window flashes if you are not in that window. The highlight goes when you look at the session.
-- **waiting** — This mark stays on the session, in every window, until you answer.
-- **Working and finished** — Other marks show a session that is working, and one that has finished and that you have not looked at yet.
+- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
+- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details.
+- **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 - **Outside the app** — **Global Settings** can turn on a system notification when a session needs you, and another when one has finished. Click it to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you; that can be turned off there too.
 - **Voice** — Click **Voice off** in the status bar to have replies and alerts read aloud, in every window. Several sessions are heard one after the other. **Global Settings** has the voice, the speed and what is spoken.
 
@@ -115,6 +116,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
+| `Ctrl+Shift+T` | | New Scratch session, one that belongs to no project | Everywhere, but not over a dialog |
 | `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
 | `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
@@ -150,6 +152,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
 | `F5` | same | Search again | Find field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
+| `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
+| `Enter` | same | Open the session; open or close the folder | Sessions list |
+| `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
+| `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
+| `Esc` | same | Back to the session on screen | Sessions list |
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |

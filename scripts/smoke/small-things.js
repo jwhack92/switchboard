@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { row, shown } = require('./checks');
+const { row, shown, toggleFilter, openOlder } = require('./checks');
 const { waitFor } = require('./app');
 const { makeTranscript } = require('./transcripts');
 const { encodeProjectPath } = require('../../encode-project-path');
@@ -38,16 +38,17 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
     ['a scripted run is listed only with its filter', async (picture) => {
       const page = now();
       await tab('sessions');
-      if (await page.eval(shown('#scripted-toggle'))) throw new Error('the filter is there without such a run');
+      if (await page.eval('scriptedRuns.count')) throw new Error('there is such a run already');
       const text = makeTranscript({ sessionId: SCRIPTED.id, cwd: run.harbor, title: SCRIPTED.title, startMs: Date.now() - 60000 });
       fs.writeFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), `${SCRIPTED.id}.jsonl`),
         text.replaceAll('"isSidechain":false', '"isSidechain":false,"entrypoint":"sdk-cli"'));
-      await page.waitFor('the filter', shown('#scripted-toggle'), 15000);
+      await page.waitFor('it to be counted', 'scriptedRuns.count === 1', 15000);
       if (await page.eval(`!!document.querySelector(${JSON.stringify(row(SCRIPTED))})`)) throw new Error('it is listed');
-      await page.click('#scripted-toggle', 'the filter');
+      await toggleFilter(page, 'Scripted runs');
+      await openOlder(page);
       await page.waitFor('it in the list', shown(row(SCRIPTED)));
       await picture();
-      await page.click('#scripted-toggle', 'the filter again');
+      await toggleFilter(page, 'Scripted runs');
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(SCRIPTED))})`);
     }],
 
@@ -56,10 +57,10 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const { id } = SESSIONS.read;
       await page.eval(`window.api.archiveSession(${JSON.stringify(id)}, 1).then(() => loadProjects())`);
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(SESSIONS.read))})`);
-      await page.click('#archive-toggle', 'Show archived sessions');
+      await toggleFilter(page, 'Archived');
       await page.waitFor('it among the archived', `(${shown(row(SESSIONS.read))}) && sessionMap.get(${JSON.stringify(id)}).archived === 1`);
       await open(SESSIONS.read);
-      await page.click('#archive-toggle', 'the archive again, to hide it');
+      await toggleFilter(page, 'Archived');
       await page.waitFor('it in the list without the archive', `!showArchived && (${shown(row(SESSIONS.read))}) && !sessionMap.get(${JSON.stringify(id)}).archived`);
       await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
     }],
@@ -74,8 +75,15 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
         const box = el.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 });
-      await page.waitFor('its menu', `(${menuLabels}) === 'Open the repository in the browser,Open the folder,Copy the path'`);
+      const press = async () => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
+      await press();
+      await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
+      if (!(await page.eval(menuLabels)).includes('repository')) { // git took longer than the menu waits: it is there the next time
+        await page.escape();
+        await page.waitFor('the address', `repoLinks.get(${JSON.stringify(run.dashed)})`);
+        await press();
+      }
+      await page.waitFor('its menu with the repository', `(${menuLabels} || '').endsWith('Archive all sessions…,Open the repository in the browser,Open the folder,Copy the path')`);
       const url = await page.eval(`window.api.getRepoWebUrl(${JSON.stringify(run.dashed)})`);
       if (url !== 'https://github.com/example/harbor') throw new Error(`the address: ${url}`);
       await picture();

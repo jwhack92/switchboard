@@ -18,7 +18,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
-const { createSessionWaiting } = require('../session-waiting');
+const { createSessionSignals } = require('../session-signals');
 const { createCliStatus } = require('../cli-status');
 const oscText = { ...require('../osc-text'), ...require('../screen-switch'), ...require('../output-tail') };
 
@@ -96,9 +96,12 @@ const liveId = (h) => h.session.realSessionId || h.startId;
 // as it ships. The names the block takes from the top of main.js are globals.
 let reading = null; // the terminal whose chunk is being read
 // The signals module, as a recorder into the terminal being read.
+// The real signals behind a recorder: the block reads back the questions they keep on the record.
+const realSignals = () => createSessionSignals({ activeSessions: new Map(), stopStateOf: () => 'none', faults: () => [] });
+const signals = realSignals();
 const sessionSignals = {
-  noteBusy(session, id, busy) { assert.equal(session, reading.session); reading.signals.push(['busy', id, busy]); },
-  noteNeedsYou(session, id) { assert.equal(session, reading.session); reading.signals.push(['needsYou', id]); },
+  noteBusy(session, id, busy) { assert.equal(session, reading.session); reading.signals.push(['busy', id, busy]); signals.noteBusy(session, id, busy); },
+  noteNeedsYou(session, id, text) { assert.equal(session, reading.session); reading.signals.push(['needsYou', id]); signals.noteNeedsYou(session, id, text); },
 };
 const clock = { now: 1800000000000 };   // the fake clock of the block
 class FakeDate extends Date { static now() { return clock.now; } }
@@ -114,7 +117,6 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     sessionSignals,
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
-    sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
     cliStatus: NO_FILES,
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
@@ -190,9 +192,8 @@ function bootWithRules(rules) {
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
-      sessionSignals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {} },
+      sessionSignals: realSignals(),
       flashUntilFocused() {},
-      sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
     cliStatus: NO_FILES,
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
@@ -580,7 +581,7 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
 
 // --- The session signals ---
 
-test("main osc busy: every busy edge and every attention notice of a Claude session is told to the session signals under the id the session has now; a plain terminal's notice is not", () => {
+test("main osc busy: every busy edge and every attention notice is told to the session signals under the id the session has now, a plain terminal's too", () => {
   const h = boot();
   feed(h, working());
   assert.deepEqual(h.signals, [['busy', 'sess-1', true]]);
@@ -600,7 +601,7 @@ test("main osc busy: every busy edge and every attention notice of a Claude sess
 
   const plain = boot({ session: { isPlainTerminal: true } });
   feed(plain, osc9('Claude Code needs your attention'));
-  assert.deepEqual(plain.signals, []);
+  assert.deepEqual(plain.signals, [['needsYou', 'sess-1']], 'a claude started there by hand asks as well');
 
   const waiting = boot();
   feed(waiting, osc9('Claude is waiting for your input'), osc9('Build finished'));
@@ -848,9 +849,9 @@ test('main osc notifications: what a message means is worked out from the title 
   clock.now += 488000;
   feed(h, note('Claude needs your permission'), note('Go on?'));
   assert.deepEqual(h.kinds.slice(-2), ['attention', 'attention']);
-  assert.equal(h.session._waiting, true);
+  assert.equal(h.session.sig.needsYou, true);
   feed(h, working());
-  assert.equal(h.session._waiting, false);
+  assert.equal(h.session.sig.needsYou, false);
   feed(h, finished());
   clock.now += 60000;
   feed(h, note('Go on?'));
@@ -858,9 +859,9 @@ test('main osc notifications: what a message means is worked out from the title 
   // A program's progress report means work too, before any title said idle.
   const plainStart = boot();
   feed(plainStart, osc9('Claude needs your permission'));
-  assert.equal(plainStart.session._waiting, true);
+  assert.equal(plainStart.session.sig.needsYou, true);
   feed(plainStart, progress(3, ';'));
-  assert.equal(plainStart.session._waiting, false);
+  assert.equal(plainStart.session.sig.needsYou, false);
 
   // The session title is cut off as the title sequence gave it, colons and alarm words included.
   const named = boot();
@@ -912,7 +913,7 @@ test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Wi
       const h = boot({ session: { isPlainTerminal: true } });
       feed(h, osc9(payload, end));
       assert.deepEqual([h.events, h.flashed], [[], []], payload);
-      assert.ok(!h.session._waiting, payload);
+      assert.ok(!h.session.sig?.needsYou, payload);
     }
   }
   // A text that only holds or starts with a number is still one.

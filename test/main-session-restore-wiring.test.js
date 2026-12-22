@@ -419,7 +419,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,
     sessionTransitions: { init: real.init },
-    sessionWaiting: { rekeyed() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
+    sessionSignals: { changed() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
     claudeCtxDir: () => root,
     rekeyMcpServer() {}, copySessionAssignment() {}, rekeyPlanLinks() {}, dbModule: {},
   });
@@ -449,7 +449,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     session, sessionId: 'a', sessionOptions: {},
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
-    sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
+    cliStatus: { ended() {} },
     sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
@@ -473,7 +473,7 @@ test('a session that ends is shown by no window any more, and every window is to
     session, sessionId: 'a', sessionOptions: {},
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
-    sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
+    cliStatus: { ended() {} },
     sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since

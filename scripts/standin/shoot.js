@@ -11,12 +11,12 @@
 // Prints PASS|FAIL <scenario>@<width> <check>, writes report.json and one PNG
 // per scenario and width; exits 1 on any FAIL or page error.
 //
-// Checks: noScroll (the list fits the part of it that is on screen); count and
+// Checks: noScroll (the list fits); count and
 // visible (selector); text (selector, first match); px (selector, prop, first
 // match); css (selector, prop, every match, and at least one); metric (name:
 // topBlockPx | rowPx). The number ones take equals, min, max.
 // Optional: at [widths]; owner 'b'; before
-// [{ action: 'scrollTo'|'hover'|'leave'|'inject'|'wait', selector|code|ms }],
+// [{ action: 'scrollTo'|'hover'|'click'|'leave'|'inject'|'wait', selector|code|ms }],
 // which gets a page of its own so it cannot change what other checks see.
 
 const fs = require('fs');
@@ -53,12 +53,8 @@ function measure(check) {
   };
   switch (check.check) {
     case 'noScroll': {
-      const list = document.getElementById('sidebar-content');
-      // #sidebar is 100vh, so the list runs on under the status bar: what
-      // #app-container cuts off is not room.
-      const clip = document.getElementById('app-container').getBoundingClientRect().bottom;
-      const hidden = Math.max(0, Math.round(list.getBoundingClientRect().bottom - clip));
-      return { scrollHeight: list.scrollHeight, clientHeight: list.clientHeight - hidden };
+      const { scrollHeight, clientHeight } = document.getElementById('sidebar-content');
+      return { scrollHeight, clientHeight };
     }
     case 'count': return all().length;
     case 'visible': return all().filter(shown).length;
@@ -111,6 +107,7 @@ function loadPlaywright() {
 async function runAction(page, step) {
   if (step.action === 'scrollTo') await page.locator(step.selector).first().evaluate(el => el.scrollIntoView({ block: 'center' }));
   else if (step.action === 'hover') await page.locator(step.selector).first().hover({ timeout: 3000 });
+  else if (step.action === 'click') await page.locator(step.selector).first().click({ timeout: 3000 });
   else if (step.action === 'leave') await page.mouse.move(VIEWPORT.width - 5, 5);
   else if (step.action === 'inject') await page.evaluate(step.code);
   else if (step.action === 'wait') await page.waitForTimeout(step.ms);

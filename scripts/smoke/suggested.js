@@ -4,7 +4,7 @@
 // history and the quick switcher. Called by more.js, in its app, with a session
 // that shows an input box (claude-standin.js).
 
-const { row, shown, screenOf, hasKeyboard } = require('./checks');
+const { shown, viewMessages, screenOf, hasKeyboard } = require('./checks');
 
 async function checkSuggested({ page, session, sleep, picture }) {
   const { id } = session;
@@ -94,7 +94,7 @@ async function checkSuggested({ page, session, sleep, picture }) {
   await hasKeyboard(page, id, 'after the quick switcher');
   await page.enter();
 
-  await page.click(`${row(session)} .session-jsonl-btn`, 'View messages');
+  await viewMessages(page, session);
   await page.waitFor('the button at the two blocks for a shell', 'document.querySelectorAll("#jsonl-viewer-body .jsonl-run").length === 2');
   await page.eval('[...document.querySelectorAll(".jsonl-run")].forEach((el, i) => { el.id = "smoke-run-" + i; })');
   await sleep(1000);

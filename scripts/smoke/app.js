@@ -107,7 +107,8 @@ class Page {
 
   /**
    * Clicks an element at its middle, once nothing covers it there. The pointer
-   * goes there first: some buttons only show under it, and may cover others.
+   * goes there first: some buttons only show under it, and may cover others. One in
+   * the Sessions list shows only while the pointer is on its row or header.
    */
   async click(selector, what = selector) {
     const mouse = (type, more) => this.send('Input.dispatchMouseEvent', { type, ...more });
@@ -117,10 +118,14 @@ class Page {
         if (!el) return null;
         el.scrollIntoView({ block: 'nearest' });
         const box = el.getBoundingClientRect();
-        return box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+        const middle = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
+        if (box.width) return middle(box);
+        const around = el.closest('.session-item, .project-header, .worktree-header')?.getBoundingClientRect();
+        return around?.width ? { ...middle(around), first: true } : null;
       })()`);
       if (!place) return null;
-      await mouse('mouseMoved', place);
+      await mouse('mouseMoved', { x: place.x, y: place.y });
+      if (place.first) return null; // it shows now, and the next look finds it
       const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
       return isOnTop && place;
     });
