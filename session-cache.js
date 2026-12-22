@@ -871,6 +871,7 @@ module.exports = {
   reconcileCacheFromFilesystem,
   checkFolders,
   checkedAt: () => checkedAt,
+  hasScanned: () => scanned,
   reconcileInBackground,
   buildProjectLists,
   buildProjectsFromCache,
