@@ -629,7 +629,7 @@ test('add-project refuses what is not a folder, and writes nothing', async (t) =
   const file = path.join(main.work, 'notes.txt');
   fs.writeFileSync(file, 'x');
   assert.deepEqual(await main.add(file), { error: `This is not a folder: ${file}` });
-  assert.match((await main.add(path.join(main.work, 'missing'))).error, /^This folder no longer exists: /);
+  assert.match((await main.add(path.join(main.work, 'missing'))).error, /^There is no folder at this path\.$/);
   // path.resolve('') is the app's own folder: nothing typed must not add it.
   for (const nothing of ['', '   ', undefined, null, 5]) {
     const reply = await main.add(nothing);

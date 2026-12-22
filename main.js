@@ -1200,7 +1200,7 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     if (!path.isAbsolute(typedPath)) return { error: 'Enter the full path of the folder.' };
     const projectPath = path.resolve(typedPath);
 
-    const wrong = folderAccess.whatIsWrong(projectPath);
+    const wrong = folderAccess.whatIsWrong(projectPath, { typed: true });
     if (wrong) return { error: wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without

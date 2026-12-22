@@ -182,9 +182,9 @@ function createFolderAccess({
 
   /**
    * What is wrong with a folder that a program is to start in, or null. For a share only after answers().
-   * failed: it was tried and did not work.
+   * failed: it was tried and did not work. typed: the user has just written the path, so it was not there before either.
    */
-  function whatIsWrong(folder, { failed = false } = {}) {
+  function whatIsWrong(folder, { failed = false, typed = false } = {}) {
     folder = String(folder ?? '');
     let stat = null;
     let code;
@@ -207,7 +207,7 @@ function createFolderAccess({
       const { root } = path.win32.parse(folder);
       try { statSync(root); } catch { return `${nameOf(folder)} is not there. Connect it and try again: ${folder}`; }
     }
-    return `This folder no longer exists: ${folder}`;
+    return typed ? 'There is no folder at this path.' : `This folder no longer exists: ${folder}`;
   }
 
   /** After a look at it that failed: whyNot() when it only did not answer, null when it is really not there. */
