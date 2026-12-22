@@ -51,6 +51,7 @@ async function measureTranscripts(projectsDir) {
  * folders()   the folders the running sessions work in
  * Returns ask(changed): what is known now, at once, { drive, freeBytes, totalBytes, transcripts } or null.
  * changed() is called when a look that this started finds something else.
+ * ask.forget(): a session was deleted. It is named no more, and the next ask looks again.
  */
 function createDiskLow({ projectsDir, folders, log, platform = process.platform, statfs = fsp.statfs, transcriptsOf = measureTranscripts, now = Date.now }) {
   let low = null;
@@ -93,7 +94,7 @@ function createDiskLow({ projectsDir, folders, log, platform = process.platform,
     return { drive, freeBytes, totalBytes, transcripts };
   }
 
-  return function ask(changed) {
+  function ask(changed) {
     if (!looking && now() - lookedAt >= LOOK_EVERY_MS) {
       looking = true;
       lookedAt = now();
@@ -105,7 +106,14 @@ function createDiskLow({ projectsDir, folders, log, platform = process.platform,
       }).catch((err) => log.warn(`[disk] not looked at: ${err.message}`)).finally(() => { looking = false; });
     }
     return low;
+  }
+
+  ask.forget = () => {
+    transcripts = null;
+    lookedAt = measuredAt = -Infinity;
+    if (low) low = { ...low, transcripts: null };
   };
+  return ask;
 }
 
 module.exports = { createDiskLow, measureTranscripts, LOOK_EVERY_MS, MEASURE_EVERY_MS };

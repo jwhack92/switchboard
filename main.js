@@ -3459,6 +3459,7 @@ require('./session-delete').registerSessionDelete({
   runsHere: (id) => [...activeSessions].some(([key, session]) => !session.exited && (key === id || session.realSessionId === id)),
   deleted: (id, folders) => {
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
+    diskLow.forget();
     notifyRendererProjectsChanged('sessions');
   },
 });
