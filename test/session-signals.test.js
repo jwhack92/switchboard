@@ -517,3 +517,11 @@ test('a session that calls the user has its name and folder along, and no other 
   crash(h, ['a']);
   assert.deepEqual(h.s.snapshot().a.title, title);
 });
+
+test('a session that ends when the names cannot be read any more is told all the same', () => {
+  const h = rig({ nameOf: () => { throw new TypeError('The database connection is not open'); } });
+  h.map.delete('a');
+  crash(h, ['a']);
+  assert.deepEqual(h.s.entry('a').title, { name: '', projectPath: null });
+  assert.equal(h.changes.length, 1);
+});
