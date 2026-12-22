@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+require('../test-support/git-here');
 const { base, userConfig, service, users, makeRepo, look, changed, slashes, marker, ran, STRIP, cleanUp } = require('../test-support/filter-repo');
 const git = require('../git');
 const { readFilters, planFilters, filtersFrom } = require('../git-filters');

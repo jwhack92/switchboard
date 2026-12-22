@@ -694,6 +694,34 @@ async function runChecks(run, out, results) {
     await says(page, started.sessionId, 'heard: low tide');
   });
 
+  await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
+    const { id } = SESSIONS.main;
+    const button = '#status-bar-speech button';
+    await open(SESSIONS.main);
+    // This computer may have no voice: what the engine would get is written down.
+    await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
+    await page.click(button, 'the voice button');
+    await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
+    await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
+    await talk(page, id, 'work');
+    await page.waitFor('the session to be busy', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    await talk(page, id, 'rest');
+    await page.waitFor('the reply to be read', `said.at(-1) === 'heard: rest'`);
+    await page.eval(`document.querySelector(${JSON.stringify(button)}).focus()`);
+    await picture();
+    // What the browser tells this window when another one has switched the voice.
+    const elsewhere = (on) => page.eval(`localStorage.setItem('speechEnabled', '${on}'); dispatchEvent(new StorageEvent('storage', { key: 'speechEnabled' })); 0`);
+    const text = `document.querySelector(${JSON.stringify(button)}).textContent`;
+    await elsewhere(false);
+    await page.waitFor('the button to show that the voice is off', `${text} === 'Voice off'`);
+    await elsewhere(true);
+    await page.waitFor('the button to show that the voice is on', `${text} === 'Voice on'`);
+    await page.enter();
+    await page.waitFor('the voice to be off, and the button to have the keyboard',
+      `document.activeElement.matches(${JSON.stringify(button)}) && document.activeElement.getAttribute('aria-pressed') === 'false'`);
+    await page.eval('delete speechSynthesis.speak');
+  });
+
   await check('a session that ends by itself says so', async () => {
     const { pid } = await open(SESSIONS.ends);
     await page.typeLine('fail');
@@ -1048,19 +1076,24 @@ async function runChecks(run, out, results) {
 
   await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
     const { id } = SESSIONS.dashed;
+    const modesNow = () => page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
     await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
     await hasKeyboard(page, id);
     await page.typeLine('full');
     await says(page, id, 'full screen');
+    // The console of an older Windows keeps the switch to the other screen to itself: then it is the normal one, before and after.
+    const before = await modesNow();
+    if (!before.endsWith(',drag,SGR,true')) throw new Error(`the terminal was ${before} before the reload`);
     await page.eval('window.smokeOldPage = true');
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
     await says(page, id, 'full screen', 15000);
-    const modes = await page.eval(`(() => {
-      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
-      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
-    })()`);
-    if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
+    const after = await modesNow();
+    if (after !== before) throw new Error(`the terminal was ${before} and is now ${after}`);
+    if (process.platform !== 'win32' && !after.startsWith('alternate')) throw new Error(`the terminal is now ${after}`);
   });
 
   await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({

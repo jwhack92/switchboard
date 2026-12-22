@@ -33,6 +33,7 @@ const BUSY_LISTENER = cut(APP, 'window.api.onCliBusyState((sessionId, busy) => {
 const CLEAN_NAME = cut('public/utils.js', 'function cleanDisplayName(name) {', 'function formatDate(date) {');
 const PAGE = [OWNERS, ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, OWNER_LISTENER, REKEY].join('\n');
 // The whole speech module, from its first line.
+const QUEUE_FILE = cut('public/voice-queue.js', '// One voice for all windows');
 const SPEECH_FILE = cut(SPEECH, '// Decides what gets said, and for which session.');
 
 const T0 = 1800000000000;   // the fake clock; no test reads the real one
@@ -47,7 +48,7 @@ const ATTENTION = [
 ];
 const WAITING = 'Claude is waiting for your input';
 
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
 /** A sidebar row: only its classes matter here. */
 function fakeRow() {
@@ -119,7 +120,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       announceAttention: record('announceAttention'),
       // page.replies = false: the setting that has replies read aloud is off
       speakReply: (id, whenOff) => { if (page.replies === false && whenOff) whenOff(); else said.push(['speakReply', id]); },
-      warmUp: record('warmUp'),
+      warmUp: () => { said.push(['warmUp']); },
       rekey() {},
       isReadingReply: (id) => id === page.reading,
     };
@@ -128,9 +129,10 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     api.getEffectiveSettings = async () => ({ speakReplies: 'focused' });
     api.speechNewText = async (id, from) => { asked.push([id, from]); return { bytes: 120, text: 'The build passed.' }; };
     window.localStorage = { getItem: (key) => (key === 'speechEnabled' ? JSON.stringify(voiceOn) : null), setItem() {} };
-    window.tts = { isAvailable: () => true, speak: (text) => { spoken.push(text); return true; }, cancel() {} };
+    window.tts = { isAvailable: () => true, speak: (text, { onend }) => { spoken.push(text); page.endVoice = onend; if (!page.voiceHolds) onend(); return true; }, cancel() {} };
     // The fitting rule has its own tests; here every reply fits as it is.
     window.speechText = { wordsForSeconds: () => 75, fitOrSummarize: (text) => ({ needsSummary: false, speak: text }) };
+    load(QUEUE_FILE, { file: 'public/voice-queue.js', globals: { window, setTimeout: () => 0, clearTimeout() {} } });
     load(SPEECH_FILE, { file: SPEECH, globals: { window } });
     assert.equal(typeof window.speech.announceFinished, 'function', 'speech.js gives the page window.speech');
   }
@@ -338,12 +340,12 @@ test('app activity (pin): working then finished on a background session speaks o
     page.busy('back', false);
     await settle();
     assert.deepEqual(page.spoken, ['Review Pass finished.']);
-    assert.deepEqual(page.asked, [], 'no transcript is read for a background session');
+    assert.deepEqual(page.asked, [['back', undefined]], 'of a background session only the place is noted where its turn begins');
 
     page.busy('front', true);
     page.busy('front', false);
     await settle();
-    assert.deepEqual(page.asked.map(([id]) => id), ['front'], 'the new text of the session on screen is asked for once');
+    assert.deepEqual(page.asked.slice(1), [['front', undefined], ['front', 120]], 'the new text of the session on screen is asked for once');
     assert.deepEqual(page.spoken, ['Review Pass finished.', 'The build passed.']);
 
     const off = bootPage({ onScreen: 'front', speech: 'real', voiceOn: false });
@@ -547,12 +549,13 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(page.spoken, []);
 
     const count = stored.length;
+    page.page.voiceHolds = true;
     await page.window.speech.speakReply('front');
-    page.window.tts.isSpeaking = () => true;
+    await settle();
     page.ctx.rekeySessionMaps('front', 'front-2');
     assert.equal(page.window.speech.isReadingReply('front-2'), true);
     await page.window.speech.speakReply('front-2');
-    assert.deepEqual(page.asked, [['front', undefined], ['front-2', undefined]], 'the offset was a place in the old transcript');
+    assert.deepEqual(page.asked.slice(1), [['front', undefined], ['front-2', undefined], ['front-2', 120]], 'the offset was a place in the old transcript');
     assert.equal(stored.length, count, 'one that is not muted writes nothing');
   });
 
@@ -698,19 +701,22 @@ test('app activity: "needs you" on the session on screen, its end, and its place
   await t.test('the real speech module: a question is not spoken over its own reply, and is once that has been read', async () => {
     const page = bootPage({ speech: 'real', focused: false });
     await settle();
-    let speaking = true;
-    page.window.tts.isSpeaking = () => speaking;
     page.notify('back', ASKS, JUST_IDLE);
     page.notify('front', ASKS, JUST_IDLE);
-    assert.equal(page.spoken.length, 2, 'an alert that is being spoken holds nothing back');
+    await settle();
+    assert.equal(page.spoken.length, 2, 'the question of another session is spoken');
+    page.page.voiceHolds = true;
     page.busy('front', true);
     page.busy('front', false);
     await settle();
     assert.equal(page.spoken.at(-1), 'The build passed.');
     page.notify('front', ASKS, JUST_IDLE);
+    await settle();
+    page.page.endVoice();
+    await settle();
     assert.equal(page.spoken.length, 3);
-    speaking = false;
     page.notify('front', ASKS, JUST_IDLE);
+    await settle();
     assert.equal(page.spoken.at(-1), 'Phase 7 needs your input.');
   });
 
@@ -718,7 +724,9 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     const page = bootPage({ speech: 'real' });
     await settle();
     page.notify('back', 'Claude needs your permission');
+    await settle();
     page.notify('back', 'Claude Code · Review Pass: Claude needs your permission: Bash', { title: 'Review Pass' });
+    await settle();
     page.notify('back', 'Claude Code · Review Pass: Is the approval for the plan still open', JUST_IDLE);
     await settle();
     assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs your input.']);
@@ -843,7 +851,7 @@ test('app activity (pin): the four attention wordings mark and speak for a backg
   await t.test('with the real speech module each wording is spoken by the row\'s name, and nothing for the session on screen', async () => {
     const page = bootPage({ onScreen: 'front', speech: 'real' });
     await settle();
-    for (const { message } of ATTENTION) page.notify('back', message);
+    for (const { message } of ATTENTION) { page.notify('back', message); await settle(); }
     for (const { message } of ATTENTION) page.notify('front', message);
     await settle();
     assert.deepEqual(page.spoken, ATTENTION.map(({ spoken }) => `Review Pass ${spoken}.`));

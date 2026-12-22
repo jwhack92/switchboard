@@ -572,6 +572,7 @@ function populateCacheViaWorker() {
     }
 
     answered = true;
+    if (closed) return;
     if (!msg.ok) {
       console.error('Worker scan error:', msg.error);
       sendStatus('Scan failed: ' + msg.error, 'error');

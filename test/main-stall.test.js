@@ -211,6 +211,9 @@ test('stall watcher: names the running call in the fault file while the main thr
       return worker;
     },
   });
+  // The watcher and the beat keep no process alive, and here nothing else does.
+  const alive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(alive));
   stall.start({ faultFile: file });
   await new Promise((resolve) => worker.once('online', resolve));
   await new Promise((resolve) => setTimeout(resolve, 600));

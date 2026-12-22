@@ -708,7 +708,9 @@ function rebindSidebarEvents(projects) {
     if (mute) {
       mute.onclick = (e) => {
         e.stopPropagation();
-        toggleSessionMute(session);
+        if (!window.speech) return;
+        window.speech.toggleMuted(session.sessionId);
+        drawMute(mute, session.sessionId, cleanDisplayName(session.name || session.aiTitle || session.summary));
       };
     }
 
@@ -832,6 +834,16 @@ async function archiveSessionList(sessions) {
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
 }
 
+/** The mute sign of a row, as it is now. In place: a redrawn list would give the keyboard to the terminal. */
+function drawMute(el, sessionId, name) {
+  const muted = !!(window.speech && window.speech.isMuted(sessionId));
+  el.className = 'session-mute' + (muted ? ' muted' : '');
+  el.title = muted ? 'Muted: no voice, no notifications. Click to undo' : 'Mute this session';
+  el.innerHTML = muted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
+  if (typeof pressable === 'function') pressable(el, { label: `Mute ${name || 'this session'}` });
+  el.setAttribute('aria-pressed', String(muted));
+}
+
 function buildSessionItem(session) {
   const item = document.createElement('div');
   item.className = 'session-item';
@@ -861,11 +873,8 @@ function buildSessionItem(session) {
   // Speech mute. Rendered only when muted so the row is unchanged in the normal
   // case, and re-derived here rather than toggled imperatively because morphdom
   // rebuilds this element on every sidebar render.
-  const speechMuted = !!(window.speech && window.speech.isMuted(session.sessionId));
   const mute = document.createElement('span');
-  mute.className = 'session-mute' + (speechMuted ? ' muted' : '');
-  mute.title = speechMuted ? 'Muted: no voice, no notifications. Click to undo' : 'Mute this session';
-  mute.innerHTML = speechMuted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
+  drawMute(mute, session.sessionId, displayName);
 
   // Running status dot
   const dot = document.createElement('span');

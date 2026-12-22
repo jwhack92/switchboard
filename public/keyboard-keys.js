@@ -48,7 +48,7 @@
       { id: 'terminal-copy', key: '`Ctrl+C`', mac: '', what: 'Copy the selected text. On Windows and Linux without a selection it goes to the program', where: 'Terminal', from: ['terminal-manager: c'] },
       { id: 'terminal-paste', key: '`Ctrl+V`', mac: '', what: 'Paste text, a picture, or the paths of copied files', where: 'Terminal', from: ['terminal-manager: v'] },
       { id: 'scroll', key: '`Shift+PageUp`, `Shift+PageDown`', mac: 'same', what: 'Scroll one page up, down', where: 'Terminal', from: [] },
-      { id: 'stop-voice', key: '`Esc`, `Space`', mac: 'same', what: 'Go to the program, and also stop the voice of Switchboard', where: 'Terminal', from: ['terminal-manager: Escape Space'] },
+      { id: 'stop-voice', key: '`Esc`, or hold `Space`', mac: 'same', what: 'Go to the program, and also stop the voice of Switchboard', where: 'Terminal', from: ['terminal-manager: Escape Space'] },
       { id: 'font-size', key: '`Ctrl+mouse wheel`', mac: 'same', what: 'Font size of the terminals', where: 'Over a terminal', from: [] },
     ] },
     { place: 'Find', keys: [
@@ -64,7 +64,7 @@
       { id: 'file-open', key: '`Enter`, `Right`', mac: 'same', what: 'Open it. `Right`: folders only', where: 'The Files panel next to a terminal', from: ['file-browser: Enter ArrowRight'] },
       { id: 'file-up', key: '`Left`, `Backspace`', mac: 'same', what: 'Go to the folder above', where: 'The Files panel next to a terminal', from: ['file-browser: ArrowLeft Backspace'] },
       { id: 'file-refresh', key: '`F5`', mac: 'same', what: 'Read the folder again', where: 'The Files panel next to a terminal', from: ['file-browser: F5'] },
-      { id: 'file-leave', key: '`Esc`', mac: 'same', what: 'Back to the terminal', where: 'The Files panel next to a terminal', from: ['file-browser: Escape', 'file-panel: Escape'] },
+      { id: 'file-leave', key: '`Esc`', mac: 'same', what: 'Back to the terminal', where: 'The Files panel next to a terminal', from: ['file-browser: Escape'] },
       { id: 'file-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the file menu', where: 'Files tab of a project', from: ['file-actions: ContextMenu F10'] },
     ] },
     { place: 'Editors and text fields', keys: [
@@ -84,18 +84,18 @@
       { id: 'commit-ends', key: '`Home`, `End`', mac: 'same', what: 'First, last loaded commit', where: 'Git history', from: ['git-graph-view: Home End'] },
     ] },
     { place: 'Lists and dialogs', keys: [
-      { id: 'choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a row', where: 'Quick switcher, saved prompts, files last opened, menus, My messages', from: ['recent-files: ArrowUp ArrowDown', 'quick-switcher: ArrowUp ArrowDown', 'saved-prompts: ArrowUp ArrowDown', 'menu-keys: ArrowUp ArrowDown', 'file-refs: ArrowUp ArrowDown', 'history-jump: ArrowUp ArrowDown', 'quit-question: ArrowUp ArrowDown'] },
+      { id: 'choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a row', where: 'Quick switcher, saved prompts, recent files, menus, My messages', from: ['quick-switcher: ArrowUp ArrowDown', 'saved-prompts: ArrowUp ArrowDown', 'menu-keys: ArrowUp ArrowDown', 'file-refs: ArrowUp ArrowDown', 'history-jump: ArrowUp ArrowDown', 'quit-question: ArrowUp ArrowDown', 'recent-files: ArrowUp ArrowDown'] },
       { id: 'first-last', key: '`Home`, `End`', mac: 'same', what: 'First, last row', where: 'Menus, My messages', from: ['menu-keys: Home End', 'history-jump: Home End'] },
       { id: 'submenu', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a submenu', where: 'Menus', from: ['menu-keys: ArrowRight ArrowLeft'] },
       { id: 'press', key: '`Enter`, `Space`', mac: 'same', what: 'Press what has the keyboard', where: 'Rows, tabs, buttons, menus', from: ['press-keys: Enter Space', 'menu-keys: Enter Space', 'file-refs: Enter Space', 'file-panel: Enter Space', 'viewer-panel: Enter Space', 'dialogs: Enter Space', 'task-runner: Enter Space', 'quit-question: Enter Space'] },
-      { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; files last opened; dialogs; name fields', from: ['recent-files: Enter', 'quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter'] },
+      { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; recent files; dialogs; name fields', from: ['quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter', 'recent-files: Enter'] },
       { id: 'switcher-options', key: '`Ctrl+Enter`', mac: '', what: 'On **New session in …**: set the options first', where: 'Quick switcher', from: ['quick-switcher: Enter'] },
       { id: 'prompt-put', key: '`Enter`', mac: 'same', what: 'Put the prompt at the prompt of the session, into the field, or start with it', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
       { id: 'prompt-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send it too. In the New Session list: show the options first', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
       { id: 'dialog-save', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Save', where: 'Scheduled task dialog, a saved prompt you edit', from: ['schedules: Enter', 'saved-prompts: Enter'] },
       { id: 'session-context', key: '`Enter`, `Space`', mac: 'same', what: 'Show the context of a session', where: 'Session table on the Tokens page', from: ['token-stats-view: Enter Space'] },
-      { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'recent-files: Tab', 'menu-keys: Tab'] },
-      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Help, message history, Processes, Git history, Changed files, dragging a session', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'recent-files: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape'] },
+      { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab'] },
+      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Help, message history, Processes, Git history, Changed files, dragging a session', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'file-panel: Escape'] },
     ] },
   ];
 

@@ -56,7 +56,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 - **waiting** — This mark stays on the session, in every window, until you answer.
 - **Working and finished** — Other marks show a session that is working, and one that has finished and that you have not looked at yet.
 - **Outside the app** — **Global Settings** can turn on a system notification when a session needs you, and another when one has finished. Click it to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you; that can be turned off there too.
-- **Voice** — Click **Voice off** in the status bar to turn spoken alerts on. **Global Settings** has the voice, the speed and what is spoken.
+- **Voice** — Click **Voice off** in the status bar to have replies and alerts read aloud, in every window. Several sessions are heard one after the other. **Global Settings** has the voice, the speed and what is spoken.
 
 ## File Side Panel & IDE Emulation
 
@@ -130,7 +130,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
 | `Ctrl+V` | | Paste text, a picture, or the paths of copied files | Terminal |
 | `Shift+PageUp`, `Shift+PageDown` | same | Scroll one page up, down | Terminal |
-| `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
+| `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
 | `Ctrl+F` | | Find | Terminal, editors, diffs, files, message history |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
@@ -154,11 +154,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, files last opened, menus, My messages |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, menus, My messages |
 | `Home`, `End` | same | First, last row | Menus, My messages |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
-| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; files last opened; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |
