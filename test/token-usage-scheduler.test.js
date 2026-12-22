@@ -608,6 +608,28 @@ const SCENARIOS = {
     assert.equal(walks(), 8);
   },
 
+  zoneMovedWhileOpen(H) {
+    // A laptop that travels: the zone changes while the app stays open, and the
+    // stored days follow at the next tick, not at the next launch.
+    const { t } = H;
+    const { workers, clock } = H.start({ watching: () => true });
+    const w = workers.last;
+    const walks = () => w.of('walk').length;
+    clock.advance(10000);
+    w.emit('message', H.chunk(H.rel(SID), ['m1']));
+    H.done(w, 'backfill');
+    clock.advance(1000);
+    const day = () => t._handle().prepare("SELECT local_day AS d FROM responses WHERE message_id = 'm1'").get().d;
+    const right = day();
+    t._handle().exec("UPDATE meta SET value = 'Etc/GMT-14' WHERE key = 'tz'; UPDATE responses SET local_day = '1999-01-01'");
+    clock.advance(600000);
+    assert.equal(day(), right);
+    assert.equal(walks(), 2, 'the walk that was due still runs, once');
+    H.done(w);
+    clock.advance(600000);
+    assert.equal(walks(), 2, 'and no other');
+  },
+
   missedChanges(H) {
     const { t } = H;
     assert.equal(typeof t.catchUp().error, 'string', 'before init');
@@ -847,6 +869,7 @@ function parentMain() {
     boundedPending: 'the pending set is bounded at 10,000: past that it is dropped and the next flush walks',
     catchup: 'startup walk on the deferred start, catch-up every 10 minutes, and from summary() after 60 s',
     watchedCatchup: 'while the projects watcher runs the catch-up walk is hourly; without one, or with something owed, every 10 minutes',
+    zoneMovedWhileOpen: 'a time zone that changes while the app is open moves the stored days at the next tick',
     missedChanges: 'catchUp: changes the watcher missed are found by a walk, at most one a minute, and none is dropped',
     respawnBackoff: 'worker exit: respawn after 5 s, 30 s, 120 s, at most 3 per hour; shutdown does not respawn',
     spawnFails: 'a worker that cannot start or cannot be posted to never throws into the caller',

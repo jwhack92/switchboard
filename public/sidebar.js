@@ -123,9 +123,8 @@ function buildSlugGroup(slug, sessions) {
   return group;
 }
 
-function renderProjects(projects, resort, searchNote = '') {
+function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
-  if (searchNote) newSidebar.appendChild(window.SearchHits.noteRow(searchNote));
 
   // Sort project groups using sortedOrder as source of truth
   if (!resort && sortedOrder.length > 0) {
@@ -767,6 +766,7 @@ function rebindSidebarEvents(projects) {
         showJsonlViewer(session);
       };
     }
+    if (typeof bindSearchPassage === 'function') bindSearchPassage(item, session);
 
     const archiveBtn = item.querySelector('.session-archive-btn');
     if (archiveBtn) {
@@ -924,6 +924,8 @@ function buildSessionItem(session) {
   }
   info.appendChild(summaryEl);
   info.appendChild(metaEl);
+  const passage = typeof buildSearchPassage === 'function' ? buildSearchPassage(session.sessionId) : null;
+  if (passage) info.appendChild(passage);
 
   // Action buttons container
   const actions = document.createElement('div');

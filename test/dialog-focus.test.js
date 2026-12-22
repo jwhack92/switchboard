@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const { ROOT, cut } = require('../test-support/source-cut');
+const { ROOT, cut, load } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
@@ -174,4 +174,20 @@ test('the one-line question of the Projects tab: Enter on Cancel cancels', async
     page.enter(dialog.querySelector(target));
     assert.equal(await asked, answer, target);
   }
+});
+
+// A session can be moved into this window, and is shown, while a view or a box is open.
+test('a box or view that closes gives the keyboard to the terminal on screen, not to one that has left it', () => {
+  const focused = [];
+  const textarea = (name, rects) => ({ tagName: 'TEXTAREA', isConnected: true, getClientRects: () => rects, focus: () => focused.push(name) });
+  const { restoreFocusAfterAppDialog } = load(cut('public/dialogs.js', 'function restoreFocusAfterAppDialog(previous) {', 'function openAppDialog(request, done) {'), {
+    file: 'public/dialogs.js',
+    globals: {
+      document: { body: {} }, activeSessionId: 'moved here',
+      openSessions: new Map([['moved here', { element: { offsetParent: {} }, terminal: { focus: () => focused.push('moved here') } }]]),
+    },
+  });
+  restoreFocusAfterAppDialog(textarea('hidden', []));
+  restoreFocusAfterAppDialog(textarea('a field on screen', [{}]));
+  assert.deepEqual(focused, ['moved here', 'a field on screen']);
 });

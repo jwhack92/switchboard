@@ -696,6 +696,28 @@ test('resume: a cut line is re-read, nothing is counted twice, the offset never 
   assert.deepStrictEqual(sorted(applyScans([first, second, second, first])), sorted(applyScans([full])));
 });
 
+test('a record written behind a cut one is counted, on the first scan and on a resumed one', () => {
+  // Claude Code was stopped in the middle of a line. The session, continued,
+  // appends to the same file, and its first record lands on the same line.
+  const dir = projectsDir();
+  const body = fixture('resume.jsonl').toString('utf8').split('\n').filter(Boolean);
+  const answer = (id, out) => JSON.stringify({ parentUuid: null, type: 'assistant', timestamp: '2026-10-04T10:00:00Z', sessionId: S_O,
+    message: { type: 'message', id, model: 'claude-opus-5-5', stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'about {"type":"assistant"}' }], usage: { input_tokens: 1, output_tokens: out } } });
+  const cutRecord = answer('msg_cut', 5);
+  // Cut inside a text, behind a colon, inside a number and right behind a brace.
+  for (const at of [cutRecord.indexOf('about') + 3, cutRecord.indexOf('"message":') + 10, cutRecord.length - 3, 1]) {
+    const p = place(dir, mainRel(S_O), Buffer.from(body[0] + '\n' + cutRecord.slice(0, at)));
+    const first = scanTranscript(p, null, dir);
+    fs.appendFileSync(p, answer('msg_behind', 70) + '\n' + answer('msg_next', 8) + '\n');
+    for (const prev of [null, first.fileRow]) {
+      const got = scanTranscript(p, prev, dir);
+      assert.deepStrictEqual(got.candidates.map(c => [c.message_id, c.output]), [['msg_behind', 70], ['msg_next', 8]], `cut at ${at}`);
+      assert.equal(got.lines_skipped, 1, 'the cut record itself is still counted as unreadable');
+    }
+  }
+});
+
 test('resume: an unchanged file costs the head and one tail read', () => {
   const dir = projectsDir();
   const p = place(dir, mainRel(S_O), fixture('resume.jsonl'));

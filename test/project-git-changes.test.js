@@ -455,3 +455,24 @@ test('the page may be built again, or gone, before main answers', async () => {
   await left.buttons[0].onclick();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
 });
+
+test('a refresh hands the new list to the diffs on screen, and leaves them and the place where they are', async () => {
+  const files = [change('m.txt', 'modified')];
+  const { ctx, body, El } = page(files, () => ({}));
+  const info = () => ({ path: '/work/repo', git: true, branch: 'main', ahead: null, behind: null, stats: {}, commits: [], changes: files.map((f) => ({ ...f })) });
+  ctx.api.getProjectGitInfo = async () => ({ ok: true, repositories: [info()] });
+  const mounted = [];
+  ctx.mountGitChanges = (project, repo, host) => mounted.push([repo.changes.length, host]);
+  body.classList.toggle = () => {};
+  body.querySelector = (selector) => (selector === '#git-changes' && !body.innerHTML.includes('id="git-changes"') ? null : (body.found ||= {})[selector] ||= new El('div'));
+  const refresh = async () => { ctx.renderProjectGitTab({ id: 'p1' }, body); for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  await refresh();
+  const host = mounted[0][1];
+  const html = body.innerHTML;
+  body.innerHTML = html + '<!-- the same page -->';
+  files.push(change('n.txt', 'modified'));
+  body.scrollTop = 700;
+  await refresh();
+  assert.ok(body.innerHTML.endsWith('<!-- the same page -->'), 'it was not built again');
+  assert.deepEqual([mounted.at(-1)[0], mounted.at(-1)[1] === host, body.scrollTop], [2, true, 700]);
+});

@@ -263,3 +263,52 @@ test('the trash still empties the editor', async () => {
   assert.equal(page.editor().panel.filePath, '');
   assert.equal(page.editor().panel.holdsUnsaved(real('plan.md')), false);
 });
+
+// --- The list of files ---
+
+/** The Files tab over these folders: { [relative path]: what main answers }. */
+async function fileList(folders) {
+  const page = filesTab();
+  page.api.listProjectDirectory = async (_root, rel) => folders[rel];
+  page.window.filesState(page.project).expanded.add('data');
+  await page.render();
+  page.list = () => page.window.projectViewer.querySelector('#ws-files-list');
+  return page;
+}
+const entry = (relativePath, type = 'file') => ({ name: relativePath, relativePath, type, viewable: type === 'file' });
+const data = entry('data', 'directory');
+
+test('a folder that main lists only in part, or cannot read, says so', async () => {
+  const page = await fileList({
+    '': { ok: true, entries: [data], total: 20001, truncated: true },
+    data: { ok: false, error: 'EACCES: permission denied' },
+  });
+  const notes = page.list().children.filter((row) => !row.classList.contains('ws-file-row')).map((row) => row.textContent);
+  assert.deepEqual(notes, ['EACCES: permission denied', `${(20000).toLocaleString()} more are not shown`]);
+});
+
+test('a click on a link opens the file it leads to', async () => {
+  const page = await fileList({ '': { ok: true, entries: [entry('plan.md', 'other')] }, data: { ok: true, entries: [] } });
+  page.list().children[0].onclick();
+  await page.settle();
+  assert.deepEqual(page.opened, ['plan.md']);
+  assert.equal(page.editor().panel.getContent(), 'one\n');
+});
+
+test('the rows stay while the files are the same, and are drawn again when one comes or is chosen', async () => {
+  const folders = { '': { ok: true, entries: [data, entry('plan.md')] }, data: { ok: true, entries: [] } };
+  const page = await fileList(folders);
+  const state = page.window.filesState(page.project);
+  const again = async () => {
+    const before = page.list().children[0];
+    state.cache.clear();
+    await page.window.renderFileTree(page.project, page.list(), state);
+    return page.list().children[0] === before;
+  };
+  assert.equal(await again(), true);
+  folders.data = { ok: true, entries: [entry('new.txt')] };
+  assert.equal(await again(), false);
+  assert.equal(await again(), true);
+  state.selected = 'plan.md';
+  assert.equal(await again(), false);
+});

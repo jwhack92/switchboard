@@ -150,6 +150,8 @@ window._applyTerminalTheme = (themeName) => {
 };
 let searchMatchIds = null; // null = no search active; Set<string> = matched session IDs
 let searchMatchProjectPaths = null; // Set<string> of project paths matched by name
+let searchLimit = null; // how many of searchMatchIds the sidebar draws at once
+let searchShown = null; // what the line under the box says about the sessions (searchStatusText), or null
 
 // --- Activity tracking ---
 //
@@ -719,6 +721,12 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         summary: '',
       };
       sessionMap.set(sessionId, session);
+      // Without a transcript yet, only the window it comes from has a row for
+      // it (as in openRestoredSession). loadProjects drops this one when there is one.
+      if (meta && !meta.exited && session.type !== 'terminal') {
+        session.summary = 'New session';
+        pendingSessions.set(sessionId, { session, projectPath: session.projectPath, folder: encodeProjectPath(session.projectPath) });
+      }
     }
 
     // A window that has just reloaded can be opening this one already, as its
@@ -747,6 +755,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // because this recurses, and a re-key chain should never be long.
       if (result && result.rekeyedTo && result.rekeyedTo !== sessionId && depth < 3) {
         releaseSessionView(sessionId);
+        pendingSessions.delete(sessionId); // nothing runs under that id any more
         await adoptSession({ sessionId: result.rekeyedTo, projectPath, isPlainTerminal }, depth + 1);
         return;
       }
@@ -756,6 +765,8 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // the entry away, or the entry has a banner with the exit code. Either
       // way the history goes into a new one, with that banner behind it.
       if (result && result.exited) {
+        const pending = pendingSessions.get(sessionId);
+        if (pending) pending.exited = true; // its row must not go on saying that it runs
         showAdoptedCorpse(sessionId, {
           history: result.history,
           projectPath: session.projectPath,
@@ -959,13 +970,11 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
-  let searchNote = '';
   if (searchMatchIds !== null) {
     // A filter button narrows the list further on, so it must get every hit.
-    const filtered = showStarredOnly || showRunningOnly || showTodayOnly;
-    const { ids, note } = window.SearchHits.pick(projects, searchMatchIds,
-      { limit: filtered ? Infinity : window.SearchHits.LIST_LIMIT, isRunning: isSessionRunning });
-    searchNote = note;
+    const { ids, shown, newestOnly } = pickSearchHits(projects, searchMatchIds,
+      { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
+    if (searchShown) Object.assign(searchShown, { shown, newestOnly });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -978,7 +987,8 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort, searchNote);
+  renderProjects(projects, resort);
+  showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
@@ -1031,9 +1041,11 @@ addProjectBtn.addEventListener('click', () => {
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
-let searchRun = 0; // goes up when the box changes or is emptied: an answer to an earlier run is not applied
+let searchVersion = 0;   // an answer that comes after the box changed, or was left, is dropped
+let searchReading = false; // not every conversation was read yet when the last answer came
 const searchClear = document.getElementById('search-clear');
 const searchTitlesToggle = document.getElementById('search-titles-toggle');
+const searchStatus = document.getElementById('search-status');
 let searchTitlesOnly = false;
 
 // Load persisted preference
@@ -1049,29 +1061,43 @@ searchTitlesToggle.addEventListener('click', async () => {
   searchTitlesOnly = !searchTitlesOnly;
   searchTitlesToggle.classList.toggle('active', searchTitlesOnly);
   await window.api.setSetting('searchTitlesOnly', searchTitlesOnly);
-  // Re-run current search if there's a query
-  const query = searchInput.value.trim();
-  if (query) {
-    searchInput.dispatchEvent(new Event('input'));
-  }
+  if (searchInput.value.trim()) runSearch();
 });
 
-function clearSearch() {
-  searchRun++;
+function showSearchStatus(text) {
+  searchStatus.textContent = text;
+  searchStatus.hidden = !text;
+}
+
+function sidebarFiltered() {
+  return showStarredOnly || showRunningOnly || showTodayOnly;
+}
+
+/** The line for a search over sessions, after every draw of the list. */
+function showSessionsFound() {
+  if (searchShown) showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
+}
+
+/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
+function forgetSearch() {
+  searchVersion++;
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = null;
   searchInput.value = '';
   searchBar.classList.remove('has-query');
-  if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
+  searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
+  searchReading = false;
+  setSearchPassages();
+  showSearchStatus('');
+}
+
+function clearSearch() {
+  forgetSearch();
   // Both tabs are driven by searchMatchIds: the Sessions tab filters its
   // folder groups, the Projects tab its project rows (renderProjectList).
-  if (activeTab === 'sessions' || activeTab === 'projects') {
-    searchMatchIds = null;
-    searchMatchProjectPaths = null;
-    refreshSidebar({ resort: true });
-  } else if (activeTab === 'plans') {
-    renderPlans(cachedPlans);
-  } else if (activeTab === 'memory') {
-    renderMemories();
-  }
+  if (activeTab === 'sessions' || activeTab === 'projects') refreshSidebar({ resort: true });
+  else if (activeTab === 'plans') renderPlans(cachedPlans);
+  else if (activeTab === 'memory') renderMemories();
 }
 
 searchClear.addEventListener('click', () => {
@@ -1082,56 +1108,81 @@ searchClear.addEventListener('click', () => {
 searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
+  searchVersion++;
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(runSearch, 200);
+});
 
-  const run = ++searchRun;
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(async () => {
-    searchDebounceTimer = null;
-    const query = searchInput.value.trim();
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
 
-    if (!query) {
-      clearSearch();
-      return;
-    }
+async function runSearch() {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = null;
+  const tab = activeTab;
+  const type = SEARCH_TYPES[tab];
+  const query = searchInput.value.trim();
+  if (!type) return;
+  if (!query) { clearSearch(); return; }
 
-    try {
-      if (activeTab === 'sessions' || activeTab === 'projects') {
-        const results = await window.api.search('session', query, searchTitlesOnly);
-        if (run !== searchRun) return;
-        searchMatchIds = new Set(results.map(r => r.id));
-        // When title-only, also match project names
-        searchMatchProjectPaths = null;
-        if (searchTitlesOnly) {
-          const lowerQ = query.toLowerCase();
-          for (const p of cachedAllProjects) {
-            const shortName = shortProjectPath(p.projectPath);
-            if (shortName.toLowerCase().includes(lowerQ)) {
-              if (!searchMatchProjectPaths) searchMatchProjectPaths = new Set();
-              searchMatchProjectPaths.add(p.projectPath);
-            }
-          }
-        }
-        refreshSidebar({ resort: true });
-      } else if (activeTab === 'plans') {
-        const results = await window.api.search('plan', query, searchTitlesOnly);
-        if (run !== searchRun) return;
-        const matchIds = new Set(results.map(r => r.id));
-        renderPlans(cachedPlans.filter(p => matchIds.has(p.filename)));
-      } else if (activeTab === 'memory') {
-        const results = await window.api.search('memory', query, searchTitlesOnly);
-        if (run !== searchRun) return;
-        const matchIds = new Set(results.map(r => r.id));
-        renderMemories(matchIds);
-      }
-    } catch {
-      if (run !== searchRun) return;
-      if (activeTab === 'sessions' || activeTab === 'projects') {
-        searchMatchIds = null;
-        searchMatchProjectPaths = null;
-        refreshSidebar({ resort: true });
-      }
-    }
-  }, 200);
+  const mine = ++searchVersion;
+  const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
+  let answer;
+  try {
+    answer = await window.api.search(type, query, searchTitlesOnly);
+  } catch (err) {
+    console.error('[search] failed', err);
+    if (mine !== searchVersion) return;
+    searchShown = null;   // or the next draw puts the line of the last search back
+    showSearchStatus('The search failed. Try again.');
+    return;
+  } finally {
+    clearTimeout(slow);
+  }
+  if (mine !== searchVersion) return;
+  showSearchAnswer(tab, answer);
+}
+
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
+  if (tab === 'plans') {
+    const found = new Set(ids);
+    renderPlans(cachedPlans.filter(p => found.has(p.filename)));
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan' }));
+    return;
+  }
+  if (tab === 'memory') {
+    renderMemories(new Set(ids));
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file' }));
+    return;
+  }
+  // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
+  searchMatchIds = new Set(ids);
+  searchLimit = shown;
+  searchReading = coverage === 'reading';
+  // When title-only, also match project names
+  searchMatchProjectPaths = null;
+  if (searchTitlesOnly && words.length) {
+    const named = cachedAllProjects.filter(p => {
+      const name = shortProjectPath(p.projectPath).toLowerCase();
+      return words.every(w => name.includes(w));
+    });
+    if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
+  }
+  searchShown = tab === 'projects' ? null : {
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files,
+  };
+  if (!searchShown) showSearchStatus('');
+  setSearchPassages(tab === 'sessions' ? passages : {}, words);
+  refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
+}
+
+// While the conversations are read for the first time: count on, and search again when all are there.
+window.api.onSearchState(({ ready, failed, done, files }) => {
+  if (!searchReading) return;
+  if (ready || failed) runSearch();
+  else if (searchShown) {
+    Object.assign(searchShown, { done, files });
+    showSessionsFound();
+  }
 });
 
 // --- Stop session helper ---
@@ -1394,6 +1445,24 @@ function dedup(projects) {
   }
 }
 
+/**
+ * After a reload: what this window still keeps of sessions that are gone. It
+ * stays open for days, and the file beside an ended session is kept whole.
+ */
+function forgetGoneSessions() {
+  // Empty while the index is built: nothing is gone then.
+  if (!cachedAllProjects.length) return;
+  const inProjects = (cachedProjectTreeAll?.projects || []).flatMap((p) => [p.sessions, ...(p.tracks || []).map((t) => t.sessions)]);
+  const kept = [sessionMap, sessionEventTimes];
+  if (typeof filePanelState !== 'undefined') kept.push(filePanelState);
+  if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
+  const gone = dropGoneSessions(kept, {
+    lists: [...cachedAllProjects.map((p) => p.sessions), ...inProjects],
+    held: [...pendingSessions.keys(), ...openSessions.keys(), ...activePtyIds, activeSessionId],
+  });
+  if (window.speech) for (const id of gone) window.speech.forget(id);
+}
+
 // Every reload goes through here, so two of them never run into each other (project-reload.js).
 const projectReload = ProjectReload.create({
   load: loadProjectsNow,
@@ -1485,6 +1554,7 @@ async function loadProjectsNow({ resort, reason }) {
   } catch {}
 
   await pollActiveSessions();
+  forgetGoneSessions();
   // task-runner.js builds each project's task button out of project.tasks /
   // .taskError / .hasTaskFile, and only hydrateProjectTasks ever sets them. It
   // has to run BEFORE the render, not after: renderProjects reads those fields
@@ -1629,20 +1699,24 @@ async function showTerminalHeader(session) {
   terminalHeader.style.display = '';
   updateTerminalHeader();
 
-  // Show active shell profile
+  // Show active shell profile. The header can be another session's, or a task
+  // log's, by the time an answer is there.
+  const isGone = () => terminalHeaderId.textContent !== session.sessionId;
   try {
     const effective = await window.api.getEffectiveSettings(session.projectPath);
+    if (isGone()) return;
     const profileId = effective.shellProfile || 'auto';
     if (profileId === 'auto') {
       terminalHeaderShell.style.display = 'none';
     } else {
       const profiles = await window.api.getShellProfiles();
+      if (isGone()) return;
       const profile = profiles.find(p => p.id === profileId);
       terminalHeaderShell.textContent = profile ? profile.name : profileId;
       terminalHeaderShell.style.display = '';
     }
   } catch {
-    terminalHeaderShell.style.display = 'none';
+    if (!isGone()) terminalHeaderShell.style.display = 'none';
   }
 }
 
@@ -1881,11 +1955,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
 
     // Clear search on tab switch
     if (searchMatchIds !== null) listWasSearched = true;
-    searchInput.value = '';
-    searchBar.classList.remove('has-query');
-    searchRun++;
-    searchMatchIds = null;
-    searchMatchProjectPaths = null;
+    forgetSearch();
 
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';

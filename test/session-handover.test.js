@@ -482,6 +482,7 @@ function adopting(answers, { meta = null, known = [], fitted: [cols, rows] = [13
     } },
     openSessions: sessions, sessionMap: new Map(known.map((id) => [id, { sessionId: id, projectPath: '/known' }])),
     sessionOwners: new Map(), myWindowId: 2,
+    pendingSessions: new Map(), encodeProjectPath: (projectPath) => projectPath.replaceAll('/', '-'),
     createTerminalEntry: (session) => {
       const entry = { session, closed: false, terminal: { cols: 80, rows: 24, write: (text) => log.push(['write', text]) } };
       sessions.set(session.sessionId, entry);
@@ -503,6 +504,33 @@ test('adopt: the session is opened as one that must exist, and nothing is writte
   assert.deepEqual(h.log.filter(([what]) => what === 'open'), [['open', 's1', '/proj', { adopt: true }]]);
   assert.deepEqual(wrote(h), []);
   assert.equal(h.sessions.get('s1').session.type, 'terminal');
+});
+
+test('adopt of a session this window has no row for: it gets one, that ends with it', async () => {
+  const meta = { sessionId: 's1', projectPath: '/proj', isPlainTerminal: false, exited: false };
+  const message = { ...MESSAGE, isPlainTerminal: false };
+  const h = adopting([{ ok: true }], { meta });
+  await h.adopt(message);
+  const { session, projectPath, folder, exited } = h.context.pendingSessions.get('s1');
+  assert.equal(session, h.context.sessionMap.get('s1'));
+  assert.deepEqual([projectPath, folder, session.summary, exited], ['/proj', '-proj', 'New session', undefined]);
+
+  const ended = adopting([{ ok: false, exited: true, history: '' }], { meta });
+  await ended.adopt(message);
+  assert.equal(ended.context.pendingSessions.get('s1').exited, true, 'it does not count as running');
+
+  // The new id came between the two questions, and the page was not told of it.
+  const rekeyed = adopting([{ ok: false, rekeyedTo: 's2' }, { ok: true }], { meta });
+  rekeyed.context.window.api.getSessionMeta = async (sessionId) => ({ ...meta, sessionId });
+  await rekeyed.adopt(message);
+  assert.deepEqual([...rekeyed.context.pendingSessions.keys()], ['s2'], 'no row is left for the old id');
+
+  const known = adopting([{ ok: true }], { known: ['s1'] });
+  await known.adopt(message);
+  assert.equal(known.context.pendingSessions.size, 0);
+  const terminal = adopting([{ ok: true }], { meta: { ...meta, isPlainTerminal: true } });
+  await terminal.adopt(MESSAGE);
+  assert.equal(terminal.context.pendingSessions.size, 0, 'main lists the plain terminals itself');
 });
 
 test('adopt of a session that ended on the way: its history, then the banner; the exit code when it is known', async () => {

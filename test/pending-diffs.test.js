@@ -261,3 +261,24 @@ test('a page that lets a session go closes its diff without an answer', () => {
   assert.equal(p.editors[0].destroyed, true);
   assert.deepEqual(p.sent, []);
 });
+
+test('what is typed in a diff after its session got a new id is told under that id', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.ctx.rekeyFilePanelState('s', 's-new');
+  p.editors[0].type('typed');
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's-new', 'd', 'typed']]);
+});
+
+test('a diff of a file that was renamed meanwhile goes to the next window with the new name', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff(path.join('docs', 'one'));
+  await s.openDiff(path.join('docs-old', 'two'));
+  bridge.moveDiffFiles(path.join(TMP, 'docs'), path.join(TMP, 'text'));
+  const files = () => { const seen = []; b.webContents.send = (channel, _id, _diff, data) => { if (data) seen.push(data.oldFilePath); }; bridge.setMcpWindow(s.id, b); return seen; };
+  assert.deepEqual(files(), [path.join(TMP, 'text', 'one'), path.join(TMP, 'docs-old', 'two')]);
+  bridge.moveDiffFiles(path.join(TMP, 'text', 'one'), path.join(TMP, 'text', 'uno'));
+  assert.equal(files()[0], path.join(TMP, 'text', 'uno'));
+});

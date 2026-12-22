@@ -7,6 +7,10 @@
 //
 // --all: afterwards the second set too (more.js), in folders and an app of its own.
 //
+//   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
+//
+// Something else: 20 busy sessions for that long, and what grows (endurance.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
@@ -27,9 +31,10 @@ const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
 const more = require('./more');
+const endurance = require('./endurance');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
-const { SESSIONS, AGENT, writeTranscripts } = require('./transcripts');
+const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 
 const QUIT_MS = 15000;
@@ -167,6 +172,34 @@ async function runChecks(run, out, results) {
     await page.waitFor('it to close', `!(${shown('#jsonl-viewer')})`);
   });
 
+  await check('a search for a word deep in a conversation finds its session', async () => {
+    await page.click('#search-input', 'the search box');
+    await page.typeLine(DEEP.word);
+    // The conversations are read in the background: the search runs again by itself when all are there.
+    await page.waitFor('all of them to be searched', 'document.getElementById("search-status").textContent === "1 session found."', 20000);
+    const rows = await page.eval('[...document.querySelectorAll("#sidebar-content .session-item")].map((el) => el.dataset.sessionId)');
+    if (rows.join() !== SESSIONS.long.id) throw new Error(`listed: ${rows.join() || 'nothing'}`);
+    const said = await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.long) + ' .session-passage')})?.textContent`);
+    if (said !== DEEP.text) throw new Error(`the line under it: ${said}`);
+  });
+
+  await check('opening the hit shows the message', async () => {
+    // With the keyboard, as someone without a mouse would.
+    await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.long) + ' .session-passage')}).focus()`);
+    await page.enter();
+    await page.waitFor('the place of the match', 'document.querySelector("#history-find .terminal-search-count")?.textContent === "1 of 1"', 20000);
+    await page.waitFor('the message in view', `(() => {
+      const el = [...document.querySelectorAll('.jsonl-entry')].find((e) => e.textContent.includes(${JSON.stringify(DEEP.text)}));
+      const view = document.getElementById('jsonl-viewer-body').getBoundingClientRect(), at = el && el.getBoundingClientRect();
+      return !!at && at.top >= view.top && at.bottom <= view.bottom && CSS.highlights.get('history-find-now').size === 1;
+    })()`);
+    await picture();
+    await page.escape();
+    await page.click('#search-clear', 'Clear search');
+    await page.waitFor('the whole list', `(${shown(row(SESSIONS.agents))}) && document.getElementById('search-status').hidden && !document.querySelector('.session-passage')`);
+    await backToSession();
+  });
+
   await check('the conversation of an agent opens from the history', async () => {
     await page.click(`${row(SESSIONS.agents)} .session-jsonl-btn`, 'View messages');
     await page.waitFor('the link to the agent', `document.querySelector('.jsonl-agent-link')?.title.includes(${JSON.stringify(AGENT.description)})`);
@@ -285,12 +318,14 @@ async function runChecks(run, out, results) {
 const SETS = {
   first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 100000 },
   more,
+  // The start, the last round and the two snapshots come on top of the minutes.
+  endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
-async function runSet(set, out, results) {
+async function runSet(set, out, results, options) {
   const from = Date.now();
-  const run = setUp(set.projects);
+  const run = Object.assign(setUp(set.projects), { endurance: options });
   let timer;
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -320,7 +355,12 @@ async function main() {
 
   const from = Date.now();
   const results = [];
-  await runSet(SETS.first, out, results);
+  const forHowLong = process.argv.indexOf('--endurance');
+  if (forHowLong > 0) {
+    const minutes = Number(process.argv[forHowLong + 1]);
+    if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
+    await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else await runSet(SETS.first, out, results);
   if (process.argv.includes('--all')) await runSet(SETS.more, out, results);
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';

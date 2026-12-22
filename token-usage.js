@@ -1469,6 +1469,13 @@ function knownFiles() {
 function requestWalk() {
   if (state !== 'ok' || stopped || !db) return false;
   if (!worker || !workerReady || walk) { walkWanted = true; return false; }
+  // The user has travelled since the days were stamped: the stored days first,
+  // and the recompute asks for this walk again when it is done.
+  if (!tzPending && zoneMoved()) {
+    tzPending = true;
+    tzTimer = later(0, 'zone recompute', () => tzStep(0));
+    return false;
+  }
   const mode = getMeta('backfill_done') ? 'catchup' : 'backfill';
   const now = clock.now();
   endCascadeCycle();        // a walk is a new root event for the cascade guard
@@ -1991,7 +1998,7 @@ function armCatchupTimer() {
 // the net under it: about hourly. Without a watcher nothing else reports a
 // change, and with something owed there is a reason to look: then every tick.
 function walkDue(now) {
-  if (walkWanted || walkOwed) return true;
+  if (walkWanted || walkOwed || zoneMoved()) return true;
   let watched = false;
   try { watched = ctx.watching() === true; } catch { /* not known: as if it did not run */ }
   return !watched || now - lastWalkMs >= CATCHUP_WATCHED_MS;
@@ -2038,6 +2045,8 @@ function deferredStart() {
   if (tzPending) tzStep(0);
   else requestWalk();
 }
+
+function zoneMoved() { return getMeta('tz') !== currentZone(); }
 
 // The machine's zone changed since the rows were stamped: recompute local_day
 // in JS, 5,000 rows per transaction, one batch per timer turn. meta.tz moves

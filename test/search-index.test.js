@@ -1,0 +1,281 @@
+'use strict';
+// search-index.js on the real better-sqlite3: each body runs in the Electron binary run as Node, on
+// folders of its own (test-support/in-search-index.js says what it sees).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { inSearchIndex } = require('../test-support/in-search-index');
+
+/** For the bodies: the texts that are stored, in order, and another connection to the file. */
+const TEXTS = `
+  const Database = require('better-sqlite3');
+  const raw = (fn, options) => { const db = new Database(dbPath, options); try { return fn(db); } finally { db.close(); } };
+  const rows = () => raw((db) => db.prepare('SELECT * FROM messages ORDER BY id').all().map((r) => ({ ...r, text: zlib.inflateRawSync(r.text).toString() })), { readonly: true });
+  const texts = () => rows().map((r) => r.text);
+`;
+
+test('the whole conversation is stored, message by message', () => {
+  const out = inSearchIndex(`${TEXTS}
+    put('f/s', say('user', 'x'.repeat(19990) + ' tail-word', 'u0'));
+    for (let i = 0; i < 100; i++) put('f/s', say('assistant', 'answer ' + i, 'a' + i));
+    put('f/s', JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'not this' }] } }) + '\\n', 'not json\\n');
+    readAll(index);
+    const all = rows();
+    return { n: index.counts().messages, files: index.counts().files, first: all[0].text.slice(-9), last: [all.at(-1).uuid, all.at(-1).text] };`);
+  assert.deepEqual(out, { n: 101, files: 1, first: 'tail-word', last: ['a99', 'answer 99'] });
+});
+
+test('only what is new is read', () => {
+  const out = inSearchIndex(`
+    for (let i = 0; i < 1000; i++) put('f/s', say('user', 'word '.repeat(200) + i));
+    put('f/other', say('user', 'hi'));
+    const first = readAll(index).length;
+    const size = fs.statSync(fileOf('f/s')).size, before = index.counts().messages;
+    put('f/s', say('user', 'new'));
+    let bytes = 0;
+    const real = fs.readSync;
+    fs.readSync = (...args) => { const n = real(...args); bytes += n; return n; };
+    const second = readAll(index);
+    const read = bytes;
+    return { first, size, second, added: index.counts().messages - before, read, third: readAll(index), idle: bytes - read };`);
+  assert.equal(out.first, 2);
+  assert.ok(out.size > 1e6);
+  assert.deepEqual([out.second, out.added, out.third, out.idle], [['f/s'], 1, [], 0]);
+  assert.ok(out.read < 10000, `${out.read} bytes read`);
+});
+
+test('it stops and goes on in the middle of a file', () => {
+  const out = inSearchIndex(`${TEXTS}
+    for (let i = 0; i < 50; i++) put('f/s', say('user', 'message ' + i));
+    const atEnd = index.readSome('f/s', 0), n = index.counts().messages;
+    const other = make(); // the first one is not closed: a crash
+    readAll(other);
+    return { atEnd, n, all: other.counts().messages, different: new Set(texts()).size };`);
+  assert.deepEqual(out, { atEnd: false, n: 1, all: 50, different: 50 });
+});
+
+test('a step is written whole or not at all', () => {
+  const out = inSearchIndex(`
+    put('f/s', say('user', 'one'), say('user', 'two'), say('user', 'boom'));
+    const real = zlib.deflateRawSync;
+    zlib.deflateRawSync = (text) => { if (text === 'boom') throw new Error('boom'); return real(text); };
+    let threw = false;
+    try { index.readSome('f/s', Infinity); } catch { threw = true; }
+    const n = index.counts();
+    zlib.deflateRawSync = real;
+    readAll(index);
+    return { threw, n: [n.messages, n.files], then: index.counts().messages };`);
+  assert.deepEqual(out, { threw: true, n: [0, 0], then: 3 });
+});
+
+test('a line that is still being written waits', () => {
+  const out = inSearchIndex(`${TEXTS}
+    const line = say('user', 'late \\u00e9 one');
+    put('f/s', say('user', 'p'.repeat(5000)), line.slice(0, 30));
+    readAll(index);
+    const before = index.counts().messages;
+    put('f/s', line.slice(30));
+    readAll(index);
+    return { before, texts: texts().slice(1) };`);
+  assert.deepEqual(out, { before: 1, texts: ['late é one'] });
+});
+
+test('a rewritten transcript is read again', () => {
+  // Longer than the 4 KB hashHead looks at: the hash alone would not see (b) and (c).
+  const out = inSearchIndex(`${TEXTS}
+    const write = (first, last) => { put('f/s'); fs.writeFileSync(fileOf('f/s'), say('user', first + 'p'.repeat(6000)) + say('user', last)); };
+    const seen = () => { readAll(index); return texts().map((t) => t.replace(/p+$/, '')); };
+    write('one', 'aaa');
+    const all = [seen()];
+    write('two', 'aaa');
+    all.push(seen());
+    write('two', 'bbb');
+    fs.utimesSync(fileOf('f/s'), 1e9, 1e9);
+    all.push(seen());
+    fs.truncateSync(fileOf('f/s'), fs.statSync(fileOf('f/s')).size - say('user', 'bbb').length);
+    all.push(seen());
+    return all;`);
+  assert.deepEqual(out, [['one', 'aaa'], ['two', 'aaa'], ['two', 'bbb'], ['two']]);
+});
+
+test('what is gone is dropped, what cannot be read is not', () => {
+  const out = inSearchIndex(`${TEXTS}
+    put('f/a', say('user', 'aa')); put('f/b', say('user', 'bb')); put('g/c', say('user', 'cc'));
+    // A name that starts like the folder's is another folder.
+    put('f-2/d', say('user', 'dd'));
+    readAll(index);
+    fs.rmSync(fileOf('f/b')); fs.rmSync(path.join(projects, 'g'), { recursive: true });
+    const seen = index.changed();
+    const left = texts().sort();
+    const words = raw((db) => db.prepare('SELECT count(*) FROM words').pluck().get(), { readonly: true });
+    fs.rmSync(path.join(projects, 'f-2'), { recursive: true });
+    const one = index.changedIn('f-2', ['d']);
+    const nowhere = createSearchIndex({ dbPath, projectsDir: path.join(projects, 'not there') });
+    nowhere.open();
+    return { seen, left, words, one, after: texts(), nowhere: nowhere.changed(), kept: nowhere.counts().messages };`);
+  assert.deepEqual(out, {
+    seen: { files: 2, changed: [] }, left: ['aa', 'dd'], words: 2, one: [], after: ['aa'], nowhere: { files: 0, changed: [] }, kept: 1,
+  });
+});
+
+test('a file of another version, or that is no database', () => {
+  const out = inSearchIndex(`${TEXTS}
+    put('f/a', say('user', 'aa'));
+    readAll(index);
+    index.close();
+    raw((db) => db.exec('UPDATE info SET version = 99'));
+    const other = make();
+    const empty = [other.counts().messages, other.complete()];
+    other.close();
+    fs.writeFileSync(dbPath, 'not a database '.repeat(500));
+    let damage = null;
+    try { other.open(); } catch (err) { damage = isDamage(err); }
+    other.remove();
+    other.open();
+    readAll(other);
+    return { empty, damage, again: other.counts().messages, wrongRequest: isDamage(new Error('x')), full: isDamage({ code: 'SQLITE_FULL' }) };`);
+  assert.deepEqual(out, { empty: [0, false], damage: true, again: 1, wrongRequest: false, full: false });
+});
+
+test('complete stays false until every file was read once, and is kept', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', 'aa'), say('user', 'bb'));
+    index.changed();
+    index.readSome('f/a', Infinity);
+    const before = index.complete();
+    index.finish();
+    const after = index.complete();
+    index.close();
+    return [before, after, make().complete()];`);
+  assert.deepEqual(out, [false, true, true]);
+});
+
+// --- The query ---
+
+test('query: every word, in any order, over several messages', () => {
+  const out = inSearchIndex(`
+    put('f/s1', say('user', 'the context'), say('assistant', 'something else'), say('user', 'a handoff'));
+    put('f/s2', say('user', 'context only'));
+    put('f/s3', say('user', 'Handoff for the CONTEXT'));
+    readAll(index);
+    const paths = ['f/s1', 'f/s2', 'f/s3'];
+    return ['handoff context', 'context', 'nowhere', 'context nowhere'].map((q) => find(index, q, paths).places)
+      .concat([find(index, 'context', ['f/s2', 'f/not indexed', 'f/s3']).places]);`);
+  assert.deepEqual(out, [[0, 2], [0, 1, 2], [], [], [0, 2]]);
+});
+
+test('query: a word may be in the title only', () => {
+  const out = inSearchIndex(`
+    put('f/s1', say('user', 'nothing')); put('f/s2', say('user', 'the context', 'm2'));
+    readAll(index);
+    return find(index, 'handoff context', ['f/s1', 'f/s2', 'f/unread'], { inTitle: [[1, 2], [2]], passages: 5 });`);
+  assert.deepEqual(out, { places: [1, 2], passages: [{ uuid: 'm2', find: 'context', snippet: 'the context' }, null] });
+});
+
+test('query: three characters in a row are not yet the word', () => {
+  const out = inSearchIndex(`
+    put('f/no', say('user', 'abc xbcd')); put('f/yes', say('user', 'xabcdx'));
+    readAll(index);
+    return find(index, 'abcd', ['f/no', 'f/yes']).places;`);
+  assert.deepEqual(out, [1]);
+});
+
+test('query: also at the end of a long conversation', () => {
+  const out = inSearchIndex(`
+    for (let i = 0; i < 299; i++) put('f/s', say('user', 'message ' + i));
+    put('f/s', say('assistant', 'the lighthouse', 'last'));
+    readAll(index);
+    return find(index, 'lighthouse', ['f/s'], { passages: 1 }).passages[0].uuid;`);
+  assert.equal(out, 'last');
+});
+
+test('query: one and two characters, accents, capitals, quotes, signs', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', 'goes in PO 12'), say('user', 'CAFE\\u0301'), say('user', 'handoff context'), say('user', 'a+b and 100%'));
+    put('f/b', say('user', 'CAF\\u00c9'), say('user', 'c:\\\\x'), say('user', '\\u65e5\\u672c\\u8a9e'), say('user', 'context handoff'));
+    readAll(index);
+    return ['po', 'caf\\u00e9', '"context handoff"', 'a+b', '100%', 'c:\\\\x', '\\u65e5\\u672c\\u8a9e', '\\u65e5\\u672c', 'he"x', 'zq', 'po handoff', 'q po']
+      .map((q) => find(index, q, ['f/a', 'f/b'], { passages: 9 }).places.join(''));`);
+  assert.deepEqual(out, ['0', '01', '1', '0', '0', '1', '1', '1', '', '', '0', '']);
+});
+
+test('query: a short word that is in few messages is found without reading the others', () => {
+  const out = inSearchIndex(`
+    for (let i = 0; i < 300; i++) put('f/a', say('user', 'boat ' + i, 'a' + i));
+    put('f/a', say('user', 'the last two are \\u706f\\u5854', 'end'), say('user', 'boat', 'later'));
+    put('f/b', say('user', 'x7', 'whole'), say('user', '\\u706f\\u5854 first', 'first'), say('user', 'ends in \\u706f', 'one'));
+    put('f/c', say('user', 'nothing'));
+    readAll(index);
+    let read = 0;
+    const real = zlib.inflateRawSync;
+    zlib.inflateRawSync = (...args) => { read++; return real(...args); };
+    const ask = (q) => { read = 0; const { places, passages } = find(index, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
+    return ['\\u706f\\u5854', '\\u706f', 'x7', '7', '%', 'boat \\u5854', '\\u5854 t'].map(ask);`);
+  assert.deepEqual(out, [
+    ['01', 'end first', true], ['01', 'end one', true], ['1', 'whole', true], ['01', 'a297 whole', true], ['', '', true],
+    ['0', 'later', true], ['01', 'end first', true],
+  ]);
+});
+
+test('query: a short word that is nearly everywhere is looked for in the newest messages, the rest where that is cheaper', () => {
+  const out = inSearchIndex(`
+    put('f/common', ...Array.from({ length: 50 }, (_, i) => say('user', 'aa ' + i, 'c' + i)));
+    put('f/deep', say('user', 'an a', 'deep'), ...Array.from({ length: 50 }, () => say('user', 'zz')));
+    put('f/none', ...Array.from({ length: 50 }, () => say('user', 'zz')));
+    readAll(index);
+    const ask = (i) => { const { places, passages } = find(i, 'a', ['f/none', 'f/deep', 'f/common', 'f/unknown'], { passages: 9 }); return places.join('') + ' ' + passages.map((p) => p.uuid).join(' '); };
+    const one = ask(index);
+    index.close();
+    const all = [1, 1e6].map((cost) => { const i = make({ many: 1, textCost: cost }); const said = ask(i); i.close(); return said; });
+    return [one, ...all];`);
+  assert.deepEqual(out, ['12 deep c49', '12 deep c49', '12 deep c49']);
+});
+
+test('query: two forms of one letter are the same, in the text and in the search', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', '\\u03c9\\u03c2'), say('user', '5 \\u00b5m'));
+    put('f/b', say('user', '\\u03a9\\u03a3'), say('user', '5 \\u03bcm'));
+    readAll(index);
+    return ['\\u03c9\\u03c2', '\\u03c9\\u03c3', '\\u03a9\\u03a3', '\\u00b5m', '\\u03bcm', '"5 \\u00b5m"'].map((q) => find(index, q, ['f/a', 'f/b']).places.join(''));`);
+  assert.deepEqual(out, ['01', '01', '01', '01', '01', '01']);
+});
+
+test('query: the passage is the newest message with all words, else the newest with the longest', () => {
+  const out = inSearchIndex(`
+    put('f/s', say('user', 'context handoff meter', 'm1'), say('user', 'context handoff', 'm2'), say('user', 'context', 'm3'));
+    put('f/t', say('user', 'context', 'm4'), say('user', 'zebra', 'm5'));
+    readAll(index);
+    const at = (q, name) => { const { uuid, find: f } = find(index, q, [name], { passages: 1 }).passages[0]; return [uuid, f]; };
+    return [at('context handoff', 'f/s'), at('context meter', 'f/s'), at('context zebra', 'f/t')];`);
+  assert.deepEqual(out, [['m2', 'context handoff'], ['m1', 'context'], ['m4', 'context']]);
+});
+
+test('query: the order is that of the list, and only so many passages as asked for', () => {
+  const out = inSearchIndex(`
+    for (const id of ['a', 'b', 'c', 'd']) put('f/' + id, say('user', 'needle in ' + id));
+    readAll(index);
+    const { places, passages } = find(index, 'needle', ['f/d', 'f/b', 'f/a', 'f/c'], { passages: 2 });
+    return { places, passages: passages.map((p) => p.snippet), none: find(index, 'needle', ['f/d']).passages };`);
+  assert.deepEqual(out, { places: [0, 1, 2, 3], passages: ['needle in d', 'needle in b'], none: [] });
+});
+
+test('query: a dropped session is not found any more, and its number is used again safely', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', 'apple')); put('f/b', say('user', 'banana'));
+    readAll(index);
+    fs.rmSync(fileOf('f/b'));
+    readAll(index);
+    put('f/c', say('user', 'cherry'));
+    readAll(index);
+    return ['apple', 'banana', 'cherry'].map((q) => find(index, q, ['f/a', 'f/b', 'f/c']).places);`);
+  assert.deepEqual(out, [[0], [], [2]]);
+});
+
+test('query: an index that names a missing message is damaged', () => {
+  const out = inSearchIndex(`${TEXTS}
+    put('f/a', say('user', 'apple'));
+    readAll(index);
+    raw((db) => db.exec('DELETE FROM messages'));
+    try { find(index, 'apple', ['f/a']); return 'no error'; } catch (err) { return isDamage(err); }`);
+  assert.equal(out, true);
+});

@@ -31,6 +31,8 @@ async function repoStamp({ gitDir, commonDir }) {
   await note(path.join(commonDir, 'packed-refs'));
   await note(path.join(commonDir, 'logs', 'refs', 'stash'));
   await note(path.join(commonDir, 'reftable', 'tables.list'));
+  // "git fetch --deepen" brings older commits and moves no ref.
+  await note(path.join(commonDir, 'shallow'));
   // git writes a ref by renaming a file into place, which gives the FOLDER a
   // new time. So the folders are enough, however many branches there are.
   const dirs = [path.join(commonDir, 'refs')];

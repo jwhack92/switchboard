@@ -39,7 +39,7 @@ function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 
 function initRepo(repo) {
   // No template: git would copy a dozen sample hooks into every repository.
@@ -600,6 +600,21 @@ test('commit: message, people, and the files against the first parent', needsGit
   assert.deepEqual(root.files.map(f => [f.path, f.status]), [['README.md', 'added']], 'the first commit is shown against nothing');
 });
 
+test('commit: a message that is cut says so, also one without an empty line', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  const lines = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join('\n');
+  const read = async (message) => (await service.commit(repo, gitWith(message, repo, 'commit-tree', 'HEAD^{tree}', '-F', '-'))).commit;
+  const plain = await read('short\n');
+  assert.deepEqual([plain.subject, plain.body, plain.bodyCut], ['short', '', false]);
+  const body = await read(`short\n\n${lines}\n`);
+  assert.deepEqual([body.subject, body.body.length, body.bodyCut], ['short', LIMITS.bodyChars, true]);
+  const subject = await read(`${lines}\n`);
+  assert.deepEqual([subject.subject.length, subject.body, subject.bodyCut], [LIMITS.subjectChars + 1, '', true]);
+  const huge = await read('x'.repeat(3 * 1024 * 1024));
+  assert.deepEqual([huge.subject.length, huge.bodyCut], [LIMITS.subjectChars + 1, true]);
+});
+
 test('parseChanges: a rename, a type change, a name with a tab, and an entry cut short', () => {
   const entry = (code, ...names) => [`:100644 100644 aaaaaaa bbbbbbb ${code}`, ...names];
   const raw = [...entry('T', 'link'), ...entry('R090', 'old name', 'new\tname'), ...entry('A', 'Data'), ...entry('D', 'gone'), ''].join('\0');
@@ -669,6 +684,22 @@ test('fileDiff: commit to commit, against nothing, a rename, and nothing but the
   assert.match(moved, /\n-f\n\+F\n/);
   await assert.rejects(service.fileDiff(repo, { from: first, to: second, path: '../outside.txt' }), /path/);
   await assert.rejects(service.fileDiff(repo, { from: first, to: second, path: 'a', oldPath: '../outside.txt' }), /path/);
+});
+
+test('the open changes of a repository without a commit, also where hashes are SHA-256', needsGit, async (t) => {
+  for (const format of ['sha1', 'sha256']) {
+    const repo = tmp();
+    t.after(() => rm(repo));
+    const made = spawnSync('git', ['init', '-q', '-b', 'main', `--object-format=${format}`], { cwd: repo, encoding: 'utf8', env: BUILD_ENV });
+    if (made.status !== 0) { t.diagnostic(`this git has no ${format}`); continue; }
+    write(repo, 'staged.txt', 'one\n');
+    gitIn(repo, 'add', 'staged.txt');
+    write(repo, 'new.txt', 'two\n');
+    const { service } = setup();
+    const { files } = await service.compare(repo, null, null);
+    assert.deepEqual(files.map(f => [f.path, f.status]), [['staged.txt', 'added'], ['new.txt', 'untracked']], format);
+    for (const { path: name } of files) assert.match((await service.fileDiff(repo, { path: name })).diff, /\n\+(one|two)/, `${format} ${name}`);
+  }
 });
 
 test('fileDiff: a file git does not know is read only when git lists it as untracked', needsGit, async (t) => {

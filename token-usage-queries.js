@@ -568,6 +568,12 @@ function decorateResult(name, result, lookups) {
         p.projectPath = pathOf(p.slug);
         p.label = p.projectPath === p.slug ? p.slug : lastSegment(p.projectPath);
       }
+      // Two folders with one name: only the whole path tells them apart in the
+      // legend and in a bar's numbers.
+      const names = result.projects.filter(isPlainObject).map((p) => p.label);
+      for (const p of result.projects) {
+        if (isPlainObject(p) && names.indexOf(p.label) !== names.lastIndexOf(p.label)) p.label = p.projectPath;
+      }
     } else if (name === 'sessions' && Array.isArray(result.rows)) {
       for (const r of result.rows) {
         if (!isPlainObject(r)) continue;
