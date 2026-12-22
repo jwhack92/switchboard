@@ -50,6 +50,7 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
 const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
 const sessionConfig = require('./public/session-config');
@@ -58,7 +59,6 @@ const DEFAULT_ROOT_NAME = 'Switchboard';
 const REPOS_DIR = 'repos';
 const ADDED_FILES_DIR = 'added-files';
 const BRANCH_NAME_RE = /^(?!-)[A-Za-z0-9._\/-]+$/;
-const SLUG_MAX = 60;
 const FOLDER_MODES = new Set(['in-place', 'worktree']);
 const PROJECT_STATUSES = new Set(['active', 'done']);
 // A .env is a few lines; anything larger under that name is something else.
@@ -98,23 +98,21 @@ function projectsRoot() {
   return configured ? path.resolve(expandHome(configured)) : path.join(os.homedir(), DEFAULT_ROOT_NAME);
 }
 
-/** Lowercase, runs of non [a-z0-9] become "-", trimmed, at most SLUG_MAX chars. */
-function slugify(name) {
-  let slug = String(name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (slug.length > SLUG_MAX) slug = slug.slice(0, SLUG_MAX).replace(/-+$/g, '');
-  return slug;
-}
-
-/** slugify(name), with -2, -3, … appended while a project already uses it. */
+/**
+ * slugify(name), with -2, -3, … appended while a project already uses it.
+ *
+ * A folder that is there without a project (removing a project keeps its folder)
+ * is stepped over too, but only when the name is not the one the user typed:
+ * createProject answers a typed name with "a folder named … already exists",
+ * and nobody can do anything with that about a name they never saw.
+ */
 function uniqueSlug(name) {
   const base = slugify(name) || 'project';
-  if (!db.getProjectBySlug(base)) return base;
+  const folderExists = (slug) => fs.existsSync(path.join(projectsRoot(), slug));
+  if (!db.getProjectBySlug(base) && (saysTheName(name) || !folderExists(base))) return base;
   for (let n = 2; ; n++) {
     const candidate = `${base}-${n}`;
-    if (!db.getProjectBySlug(candidate)) return candidate;
+    if (!db.getProjectBySlug(candidate) && !folderExists(candidate)) return candidate;
   }
 }
 

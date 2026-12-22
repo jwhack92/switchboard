@@ -50,6 +50,7 @@
 // jsonl-viewer.js: renderJsonlText
 // viewer-panel.js: ViewerPanel, including its relocate(title, filePath) method
 // plan-parser.js: parsePlan, parseTodos
+// project-slug.js: ProjectSlug
 // snooze.js: projectSnoozed, projectWokeAt, nextWakeDelayMs,
 //   resolveSnoozePresets, snoozeWakeDescription, toLocalInputValue
 // schedules.js: schedulesForProject, showProjectScheduleMenu,
@@ -3744,9 +3745,7 @@ function showMovePopover(session, anchor) {
 // --- New project dialog ---
 
 function slugifyClient(name) {
-  let slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (slug.length > 60) slug = slug.slice(0, 60).replace(/-+$/g, '');
-  return slug || 'project';
+  return window.ProjectSlug.slugify(name) || 'project';
 }
 
 /**
