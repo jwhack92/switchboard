@@ -3406,6 +3406,7 @@ if (!gotSingleInstanceLock) {
       },
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
+    if (!app.isPackaged) require('./page-bundles').buildStaleBundles({ root: __dirname, log });
     buildMenu();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
