@@ -11,7 +11,7 @@ const START = new Date(2026, 11, 21, 8, 0).getTime();
 
 /** The ticker against a clock and timers that only move when the test says so. */
 function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }) } = {}) {
-  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, ticks: [], work: 0, early: 0, reports: [], how: [], looked: [], notStarted: [], halted: false };
+  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, holds: true, ticks: [], work: 0, early: 0, reports: [], how: [], looked: [], notStarted: [], halted: false };
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
   const context = load('let scheduleTickerStop = null;\n'
     + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
@@ -20,7 +20,7 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
       Date: FakeDate, MAX_TICK_CATCHUP_MINUTES, isSessionBusy: () => false, scheduleHostWindow: () => h.window,
       setTimeout: (fn, ms) => { const timer = { fn, at: h.now + ms }; h.timers.push(timer); return timer; },
       clearTimeout: (timer) => { h.timers = h.timers.filter(t => t !== timer); },
-      driverStore: { isHalted: () => ({ halted: h.halted, reason: 'test' }), appendEvent() {} },
+      custody: { isPidAlive: () => true }, driverStore: { holdsLock: () => h.holds, isHalted: () => ({ halted: h.halted, reason: 'test' }), appendEvent() {} },
       registry: { sendTo: (_id, _channel, sent) => h.sent.push(sent.schedule.id) },
       projects: {
         dueSchedules: (now) => { h.ticks.push(now.getTime()); h.now += h.work; return h.due.splice(0); }, missedSchedules: () => { h.asked++; return h.missed.splice(0); },
@@ -121,6 +121,25 @@ test('every look is told to the runs, and a caught-up start is marked as one', (
   h.window = null;
   h.pass(MIN);
   assert.equal(h.looked.length, 3, 'without a window nothing was looked at');
+});
+
+test('another Switchboard has written the driver lock since: nothing starts here until it is gone', () => {
+  const h = boot();
+  h.holds = false;
+  h.due = ['daily'];
+  h.missed = ['weekly'];
+  for (let i = 0; i < 3; i++) h.pass(MIN);
+  assert.deepEqual([h.sent, h.ticks.length, h.asked], [[], 0, 0]);
+  h.holds = true;
+  h.pass(MIN);
+  assert.ok(h.sent.includes('daily'));
+});
+
+test('a fault with one due schedule does not take the others with it', () => {
+  const h = boot({ launch: (id) => { if (id === 'bad') throw new Error('broken row'); return { schedule: { id }, target: {} }; } });
+  h.due = ['bad', 'daily'];
+  h.pass(MIN);
+  assert.deepEqual([h.sent, h.reports.length], [['daily'], 1]);
 });
 
 test('a start under the global stop is a run that did not start', () => {

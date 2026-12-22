@@ -70,3 +70,21 @@ test('a database from before the runs, and one with a table that lacks columns, 
   const out = await inDb(dir, "run('n', 'a', 2, { reply: 'x' }); return { until: db.schedulesWatchedUntil(), runs: db.listScheduleRuns().map((r) => [r.id, r.times, r.reply]), tasks: db.listSchedules().length };");
   assert.deepEqual(out, { until: null, runs: [['n', 1, 'x'], ['r', 1, null]], tasks: 1 });
 }));
+
+test('a power cut cannot take a run, a change or a deletion of a task: those wait for the disk, and only those', () => withDir(async (dir) => {
+  const out = await inDb(dir, `
+    const Database = require('better-sqlite3');
+    const said = [], pragma = Database.prototype.pragma;
+    Database.prototype.pragma = function (text, ...rest) { if (/synchronous/.test(text)) said.push(text.split('= ')[1]); return pragma.call(this, text, ...rest); };
+    task('a'); run('r', 'a', 1);
+    const others = said.splice(0).length;
+    db.recordScheduleRun('a', 's', '2026-01-02T00:00:00.000Z');
+    db.updateSchedule('a', { enabled: false });
+    const row = db.getSchedule('a');
+    db.deleteSchedule('a');
+    return { others, said, row: [row.lastRunAt, row.lastSessionId, row.enabled], left: db.listSchedules().length };
+  `);
+  assert.deepEqual(out, {
+    others: 0, said: ['FULL', 'NORMAL', 'FULL', 'NORMAL', 'FULL', 'NORMAL'], row: ['2026-01-02T00:00:00.000Z', 's', 0], left: 0,
+  });
+}));

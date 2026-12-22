@@ -10,7 +10,7 @@ const { encodeProjectPath } = require('./encode-project-path');
 const UUID = /^[\da-f-]{36}$/i;
 
 /** guarded(fn): an ipcMain handler that answers { error } when fn throws. */
-function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, projectsDir, guarded, log, ...timers }) {
+function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, projectsDir, guarded, report, log, ...timers }) {
   const core = createScheduleRuns({
     db, sessions, idOf, log, ...timers,
     pausedReason: (schedule) => projects.schedulePausedReason(schedule),
@@ -26,6 +26,7 @@ function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, pro
       const asked = [...(sessions.get(id)?._asked || [])].at(-1);
       if (win) registry.sendTo(win.id, 'unshown-session-asks', id, asked || '');
     },
+    onNoAnswer: (scheduleId, reason) => report?.(`${db.getSchedule(scheduleId)?.name || scheduleId}: ${reason}`),
     onChange: () => registry.broadcast('schedule-runs-changed'),
   });
 
@@ -37,7 +38,7 @@ function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, pro
       return result;
     } catch (err) {
       log.error(`[schedule] ${name}`, err);
-      return name === 'begin' ? { id: null } : undefined;
+      return name === 'begin' ? { id: null } : name === 'claim' ? null : undefined;
     }
   }]));
 

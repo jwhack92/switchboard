@@ -205,6 +205,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   const runCalls = [];
   const scheduleRuns = { calls: runCalls };
   for (const name of ['started', 'notStarted', 'typed', 'ended', 'quitting']) scheduleRuns[name] = (...args) => { runCalls.push([name, ...args]); };
+  scheduleRuns.claim = () => null;
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -3577,6 +3578,22 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
+});
+
+test('main-pty-wiring: a start of a schedule that another one has replaced makes no program; the user can start its row again', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const a = h.window();
+  const asked = [];
+  h.globals.scheduleRuns.claim = (...args) => { asked.push(args); return 'Another start has taken its place.'; };
+  const options = { scheduleId: 'n1', scheduleRunId: 'r1' };
+  const refused = await h.invoke('open-terminal', a, 's1', PROJECT, true, options);
+  assert.deepEqual([refused.ok, refused.error, asked], [false, 'Another start has taken its place.', [['r1', 'n1']]]);
+  assert.equal(h.activeSessions.size, 0);
+  const again = await start(h, env, a, 's1', { options: { ...options, relaunch: true } });
+  assert.ok(again.session);
+  assert.equal((await h.invoke('open-terminal', a, 's1', PROJECT, true, options)).reattached, true, 'its page asks again after a reload');
+  assert.equal(asked.length, 1);
 });
 
 test('main-pty-wiring: a program that did not start is no reopened session and no run of its schedule; a stopped one is not offered again', async () => {
