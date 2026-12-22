@@ -15,8 +15,16 @@ function registerAppKeys({ ipcMain, getSetting, setSetting, broadcast, log, mac 
     return Object.fromEntries(ACTIONS.filter(({ id }) => Object.hasOwn(row, id) && (row[id] === '' || isKey(row[id]))).map(({ id }) => [id, row[id]]));
   }
 
-  function save(changes) {
-    setSetting(ROW, changes);
+  /** What a newer version wrote and this one cannot read stays in the row, until every action gets its default. */
+  function unread() {
+    const row = getSetting(ROW);
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return {};
+    const known = read();
+    return Object.fromEntries(Object.entries(row).filter(([id]) => !Object.hasOwn(known, id)));
+  }
+
+  function save(changes, others = {}) {
+    setSetting(ROW, { ...others, ...changes });
     broadcast('app-keys-changed', changes);
     return { ok: true };
   }
@@ -36,7 +44,9 @@ function registerAppKeys({ ipcMain, getSetting, setSetting, broadcast, log, mac 
       if (now === normal) delete changes[id]; else changes[id] = now;
       const other = now && [...resolveKeys(before, mac)].find(([one, its]) => one !== id && its === now);
       if (other) return { error: `“${ACTIONS.find((one) => one.id === other[0]).name}” has this key.` };
-      return save(changes);
+      const others = unread();
+      delete others[id];
+      return save(changes, others);
     } catch (err) {
       log.error('[app-keys] not saved:', err);
       return { error: `Not saved: ${err.message}` };

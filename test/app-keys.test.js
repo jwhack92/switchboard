@@ -169,6 +169,20 @@ test('main keeps only what was changed, refuses a key twice, and tells every win
   assert.equal(isKey('Ctrl+Shift+KeyP'), true);
 });
 
+test('what a newer version wrote stays, until every key is set to its default', () => {
+  const m = main({ grid: 'F2', later: 'F3', scratch: { keys: ['F4'] } });
+  m.set('switcher', 'F5');
+  assert.deepEqual(m.stored(), { grid: 'F2', later: 'F3', scratch: { keys: ['F4'] }, switcher: 'F5' });
+  assert.deepEqual(m.told.at(-1), ['app-keys-changed', { grid: 'F2', switcher: 'F5' }]);
+  m.set('scratch', null);
+  assert.deepEqual(m.stored(), { grid: 'F2', later: 'F3', switcher: 'F5' });
+  m.set(null, null);
+  assert.deepEqual(m.stored(), {});
+  const list = main(['x']);
+  list.set('grid', 'F2');
+  assert.deepEqual(list.stored(), { grid: 'F2' });
+});
+
 /** The table in a small page, with main behind it. */
 function table(platform = 'win32') {
   const page = keyPage();
