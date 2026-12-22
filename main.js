@@ -1698,11 +1698,7 @@ ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
   notifyRendererProjectsChanged('sessions');
 });
-ipcMain.handle('session-tokens', async (_event, ids) => {
-  if (!Array.isArray(ids)) return null;
-  const answer = await tokenUsage.ofSessions({ sessionIds: ids.slice(-100).join() });
-  return answer?.error ? null : answer.weighted;
-});
+ipcMain.handle('session-tokens', (_event, ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions));
 
 // --- IPC: get-plans ---
 ipcMain.handle('get-plans', () => {

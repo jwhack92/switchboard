@@ -342,4 +342,18 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
   };
 }
 
-module.exports = { createSessionLinks, nearestParts, requestedFile, handoffFileOf };
+const ASKED_AT_ONCE = 100; // the text of a question to the token worker has a limit
+
+/** { id: weighted tokens } of all these sessions, or null. ask: ofSessions of token-usage.js. */
+async function tokensOfParts(ids, ask) {
+  if (!Array.isArray(ids)) return null;
+  const all = {};
+  for (let i = 0; i < ids.length; i += ASKED_AT_ONCE) {
+    const answer = await ask({ sessionIds: ids.slice(i, i + ASKED_AT_ONCE).join() });
+    if (!answer?.weighted) return null;
+    Object.assign(all, answer.weighted);
+  }
+  return all;
+}
+
+module.exports = { createSessionLinks, nearestParts, requestedFile, handoffFileOf, tokensOfParts };

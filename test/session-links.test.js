@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createSessionLinks, nearestParts, requestedFile } = require('../session-links');
+const { createSessionLinks, nearestParts, requestedFile, tokensOfParts } = require('../session-links');
 
 const id = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const [A, B, C, D, E] = [1, 2, 3, 4, 5].map(id);
@@ -241,6 +241,16 @@ test('archive leaves alone what has a row of its own in the list, and Undo bring
   assert.deepEqual(h.links.archiveWith(C, false), [B]);
   for (const one of [B, C]) h.of(one).archived = 0;
   assert.deepEqual(h.links.archiveWith(C, true, 'no list'), [A, B]);
+});
+
+test('the tokens of 250 parts are asked for in pieces, and all of them counted; without one piece there is no sum', async () => {
+  const ids = Array.from({ length: 250 }, (_, n) => id(n));
+  const asked = [];
+  const ask = async ({ sessionIds }) => { const some = sessionIds.split(','); asked.push(some.length); return { weighted: Object.fromEntries(some.map((one) => [one, 2])) }; };
+  assert.equal(Object.keys(await tokensOfParts(ids, ask)).length, 250);
+  assert.deepEqual(asked, [100, 100, 50]);
+  assert.equal(await tokensOfParts(ids, async ({ sessionIds }) => (sessionIds.includes(id(249)) ? { error: 'busy' } : { weighted: {} })), null);
+  assert.equal(await tokensOfParts('x', ask), null);
 });
 
 test('after close() nothing is written any more', async (t) => {
