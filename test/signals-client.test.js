@@ -309,18 +309,21 @@ test('a reader that throws, a screen that cannot be read and a closed terminal r
   assert.deepEqual(h.reports, []);
 });
 
-test('output still waiting to be drawn is written to the terminal first, and the screen is read at the next check', async () => {
-  const screens = { a: 'empty', b: 'question' };
+test('a terminal that is behind its output catches up before its screen is read; one that cannot is read at the next check', async () => {
+  const screens = { a: 'empty', b: 'empty', c: 'empty' };
   const h = bootScreens(screens);
-  const buffers = new Map([['a', { chunks: ['the question'] }]]);
-  h.ctx.terminalWriteBuffers = buffers;
-  h.ctx.flushTerminalBuffer = (id) => { buffers.delete(id); screens[id] = 'question'; };
-  h.api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
+  let half = true; // b has half a synchronized frame
+  h.ctx.catchUpTerminal = (id) => {
+    if (id === 'b' && half) return false;
+    if (id !== 'c') screens[id] = 'question';
+    return true;
+  };
+  h.api.snapshot = { a: sig({ live: true }), b: sig({ live: true, needsYou: true }), c: sig({ live: true }) };
   await h.ctx.refreshSessionSignals();
-  assert.deepEqual([h.reads, h.reports], [['b'], [['b', 'question']]], 'the old empty screen of a is not reported');
-  h.api.snapshot = { a: sig({ live: true }), b: sig({ live: true, needsYou: true }) };
+  assert.deepEqual([h.reads, h.reports], [['a', 'c'], [['a', 'question'], ['c', 'empty']]], 'the old empty screen of b is not reported');
+  half = false;
   await h.ctx.refreshSessionSignals();
-  assert.deepEqual(h.reports.at(-1), ['a', 'question']);
+  assert.deepEqual(h.reports.at(-1), ['b', 'question']);
 });
 
 test('with the real prompt-screen reader, an AskUserQuestion screen is reported as a question and the input box as empty', async () => {

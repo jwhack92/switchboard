@@ -441,13 +441,23 @@ function scheduleSettledRepaint(entry) {
 const ESC_SYNC_START = '\x1b[?2026h';
 const ESC_SYNC_END = '\x1b[?2026l';
 const SYNC_BUFFER_TIMEOUT = 500; // max ms to hold data waiting for sync end
-const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDepth, syncCarry, rafId, timerId, hiddenTimerId, hiddenDue }
+const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDepth, syncCarry, rafId, timerId, hiddenTimerId, hiddenDue, asks }
 
-// A hidden window (minimized, or fully covered) gets no animation frames, so
-// there the flush runs on a timer. Without it a busy session's output piled up
+// A terminal nobody sees is written to on a timer, not on every frame: at each
+// write that scrolls, xterm draws the whole screen anew, also of a terminal that
+// is not on screen when it draws without WebGL. With 12 sessions printing behind
+// the one in view that was most of the page's work.
+//
+// The same goes for all of a hidden window (minimized, or fully covered). It
+// gets no animation frames, so there the flush runs on a timer. Without it a busy session's output piled up
 // for as long as the window stayed hidden, was parsed in one go when it came
 // back, and the hand-off, which reads the terminal's buffer, read an old screen.
 const HIDDEN_FLUSH_MS = 250;
+// And no more than this waits for a terminal nobody sees (characters), because
+// all of it is parsed at once when the terminal is shown or its screen is read.
+// xterm parses one write without a pause, so no write is larger either. The
+// slowest there is, line ends alone, took 20 ms at this size; usual text 2 ms.
+const MAX_WRITE = 32 * 1024;
 // However the flush is scheduled, no more than this waits for it (characters).
 // Even in the middle of a synchronized update: one torn frame is the lesser harm.
 const MAX_PENDING_OUTPUT = 1024 * 1024;
@@ -489,9 +499,54 @@ function applySyncMarkers(buf, data) {
   return buf.syncDepth;
 }
 
+// What the program in the terminal waits for an answer to (the cursor position,
+// what kind of terminal this is, its colors), and a copy to the clipboard. That
+// is not held back in a terminal nobody sees: programs give up after a moment.
+const ASKS = /\x1b(?:\[[?>=]?[0-9;]*(?:[cn]|\$p)|\[>[0-9]*q|P\$q|\](?:52;|1[0-9];\?|4;[0-9]+;\?))/;
+
+/** Call it before applySyncMarkers, which moves the carried tail on. */
+function noteQuestion(buf, data) {
+  if (!buf.asks) buf.asks = ASKS.test((buf.syncCarry || '') + data);
+}
+
 // The grid shows many panes at once, and only one of them is the active session.
 function isPaneShown(sessionId) {
   return sessionId === activeSessionId || (gridViewActive && gridCards.has(sessionId));
+}
+
+/** Somebody can see this terminal now, or would if nothing covered it. */
+function isOutputSeen(sessionId) {
+  return !windowIsHidden() && isPaneShown(sessionId);
+}
+
+/** How much may wait. Half a synchronized update is worth waiting for longer. */
+function maxPending(sessionId, buf) {
+  return buf.syncDepth > 0 || isOutputSeen(sessionId) ? MAX_PENDING_OUTPUT : MAX_WRITE;
+}
+
+/** In pieces that xterm can pause between. `done` is called after the last one. */
+function writeInPieces(terminal, data, done) {
+  let from = 0;
+  for (; data.length - from > MAX_WRITE; from += MAX_WRITE) terminal.write(data.slice(from, from + MAX_WRITE));
+  terminal.write(from ? data.slice(from) : data, done);
+}
+
+/**
+ * Writes what waits for this terminal, so that its screen can be read or shown
+ * now. True when the terminal then has everything that has arrived. False: half
+ * a synchronized update waits, or xterm has not got through an earlier write.
+ */
+function catchUpTerminal(sessionId) {
+  const buf = terminalWriteBuffers.get(sessionId);
+  if (buf && buf.syncDepth > 0) return false;
+  // As after a key press, xterm parses the next write at once and not in a task
+  // of its own, unless others are queued. There is no public way to ask for it.
+  const queue = openSessions.get(sessionId)?.terminal._core?._writeBuffer;
+  if (buf) {
+    queue?.handleUserInput?.();
+    flushTerminalBuffer(sessionId);
+  }
+  return queue ? !(queue._pendingData > 0) : !buf;
 }
 
 function flushTerminalBuffer(sessionId) {
@@ -507,7 +562,7 @@ function flushTerminalBuffer(sessionId) {
   const data = buf.chunks.join('');
   const wasAtBottom = isAtBottom(entry.terminal);
   const savedViewportY = entry.terminal.buffer.active.viewportY;
-  entry.terminal.write(data, () => {
+  writeInPieces(entry.terminal, data, () => {
     if (!isPaneShown(sessionId)) return;
     scheduleSettledRepaint(entry);
     if (wasAtBottom) {
@@ -616,11 +671,14 @@ function cancelScheduledFlush(buf) {
 }
 
 function scheduleFlush(sessionId, buf) {
+  const seen = isOutputSeen(sessionId);
+  if (!seen && buf.hiddenTimerId && !buf.asks) return; // it is due then already
   cancelScheduledFlush(buf);
-  if (!windowIsHidden()) {
+  if (seen) {
     buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
     return;
   }
+  if (buf.asks) { flushTerminalBuffer(sessionId); return; }
   // Due from the first unflushed chunk, not from the latest one: output that
   // never pauses must not push the flush ahead of itself.
   if (!buf.hiddenDue) buf.hiddenDue = Date.now() + HIDDEN_FLUSH_MS;
@@ -630,13 +688,13 @@ function scheduleFlush(sessionId, buf) {
 }
 
 // A frame asked for just before the window was hidden does not come, so what
-// waits is rescheduled; on the way back it is written at once. A buffer inside
-// a synchronized update has its own timeout and is left alone.
+// waits is rescheduled; on the way back the terminals on screen are written at
+// once. A buffer inside a synchronized update has its own timeout and is left alone.
 function onWindowVisibilityChange() {
   for (const [sessionId, buf] of [...terminalWriteBuffers]) {
     if (buf.syncDepth > 0) continue;
-    if (windowIsHidden()) scheduleFlush(sessionId, buf);
-    else flushTerminalBuffer(sessionId);
+    if (isOutputSeen(sessionId)) flushTerminalBuffer(sessionId);
+    else scheduleFlush(sessionId, buf);
   }
 }
 if (typeof document !== 'undefined' && document.addEventListener) {
