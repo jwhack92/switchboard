@@ -28,10 +28,12 @@ const NOTE_MS = 250;
  *   isEnding()   the app is about to end
  *   sessions()   activeSessions
  *   idOf(session)
+ *   onTrouble({ state, count } | null)   why sessions cannot go on now or those of before cannot be
+ *                had: 'in-use', 'other-version', 'failed' or 'late' (terminal-holder-client.js); null: nothing is wrong
  *   makeClient   for the tests
  */
 function createKeptSessions({
-  dir, stopsDir, log, pty, onStarted: onStartedHere, isOn, isEnding, sessions, idOf,
+  dir, stopsDir, log, pty, onStarted: onStartedHere, isOn, isEnding, sessions, idOf, onTrouble = () => {},
   makeClient = defaultClient, readyMs = READY_MS, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   const kept = new WeakSet(); // the terminals that outlive the app
@@ -40,6 +42,7 @@ function createKeptSessions({
   let late = null;
   let timer = null;
   let lastState = null;
+  let trouble = null;
   let gone = null; // a promise from quit() on: everything has been handed over
 
   function theClient() {
@@ -58,10 +61,40 @@ function createKeptSessions({
   /** What starts the next terminal: { spawn }, as node-pty's. */
   async function starter() {
     if (!isOn() || isEnding()) return pty;
-    const { state, reason } = await within(theClient().ready());
-    if (state !== lastState) log.info(`[terminals] ${state}${reason ? `: ${reason}` : ''}`);
+    const got = await within(theClient().ready());
+    noteState(got);
+    return got.state === 'ready' && !isEnding() ? { spawn } : pty;
+  }
+
+  function noteState({ state, count = 0, reason }) {
+    if (state !== lastState) log.info(`[terminals] ${state}${count ? `, ${count} sessions` : ''}${reason ? `: ${reason}` : ''}`);
     lastState = state;
-    return state === 'ready' && !isEnding() ? { spawn } : pty;
+    // With the setting off only sessions of before matter.
+    const isTrouble = state === 'other-version' ? count > 0 : isOn() && !['ready', 'none'].includes(state);
+    if (!isTrouble && !trouble) return;
+    trouble = isTrouble ? { state, count } : null;
+    onTrouble(trouble);
+  }
+
+  /** Ends the sessions of an older version, which cannot be shown here. */
+  async function endOlder() {
+    if (trouble?.state !== 'other-version') return;
+    await theClient().endAll();
+    noteState({ state: 'none' });
+  }
+
+  /**
+   * Has the copy of the program ready that the terminals run from, so that no session
+   * waits for it, and takes old copies away; with the setting off all that nothing runs from.
+   */
+  async function tidy() {
+    if (!isOn() && !fs.existsSync(dir)) return;
+    const { place } = theClient();
+    try {
+      if (isOn()) await place.prepare();
+      const removed = await place.clean({ all: !isOn() });
+      if (removed.length) log.info(`[terminals] removed ${removed.join(', ')}`);
+    } catch (error) { log.warn(`[terminals] ${error.message}`); }
   }
 
   function within(promise) {
@@ -94,7 +127,11 @@ function createKeptSessions({
   const mayHaveLeft = () => ['holder.json', 'ended.json'].some((name) => fs.existsSync(path.join(dir, name)));
 
   /** terminal-holder-client.js find(). Starts nothing. */
-  const find = () => theClient().find();
+  async function find() {
+    const got = await theClient().find();
+    noteState(got);
+    return got;
+  }
 
   /** One of the terminals find() named: { terminal, screen, from, gap }, or null when it is gone. */
   async function takeOver(key) {
@@ -153,7 +190,7 @@ function createKeptSessions({
     return (session) => goOn && isKept(session);
   }
 
-  return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, saveNote, touch, touchAll, quit, leaving: () => gone };
+  return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, endOlder, tidy, trouble: () => trouble, saveNote, touch, touchAll, quit, leaving: () => gone };
 }
 
 function defaultClient({ dir, log }) {

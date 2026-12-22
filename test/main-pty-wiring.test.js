@@ -1518,6 +1518,15 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     assert.deepEqual(got(a, 'process-exited'), [['process-exited', 's1', 0, undefined, false]]);
   });
 
+  await t.test('one that ended because what kept it running has ended says that', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    proc.emitExit({ exitCode: 1, lost: true });
+    assert.match(got(a, 'process-exited')[0][5], /that keeps sessions running has ended/);
+  });
+
   await t.test('the record and the owner are cleared and its MCP server is shut down; the session next to it is untouched', async () => {
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });

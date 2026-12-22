@@ -281,6 +281,9 @@ const QUESTIONS = {
   'git-file-viewer.js': [
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
   ],
+  'kept-notice.js': [
+    "const sure = await confirmDialog(…, { title: 'End the sessions of the older version?', confirm: 'End them', danger: true });",
+  ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project

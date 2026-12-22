@@ -151,7 +151,9 @@ const keptSessions = require('./kept-sessions').createKeptSessions({
   isOn: () => (getSetting('global')?.keepSessionsRunning ?? SETTING_DEFAULTS.keepSessionsRunning) === true,
   isEnding: () => sessionRestore.isFrozen(),
   sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
+  onTrouble: () => keptNotice.changed(),
 });
+const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions });
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
 // a folder schedule in the DB. schedule-ipc.js reads them too (see its init
@@ -2182,6 +2184,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     taskbar.update(sessionSignals.snapshot());
   }
   if (key === 'global') keepAwake.settingsSaved(now);
+  if (key === 'global' && 'keepSessionsRunning' in now) keptSessions.tidy();
   if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
@@ -2700,8 +2703,9 @@ function listenTo(sessionId, session, ptyProcess) {
   // that is teardown noise; on a live terminal it goes on the fault list.
   ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
 
-  ptyProcess.onExit(({ exitCode, signal }) => {
+  ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    if (lost) session.startError = 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.';
     session.exited = true;
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
@@ -3808,6 +3812,7 @@ if (!gotSingleInstanceLock) {
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
+    setTimeout(() => keptSessions.tidy(), 5000).unref(); // the first sessions come first
     require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
 
     ptyLaunches.prepare();

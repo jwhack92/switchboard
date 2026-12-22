@@ -155,6 +155,7 @@
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
+    const keepRunningValue = fieldValue('keepSessionsRunning', false);
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
@@ -455,7 +456,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not. Those that kept running are there again in any case.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-restore-startup">
@@ -463,6 +464,16 @@
                 .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
                 .join('')}
             </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-keep-running-label">Keep sessions running when Switchboard closes</span>
+            <div class="settings-description" id="sv-keep-running-text">Claude sessions and plain terminals you start from now on go on when Switchboard is closed, is updated or crashes, and are there again when it starts. They use your plan while no window is open. Tasks still end, and so does everything when you sign out or shut down.<span id="sv-keep-running-limit" hidden> Not on this start of Switchboard: Windows ends them together with the program it was started from.</span></div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-keep-running" aria-labelledby="sv-keep-running-label" aria-describedby="sv-keep-running-text"${keepRunningValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
 
@@ -566,7 +577,7 @@
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        keepSessionsRunning: 'sv-keep-running', askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys(notifyValues).map((key) => [key, 'sv-' + key])),
       }),
@@ -637,6 +648,7 @@
       form.mcpEmulation = field('sv-mcp-emulation').checked;
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
+      form.keepSessionsRunning = field('sv-keep-running').checked;
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
       form.speakReplies = field('sv-speak-replies').value || 'off';
@@ -856,6 +868,17 @@
     settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status
+    // Some programs take all they have started with them when they end. Then the setting must not promise more.
+    const keepRunning = field('sv-keep-running');
+    const sayLimit = async () => {
+      const limit = field('sv-keep-running-limit');
+      if (keepRunning.checked && await window.api.sessionsEndWithStarter() === true) limit.hidden = false;
+    };
+    if (keepRunning) {
+      keepRunning.addEventListener('change', sayLimit);
+      sayLimit();
+    }
+
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
     if (checkUpdatesBtn) {
       window.api.getAppVersion().then(v => {

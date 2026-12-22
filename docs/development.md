@@ -13,6 +13,7 @@ npm run smoke      # starts the real app and checks the main things
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
 - `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --keep` closes and kills the app under sessions that go on, and looks whether the next start has all of it again. Part of `--all`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
 - `npm run random-user -- --seed 1 --steps 300` clicks and types at random in the real app and checks after each step what must always hold: the keyboard, the session on screen, the windows. The same seed does the same again. `--shortest` looks for the shortest list of steps that still fails. `--all` of the smoke check has 150 steps of it, on Linux.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.

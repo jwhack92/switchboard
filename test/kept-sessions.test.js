@@ -11,19 +11,21 @@ function heldTerminal() {
 }
 
 function parts({ on = true, ending = false, state = { state: 'ready' } } = {}) {
-  const p = { asked: [], sessions: new Map(), timers: handTimers(), lines: [], on, ending, state };
+  const p = { asked: [], sessions: new Map(), timers: handTimers(), lines: [], on, ending, state, troubles: [], dir: 'terminals' };
   p.pty = { spawn: () => { throw new Error('this one ends with the app'); } };
   p.client = {
     ready: () => { p.asked.push('ready'); return Promise.resolve(p.state); },
     spawn: (...args) => { p.asked.push(['spawn', ...args]); return heldTerminal(); },
     onStarted: (terminal, tell) => p.asked.push(['started', terminal, tell]),
-    endAll: async () => { p.asked.push('end all'); }, leave: async () => { p.asked.push('leave'); },
+    endAll: async () => { p.asked.push('end all'); }, find: async () => p.state,
+    place: { prepare: async () => p.asked.push('prepare'), clean: async ({ all }) => { p.asked.push(`clean ${all}`); return ['old']; } }, leave: async () => { p.asked.push('leave'); },
   };
   p.kept = createKeptSessions({
-    dir: 'terminals', stopsDir: 'stops', log: { info: (l) => p.lines.push(l), warn: (l) => p.lines.push(l) }, pty: p.pty,
+    dir: p.dir, stopsDir: 'stops', log: { info: (l) => p.lines.push(l), warn: (l) => p.lines.push(l) }, pty: p.pty,
     onStarted: (terminal, tell) => p.asked.push(['started here', terminal, tell]),
     isOn: () => p.on, isEnding: () => p.ending, sessions: () => p.sessions,
     idOf: (session) => [...p.sessions].find(([, one]) => one === session)?.[0] ?? null,
+    onTrouble: (trouble) => p.troubles.push(trouble),
     makeClient: () => { p.asked.push('made'); return p.client; },
     setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
   });
@@ -134,4 +136,37 @@ test('kept sessions: at a quit they go on with a note that is up to date, or end
   const off = parts({ on: false });
   off.kept.quit();
   assert.deepEqual([off.asked, off.kept.leaving()], [[], null]);
+});
+
+test('kept sessions: what is wrong is told once it is, and once it is over', async () => {
+  const p = parts({ state: { state: 'in-use' } });
+  assert.equal(await p.kept.starter(), p.pty, 'the terminal then ends with the app');
+  assert.deepEqual([p.troubles, p.kept.trouble()], [[{ state: 'in-use', count: 0 }], { state: 'in-use', count: 0 }]);
+  p.state = { state: 'ready' };
+  await p.kept.starter();
+  await p.kept.starter();
+  assert.deepEqual(p.troubles.slice(1), [null]);
+});
+
+test('kept sessions: those of an older version are told of also with the setting off, and can be ended', async () => {
+  const p = parts({ on: false, state: { state: 'other-version', count: 3, terminals: [] } });
+  await p.kept.find();
+  assert.deepEqual(p.troubles, [{ state: 'other-version', count: 3 }]);
+  await p.kept.endOlder();
+  await p.kept.endOlder();
+  assert.deepEqual(p.asked.filter((what) => what === 'end all'), ['end all']);
+  assert.deepEqual(p.troubles.at(-1), null);
+  const none = parts({ on: false, state: { state: 'failed', reason: 'x' } });
+  await none.kept.find();
+  assert.deepEqual(none.troubles, [], 'nobody wants anything of it');
+});
+
+test('kept sessions: the copy to run from is made ahead of time, old ones go, and with the setting off all', async () => {
+  const p = parts();
+  await p.kept.tidy();
+  assert.deepEqual(p.asked, ['made', 'prepare', 'clean false']);
+  const off = parts({ on: false });
+  off.dir = 'no such folder';
+  await off.kept.tidy();
+  assert.deepEqual(off.asked, [], 'it was never on: nothing is touched');
 });

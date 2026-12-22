@@ -35,6 +35,8 @@ test('after a restart of the computer the pid of the lock is another program: th
   for (const row of [
     { pid: 4242, name: 'svchost.exe', startMs: null },
     { pid: 4242, name: 'Switchboard.exe', startMs: WRITTEN + 60 * 60 * 1000 },
+    { pid: 4242, name: 'switchboard-terminals.exe', startMs: null }, // keeps sessions running, and never has the lock
+    { pid: 4242, name: 'switchboard-ter', startMs: null },
   ]) {
     const h = boot(t, [row]);
     await settle();

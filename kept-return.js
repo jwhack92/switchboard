@@ -54,7 +54,6 @@ function createKeptReturn({
   const ended = new Map();     // id -> what a window shows of one that has ended
   const windows = new Map();   // window id -> the ids it had, until its page asks
   let busy = null;
-  let trouble = null;
 
   // --- Taking over ---
 
@@ -69,9 +68,7 @@ function createKeptReturn({
   }
 
   async function takeAll(began) {
-    const { state, terminals = [], count, reason } = await kept.find();
-    trouble = ['in-use', 'other-version', 'failed'].includes(state) ? { state, count, reason } : null;
-    if (trouble) log.warn(`[terminals] ${state}${count ? `, ${count} sessions` : ''}${reason ? `: ${reason}` : ''}`);
+    const { terminals = [] } = await kept.find();
     if (!terminals.length) return;
     const folders = new Map();
     for (const { note } of terminals) {
@@ -198,8 +195,6 @@ function createKeptReturn({
     isBusy: () => !!busy,
     /** To be waited for before this session is opened, or null: it may be one of those that come back. */
     waitFor: (id) => returning.get(id) || (busy && !sessions.has(id) ? busy : null),
-    /** { state, count, reason } when sessions from before could not be taken over. */
-    trouble: () => trouble,
   };
 }
 

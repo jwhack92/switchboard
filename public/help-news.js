@@ -61,6 +61,7 @@ const HELP_NEWS = [
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
 
+    { id: 'keep-running', group: 'safety', text: 'Let sessions go on when Switchboard is closed, is updated or crashes, and find them again at the next start.', where: 'Settings: Keep sessions running when Switchboard closes. It is off at first', show: 'setting:sv-keep-running' },
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
     { id: 'light', group: 'sessions', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
     { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake. It is off at first', show: 'setting:sv-keep-awake' },

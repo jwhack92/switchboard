@@ -6,7 +6,7 @@ A scheduled task is a saved prompt and a time. When the time comes, Switchboard 
 
 Choose **Create scheduled task…** in the menu of a folder in the Sessions tab, or press **Schedules** on the page of a project. A task can run every 15 or 30 minutes, every hour, every day, on weekdays or every week. **Session Settings** in the dialog can differ from those of the folder.
 
-Switchboard has to be running. **Catch up on missed runs** in the dialog runs a task once afterwards when it was due while Switchboard was closed or the computer slept.
+Switchboard has to be running, also with **Keep sessions running when Switchboard closes**: that lets a run that has started go on, and starts none. **Catch up on missed runs** in the dialog runs a task once afterwards when it was due while Switchboard was closed or the computer slept.
 
 ## What became of the runs
 

@@ -15,10 +15,14 @@ const STALE_TRIES = 10;
 /** Start times and the lock's own time may be this far apart. */
 const SLACK_MS = 60 * 1000;
 
-/** Can this process have written the lock? The installed app and one run from source have different names. */
+/**
+ * Can this process have written the lock? The installed app and one run from source have
+ * different names. The program that keeps sessions running (terminal-holder-place.js)
+ * never does; Linux cuts its name after 15 letters.
+ */
 function couldHoldLock(lock, sample) {
   const row = sample.rows.find((r) => r.pid === lock.pid);
-  if (!row || !/^(electron|switchboard)/i.test(row.name)) return false;
+  if (!row || !/^(electron|switchboard(?!-ter))/i.test(row.name)) return false;
   return row.startMs === null || typeof lock.startedAtMs !== 'number' || row.startMs <= lock.startedAtMs + SLACK_MS;
 }
 

@@ -312,6 +312,11 @@ contextBridge.exposeInMainWorld('api', {
   onKeepScreens: (callback) => ipcRenderer.on('keep-screens', (_event, token, ids) => callback(token, ids)),
   keepScreen: (token, sessionId, snapshot) => ipcRenderer.send('keep-screen', token, sessionId, snapshot),
   screensKept: (token) => ipcRenderer.send('screens-kept', token),
+  // What to say of the sessions that go on without the app (kept-notice.js): { text, … } or null.
+  getKeptNotice: () => ipcRenderer.invoke('kept-notice'),
+  onKeptNotice: (callback) => ipcRenderer.on('kept-notice', (_event, notice) => callback(notice)),
+  endOlderSessions: () => ipcRenderer.invoke('kept-end-older'),
+  sessionsEndWithStarter: () => ipcRenderer.invoke('kept-end-with-starter'),
   onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
   replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
 

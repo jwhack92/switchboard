@@ -19,7 +19,7 @@ class Held extends EventEmitter {
   say(text) { this.position += Buffer.byteLength(text); this.emit('data', text); }
 }
 
-function parts({ state = 'ready', left = true } = {}) {
+function parts({ left = true } = {}) {
   const p = { sessions: new Map(), terminals: [], held: new Map(), told: [], owners: new Map(), read: [], resumed: [], timers: handTimers(), clock: 5000, cli: () => {}, ends: [], servers: [] };
   const handover = createSessionHandover();
   p.handover = handover;
@@ -29,7 +29,7 @@ function parts({ state = 'ready', left = true } = {}) {
   };
   p.kept = {
     mayHaveLeft: () => left,
-    find: () => p.finding || Promise.resolve({ state, terminals: p.terminals, count: state === 'other-version' ? 2 : undefined }),
+    find: () => p.finding || Promise.resolve({ state: 'ready', terminals: p.terminals }),
     takeOver: async (key) => p.held.get(key) || null,
   };
   p.back = createKeptReturn({
@@ -206,10 +206,7 @@ test('coming back: the first window does not wait for ever, and a session is not
   assert.equal(p.handover.textOf(p.sessions.get('s')), 'one two');
 });
 
-test('coming back: what could not be taken over is named, and the start goes on', async () => {
-  const p = parts({ state: 'other-version' });
-  await come(p);
-  assert.deepEqual(p.back.trouble(), { state: 'other-version', count: 2, reason: undefined });
+test('coming back: an answer that fails does not stop the start', async () => {
   const q = parts();
   q.finding = Promise.reject(new Error('broken'));
   await q.back.start();

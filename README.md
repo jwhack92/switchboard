@@ -13,7 +13,7 @@ More to read:
 - [Scheduled tasks](docs/schedules.md)
 - [Development, building and releasing](docs/development.md)
 - [Changing the version, and going back](docs/upgrade.md), for a copy that runs from a source folder
-- [Keeping sessions over a quit or an update](docs/keep-running.md): what is possible, and what is not built yet
+- [Keeping sessions over a quit or an update](docs/keep-running.md): how they go on while Switchboard is closed, and the limits
 - [Changing the colors](docs/customizing-colors.md), in French
 
 ## Sessions
@@ -42,6 +42,7 @@ More to read:
 - **Runs elsewhere** — A session that runs in another terminal or editor has the mark **elsewhere**, and one in the background service of Claude Code the mark **background**. Switchboard asks before it opens such a session a second time.
 - **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, **View** above the list has a line that shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
+- **Keep them running** — With **Keep sessions running when Switchboard closes** in **Global Settings**, sessions and plain terminals go on when Switchboard is closed, is updated or crashes, and are there again at the next start. Off at first. [More about it](docs/keep-running.md)
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
 
 ## Projects
