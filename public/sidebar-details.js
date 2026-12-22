@@ -100,7 +100,10 @@
         elsewhereTitle(session.sessionId),
         window.RemoteLink?.titleOf(session.sessionId),
       ].filter(Boolean),
-      links: [['Pull requests', window.PullRequests?.cardLinks(session.sessionId)]],
+      links: [
+        ['Forked from', window.SessionOrigin?.cardLinks(session.sessionId)],
+        ['Pull requests', window.PullRequests?.cardLinks(session.sessionId)],
+      ],
     });
     const says = JSON.stringify([restingOn, lines]);
     if (says !== shown) {

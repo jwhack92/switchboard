@@ -85,7 +85,7 @@ const SESSION_META_ADDED = ['projectId', 'trackId', 'formerTrackName', 'schedule
 // Phase 3's session_cache work, which this migration must leave alone.
 const SESSION_CACHE_KEPT = ['sessionId', 'folder', 'projectPath', 'summary', 'firstPrompt',
   'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'fileMtime',
-  'customTitle', 'textContent', 'headHash', 'indexedBytes', 'firstTimestamp', 'lastTimestamp', 'cwd', 'scripted', 'pulls'];
+  'customTitle', 'textContent', 'headHash', 'indexedBytes', 'firstTimestamp', 'lastTimestamp', 'cwd', 'scripted', 'pulls', 'forkedFrom'];
 
 test('fresh database gets every Project View table, index and column', () => {
   return withDataDir('switchboard-projects-fresh-', async (dir) => {
@@ -166,7 +166,7 @@ test('a database with the tables but not the columns is repaired, not skipped', 
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.exec("CREATE TABLE session_meta (sessionId TEXT PRIMARY KEY, name TEXT, starred INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, projectId TEXT)");
-      db.exec("CREATE TABLE session_cache (sessionId TEXT PRIMARY KEY, folder TEXT NOT NULL, projectPath TEXT, summary TEXT, firstPrompt TEXT, created TEXT, modified TEXT, messageCount INTEGER DEFAULT 0, slug TEXT, aiTitle TEXT, fileMtime TEXT, cwd TEXT, scripted INTEGER, pulls TEXT)");
+      db.exec("CREATE TABLE session_cache (sessionId TEXT PRIMARY KEY, folder TEXT NOT NULL, projectPath TEXT, summary TEXT, firstPrompt TEXT, created TEXT, modified TEXT, messageCount INTEGER DEFAULT 0, slug TEXT, aiTitle TEXT, fileMtime TEXT, cwd TEXT, scripted INTEGER, pulls TEXT, forkedFrom TEXT)");
       db.exec('CREATE TABLE cache_meta (folder TEXT PRIMARY KEY, projectPath TEXT, indexMtimeMs REAL)');
       db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
       db.prepare("INSERT INTO settings (key, value) VALUES ('db_version', '9')").run();
@@ -229,7 +229,7 @@ test('a database with the tables but not the columns is repaired, not skipped', 
     assert.deepEqual(state.track, { id: 't1', cli: null, sortOrder: 0, colourFromAnotherBranch: 'teal' });
     assert.deepEqual(state.meta, { name: 'Named', starred: 1, trackId: null, scheduleId: null });
     // The session_cache reconciliation clears the cache only when fileMtime,
-    // cwd, scripted or pulls is missing. All are present here, so the Project View work must not cost a
+    // cwd, scripted, pulls or forkedFrom is missing. All are present here, so the Project View work must not cost a
     // full re-index.
     assert.equal(state.cacheCount, 1, 'session_cache not cleared by the Project View migration');
   });

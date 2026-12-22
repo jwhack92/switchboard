@@ -18,6 +18,7 @@ const { scanLines } = require('../jsonl-scan');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 const { withLine } = require('../public/pull-requests');
+const { sourceOf } = require('../public/session-origin');
 
 const id = 'claude';
 const label = 'Claude';
@@ -101,7 +102,7 @@ function hashHead(fd, stat) {
   // v2: rows carry the directory the session ran in (cwd), which a row resumed
   // from a v1 offset would never see.
   // v3: and whether it is a scripted run (scripted).
-  // v4: and the pull requests it opened (pulls).
+  // v4: and the pull requests it opened (pulls), and what it was forked from (forkedFrom).
   // Include file identity so an atomic replacement with the same prefix resets.
   return 'v4:' + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
@@ -110,7 +111,7 @@ function hashHead(fd, stat) {
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null };
 }
 
 function stateFrom(prev, folder) {
@@ -127,12 +128,13 @@ function stateFrom(prev, folder) {
     cwd: (prev.folder === folder && prev.cwd) || null,
     scripted: prev.scripted ?? null,
     pulls: prev.pulls || null,
+    forkedFrom: prev.forkedFrom || null,
   };
 }
 
 const isText = (value) => typeof value === 'string' && value !== '';
 
-function applyLine(line, st, folder) {
+function applyLine(line, st, folder, sessionId) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
   if (!entry || typeof entry !== 'object') return;
@@ -155,6 +157,7 @@ function applyLine(line, st, folder) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
   st.pulls = withLine(st.pulls, entry);
+  if (!st.forkedFrom) st.forkedFrom = sourceOf(entry, sessionId);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
@@ -229,8 +232,8 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
-    if (tail) applyLine(tail, st, folder);
+    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder, sessionId), stat.size);
+    if (tail) applyLine(tail, st, folder, sessionId);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
       onUnread();
@@ -246,7 +249,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
-      scripted: st.scripted, pulls: st.pulls,
+      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.
