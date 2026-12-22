@@ -26,6 +26,7 @@ const path = require('path');
 const { inTurn: afterStaging, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 const { NO_TERMINAL, asText } = require('./git-commit');
 const { count, named, OPERATIONS } = require('./git-worktrees');
+const { withoutFolders } = require('./log-detail');
 
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
@@ -416,7 +417,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
     const isMerging = () => headAt(dir, 'MERGE_HEAD');
-    if (await isMerging()) await own([...off, 'merge', '--abort'], dir, { timeout: MERGE_TIMEOUT_MS }).catch((err) => log.warn(`[merge] not aborted: ${err.message}`));
+    if (await isMerging()) await own([...off, 'merge', '--abort'], dir, { timeout: MERGE_TIMEOUT_MS }).catch((err) => log.warn(`[merge] not aborted: ${withoutFolders(err.message)}`));
     const left = (await worktrees.filesOf(dir)).names.filter((name) => changes.has(name));
     if (!left.length && !await isMerging()) return '';
     const input = left.map((name) => `${name}\0`).join('');
@@ -451,7 +452,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
       let kept;
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
-        log.warn(`[merge] not taken back: ${err.message}`);
+        log.warn(`[merge] not taken back: ${withoutFolders(err.message)}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
       return { done, failed: { branch, why: [why, kept].filter(Boolean).join('\n'), output } };
@@ -554,7 +555,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
       return await whyNotUndo(cwd, made.get(id)) ? null : id;
     } catch (err) {
-      log.warn(`[merge] no undo: ${err.message}`);
+      log.warn(`[merge] no undo: ${withoutFolders(err.message)}`);
       return null;
     }
   }
