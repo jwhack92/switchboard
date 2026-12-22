@@ -165,6 +165,23 @@ test('a /clear takes the choice along, and what cannot be noted any more is made
   assert.equal(s.kept.has('a'), true);
 });
 
+test('a clock that is set back does not put the copy off', async (t) => {
+  const s = setup(t);
+  s.keep.choose('a', true);
+  await s.keep.start();
+  s.runs.length = 0;
+  s.keep.noteTranscript('-w/a.jsonl');
+  s.clock -= 100 * DAY;
+  for (let i = 0; i < 2; i++) {
+    const { fn, ms } = s.timers.shift();
+    assert.ok(ms <= QUIET_MS, `waits ${ms} ms`); // more than 2^31 would be no wait at all, over and over
+    s.clock += ms;
+    fn();
+  }
+  await s.keep.start();
+  assert.deepEqual(s.runs[0], ['copy a']);
+});
+
 test('the words on the card and in Settings', () => {
   const lines = (info) => keepLines(info, { timeText: () => 'noon' }).map(([, value]) => value);
   assert.deepEqual(lines(null), []);

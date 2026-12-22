@@ -166,12 +166,19 @@ function createSessionKeep({
 
   // --- After a change ---
 
+  /** When a changed one is copied. A clock that was set back must not put that off: what is ahead of it was now. */
+  function dueAt(change) {
+    change.firstMs = Math.min(change.firstMs, now());
+    change.lastMs = Math.min(change.lastMs, now());
+    return Math.min(change.lastMs + QUIET_MS, change.firstMs + LONGEST_MS);
+  }
+
   function arm() {
     if (timer || closed || !changes.size) return;
-    const dueMs = Math.min(...[...changes.values()].map(({ firstMs, lastMs }) => Math.min(lastMs + QUIET_MS, firstMs + LONGEST_MS)));
+    const dueMs = Math.min(...[...changes.values()].map(dueAt));
     timer = setTimer(() => {
       timer = null;
-      const due = [...changes].filter(([, { firstMs, lastMs }]) => now() >= Math.min(lastMs + QUIET_MS, firstMs + LONGEST_MS)).map(([id]) => id);
+      const due = [...changes].filter(([, change]) => now() >= dueAt(change)).map(([id]) => id);
       for (const id of due) changes.delete(id);
       if (due.length) look(due);
       arm();
