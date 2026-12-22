@@ -13,6 +13,7 @@ npm run smoke      # starts the real app and checks the main things
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
 - `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute and a half, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --keep` closes and kills the app under sessions that go on, and looks whether the next start has all of it again. Part of `--all`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
 - `npm run smoke -- --only screen-reader` opens every view, menu and dialog and reads what a screen reader is told of it: a control without a name, a place the keyboard cannot reach, a view that leaves it nowhere, or text under 4.5 to 1 (3 to 1 for large text) in either look fails, with the click that showed it. About a minute, and part of `--all`. `SMOKE_TREES=<dir>` also writes each tree as text.
 - `npm run smoke -- --text-kept --seed 1 --steps 50` prints numbered lines into three terminals, sizes, hides, moves, reloads, crashes and closes them in the order of the seed, and reads every line of them after each step: none may be missing, twice or changed. Part of `--all`. `SMOKE_TELL=1` prints each step.

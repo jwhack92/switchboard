@@ -44,6 +44,7 @@
     { id: 'sv-speech-window', group: 'Voice', label: 'Longest spoken reply (seconds)', words: 'speech length time limit summary sound', only: 'global' },
     { id: 'sv-restore-startup', group: 'Sessions', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start boot reboot previous', only: 'global' },
     { id: 'sv-start-set', group: 'Sessions', label: 'Start a set with the app', words: 'startup launch sessions morning automatic open group autostart boot', only: 'global' },
+    { id: 'sv-keep-running', group: 'Sessions', label: 'Keep sessions running when Switchboard closes', words: 'background survive persist quit exit update restart crash detach', only: 'global' },
     { id: 'sv-ask-quit', group: 'Sessions', label: 'Ask before quitting', words: 'close exit confirm confirmation warn', only: 'global' },
     { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'laptop lid sleep standby suspend battery power energy caffeine', only: 'global' },
     { id: 'sv-go-on-after-limit', group: 'Sessions', label: 'Go on by itself after a usage limit', words: 'continue resume plan quota reset automatic night', only: 'global' },

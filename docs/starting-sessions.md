@@ -60,7 +60,7 @@ When quitting would stop a session that works or waits for your answer, a termin
 
 After a restart a bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global settings** makes this automatic or turns it off. A plain terminal comes back when you gave it a name, a pin or a color: as a new shell in its folder. What ran in it does not.
 
-[Keeping sessions over a quit or an update](keep-running.md) says what is possible, and what is not built yet.
+To let sessions go on while Switchboard is closed instead, turn on **Keep sessions running when Switchboard closes** in **Global settings**. It is off at first. [What to know first](keep-running.md)
 
 ## Keep or delete old ones
 

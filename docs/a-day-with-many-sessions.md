@@ -74,10 +74,12 @@ Closing one of several windows ends nothing: its sessions run on, and **Open the
 
 Quitting ends every session. So does closing the last window on Windows and Linux. If something would be lost, one question names it first; **Cancel** goes back. **Ask before quitting** in **Global settings** turns the question off.
 
-| After a restart | |
+To let them go on instead, turn on **Keep sessions running when Switchboard closes** in **Global settings**: then the question offers **Close, sessions go on**, and the next start has them again. [What to know first](keep-running.md)
+
+| After a restart, with that setting off | |
 |---|---|
 | Comes back when you reopen it | the Claude sessions with their conversations, in their windows; a plain terminal with a name, a pin or a color, as a new shell in its folder |
 | Is there as before | names, pins, archived and muted sessions, projects, scheduled tasks and their last runs, saved prompts, settings |
 | Is gone | a turn that was under way, plain terminals without a name, a pin or a color, running tasks, text that was not saved, the marks of reviewed files, the grid view |
 
-A session in the background service of Claude Code goes on without Switchboard. [What is possible there](keep-running.md)
+A session in the background service of Claude Code goes on without Switchboard. [What the app does with it](keep-running.md#the-background-sessions-of-claude-code)

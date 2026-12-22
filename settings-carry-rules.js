@@ -117,8 +117,8 @@ const LOOKS = {
   terminalLineHeight: number('Terminal line height', 1, 1.6, false),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
-// Of this computer. dangerouslySkipPermissions goes with permissionMode.
-const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'dangerouslySkipPermissions'];
+// Of this computer. dangerouslySkipPermissions goes with permissionMode. That sessions go on unseen is decided on each.
+const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'keepSessionsRunning', 'dangerouslySkipPermissions'];
 
 /** A value of an object as its rule sees it; undefined when it has none. */
 function valueIn(rules, name, row) {

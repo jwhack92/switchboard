@@ -57,7 +57,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 - [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`
 - [Scheduled tasks](docs/schedules.md): sessions that start at set times
 - [Settings, keys and another computer](docs/settings.md): look, own keys, export and import, updates, the log
-- [Keeping sessions over a quit or an update](docs/keep-running.md): what is possible, and what is not built yet
+- [Keeping sessions over a quit or an update](docs/keep-running.md): how they go on while Switchboard is closed, and the limits
 - [Changing the version, and going back](docs/upgrade.md), for a copy that runs from a source folder
 - [Changing the colors](docs/customizing-colors.md), in French
 - [Development, building and releasing](docs/development.md)

@@ -114,6 +114,7 @@ const HELP_NEWS = [
     { id: 'light', group: 'look', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look', also: 'theme dark mode white colours appearance' },
     { id: 'reading-size', group: 'look', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text size in files and messages', key: 'reading-size', show: 'setting:sv-reading-size', also: 'zoom font bigger' },
 
+    { id: 'keep-running', group: 'safety', text: 'Let sessions go on when Switchboard is closed, is updated or crashes, and find them again at the next start.', where: 'Settings: Keep sessions running when Switchboard closes. It is off at first', show: 'setting:sv-keep-running', also: 'background survive persist exit update restart crash' },
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit', also: 'exit close' },
     { id: 'processes', group: 'safety', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes', also: 'ram kill slow task manager performance' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row', also: 'vscode editor twice duplicate' },

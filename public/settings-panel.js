@@ -161,6 +161,7 @@
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const startSetValue = fieldValue('startSetOnStartup', '');
+    const keepRunningValue = fieldValue('keepSessionsRunning', false);
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
     const goOnAfterLimitValue = fieldValue('goOnAfterLimit', false);
@@ -469,7 +470,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. So does a plain terminal with a name, a pin or a color, as a new shell in its folder.</div>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. So does a plain terminal with a name, a pin or a color, as a new shell in its folder. Those that kept running are there again in any case.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-restore-startup">
@@ -490,6 +491,16 @@
               <option value="">Off</option>
               ${(window.StartSets?.all() || []).map(({ id, name }) => `<option value="${escapeHtml(id)}"${startSetValue === id ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
             </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-keep-running-label">Keep sessions running when Switchboard closes</span>
+            <div class="settings-description" id="sv-keep-running-text">Claude sessions and plain terminals you start from now on go on when Switchboard is closed, is updated or crashes, and are there again when it starts. They use your plan while no window is open. Tasks still end, and so does everything when you sign out or shut down.<span id="sv-keep-running-limit" hidden> Not on this start of Switchboard: Windows ends them together with the program it was started from.</span></div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-keep-running" aria-labelledby="sv-keep-running-label" aria-describedby="sv-keep-running-text"${keepRunningValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
 
@@ -713,7 +724,7 @@
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', terminalLineHeight: 'sv-terminal-line-height', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
-        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set',
+        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set', keepSessionsRunning: 'sv-keep-running',
         askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', goOnAfterLimit: 'sv-go-on-after-limit', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
@@ -792,6 +803,7 @@
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
       form.startSetOnStartup = field('sv-start-set').value;
+      form.keepSessionsRunning = field('sv-keep-running').checked;
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
       form.goOnAfterLimit = field('sv-go-on-after-limit').checked;
@@ -1024,6 +1036,17 @@
     settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status
+    // Some programs take all they have started with them when they end. Then the setting must not promise more.
+    const keepRunning = field('sv-keep-running');
+    const sayLimit = async () => {
+      const limit = field('sv-keep-running-limit');
+      if (keepRunning.checked && await window.api.sessionsEndWithStarter() === true) limit.hidden = false;
+    };
+    if (keepRunning) {
+      keepRunning.addEventListener('change', sayLimit);
+      sayLimit();
+    }
+
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
     if (checkUpdatesBtn) {
       window.api.getAppVersion().then(v => {

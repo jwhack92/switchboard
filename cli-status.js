@@ -37,7 +37,8 @@ const statusOf = ({ status, waitingFor }) => (status === 'waiting' && waitingFor
 const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interactive';
 
 /**
- * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt)
+ * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt).
+ *            cliPid: the process an earlier run of the app knew it by (kept-return.js)
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
  * onMoved(record, id, sinceMs)   the program in this terminal went on to another session. sinceMs: when, or undefined
@@ -51,6 +52,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
   const reading = new Map(); // pid -> whether to read once more after this
+  let firstRead = Promise.resolve(); // the files that were there when the watch began
   const asked = new Map();   // pid -> { startedAt, tries, done } of a process takenOver() looks for
   const wereOurs = new Map(); // pid -> startedAt of a process that had a terminal here. Its file can outlive it.
 
@@ -84,9 +86,9 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
       });
     } catch { return; } // no folder before the first Claude has run
     watcher.on('error', stop);
-    fs.promises.readdir(dir).then((names) => {
-      for (const name of names) if (FILE.test(name)) read(Number(FILE.exec(name)[1]));
-    }, () => {});
+    firstRead = fs.promises.readdir(dir).then((names) => (
+      Promise.all(names.filter((name) => FILE.test(name)).map((name) => read(Number(FILE.exec(name)[1])))).then(() => {})
+    ), () => {});
   }
 
   async function read(pid, { isRetry = false, locked = 0 } = {}) {
@@ -143,7 +145,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     owners.set(pid, record);
     wereOurs.set(pid, data.startedAt);
     onOutsiders();
-    record._cli = { pid, status: null, at: null, on: null, shared: false };
+    record._cli = { pid, status: null, at: null, on: record.cliPid === pid ? record.cliOn ?? null : null, shared: false };
   }
 
   function follow(pid, data) {
@@ -200,7 +202,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     // A terminal that has moved to a new id is listed under it. One that is
     // waiting for its fork is not: only the process says whose file this is.
     for (const record of sessions.values()) {
-      if ((record.realSessionId === sessionId || record.pty?.pid === pid) && fits(record)) return record;
+      if ((record.realSessionId === sessionId || record.pty?.pid === pid || record.cliPid === pid) && fits(record)) return record;
     }
     return null;
   }
@@ -261,6 +263,8 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
 
   return {
     watch, stop, knows,
+    /** Watches, and resolves when every file that is there has been read. */
+    whenRead() { watch(); return firstRead; },
     /** The session id its program says it has now, or null. A /clear is seen here first. */
     idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
     /** Whether the file says if this terminal is connected to Remote Control. */

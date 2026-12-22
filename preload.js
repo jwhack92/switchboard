@@ -379,8 +379,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onProcessExited: (callback) => {
     // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
-      callback(sessionId, exitCode, signal, userStopped, startError));
+    // `endReason`: what the exit code does not say of one that had started.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError, endReason) =>
+      callback(sessionId, exitCode, signal, userStopped, startError, endReason));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
@@ -489,6 +490,15 @@ contextBridge.exposeInMainWorld('api', {
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
   // saved; 'ask': show the question in data. The reply names the same step, or 'answer'.
+  // Before a quit that leaves sessions running: main asks for the text of their terminals.
+  onKeepScreens: (callback) => ipcRenderer.on('keep-screens', (_event, token, ids) => callback(token, ids)),
+  keepScreen: (token, sessionId, snapshot) => ipcRenderer.send('keep-screen', token, sessionId, snapshot),
+  screensKept: (token) => ipcRenderer.send('screens-kept', token),
+  // What to say of the sessions that go on without the app (kept-notice.js): { text, … } or null.
+  getKeptNotice: () => ipcRenderer.invoke('kept-notice'),
+  onKeptNotice: (callback) => ipcRenderer.on('kept-notice', (_event, notice) => callback(notice)),
+  endOlderSessions: () => ipcRenderer.invoke('kept-end-older'),
+  sessionsEndWithStarter: () => ipcRenderer.invoke('kept-end-with-starter'),
   onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
   replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
 
@@ -608,6 +618,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onMcpCloseAllDiffs: (callback) => {
     ipcRenderer.on('mcp-close-all-diffs', (_event, sessionId) => callback(sessionId));
+  },
+  onMcpLost: (callback) => {
+    ipcRenderer.on('mcp-lost', (_event, sessionId, lost) => callback(sessionId, lost));
   },
   onMcpCloseTab: (callback) => {
     ipcRenderer.on('mcp-close-tab', (_event, sessionId, diffId) => callback(sessionId, diffId));

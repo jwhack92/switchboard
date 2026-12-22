@@ -37,19 +37,21 @@ function runsCommand(file, args) {
  */
 function createLateStart({ pty, closePty, dir, log, platform = process.platform, now = Date.now }) {
   // By node-pty's agent: pty-quit.js closes a terminal through an object of its own around it.
+  // A terminal that another process has (terminal-holder-client.js) comes without one, and is closed as itself.
   const notes = new WeakMap();
+  const keyOf = (terminal) => terminal._agent || terminal;
 
   function spawn(file, args, options) {
     if (platform !== 'win32' || !runsCommand(file, args)) return pty.spawn(file, args, options);
     const note = path.join(dir, randomUUID());
     const look = `[ -e ${quoteArgForShell(file, note.replace(/\\/g, '/'))} ] && exit; `;
     const terminal = pty.spawn(file, [...args.slice(0, -1), look + args.at(-1)], options);
-    if (terminal._agent) notes.set(terminal._agent, note);
+    notes.set(keyOf(terminal), note);
     return terminal;
   }
 
   function close(terminal, ...rest) {
-    const note = terminal && terminal._agent && notes.get(terminal._agent);
+    const note = terminal && notes.get(keyOf(terminal));
     if (note) {
       try {
         fs.mkdirSync(dir, { recursive: true });

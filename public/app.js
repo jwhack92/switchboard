@@ -617,7 +617,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   pollActiveSessions();
 });
 
-window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {
+window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError, endReason) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
   if (entry) entry.closed = true;
@@ -638,8 +638,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // error is readable. Cleanup is deferred to openSession, which destroys the
   // closed entry when the user re-clicks the session. The sidebar row stays
   // put too, so there's somewhere to relaunch from.
+  // A plain terminal does so only when something of Switchboard's took it down.
   // So does the terminal of a cloud session, whatever its end: it says why it could not attach, or where the new session is.
-  if ((session?.type !== 'terminal' && !intentional) || (session?.cloud && entry && !userStopped)) {
+  if (((session?.type !== 'terminal' || endReason) && !intentional) || (session?.cloud && entry && !userStopped)) {
     if (entry) {
       try {
         // The last output waits for the next frame, and what the banner is there
@@ -651,6 +652,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
         if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
+        if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }
@@ -719,7 +721,7 @@ const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m
  * empty window. Nothing here attaches: there is no PTY left to attach to, and
  * asking for one would spawn a replacement.
  */
-function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, banner = ADOPT_EXIT_BANNER }) {
+function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, size = null, banner = ADOPT_EXIT_BANNER }) {
   let session = sessionMap.get(sessionId);
   if (!session) {
     session = {
@@ -738,7 +740,7 @@ function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, b
   if (openSessions.has(sessionId)) releaseSessionView(sessionId);
   const entry = createTerminalEntry(session);
   showSession(sessionId);
-  fitForHistory(entry);
+  fitForHistory(entry, size);
   try {
     if (history) entry.terminal.write(history);
     entry.terminal.write(banner);
@@ -2004,9 +2006,10 @@ function dropUnopened(sessionId) {
  * there and not in the session's own directory.
  * restored: only for a session of the last run, what Retry tells main on top of
  * the settings of that moment (open-failure.js).
+ * size: { cols, rows } the text that is to come was made for. A line that is broken at another width stays broken.
  * Resolves to main's refusal when the terminal could not be opened.
  */
-async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
+async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null, size = null } = {}) {
   const { sessionId } = session;
   if (focus) takeViewTurn();
   // Claude Code has deleted it: there is nothing to start, but its copy can be read (session-keep.js).
@@ -2035,6 +2038,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   }
 
   const entry = createTerminalEntry(session);
+  if (size) fitForHistory(entry, size);
   // On screen at once: main takes up to a second to start it, and until then the
   // click seemed lost and what was typed went to the session before.
   entry.opening = true;
@@ -2107,7 +2111,7 @@ function placeOpened(entry, show) {
  * running: it never stopped, only this window's page did (after a crash).
  * notStarted(error): called when it opened and its program then did not start.
  */
-async function openRestoredSession({ sessionId, projectPath, type, running }, notStarted = null) {
+async function openRestoredSession({ sessionId, projectPath, type, running, cols, rows }, notStarted = null) {
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
@@ -2127,7 +2131,7 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true } });
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true }, size: cols ? { cols, rows } : null });
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
@@ -2135,7 +2139,7 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   if (isTerminal) loadProjects();
 }
 
-/** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
+/** After a crash of this window's page, or at a start: attaches to the sessions it showed, which kept running. */
 async function reattachAfterCrash(list) {
   // The remembered id is not opened by itself, as after a reload: if that
   // session ended while the page was down, it would be started again. One that is
@@ -2143,7 +2147,32 @@ async function reattachAfterCrash(list) {
   if (!openSessions.has(activeSessionId)) activeSessionId = null;
   await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
+  if (list.ended) showEndedAway(list.ended, list.activeSessionId);
   if (!activeSessionId) setActiveSession(null);
+}
+
+/**
+ * Sessions of this window that ended while Switchboard was closed. The one that was
+ * on screen is there again with its last output; the others are named in the status bar.
+ */
+function showEndedAway(ended, activeId) {
+  const shown = ended.find((s) => s.sessionId === activeId);
+  if (shown && !openSessions.has(activeSessionId) && terminalArea.style.display !== 'none') {
+    const { exitCode, signal, cols, rows } = shown;
+    const how = signal ? `signal ${signal}` : `code ${exitCode ?? 0}`;
+    showAdoptedCorpse(shown.sessionId, {
+      history: shown.history, projectPath: shown.projectPath, isPlainTerminal: shown.type === 'terminal', size: { cols, rows },
+      banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended while Switchboard was closed (${how}) \u2500\u2500\x1b[0m\r\n`,
+    });
+  }
+  for (const { sessionId, type } of ended) if (type !== 'terminal' && sessionId !== shown?.sessionId) markUnread(sessionId);
+  const names = ended.map(({ sessionId, type, projectPath }) => {
+    const session = sessionMap.get(sessionId);
+    if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
+    return cleanDisplayName(session?.name || session?.aiTitle || session?.summary) || 'New session';
+  });
+  const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+  showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });
 }
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */

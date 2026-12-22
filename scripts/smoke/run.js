@@ -7,6 +7,7 @@
 //
 // --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
+// --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -71,6 +72,7 @@ const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
 const day = require('./day');
+const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
 const { smokeEnv } = require('./folders');
@@ -820,7 +822,7 @@ async function main() {
   const flag = process.argv.indexOf('--out');
   const out = path.resolve(flag > 0 && process.argv[flag + 1] ? process.argv[flag + 1] : path.join(os.tmpdir(), 'smoke-output'));
   fs.mkdirSync(out, { recursive: true });
-  for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
+  for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|(app|keep)\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
   if (only !== null && only !== 'screen-reader') throw new Error('--only can be: screen-reader');
@@ -837,6 +839,7 @@ async function main() {
     if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
     await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
   else if (process.argv.includes('--seams')) await runSet(SETS.seams, out, results);
@@ -857,6 +860,7 @@ async function main() {
     await runSet(SETS.keepHistory, out, results);
     await runSet(SETS.attempts, out, results);
     await runSet(SETS.firstStart, out, results);
+    await runSet(keepRunning, out, results);
     await runSet(SETS.startSets, out, results);
     await runSet(SETS.seams, out, results);
     await runSet(SETS.twoWindows, out, results);

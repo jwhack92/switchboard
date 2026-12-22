@@ -175,7 +175,7 @@ test('main.js: turn markers are read on every tick while their folder cannot be 
       PROJECTS_DIR: '', activeSessions: new Map(), log: console, claudeCtxDir: () => dir,
       sessionSignals: { refreshTurns: note('every'), refreshDueTurns: note('due'), noteMarkers: note('noted'), snapshot() {} },
       registry: { broadcast: note('told') },
-      sessionAside: { look() {} }, taskbar: { update() {} },
+      sessionAside: { look() {} }, keptReturn: null, keptSessions: { touchAll() {} }, taskbar: { update() {} },
     },
   });
   options.onTick();

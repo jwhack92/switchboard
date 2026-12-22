@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { once } = require('events');
 const WebSocket = require('ws');
 
 const { cut, load } = require('../test-support/source-cut');
@@ -66,7 +67,7 @@ async function cli(win) {
     };
     return { ws, call, openDiff };
   };
-  return { id, connect, ...(await connect()) };
+  return { id, server: { port, authToken }, connect, ...(await connect()) };
 }
 
 test('the window that opens the session gets its open diffs, and its answer reaches the CLI', async () => {
@@ -101,6 +102,15 @@ test('a diff that was answered or closed does not come back, nor stay in a page 
   assert.deepEqual(await left.answer, ['TAB_CLOSED']);
   bridge.setMcpWindow(s.id, b);
   assert.deepEqual(b.diffs(), []);
+});
+
+test('the app ends: a diff of a session that goes on gets no answer that nobody gave', async () => {
+  const s = await cli(fakeWindow());
+  const open = await s.openDiff('open');
+  const closed = new Promise((resolve) => { s.ws.on('close', resolve); });
+  bridge.shutdownAll((id) => id === s.id);
+  await closed;
+  assert.equal(open.answered(), false);
 });
 
 test('a diff that comes while no window shows the session waits for the one that opens it', async () => {
@@ -299,6 +309,78 @@ test('a server whose lock file cannot be written does not go on listening', asyn
   t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC'); });
   await assert.rejects(bridge.startMcpServer('no-lock', [TMP], null, log), /ENOSPC/);
   assert.equal(closed.length, 1);
+});
+
+const lockOf = (port) => path.join(os.homedir(), '.claude', 'ide', `${port}.lock`);
+const until = async (ask) => { while (!ask()) await new Promise((resolve) => setTimeout(resolve, 5)); };
+/** A window that notes what it is told of a lost connection. */
+const lostWindow = () => { const w = { told: [], isDestroyed: () => false, webContents: { send: (channel, ...args) => { if (channel === 'mcp-lost') w.told.push(args); } } }; return w; };
+
+test('a session that went on without the app finds its server again: same port, same token, a lock file of this process', async (t) => {
+  const s = await cli(fakeWindow());
+  const { port, authToken } = JSON.parse(JSON.stringify(s.server));
+  bridge.shutdownAll(() => true);
+  await once(s.ws, 'close');
+  assert.equal(fs.existsSync(lockOf(port)), false);
+  const made = await bridge.takeBackMcpServer(s.id, [TMP], log, { port, authToken });
+  assert.deepEqual(made, { port, authToken });
+  assert.equal(JSON.parse(fs.readFileSync(lockOf(port), 'utf8')).pid, process.pid);
+  // The clearing up of the start has read the file of the app that crashed, and this one takes its place.
+  const mine = fs.readFileSync(lockOf(port), 'utf8');
+  fs.writeFileSync(lockOf(port), JSON.stringify({ ideName: 'Switchboard', pid: 99999999 }));
+  const read = fs.promises.readFile;
+  t.mock.method(fs.promises, 'readFile', async (...args) => { const text = await read(...args); if (args[0] === lockOf(port)) fs.writeFileSync(lockOf(port), mine); return text; });
+  await bridge.removeDeadLocks();
+  assert.equal(fs.readFileSync(lockOf(port), 'utf8'), mine);
+  const win = fakeWindow();
+  bridge.setMcpWindow(s.id, win);
+  const again = await s.connect();
+  await again.openDiff('again');
+  assert.deepEqual(win.diffs(), ['new again']);
+  bridge.shutdownMcpServer(s.id);
+});
+
+test('where Claude Code does not connect again the window is told, also a later one; and that it is over when it does', async () => {
+  const s = await cli(fakeWindow());
+  bridge.shutdownAll(() => true);
+  await once(s.ws, 'close');
+  const first = lostWindow();
+  const back = bridge.takeBackMcpServer(s.id, [TMP], log, s.server, 1);
+  assert.equal(bridge.setMcpWindow(s.id, first), true, 'a window that is quicker than the port is not forgotten');
+  await back;
+  await until(() => first.told.length);
+  const second = lostWindow();
+  bridge.setMcpWindow(s.id, second);
+  assert.deepEqual([first.told, second.told], [[[s.id, true]], [[s.id, true]]]);
+  await s.connect();
+  assert.deepEqual(second.told, [[s.id, true], [s.id, false]]);
+  bridge.shutdownMcpServer(s.id);
+});
+
+test('a port that somebody else has by now: the session goes on without, and its lock file is left alone', async () => {
+  const other = await cli(fakeWindow());
+  const lock = fs.readFileSync(lockOf(other.server.port), 'utf8');
+  const win = lostWindow();
+  const back = bridge.takeBackMcpServer('late', [TMP], log, { port: other.server.port, authToken: 'x' });
+  bridge.setMcpWindow('late', win);
+  assert.equal(await back, null);
+  assert.deepEqual(win.told, [['late', true]]);
+  assert.equal(fs.readFileSync(lockOf(other.server.port), 'utf8'), lock);
+  bridge.shutdownMcpServer('late');
+  assert.deepEqual(win.told.at(-1), ['late', false]);
+  assert.equal(fs.readFileSync(lockOf(other.server.port), 'utf8'), lock);
+  bridge.shutdownMcpServer(other.id);
+});
+
+test('a session that ends before its port answers leaves no server behind', async () => {
+  const s = await cli(fakeWindow());
+  bridge.shutdownAll(() => true);
+  await once(s.ws, 'close');
+  const back = bridge.takeBackMcpServer(s.id, [TMP], log, s.server);
+  bridge.shutdownMcpServer(s.id);
+  assert.equal(await back, null);
+  assert.equal(bridge.setMcpWindow(s.id, null), false);
+  assert.equal(fs.existsSync(lockOf(s.server.port)), false);
 });
 
 test('a file on a share that does not answer is not read: the CLI is told, and no diff says that all of the file is new', { timeout: 5000 }, async (t) => {

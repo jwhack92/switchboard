@@ -296,6 +296,9 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",         // a worktree's folder
     "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
   ],
+  'kept-notice.js': [
+    "const sure = await confirmDialog(…, { title: 'End the sessions of the older version?', confirm: 'End them', danger: true });",
+  ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
@@ -321,6 +324,7 @@ const QUESTIONS = {
   'session-delete.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // A session that runs in another program. The third button is the one that opens it twice.
   'session-elsewhere.js': [
+    "const answer = await confirmDialog(…, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });",
     "const answer = await confirmDialog(…, { title, confirm: 'Attach', other: 'Message history' });",
     "if (!await confirmDialog(…, { title, confirm: 'Message history' })) return null;",
     "const answer = await confirmDialog(…, { title, confirm: 'Message history', other: 'Open here anyway' });",

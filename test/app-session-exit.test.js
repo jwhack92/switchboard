@@ -22,7 +22,7 @@ const APP = 'public/app.js';
 // (the session-forked listener stops where this one starts). The helper demands
 // that it is in the file exactly once.
 const EXIT_BLOCK = cut(APP, 'window.api.onProcessExited(', '// ── Session tear-off');
-const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {';
+const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError, endReason) => {';
 
 /** The yellow line a dead session's terminal ends with. */
 const MOUSE_OFF = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l'; // the text can be selected then
@@ -115,7 +115,7 @@ function bootExit({ rows = [], open = [], pending = [], active = null, grid = fa
   return {
     ctx, calls, entries, openSessions, sessionMap, pendingSessions, pendingRecords, sessionEventTimes,
     terminalHeader, placeholder,
-    exit: (id, how) => exited(id, how.exitCode, how.signal, how.userStopped),
+    exit: (id, how) => exited(id, how.exitCode, how.signal, how.userStopped, null, how.endReason),
   };
 }
 
@@ -168,6 +168,16 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
       assert.equal(page.calls.gridCounts, 0, how.name + ': no grid count outside grid view');
       assert.equal(page.calls.dots, 1, how.name + ': the Projects tab dots are redrawn once');
       assert.equal(page.calls.polls, 1, how.name + ': the running set is asked for once');
+    }
+  });
+
+  await t.test('one that ended with what kept it running keeps its text and says why, a plain terminal too', () => {
+    for (const row of [CLAUDE, TERMINAL]) {
+      const page = bootExit({ rows: [row], open: [row.sessionId], active: row.sessionId });
+      page.exit(row.sessionId, { exitCode: 1, userStopped: false, endReason: 'The helper has ended.' });
+      assert.deepEqual(page.entries.get(row.sessionId).writes, [`${exitLine('code 1')}\x1b[33mThe helper has ended.\x1b[0m\r\n`]);
+      assert.deepEqual(page.calls.destroyed, []);
+      assertPaneUntouched(page, row.sessionId);
     }
   });
 
@@ -370,5 +380,6 @@ test('app exit: the preload passes the reason of a program that did not start on
   const told = [];
   api.onProcessExited((...args) => told.push(args));
   heard['process-exited']({}, 's1', 193, undefined, false, 'why');
-  assert.deepEqual(told, [['s1', 193, undefined, false, 'why']]);
+  heard['process-exited']({}, 's1', 1, undefined, false, null, 'lost');
+  assert.deepEqual(told, [['s1', 193, undefined, false, 'why', undefined], ['s1', 1, undefined, false, null, 'lost']]);
 });
