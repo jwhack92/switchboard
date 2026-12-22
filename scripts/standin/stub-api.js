@@ -1,0 +1,141 @@
+// window.api for the stand-in page, answered from the scenario named in the
+// address: #scenario=<name>&owner=<a|b>&width=<px>. A call with no answer here
+// resolves to null; on* calls keep their callbacks in
+// window.__standin.listeners.<name> so a check can fire them.
+(function () {
+  'use strict';
+
+  const params = new URLSearchParams(location.hash.slice(1));
+  const name = params.get('scenario') || 'today';
+  const windowId = params.get('owner') === 'b' ? 2 : 1;
+  const width = Number(params.get('width')) || 0;
+  const listeners = {};
+  const standin = window.__standin = { name, listeners, ready: false };
+
+  // Uncaught errors, listed on the page so a broken boot is seen without a console.
+  function pageError(text) {
+    let list = document.getElementById('__pageErrors');
+    if (!list) {
+      list = document.createElement('ul');
+      list.id = '__pageErrors';
+      list.style.cssText = 'position:fixed;right:8px;bottom:30px;z-index:99999;background:#400;color:#fff;padding:8px 24px';
+      document.body.appendChild(list);
+    }
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.appendChild(item);
+  }
+  window.addEventListener('error', (e) => {
+    const target = e.target && e.target !== window ? e.target.src || e.target.href : '';
+    pageError(target ? 'not loaded: ' + target : String(e.message || e.error));
+  }, true);
+  window.addEventListener('unhandledrejection', (e) => pageError('rejected: ' + String((e.reason && e.reason.stack) || e.reason)));
+
+  const scenario = window.STANDIN_SCENARIOS && window.STANDIN_SCENARIOS[name];
+  if (!scenario) pageError('unknown scenario ' + name);
+  const data = scenario ? scenario.build(Date.now()) : { projects: [], active: [], signals: {}, order: [] };
+  standin.data = data;
+  const owners = data.owners || {};
+  const contexts = data.contexts || {};
+
+  function ctxState(sessionId) {
+    const tokens = contexts[sessionId];
+    return {
+      sidecar: tokens ? {
+        total_input_tokens: tokens, context_window_size: 1000000,
+        used_percentage: tokens / 10000, ts: Date.now() / 1000,
+      } : null,
+      state: null,
+      codes: { sidecar: tokens ? null : 'ENOENT', state: 'ENOENT', handoff: null },
+      handoffReadable: null,
+    };
+  }
+
+  const answers = {
+    getSetting: (key) => (key === 'global' ? {} : null),
+    getProjects: (showArchived) => data.projects.map(p => ({
+      ...p, sessions: p.sessions.filter(s => showArchived || !s.archived),
+    })),
+    getActiveSessions: () => data.active,
+    getActiveTerminals: () => [],
+    getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
+    getSessionSignals: () => data.signals,
+    getProjectOrder: () => data.order,
+    getProjectTree: () => ({ projects: [] }),
+    getWindowInfo: () => ({
+      windowId, windowCount: data.owners ? 2 : 1,
+      windows: (data.owners ? [1, 2] : [1]).map(id => ({
+        id, focused: id === windowId, minimized: false,
+        sessionCount: Object.values(owners).filter(w => w === id).length,
+      })),
+    }),
+    getSessionOwners: () => owners,
+    listSchedules: () => data.schedules || [],
+    listTasksForProjects: (paths) => Object.fromEntries(paths.map(p => (
+      [p, (data.tasks && data.tasks[p]) || { tasks: [], error: null, hasTaskFile: false }]))),
+    getMainFaults: () => [],
+    getPlans: () => [],
+    getHarnesses: () => [],
+    getShellProfiles: () => [],
+    readCtxState: ctxState,
+    readHandoffOff: () => ({ off: false, env: false }),
+  };
+
+  const calls = new Map();
+  function method(key) {
+    if (key === 'setZoomFactor') return () => {};
+    if (key === 'getZoomFactor') return () => 1;
+    if (/^on[A-Z]/.test(key)) return (callback) => { (listeners[key] || (listeners[key] = [])).push(callback); };
+    return async (...args) => (answers[key] ? structuredClone(answers[key](...args)) : null);
+  }
+  window.api = new Proxy({ platform: 'win32' }, {
+    get(target, key) {
+      if (typeof key !== 'string' || key === 'then') return undefined;
+      if (key in target) return target[key];
+      if (!calls.has(key)) calls.set(key, method(key));
+      return calls.get(key);
+    },
+  });
+
+  // States the sidebar does not read from signals yet are put where the app
+  // keeps them (app.js's sets), once the first render is there.
+  function applyStates() {
+    for (const [id, sig] of Object.entries(data.signals)) {
+      if (!sig.live) continue;
+      if (sig.needsYou) attentionSessions.add(id);
+      if (sig.busy) sessionBusyState.set(id, true);
+    }
+    for (const id of data.ready || []) responseReadySessions.add(id);
+    refreshSidebar();
+    for (const projectPath of data.collapsed || []) {
+      const header = document.getElementById('ph-' + folderId(projectPath));
+      if (header) header.classList.add('collapsed');
+    }
+    if (data.inject) data.inject();
+  }
+
+  // The context chips arrive with ctx-handoff.js's first 1 s tick.
+  function chipsShown() {
+    return Object.keys(contexts).every((id) => {
+      const chip = document.querySelector('.session-item[data-session-id="' + id + '"] .handoff-chip');
+      return !chip || chip.textContent !== '';
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const startedMs = Date.now();
+    let applied = false;
+    const timer = setInterval(() => {
+      const late = Date.now() - startedMs > 8000;
+      if (!applied && (document.querySelector('#sidebar-content .project-group') || late)) {
+        applied = true;
+        if (width) document.getElementById('sidebar').style.width = width + 'px';
+        try { applyStates(); } catch (err) { pageError(String((err && err.stack) || err)); }
+      }
+      if (applied && (chipsShown() || late)) {
+        standin.ready = true;
+        clearInterval(timer);
+      }
+    }, 50);
+  });
+})();
