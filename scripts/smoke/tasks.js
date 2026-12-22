@@ -52,6 +52,8 @@ async function checkTasks({ run, page, second, out, session }) {
   await hasKeyboard(page, session.id, 'after Escape in the panel');
   if (await page.eval(`document.getElementById('terminal-header').offsetHeight`) !== height) throw new Error('the header changed its height');
 
+  await checkKeyboard({ page, session, call, count });
+
   try {
     // Where the count is shown it takes no line from the terminal.
     const costs = [];
@@ -107,6 +109,56 @@ async function checkTasks({ run, page, second, out, session }) {
   for (let i = 3; i <= 9; i += 1) update(String(i), 'completed');
   await page.waitFor('it to be done', `document.getElementById('task-list-btn').title === 'Tasks: 9 of 9, all done'`);
   await look('done');
+}
+
+/** Where the keyboard is after each way out of the panel, and a long list with a text that runs to the left. */
+async function checkKeyboard({ page, session, call, count }) {
+  const isOpen = `!!document.getElementById('task-list-panel')`;
+  const wrong = [];
+  // At once: a look after lost focus brings it back a second later, and what is typed until then is gone.
+  const terminalHas = async (when) => { if (!await page.eval(`document.activeElement === window._openSessions.get(${JSON.stringify(session.id)}).terminal.textarea`)) wrong.push(`the terminal does not have the keyboard ${when}`); };
+  const before = await page.eval(`sessionSignals.get(${JSON.stringify(session.id)}).tasks.list.map(({ text, state }) => ({ id: '', subject: text, status: state }))`);
+  before.forEach((task, i) => { task.id = String(i + 1); });
+
+  await page.click('#task-list-btn', 'the count');
+  await page.waitFor('the panel', isOpen);
+  await page.click('#task-list-btn', 'the count again');
+  await page.waitFor('the panel to close', `!${isOpen}`);
+  await terminalHas('after a second click on the count');
+
+  await page.eval(`document.getElementById('task-list-btn').focus()`);
+  await page.enter();
+  await page.waitFor('the panel by key', isOpen);
+  await page.key('Tab', { keyCode: 9 });
+  await page.waitFor('the keyboard to leave the panel', `!document.activeElement.closest('#task-list-panel')`);
+  await page.waitFor('the panel to close behind it', `!${isOpen}`, 2000).catch((err) => wrong.push(err.message));
+  await page.eval('TaskList.close()');
+
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: String(i + 1), subject: `Stone ${i + 1}`, status: i < 150 ? 'completed' : i === 150 ? 'in_progress' : 'pending' }));
+  many[150].subject = '\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd!';
+  call('TaskList', {}, { tasks: many });
+  await page.waitFor('the long list', `${count} === '150/300'`);
+  await page.eval('TaskList.open()');
+  const seen = await page.eval(`(() => {
+    const text = document.querySelector('.tl-task.is-in_progress .tl-text');
+    if (!text) return 'the task it works on is not in the panel';
+    const at = (i) => { const range = document.createRange(); range.setStart(text.firstChild, i); range.setEnd(text.firstChild, i + 1); return range.getBoundingClientRect().left; };
+    if (at(text.textContent.length - 1) > at(0)) return 'the end of a text that runs to the left stands at its right';
+    const [box, list] = [text, document.querySelector('.tl-list')].map((el) => el.getBoundingClientRect());
+    if (box.top < list.top || box.bottom > list.bottom) return 'the task it works on is not in sight';
+    return [...document.querySelectorAll('.tl-rest')].map((el) => el.textContent).join() === '130 before these,70 after these' ? '' : 'the rest is not counted';
+  })()`);
+  if (seen) wrong.push(seen);
+  await page.eval('TaskList.close()');
+
+  await page.eval(`document.getElementById('task-list-btn').focus()`);
+  call('TaskList', {}, { tasks: [] });
+  await page.waitFor('the count to go', `${count} === ''`);
+  await terminalHas('after the list went, with the keyboard on its count');
+  if (wrong.length) throw new Error(wrong.join('; '));
+  call('TaskList', {}, { tasks: before });
+  await page.waitFor('the short list again', `${count} === '2/9'`);
+  await page.eval(`window._openSessions.get(${JSON.stringify(session.id)}).terminal.focus()`);
 }
 
 /** After a new start of the app, with the session opened again. */

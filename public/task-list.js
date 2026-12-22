@@ -116,6 +116,7 @@
       button.addEventListener('click', () => { if (!close()) open(); });
       info.firstElementChild.after(button);
     }
+    const hadKeyboard = !now && document.activeElement === button;
     button.hidden = !now;
     if (now) {
       const text = textOf(now);
@@ -125,6 +126,7 @@
       button.classList.toggle('at-rest', now.stand.isOld || now.tasks.done === now.tasks.total);
     }
     if (panel) panel.draw(id, now);
+    if (hadKeyboard && id) restoreFocusAfterAppDialog(null);
   }
 
   // --- The panel ---
@@ -195,11 +197,12 @@
 
     function closeThis({ focus = true } = {}) {
       if (panel?.box !== box) return;
-      const hadKeyboard = box.contains(document.activeElement);
+      // The button too: a second press on it closes the panel.
+      const hadKeyboard = box.contains(document.activeElement) || document.activeElement === button;
       panel = null;
       document.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('resize', place);
-      box.removeEventListener('focusout', onLeave);
+      document.removeEventListener('focusin', onFocus, true);
       box.remove();
       button.setAttribute('aria-expanded', 'false');
       if (!focus || !hadKeyboard) return;
@@ -209,8 +212,8 @@
 
     // A press on the button closes it there.
     function onPointer(e) { if (!box.contains(e.target) && !button.contains(e.target)) closeThis({ focus: false }); }
-    // To another place of the page. Another window that gets the keyboard leaves it open.
-    function onLeave(e) { if (e.relatedTarget && !box.contains(e.relatedTarget) && e.relatedTarget !== button) closeThis({ focus: false }); }
+    // To another place of the page, also past its end with Tab. Another window that gets the keyboard leaves it open.
+    function onFocus(e) { if (!box.contains(e.target) && !button.contains(e.target)) closeThis({ focus: false }); }
 
     box.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.isComposing) return;
@@ -218,7 +221,7 @@
       e.stopPropagation();
       closeThis();
     });
-    box.addEventListener('focusout', onLeave);
+    document.addEventListener('focusin', onFocus, true);
     document.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('resize', place);
     button.setAttribute('aria-expanded', 'true');
