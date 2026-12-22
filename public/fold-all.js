@@ -50,13 +50,16 @@
     return { folders: found, whole: true };
   }
 
+  /** Whether a folder is seen open. One inside a closed folder is not, and is remembered all the same. */
+  const isOpen = (state) => [...state.expanded].some((rel) => !/[\\/]/.test(rel));
+
   /** The button over the tree says what it does next. */
   function paintTree(button, state) {
     if (!button) return;
-    const label = state.expanded.size ? 'Fold all folders' : 'Unfold all folders';
+    const label = isOpen(state) ? 'Fold all folders' : 'Unfold all folders';
     button.title = label;
     button.setAttribute('aria-label', label);
-    button.classList.toggle('is-folded', !state.expanded.size);
+    button.classList.toggle('is-folded', !isOpen(state));
   }
 
   function bindTree(button, project, list, state) {
@@ -66,11 +69,11 @@
       if (working) return;
       working = true;
       try {
-        if (state.expanded.size) state.expanded.clear();
+        if (isOpen(state)) state.expanded.clear();
         else {
           const { folders, whole } = await foldersOf((rel) => listProjectDir(project, state, rel));
           // Somebody has opened one meanwhile, or left the tab.
-          if (state.expanded.size || !list.isConnected) return;
+          if (isOpen(state) || !list.isConnected) return;
           state.expanded = folders;
           if (!whole) showCopyNote(`Only the first ${MOST_FOLDERS} folders were unfolded.`);
         }
