@@ -567,12 +567,12 @@ async function populateCacheViaWorker() {
   populatingCache = true;
   const started = run;
   const stopped = () => run !== started;
-  let folders;
+  let found;
   try {
     setSetting(UNFINISHED, 'scan');
     sendStatus('Scanning sessions\u2026', 'active');
     let saidAt = 0;
-    folders = await scanFolders({
+    const folders = await scanFolders({
       projectsDir: PROJECTS_DIR,
       onProgress(done, all) {
         if (stopped() || performance.now() - saidAt < 200) return;
@@ -581,6 +581,7 @@ async function populateCacheViaWorker() {
       },
     });
     if (stopped()) return;
+    found = `${folders.reduce((sum, { sessions }) => sum + sessions.length, 0)} sessions across ${folders.length} projects`;
     // What changed during the scan, looked for while the rows are written.
     const times = folderTimes(PROJECTS_DIR).catch(() => null);
     for (const folder of folders) {
@@ -607,8 +608,7 @@ async function populateCacheViaWorker() {
   sendStatus('Preparing the search\u2026', 'active');
   notifyRendererProjectsChanged();
   if (!await fillSearch()) return;
-  const sessionCount = folders.reduce((sum, { sessions }) => sum + sessions.length, 0);
-  sendStatus(`Indexed ${sessionCount} sessions across ${folders.length} projects`, 'done');
+  sendStatus(`Indexed ${found}`, 'done');
   // Clear status after a few seconds
   setTimeout(() => sendStatus(''), 5000);
 }
