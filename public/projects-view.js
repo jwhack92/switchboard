@@ -2052,8 +2052,10 @@ window.api.onProjectPlanChanged?.((projectId) => {
       if (editingInPage()) return;
       const tab = projectTab(project);
       if (tab === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
-      else if (tab === 'overview') renderOverview();
-      else renderPlanMeta(project); // the other tabs show nothing else of the plan
+      else renderPlanMeta(project); // all that the other tabs show of the plan
+      // The cards alone: a tick must not take the page back to its top.
+      const side = tab === 'overview' && projectViewer.querySelector('#ws-side');
+      if (side && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
     }
   });
 });

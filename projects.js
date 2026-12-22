@@ -1869,8 +1869,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
-  // The page did this, not a session: the watcher must not link it.
-  planWatchers.get(projectId)?.snapshots.set(name, result.content);
+  pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
 }
 
@@ -1888,7 +1887,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
-  planWatchers.get(projectId)?.snapshots.set(name, result.content);
+  pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
   // on it are gone from its row after the smallest correction.
   if (result.text !== result.previous) {
@@ -1914,7 +1913,7 @@ function appendPlanItem(projectId, kind, text) {
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const content = planParser.appendItem(disk.content, clean, heading);
   fs.writeFileSync(filePath, content, 'utf8');
-  planWatchers.get(projectId)?.snapshots.set(name, content);
+  pageWrote(projectId, name, disk.content, content);
   return { ok: true };
 }
 
@@ -2009,6 +2008,31 @@ function runningProjectSession(projectId) {
   return best ? best.id : null;
 }
 
+/** Link the running session to what is ticked in `next` and was not in `prev`. */
+function creditTicks(projectId, name, prev, next) {
+  if (next === prev) return;
+  const before = planParser.tickedTexts(prev);
+  const newly = [...planParser.tickedTexts(next)].filter(text => !before.has(text));
+  const sessionId = newly.length ? runningProjectSession(projectId) : null;
+  if (!sessionId) return;
+  for (const text of newly) recordPlanLink(projectId, name === TRACKER_FILE ? 'plan' : 'todos', text, sessionId, 'ticked');
+}
+
+/**
+ * The page wrote a checklist that held `before`. Its own tick is no session's,
+ * so the watcher must not link it; one a session made just before, which the
+ * watcher has not come to yet, is. The watcher finds nothing new after this:
+ * the other windows are told here.
+ */
+function pageWrote(projectId, name, before, after) {
+  const entry = planWatchers.get(projectId);
+  if (entry) {
+    creditTicks(projectId, name, entry.snapshots.get(name) || '', before);
+    entry.snapshots.set(name, after);
+  }
+  planCtx?.send?.('project-plan-changed', projectId);
+}
+
 function onPlanFileChanged(projectId, name) {
   const project = db.getProject(projectId);
   const entry = planWatchers.get(projectId);
@@ -2017,14 +2041,7 @@ function onPlanFileChanged(projectId, name) {
   const prev = entry.snapshots.get(name) || '';
   entry.snapshots.set(name, next);
   if (next === prev) return;
-  const before = planParser.tickedTexts(prev);
-  const newly = [...planParser.tickedTexts(next)].filter(text => !before.has(text));
-  if (newly.length) {
-    const sessionId = runningProjectSession(projectId);
-    if (sessionId) {
-      for (const text of newly) recordPlanLink(projectId, name === TRACKER_FILE ? 'plan' : 'todos', text, sessionId, 'ticked');
-    }
-  }
+  creditTicks(projectId, name, prev, next);
   planCtx.send?.('project-plan-changed', projectId);
 }
 

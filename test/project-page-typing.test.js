@@ -29,23 +29,29 @@ test('a name typed on the Settings tab keeps the page from being drawn again, an
   assert.equal(page.editingInPage(), false, 'a switch holds nothing that is typed');
 });
 
-test('a session that writes the todos leaves the Settings, Files and Git tab as they are', async () => {
+test('a session that writes the todos has only what shows them drawn again', async () => {
   const drawn = [];
   let tab;
   let changed;
   const project = { id: 'p1' };
+  const side = { _shown: 'old' };
   load(cut(VIEW, 'window.api.onProjectPlanChanged?.(', '// --- Files tab: the project folder'), {
     file: VIEW,
     globals: {
       window: { api: { onProjectPlanChanged: (fn) => { changed = fn; } } },
       findTreeProject: () => project, selectedProject: () => project, loadProjectFiles: async () => {},
       activeTab: 'projects', projectsUi: { working: false }, editingInPage: () => false, projectTab: () => tab,
-      projectViewer: { style: {}, querySelector: () => null },
-      renderOverview: () => drawn.push(`${tab}: page`), renderPlanTab: () => drawn.push(`${tab}: plan`), renderPlanMeta: () => drawn.push(`${tab}: count`),
+      projectViewer: { style: {}, querySelector: () => side }, sideCardsKey: () => 'new',
+      renderOverview: () => drawn.push(`${tab}: page`), renderPlanTab: () => drawn.push(`${tab}: plan`), renderSideCards: () => { drawn.push(`${tab}: cards`); side._shown = 'new'; }, renderPlanMeta: () => drawn.push(`${tab}: count`),
     },
   });
   for (tab of ['overview', 'plan', 'settings', 'files', 'git']) { changed('p1'); await settled(); }
-  assert.deepEqual(drawn, ['overview: page', 'plan: plan', 'settings: count', 'files: count', 'git: count']);
+  assert.deepEqual(drawn, ['overview: count', 'overview: cards', 'plan: plan', 'settings: count', 'files: count', 'git: count']);
+  drawn.length = 0;
+  tab = 'overview';
+  changed('p1');
+  await settled();
+  assert.deepEqual(drawn, ['overview: count'], 'cards that show it already stay');
 });
 
 // --- A new todo ---

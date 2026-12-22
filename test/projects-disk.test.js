@@ -110,3 +110,38 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
   // The order a folder is listed in is the disk's: named so that it is after on most.
   assert.equal(projects.listRecentProjectFiles(id).files[0].relativePath, 'notes.md');
 });
+
+// --- The watch on plan-tracker.md and todos.md ---
+
+const heard = () => new Promise((resolve) => setTimeout(resolve, 700)); // the watch waits 300 ms
+
+/** A project with todos, its watch, and one running session. */
+async function watched(t, todos) {
+  const { db, make } = setUp(t);
+  const project = await make({ name: 'Harbor' });
+  const file = path.join(project.root, 'todos.md');
+  fs.writeFileSync(file, todos);
+  const sent = [];
+  projects.initPlanWatch({ activeSessions: new Map([['s1', { projectId: project.id, _openedAt: 1 }]]), send: (...args) => sent.push(args) });
+  return { project, file, sent, links: () => db.links.map((l) => [l.itemText, l.sessionId]) };
+}
+
+test('a tick, an edit and a new todo of one window are told to the others, and are no session\'s work', async (t) => {
+  const { project, sent, links } = await watched(t, '- [ ] a\n');
+  projects.setPlanItem(project.id, 'todos', 0, true, '- a');
+  projects.editPlanItem(project.id, 'todos', 0, 'b', '- a');
+  projects.appendPlanItem(project.id, 'todos', 'c');
+  assert.deepEqual(sent, Array(3).fill(['project-plan-changed', project.id]));
+  await heard();
+  assert.equal(sent.length, 3, 'once each');
+  assert.deepEqual(links(), []);
+});
+
+test('a session\'s tick is credited to it, also when the page writes right after it', async (t) => {
+  const { project, file, links } = await watched(t, '- [ ] a\n- [ ] b\n');
+  fs.writeFileSync(file, '- [x] a\n- [ ] b\n');
+  projects.setPlanItem(project.id, 'todos', 1, true, '- b');
+  await heard();
+  assert.deepEqual(links(), [['a', 's1']]);
+  assert.equal(fs.readFileSync(file, 'utf8'), '- [x] a\n- [x] b\n');
+});
