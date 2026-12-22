@@ -27,7 +27,7 @@ const PLACE = `(selector) => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, isStarted, windows }) {
+function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   async function click(page, selector, { count = 1 } = {}) {
@@ -67,7 +67,7 @@ function createHands({ run, inMain, typing, isStarted, windows }) {
     const { key, ...more } = parseKey(name);
     const { terminal, layer } = await keyboard(page);
     // The terminal gets it, or the app takes it. No other session may hear of it.
-    if (terminal && !layer) typing.anything.push(terminal);
+    if (terminal && !layer) typing.anything.set(terminal, Date.now());
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
     await page.key(key, more);
     return true;
@@ -175,6 +175,7 @@ function createHands({ run, inMain, typing, isStarted, windows }) {
     async stop(page, { from, answer }) {
       const id = await page.value('activeSessionId');
       if (!id || !await click(page, from === 'row' ? `${rowOf(id)} .session-stop-btn` : '#terminal-stop-btn')) return false;
+      if (answer === 'yes') noteStopped(id);
       await answerQuestion(page, answer);
       return true;
     },
@@ -193,7 +194,7 @@ function createHands({ run, inMain, typing, isStarted, windows }) {
     async archive(page, { s, undo }) {
       if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
       await sleep(50);
-      if (await page.value('!!document.querySelector(".app-dialog")')) await answerQuestion(page, 'yes');
+      if (await page.value('!!document.querySelector(".app-dialog")')) { noteStopped(SESSIONS[s].id); await answerQuestion(page, 'yes'); }
       if (undo) { await sleep(150); await click(page, '#status-bar-note button'); }
       return true;
     },

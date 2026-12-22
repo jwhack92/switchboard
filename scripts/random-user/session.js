@@ -12,13 +12,15 @@ const { makeTranscript } = require('../smoke/transcripts');
 const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
 const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
-const { alive } = require('../smoke/measure');
+const { alive, preparePage } = require('../smoke/measure');
 const { createHands } = require('./hands');
 const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
+const LOAD_MS = 15000; // for a new window, beside other copies
 const STALL_MS = 300;
+const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
 
@@ -122,7 +124,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return got;
     }
     const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    const isStarted = (id) => started.has(id) && isAlive(started.get(id));
+    // One that was told to stop takes nothing more, however long its program goes on.
+    const stopped = new Map();
+    const isStarted = (id) => started.has(id) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
 
     // --- The windows, which come and go ---
     async function findWindows() {
@@ -142,8 +146,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return app.pages.filter((page) => !page.leaving);
     }
 
-    const typing = { expected: {}, maybe: {}, anything: [], got: {} };
-    const hands = createHands({ run, inMain, typing, isStarted, windows: () => app.pages.filter((page) => !page.leaving) });
+    const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
+    const hands = createHands({ run, inMain, typing, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
 
     /** What is wrong now. */
     async function look() {
@@ -154,12 +158,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         looks.push(await page.value(LOOK));
       }
       for (const [id, data] of Object.entries(heard())) typing.got[id] = (typing.got[id] || '') + data;
-      return { looks, found: [...judge(looks), ...judgeTyped(typing.got, typing.expected, typing.anything, typing.maybe)] };
+      return { looks, found: [...judge(looks), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
     /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
     async function settle() {
-      const until = Date.now() + SETTLE_MS;
+      const from = Date.now();
       for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
         let state;
         try { state = await look(); } catch (err) {
@@ -167,7 +171,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        if (!state.found.length || Date.now() > until) return state;
+        const patience = state.found[0]?.rule === 'page not loaded' ? LOAD_MS : SETTLE_MS;
+        if (!state.found.length || Date.now() - from > patience) return state;
         await sleep(wait);
       }
     }
@@ -175,13 +180,14 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     async function errors() {
       const found = app.takeErrors().map((text) => ({ rule: `error: ${nameOfError(text)}`, text }));
       const faults = await app.pages.find((page) => !page.leaving).eval(`window.api.getMainFaults().then((list) => list.map((f) => { window.api.clearMainFault(f.id); return f.kind + ' ' + f.firstLine; }))`);
-      found.push(...faults.map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));
+      // That a program does not end (the word "stay") is for the app to say.
+      found.push(...faults.filter((text) => !text.startsWith('stop-stalled')).map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));
       const stall = await inMain('(() => { const ms = Math.round(randomUserStall); randomUserStall = 0; return ms; })()');
       if (stall > STALL_MS) found.push({ rule: 'main is slow', text: `main worked for ${stall} ms without a pause` });
       return found.filter(({ rule }) => !ignore.includes(rule));
     }
 
-    /** Terminals and listeners that nobody lets go of. */
+    /** Terminals, listeners and timers that nobody lets go of. */
     async function count() {
       const found = [];
       for (const page of await findWindows()) {
@@ -197,9 +203,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         const n = listeners.length + onWindow.length;
         const layers = await page.value('document.querySelectorAll(KEY_LAYERS).length');
         if (layers) continue; // each has a few of its own
-        page.listeners = [...(page.listeners || []), n];
-        const first = page.listeners[0];
-        if (n > first + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window, and ${first} before` });
+        // Kept in the page: after a reload both begin again.
+        await preparePage(page);
+        const timers = await page.value('smokeTimers.timeouts.size + smokeTimers.intervals.size');
+        const first = await page.value(`(window.randomUserFirst ||= ${JSON.stringify({ n, timers })})`);
+        if (n > first.n + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window, and ${first.n} before` });
+        if (timers > first.timers + 40) found.push({ rule: 'timers grow', text: `${timers} timers are set, and ${first.timers} before` });
       }
       // What was measured was work for main too.
       await inMain('randomUserStall = 0');
@@ -217,6 +226,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return [{ rule: 'no way out', text: `Escape does not close ${await page.value('[...document.querySelectorAll(KEY_LAYERS)].at(-1)?.className')}` }];
     }
 
+    let countAt = COUNT_EVERY;
     await settle();
     await errors(); // what the start took is not the user's
     for (const step of steps) {
@@ -240,11 +250,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       let { looks, found } = await settle();
       if (!found.length) found = await errors();
       if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
-      if (!found.length && step.at % COUNT_EVERY === 0) found = await count();
+      if (!found.length && done >= countAt) { countAt = done + COUNT_EVERY; found = await count(); }
       // What was typed while a session started can arrive some steps later.
       for (const id of Object.keys(typing.got)) if (typedIn(typing.got[id])) delete typing.maybe[id];
-      const isNew = (id) => !isStarted(id) || Date.now() - startedAt.get(id) < 2000;
-      Object.assign(typing, { expected: {}, anything: typing.anything.filter(isNew), got: {} });
+      // A key too, when the processor is busy.
+      for (const [id, at] of typing.anything) if (isStarted(id) && Date.now() - Math.max(at, startedAt.get(id)) > LATE_MS) typing.anything.delete(id);
+      Object.assign(typing, { expected: {}, got: {} });
       if (!found.length) continue;
       if (shoot) for (const [i, p] of app.pages.entries()) await p.screenshot(path.join(shoot, `window-${i + 1}.png`)).catch(() => {});
       return { done, passedOver, failure: { ...found[0], step, all: found, looks } };

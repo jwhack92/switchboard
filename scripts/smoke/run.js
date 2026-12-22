@@ -5,8 +5,8 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js) and a first start (first-start.js), each in folders and an app of its own.
-// --second: only those two, to run both at the same time (each with an --out of its own).
+// --all: afterwards the second set (more.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
+// --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -48,8 +48,11 @@ const { checkSettings } = require('./settings');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
+const { makeSteps } = require('../random-user/steps');
+const { runSteps } = require('../random-user/session');
 
 const QUIT_MS = 15000;
+const SHORT_RUN = { seed: 500, steps: 150 };
 
 /** Everything of one run in one temporary folder. projects: { key: the name of its folder }. */
 const setUp = (projects) => makeRunFolder('switchboard-smoke-', (at) => ({
@@ -699,6 +702,17 @@ async function runSet(set, out, results, options) {
   }
 }
 
+/** A few seconds of the random user (scripts/random-user.js), always the same steps. Not on Windows, where nobody has tried it yet. */
+async function randomUser(out) {
+  const name = 'a user who clicks and types at random finds nothing wrong';
+  const from = Date.now();
+  const { done, failure } = await runSteps(makeSteps(SHORT_RUN.seed, SHORT_RUN.steps), { out, shoot: out, logName: 'random-user.log' });
+  const seconds = ((Date.now() - from) / 1000).toFixed(1);
+  if (!failure) console.log(`PASS ${name} (${seconds} s)`);
+  else console.log(`FAIL ${name} (${seconds} s): ${failure.rule}, at step ${done}: ${failure.text.split('\n')[0]}. To repeat it: npm run random-user -- --seed ${SHORT_RUN.seed} --steps ${SHORT_RUN.steps}`);
+  return { name, outcome: failure ? 'FAIL' : 'PASS' };
+}
+
 async function main() {
   if (!['linux', 'win32'].includes(process.platform)) throw new Error('only Windows and Linux are supported');
   const flag = process.argv.indexOf('--out');
@@ -718,6 +732,7 @@ async function main() {
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.firstStart, out, results);
+    if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';

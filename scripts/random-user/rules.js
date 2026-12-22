@@ -49,7 +49,9 @@ function judgeWindow(look) {
   const { focus, layers, views, open, active } = look;
   const shown = open.filter((s) => s.shown);
 
-  if (views.length > 1) bad('two views', `${views.join(' and ')} are on screen together`);
+  // Settings lie over the page of a project, which stays as it is (view-return.js).
+  const both = views.includes('settings-viewer') ? views.filter((id) => id !== 'project-viewer') : views;
+  if (both.length > 1) bad('two views', `${views.join(' and ')} are on screen together`);
   if (views.length && look.area) bad('view and terminals', `${views[0]} and the terminals are on screen together`);
   if (!views.length && !look.placeholder && !look.gridShown && !shown.length && !look.task) bad('nothing on screen', 'the pane is empty, without the words that say what to do');
   if (look.placeholderOnTop && (shown.length || views.length)) bad('placeholder', `"no session" is on screen with ${views[0] || short(shown[0].id)}`);
@@ -128,8 +130,8 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   const found = [];
   const say = JSON.stringify;
   for (const [id, raw] of Object.entries(got)) {
-    if (anything.includes(id)) continue;
     const typed = typedIn(raw);
+    if (anything.includes(id) && (!(id in expected) || typed.includes(expected[id]))) continue;
     if (id in expected) {
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });
