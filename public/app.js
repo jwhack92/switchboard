@@ -1987,6 +1987,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     memoryContent.style.display = 'none';
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
+    showNoteGraphButton(tabName === 'memory');
 
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';

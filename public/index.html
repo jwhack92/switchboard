@@ -74,6 +74,7 @@
   <link rel="stylesheet" href="history-read.css">
   <link rel="stylesheet" href="markdown-diagrams.css">
   <link rel="stylesheet" href="notes.css">
+  <link rel="stylesheet" href="note-graph.css">
 </head>
 <body>
   <div id="app-container">
@@ -112,6 +113,9 @@
     <div id="plans-content" style="display:none;"></div>
     <div id="stats-content" style="display:none;">
       <div class="plans-empty">Click the Stats tab to view activity heatmap.</div>
+    </div>
+    <div id="note-graph-tools" style="display:none;">
+      <button id="note-graph-btn" type="button" aria-expanded="false" title="The notes and the links between them as a picture"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="9" r="3"/><circle cx="9" cy="18" r="3"/><path d="M8.9 6.7l6.2 1.6M6.8 8.9l1.4 6.2M16 11.2l-5 4.6"/></svg>Graph</button>
     </div>
     <div id="memory-content" style="display:none;"></div>
   </div>
@@ -379,6 +383,12 @@
   <script src="git-graph-panel.js"></script>
   <script src="session-files.js"></script>
   <script src="plans-memory-view.js"></script>
+  <!-- The graph of the notes; note-graph-layout.js runs in its worker and has no tag. -->
+  <script src="note-graph-model.js"></script>
+  <script src="note-graph-geometry.js"></script>
+  <script src="note-graph-draw.js"></script>
+  <script src="note-graph-list.js"></script>
+  <script src="note-graph-view.js"></script>
   <script src="speech-text.js"></script>
   <script src="tts.js"></script>
   <script src="speech.js"></script>

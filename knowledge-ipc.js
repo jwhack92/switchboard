@@ -72,6 +72,9 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
     return { known: !!links.get(file), reading: knowledge.isReading(), links: found, backlinks: backlinks.slice(0, MOST_BACKLINKS), backlinkCount: backlinks.length };
   });
 
+  // Every note and every link, for the graph (public/note-graph-view.js).
+  ipcMain.handle('notes-graph', async () => ({ ...await links.graph(), reading: knowledge.isReading() }));
+
   ipcMain.handle('get-knowledge-folders', foldersNow);
   ipcMain.handle('add-knowledge-folder', async (event) => {
     try {

@@ -37,6 +37,7 @@ const { makeRunFolder, cleanUp } = require('./run-folder');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
+const { encodeProjectPath } = require('../../encode-project-path');
 
 const QUIT_MS = 15000;
 
@@ -57,6 +58,10 @@ function fill(run) {
   git('add', '.');
   git('commit', '-q', '-m', 'Open the harbor');
   writeTranscripts(run.home, run, Date.now());
+  const memory = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), 'memory');
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, 'tide.md'), '# Tide\n\nHigh at noon, see [[pier]] and [[nothing yet]].\n');
+  fs.writeFileSync(path.join(memory, 'pier.md'), '# Pier\n\nBuilt of wood.\n');
 }
 
 async function runChecks(run, out, results) {
@@ -416,6 +421,27 @@ async function runChecks(run, out, results) {
     await page.waitFor('the token view', `(${shown('#stats-tokens-body')}) && document.getElementById('stats-tokens-body').textContent.trim() !== ''`);
     await tab('sessions');
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
+  });
+
+  await check('the graph of the notes opens, opens a note and closes', async () => {
+    await tab('memory');
+    await page.waitFor('the notes in the list', 'document.querySelectorAll("#memory-content .memory-item").length === 2');
+    const settled = () => page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
+    await page.click('#note-graph-btn', 'Graph');
+    await settled();
+    await page.waitFor('what it shows, in words', 'document.querySelector(".note-graph-count").textContent.startsWith("2 notes, 2 links. 1 linked note does not exist")');
+    await picture();
+    // The keyboard is on the picture; the dot with the most links is the first one it goes to.
+    await page.key('ArrowRight', { keyCode: 39 });
+    await page.waitFor('the title of the dot', 'document.querySelector(".note-graph-tip-title")?.textContent === "tide.md"');
+    await page.enter();
+    await page.waitFor('the note in place of the graph', `!document.querySelector('.note-graph') && (${shown('#memory-viewer')}) && memoryPanel.getContent().startsWith('# Tide')`);
+    await page.click('#note-graph-btn', 'Graph once more');
+    await settled();
+    await page.escape();
+    await page.waitFor('it to close', '!document.querySelector(".note-graph") && document.activeElement.id === "note-graph-btn" && !document.querySelector("#main > [inert]")');
+    await tab('sessions');
+    await page.waitFor('the terminals', shown('#terminal-area'));
   });
 
   await check('the Projects tab opens a project and closes', async () => {

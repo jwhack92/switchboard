@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('api', {
   getNotes: (fresh) => ipcRenderer.invoke('get-notes', fresh),
   readNote: (filePath) => ipcRenderer.invoke('read-note', filePath),
   getNoteLinks: (filePath, keys) => ipcRenderer.invoke('note-links', filePath, keys),
+  getNotesGraph: () => ipcRenderer.invoke('notes-graph'),
   getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
   addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
   removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
