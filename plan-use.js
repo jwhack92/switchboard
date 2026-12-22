@@ -14,7 +14,8 @@
 // Going on: at the time each session the user ticked gets one message. The tick is
 // taken off before it is tried, so there is never a second one. The window that
 // shows the session types it (public/prompt-typing.js), by the rules of a saved
-// prompt and only at an empty prompt.
+// prompt and only at an empty prompt. A tick is for the session as it was then: one
+// that is in another window since loses it.
 
 const { readingOf, cleanReadings, addReading, paceOf, KEEP_MS } = require('./plan-pace');
 
@@ -30,6 +31,7 @@ const SAME_TIME_MS = 61 * 60 * 1000;   // the words name the hour, the service t
 const WORDS_MAX = 500;
 const FIVE_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MOVED = 'It was moved to another window since it was ticked.';
 const HINTS = ['context', 'cache', 'agents'];
 
 const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, WORDS_MAX);
@@ -57,7 +59,7 @@ function createPlanUse({
   const wasBusy = new WeakMap(); // record -> since when
   const listed = new Set();      // the records that stopped at a limit, as the pages know them
   const limitIds = new WeakMap(); // record -> the id under which it stopped
-  const goOn = new Set();        // the ones among them the user ticked
+  const goOn = new Map();        // the ones among them the user ticked -> the window that showed it then
   const toldOver = new WeakSet(); // the windows know that its limit is over
   const seen = new WeakSet();
   const said = new WeakMap();    // record -> { ok, why, atMs } of the last try
@@ -174,6 +176,14 @@ function createPlanUse({
     changed();
   }
 
+  /** The ticks of sessions that are in another window now. One on its way has no window for a moment. */
+  function dropMoved() {
+    for (const [session, windowId] of goOn) {
+      const owner = registry.ownerId(findId(session));
+      if (owner != null && windowId != null && owner !== windowId) refuse(session, MOVED);
+    }
+  }
+
   /** A session's signals changed (session-signals.js). */
   function signals(id, entry) {
     for (const one of listed) {
@@ -183,6 +193,7 @@ function createPlanUse({
       forget(one); // ended, it goes on, or another conversation is in its terminal
       if (isOther && one.sig?.limit) noteLimit(one, at, null);
     }
+    dropMoved();
     const session = activeSessions.get(id);
     if (!session || session.isPlainTerminal || !entry?.live) return;
     if (entry.busy) {
@@ -220,6 +231,7 @@ function createPlanUse({
 
   /** The time has come, or the computer woke up. */
   function atTime() {
+    dropMoved();
     let isNews = false;
     for (const [id, session] of stopped()) {
       const { untilMs } = session.sig.limit;
@@ -230,9 +242,10 @@ function createPlanUse({
     }
     const due = stopped().map(([, session]) => session).filter((session) => goOn.has(session) && dueOf(session) <= now());
     due.forEach((session, i) => {
+      const windowId = goOn.get(session);
       goOn.delete(session); // before the try: never twice
-      if (i) setTimer(() => send(session), i * BETWEEN_MS);
-      else send(session);
+      if (i) setTimer(() => send(session, windowId), i * BETWEEN_MS);
+      else send(session, windowId);
     });
     arm();
     if (due.length || isNews) changed();
@@ -247,7 +260,8 @@ function createPlanUse({
     });
   }
 
-  async function send(session) {
+  /** tickedIn: the window that showed it when the user ticked it. */
+  async function send(session, tickedIn) {
     const id = findId(session);
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
@@ -256,6 +270,7 @@ function createPlanUse({
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
     else if (stop) answer = { ok: false, why: `Everything automatic is stopped: ${stop}` };
     else if (windowId == null) answer = { ok: false, why: 'No window shows it.' };
+    else if (windowId !== tickedIn && tickedIn != null) answer = { ok: false, why: MOVED };
     else if (![null, id, session.realSessionId].includes(programId(session))) answer = { ok: false, why: 'There is another conversation in its terminal now.' };
     else answer = await typeInto(windowId, id, words);
     if (!answer.ok) { refuse(session, answer.why); return; }
@@ -301,7 +316,7 @@ function createPlanUse({
     const { session } = findSession(id);
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
     if (on && session.sig.limit.untilMs === null) return { ok: false, error: 'Nobody has said yet when it can go on.' };
-    if (on) goOn.add(session);
+    if (on) goOn.set(session, registry.ownerId(findId(session)));
     else goOn.delete(session);
     said.delete(session);
     arm();

@@ -296,7 +296,7 @@
       put(stopped, el('h3', '', 'Go on when the limit is over'), list, line, status, note(), problem);
     }
 
-    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to be open then, with the session in one of its windows. A session with text at its prompt, or with a question on its screen, gets none.');
+    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to be open then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
 
     function drawHints() {
       if (!state || !answer || answer.error) { put(hints); return; }

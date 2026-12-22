@@ -173,6 +173,29 @@ test('a /clear that only the program knows of yet: nothing is typed', async () =
   assert.match(h.row('a').said.why, /another conversation/);
 });
 
+test('a session that was moved to another window loses its tick, and that is said at once', async () => {
+  const h = boot();
+  h.add('a');
+  h.add('b');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.map.get('a').window = 2;
+  h.busy('b', true); // any news of any session
+  assert.equal(h.row('a').goOn, false);
+  assert.match(h.notSent()[0][1], /moved to another window/);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  // Without any news in between it is seen when the time has come.
+  const quiet = boot();
+  quiet.add('a');
+  await quiet.stopAt('a', T0 + HOUR);
+  quiet.plan.setGoOn('a', true);
+  quiet.map.get('a').window = 2;
+  await quiet.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(quiet.typed(), []);
+  assert.equal(quiet.notSent().length, 1);
+});
+
 test('a clock set back or forward: once, and not before the time it shows', async () => {
   const h = boot();
   h.add('a');
