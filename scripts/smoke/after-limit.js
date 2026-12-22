@@ -67,7 +67,7 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   await page.waitFor('the other one to go on', `${got(one.id)} && ${got(other.id)}`, 20000);
   for (const { id } of stopped) if (await count(id) !== 1) throw new Error(`a session got the message ${await count(id)} times`);
   for (const session of stopped) await page.waitFor(`the row of "${session.title}" to say nothing of a limit`, `${pill(session)} === ''`);
-  for (const { id } of stopped) await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'unbox\\r')`);
+  for (const { id } of stopped) await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'plain\\r')`);
 }
 
 module.exports = { checkAfterLimit };

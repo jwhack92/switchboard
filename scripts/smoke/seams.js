@@ -39,6 +39,10 @@ function fill(run) {
   fs.writeFileSync(path.join(dir, `${SESSION.id}.jsonl`), makeTranscript({ sessionId: SESSION.id, cwd: run.harbor, title: SESSION.title, startMs: Date.now() - 3600000, turns: 3 }));
 }
 
+/** What a window knows and shows, for a check that waited in vain. */
+const STATE = `JSON.stringify({ hidden: document.hidden, pointer: [...document.querySelectorAll(':hover')].map((el) => el.id || el.className).join(' > ').slice(0, 160),
+  known: sessionMap.size, rows: [...document.querySelectorAll('.session-item')].map((el) => el.textContent.trim().slice(0, 30)), groups: [...document.querySelectorAll('.project-group')].map((el) => el.id) })`;
+
 async function runChecks(run, out, results) {
   let app = null;
   let page = null;
@@ -57,7 +61,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  const both = async (what, code, ms = 15000) => { for (const where of [page, second]) await where.waitFor(what, code, ms).catch((err) => { throw new Error(`${err.message} in the ${where === page ? 'first' : 'second'} window`); }); };
+  const both = async (what, code, ms = 15000) => { for (const where of [page, second]) await where.waitFor(what, code, ms).catch(async (err) => { throw new Error(`${err.message} in the ${where === page ? 'first' : 'second'} window: ${await where.eval(STATE)}`); }); };
   const of = (id, what) => `sessionMap.get(${js(id)})?.${what}`;
   const summary = (id) => `document.querySelector(${js(`${row({ id })} .session-summary`)})?.textContent`;
   const argsOf = (id) => waitFor('its program', () => programs(run).find((one) => one.args.includes(id)), 15000).then((one) => one.args.join(' '));

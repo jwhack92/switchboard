@@ -139,8 +139,9 @@ async function runChecks(run, out, results) {
   });
 
   await check('a failure that no part of the page tells of is in the status bar', async () => {
+    await page.key('Shift', { code: 'ShiftLeft', keyCode: 16 }); // only what the user has just asked for is told
     await page.eval(`Promise.reject(new Error("Error invoking remote method 'toggle-star': SqliteError: database or disk is full")); 0`);
-    await page.waitFor('the line', `document.getElementById('status-bar-note').textContent.includes('This did not work: database or disk is full.')`);
+    await page.waitFor('the line', `document.getElementById('status-bar-note').textContent.includes('That may not have worked. The disk is full.')`);
     app.takeErrors(); // the rejection itself, which is meant
     await picture();
   });

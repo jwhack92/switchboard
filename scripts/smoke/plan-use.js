@@ -65,7 +65,7 @@ async function checkPlanUse({ page, open, picture, goes, typing }) {
   await page.waitFor('the page to be closed', `!document.querySelector('.pu-view')`);
   if (!await page.eval(`!!sessionOnScreen()`)) throw new Error('the session is not on screen any more');
   await page.eval(`window.api.sendInput(${JSON.stringify(typing.id)}, '\\r')`);
-  for (const { id } of [typing, goes]) await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'unbox\\r')`);
+  for (const { id } of [typing, goes]) await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'plain\\r')`);
 }
 
 module.exports = { checkPlanUse };

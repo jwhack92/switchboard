@@ -152,6 +152,15 @@ test('a search that is cleared gives the place back, or goes to what was opened 
   assert.equal(list.scrollTop, 7, 'no search was on');
 });
 
+test('only what another text found begins at its top', () => {
+  const { place } = listPage();
+  assert.equal(place.searchBegins('pier'), true);
+  assert.equal(place.searchBegins('pier'), false, 'the same search again, when all conversations are read');
+  assert.equal(place.searchBegins('pier 2'), true);
+  place.searchEnded();
+  assert.equal(place.searchBegins('pier 2'), true);
+});
+
 test('a reload keeps the filters, the folded folders and the place, once', () => {
   const { list, header, place } = listPage();
   list.scrollTop = 900;
