@@ -2170,7 +2170,8 @@ async function handoffContinue(id) {
       handoffContinueFailed(entry, HANDOFF_CONTINUE_NO_FOLDER);
       return;
     }
-    const options = await resolveDefaultSessionOptions(target);
+    // With what was chosen for the old one at its start, as after a /clear.
+    const options = await resolveDefaultSessionOptions(target, entry.id);
     // Same folder as the old session, not a fresh worktree of it.
     delete options.worktree;
     delete options.worktreeName;
