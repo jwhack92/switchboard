@@ -457,7 +457,7 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
+  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
     .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');

@@ -1,6 +1,6 @@
 // Git tab for a project. Repositories are the folders attached to the project;
 // all commands run in main and the renderer only receives data. Read only, but
-// for "Add to .gitignore" on an untracked file.
+// for "Add to .gitignore" on an untracked file, and "Stage" (git-stage.js).
 // The tab has two views: Changes, here, and History (git-graph-panel.js). The
 // diffs of Changes are git-changes-view.js.
 
@@ -185,11 +185,24 @@ async function addGitIgnore(project, repo, change, button) {
     error = err?.message || 'Could not change .gitignore.';
   }
   if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  readGitChangesAgain(project, back);
+}
+
+/** Draws the Changes view with what is known and reads the list again, if it is still on screen. */
+function readGitChangesAgain(project, back) {
   // The page may have been built again meanwhile: refresh the one on screen.
   const body = document.getElementById('git-workspace-view');
   if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
     renderProjectGitTab(project, body, back);
   }
+}
+
+/** The new list that came with an answer: on screen at once, then all is read again. */
+function showGitChanges(project, repoPath, changes) {
+  const back = rememberFocus(document.getElementById('git-workspace-view'));
+  const repo = gitTabState(project.id).repositories?.find(item => item.path === repoPath);
+  if (repo) repo.changes = changes;
+  readGitChangesAgain(project, back);
 }
 
 /** [[status, changes]] in the order they are listed. */
@@ -202,13 +215,20 @@ function gitChangeGroups(changes) {
 /**
  * The list of changed files. onPick(change), onIgnore(change, button).
  * groups: [[heading, changes]] in place of those by kind; a heading is a text or an element.
+ * tree: { closed, onFold } for a tree of folders in place of groups (git-file-tree.js).
  * by(change): what stands below a row (changed-by.js), or null.
  */
-function paintGitFileList(list, changes, { onPick, onIgnore, groups, by = () => null }) {
+function paintGitFileList(list, changes, { onPick, onIgnore, groups, tree, by = () => null }) {
   const groupLabels = {
     conflicted: 'Conflicted', modified: 'Modified', added: 'Added',
     deleted: 'Deleted', renamed: 'Renamed', untracked: 'Untracked',
   };
+  const rowOf = (change, { name } = {}) => gitFileRow(change, { onPick, onIgnore, by, name });
+  list.classList.toggle('as-tree', !!tree);
+  if (tree) {
+    paintGitFileTree(list, changes, { rowOf, ...tree });
+    return;
+  }
   list.replaceChildren();
   for (const [heading, group] of groups || gitChangeGroups(changes).map(([kind, of]) => [groupLabels[kind], of])) {
     const label = document.createElement('div');
@@ -216,38 +236,38 @@ function paintGitFileList(list, changes, { onPick, onIgnore, groups, by = () => 
     if (typeof heading === 'string') label.textContent = heading;
     else label.append(heading);
     list.appendChild(label);
-    for (const change of group) {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'git-file-row';
-      row.setAttribute('aria-pressed', 'false');
-      row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
-      row._path = change.path;
-      row.innerHTML = `
-        <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
-        <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
-      row.onclick = () => onPick(change);
-      const below = by(change);
-      if (change.status !== 'untracked' && !below) {
-        list.appendChild(row);
-        continue;
-      }
-      // Beside the row, not in it: a button cannot hold another one.
-      const line = document.createElement('div');
-      line.className = 'git-file-line';
-      line.append(row);
-      if (change.status === 'untracked') {
-        const ignore = document.createElement('button');
-        ignore.type = 'button';
-        ignore.className = 'git-file-ignore';
-        ignore.textContent = 'Add to .gitignore';
-        ignore.onclick = () => onIgnore(change, ignore);
-        line.append(ignore);
-      }
-      if (below) line.append(below);
-      list.appendChild(line);
-    }
+    for (const change of group) list.appendChild(rowOf(change));
   }
+}
+
+/** One file of the list. name: shown in place of its path. */
+function gitFileRow(change, { onPick, onIgnore, by, name }) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'git-file-row';
+  row.setAttribute('aria-pressed', 'false');
+  row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
+  row._path = change.path;
+  row.innerHTML = `
+    <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
+    <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(name || change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
+  row.onclick = () => onPick(change);
+  const below = by(change);
+  if (change.status !== 'untracked' && !below) return row;
+  // Beside the row, not in it: a button cannot hold another one.
+  const line = document.createElement('div');
+  line.className = 'git-file-line';
+  line.append(row);
+  if (change.status === 'untracked') {
+    const ignore = document.createElement('button');
+    ignore.type = 'button';
+    ignore.className = 'git-file-ignore';
+    ignore.textContent = 'Add to .gitignore';
+    ignore.onclick = () => onIgnore(change, ignore);
+    line.append(ignore);
+  }
+  if (below) line.append(below);
+  return line;
 }
 
 /** A Git tab with nothing to show: why, and a button for the next step: [label, what it does]. */

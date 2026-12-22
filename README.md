@@ -93,7 +93,7 @@ This is off by default: turn on **IDE Emulation** in **Global Settings**. It app
 
 ## Git
 
-- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be marked as reviewed. [More about it](docs/reviewing-changes.md)
+- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, and marked as reviewed. [More about it](docs/reviewing-changes.md)
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 
@@ -189,13 +189,24 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
+| `Ctrl+M` | `Shift+Option+M` | `Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab` | Editors |
+| `Ctrl+D` | | Select the word, then the next same one too | Editors |
+| `Alt+click`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down` | `Option+click`, `Option+Cmd+Up`, `Option+Cmd+Down` | One more cursor: there, above, below. `Esc` leaves one | Editors |
+| `Alt+drag` | `Option+drag` | Select a column | Editors |
+| `Ctrl+/` | | Turn the lines into a comment, or back | Editors |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the lines up, down. With `Shift`: copy them | Editors |
+| `Ctrl+Shift+K` | | Delete the lines | Editors |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
+| `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
+| `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |
+| `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside |

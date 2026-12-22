@@ -7,7 +7,9 @@
  *
  * Toolbar buttons are shown/hidden automatically based on file type:
  *   - Find: shown for text
- *   - Preview: shown for markdown files
+ *   - Preview: shown for markdown files; it opens where the editor was, and the
+ *     editor where the preview was (preview-place.js)
+ *   - Headings: shown for markdown files
  *   - Wrap: always shown (defaults on for markdown, off for others)
  *   - Save: shown if onSave is provided
  *   - Close: shown if onClose is provided
@@ -25,7 +27,7 @@
  * takes all of it along (relocate). If a deleted file had its new name, that one's
  * unsaved text waits in `_aside`.
  *
- * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js,
+ * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js, preview-place.js,
  * codemirror-bundle.js, which the caller of open() has asked for (editor-load.js),
  * markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
@@ -118,6 +120,7 @@ class ViewerPanel {
       copyPath: !!opts.copyPath,
       copyContent: !!opts.copyContent,
       preview: true,
+      outline: true,
       wrap: true,
       gotoLine: true,
       find: true,
@@ -243,6 +246,7 @@ class ViewerPanel {
     toolbar.forwardBtn?.addEventListener('click', () => opts.history.forward());
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
+    toolbar.outlineBtn?.addEventListener('click', () => this._openOutline(toolbar.outlineBtn));
     toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
@@ -408,6 +412,7 @@ class ViewerPanel {
     const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
     return [
       { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
+      ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
       ...(this.previewMode ? [] : [
         ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
@@ -497,6 +502,7 @@ class ViewerPanel {
       this.previewMode = this._toggleJsonReader();
       return;
     }
+    const arrive = window.PreviewPlace?.follow(this._sides());
     this.previewMode = toggleMarkdownPreview({
       editorEl: this.editorEl,
       previewEl: this.previewEl,
@@ -506,6 +512,16 @@ class ViewerPanel {
       storageKey: this.opts.storageKey,
     });
     if (this.previewMode) this._afterMarkdown();
+    arrive?.();
+  }
+
+  /** What preview-place.js asks for. */
+  _sides() {
+    return { view: this.editorView, previewEl: this.previewEl, text: this.getContent(), inPreview: this.previewMode };
+  }
+
+  _openOutline(anchor) {
+    window.PreviewPlace?.openOutline({ ...this._sides(), goTo: (line) => this.goTo(line) }, anchor);
   }
 
   /** Both places that set the preview's HTML end here. */
@@ -849,7 +865,7 @@ class ViewerPanel {
     this._mediaMode = true;
 
     // None of the text controls mean anything here.
-    for (const btn of [toolbar.previewBtn, toolbar.findBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
+    for (const btn of [toolbar.previewBtn, toolbar.outlineBtn, toolbar.findBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
       if (btn) btn.style.display = 'none';
     }
 
@@ -958,6 +974,7 @@ class ViewerPanel {
       toolbar.previewBtn.style.display = (isJson || this._isMarkdown(this.filePath)) ? '' : 'none';
       toolbar.previewBtn.title = isJson ? 'Toggle JSON reader' : 'Toggle markdown preview';
     }
+    if (toolbar.outlineBtn) toolbar.outlineBtn.style.display = this._isMarkdown(this.filePath) ? '' : 'none';
     if (toolbar.findBtn) toolbar.findBtn.style.display = '';
     if (toolbar.wrapBtn) toolbar.wrapBtn.style.display = '';
     if (toolbar.gotoLineBtn) toolbar.gotoLineBtn.style.display = '';

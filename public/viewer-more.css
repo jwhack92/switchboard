@@ -31,3 +31,19 @@
 
 /* The place that waits for the editor (editor-load.js). */
 .editor-waits { padding: 12px; text-align: center; color: var(--c-quiet-79); font-size: 13px; }
+
+/* The headings of a Markdown file (preview-place.js). */
+.ctx-menu.outline-menu { max-width: min(460px, 92vw); scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+.outline-menu .ctx-item { flex-shrink: 0; }
+.outline-menu .ctx-label { white-space: nowrap; }
+.outline-menu .ctx-item[aria-current] { box-shadow: inset 3px 0 0 var(--c-accent-71); }
+.outline-menu .ctx-item:focus { background: rgb(var(--c-accent-tint2) / 0.14); outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
+@container (max-width: 420px) {
+  .viewer-outline-btn { display: none !important; }
+}
+
+/* A check box takes the place of the bullet. */
+.markdown-preview li:has(> input[type="checkbox"]:first-child),
+.markdown-preview li:has(> p:first-child > input[type="checkbox"]:first-child) { list-style: none; }
+.markdown-preview li > input[type="checkbox"]:first-child,
+.markdown-preview li > p:first-child > input[type="checkbox"]:first-child { margin-left: -1.4em; vertical-align: -2px; accent-color: var(--c-accent-62); }

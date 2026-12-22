@@ -84,7 +84,7 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded, read, currentBranch and addToGitignore are this fork's own.
+// runBounded, read, currentBranch, changedFiles and addToGitignore are this fork's own.
 // Nothing else is changed: same signatures, same return shapes.
 
 const fs = require('fs');
@@ -594,6 +594,19 @@ async function listChanges(root, checkout, ...names) {
   return parsePorcelain(stdout);
 }
 
+/**
+ * For git-stage.js: { root, changes, off, ownFilters }. changes: the list as snapshot() has it, with its
+ * stamps. off: what goes before a command that must not start a filter only this repository names.
+ * ownFilters(files): the names of those filters that these files need.
+ */
+async function changedFiles(dir) {
+  const { root, checkout } = await openCheckout(dir);
+  const changes = await listChanges(root, checkout);
+  await stampChanges(root, changes);
+  const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
+  return { root, changes, off: checkout.off, ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+}
+
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
 async function topOf(dir) {
   const { stdout } = await read(['rev-parse', '--show-toplevel'], dir);
@@ -773,6 +786,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, snapshot, changedFiles, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

@@ -30,6 +30,7 @@ const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
+const { checkEditorChanges } = require('./editor-changes');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -519,6 +520,10 @@ async function runChecks(run, out, results) {
   });
 
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
+
+  await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
+    page, run, out, session: SESSIONS.special, open, tab, picture,
+  }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;

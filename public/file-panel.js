@@ -415,6 +415,13 @@ function setupFindInput() {
       focusTerminal();
       return;
     }
+    if (e.key === 'F7' && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const diff = filePanelState.get(currentPanelSessionId)?.tabs.active;
+      if (diff?.type !== 'diff' || !diff.editorView) return;
+      e.preventDefault();
+      window.cmGoToChange?.(diff.editorView.b || diff.editorView, e.shiftKey ? -1 : 1);
+      return;
+    }
     const mod = window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
     if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f') return;
     const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;

@@ -34,6 +34,7 @@ const NOT_LISTED = {
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
   'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
+  'editor-keys-setup': [/PASSES\.has/],
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
   'focus-watch': [/MODIFIER_KEYS\.has/, /Array\.from\(e\.key\)\.length/],
   'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
@@ -130,7 +131,7 @@ test('the keys that work everywhere are the listed ones, with their modifiers', 
 });
 
 test('a row is whole, and its id is its own', () => {
-  const NOT_IN_OUR_CODE = ['font-size', 'scroll']; // the wheel is no key, and xterm.js scrolls
+  const NOT_IN_OUR_CODE = ['font-size', 'scroll', 'column']; // the wheel and a drag are no keys, and xterm.js scrolls
   for (const { id, key, mac, what, where, from } of rows) {
     assert.ok(id && key && typeof mac === 'string' && what && where, id || what);
     assert.ok(from.length || NOT_IN_OUR_CODE.includes(id), `${id} says where it is handled`);

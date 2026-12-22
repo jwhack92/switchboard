@@ -29,6 +29,7 @@ const USERS = {
   'viewer-panel.js': 'asks for a link; whoever calls open() has asked',
   'viewer-follow.js': 'gets an open editor',
   'reading-size.js': 'tells the editors that are open',
+  'preview-place.js': 'gets an open editor',
 };
 // Who calls open() of a ViewerPanel.
 const OPENERS = ['file-panel.js', 'git-file-viewer.js', 'plans-memory-view.js', 'projects-view.js', 'session-files.js'];
