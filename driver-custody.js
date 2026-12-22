@@ -25,6 +25,7 @@
 
 const { execFileSync } = require('child_process');
 const store = require('./driver-store');
+const { pauseThread } = require('./write-whole');
 
 // How far apart the recorded spawn time and the OS's reported creation time may
 // be before we refuse to believe it is the same process. Generous, because the
@@ -176,11 +177,8 @@ function killTree(pid) {
       // Negative pid targets the process group, which is why children are
       // spawned detached. Fall back to the bare pid if there is no group.
       try { process.kill(-pid, 'SIGTERM'); } catch { process.kill(pid, 'SIGTERM'); }
-      // Give it a moment to exit cleanly before escalating. Real sleep, not a
-      // spin on an injectable clock — see the note in driver-store.sleepSync.
-      for (let i = 0; i < 30 && isPidAlive(pid); i++) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-      }
+      // Give it a moment to exit cleanly before escalating.
+      for (let i = 0; i < 30 && isPidAlive(pid); i++) pauseThread(100);
       if (isPidAlive(pid)) {
         try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); }
       }

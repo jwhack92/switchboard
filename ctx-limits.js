@@ -33,6 +33,7 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('./encode-project-path');
+const { writeWhole } = require('./write-whole');
 
 const DEFAULT_LIMIT = 400000;
 const DEFAULT_REARM = 150000;
@@ -50,10 +51,6 @@ const LIMITS_MAX_BYTES = 64 * 1024;
 // hook's own cap on a key. The slug is only ever a JSON key, never a path, but
 // nothing else should be stored as one.
 const SLUG_RE = /^[A-Za-z0-9-]{1,255}$/;
-// The rename's retries, as driver-store.js's writeJsonAtomic (which throws and
-// takes no injected fs, so it is not reused).
-const RENAME_RETRIES = 5;
-const RENAME_BACKOFF_MS = [10, 25, 60, 150, 350];
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const validLimit = (v) => Number.isInteger(v) && v >= LIMIT_MIN && v <= LIMIT_MAX;
@@ -61,11 +58,6 @@ const validRearm = (v) => Number.isInteger(v) && v >= REARM_MIN && v <= REARM_MA
 
 function limitsPath(ctxDir) {
   return path.join(ctxDir, LIMITS_FILE);
-}
-
-function sleepSync(ms) {
-  if (!(ms > 0)) return;
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 // The key for a project path: Claude Code's folder name for it, the one its
@@ -204,31 +196,18 @@ function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
   }
 
   const target = limitsPath(ctxDir);
-  const tmp = target + '.' + process.pid + '.' + Date.now() + '.tmp';
-  let lastErr = null;
   try {
     fsMod.mkdirSync(ctxDir, { recursive: true });
-    fsMod.writeFileSync(tmp, out, 'utf8');
-    for (let attempt = 0; attempt < RENAME_RETRIES; attempt++) {
-      try { fsMod.renameSync(tmp, target); lastErr = null; break; }
-      catch (err) {
-        lastErr = err;
-        const code = err && err.code;
-        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') break;
-        if (attempt < RENAME_RETRIES - 1) sleepSync(RENAME_BACKOFF_MS[attempt]);
-      }
-    }
-  } catch (err) { lastErr = err; }
-  if (lastErr) {
-    try { fsMod.unlinkSync(tmp); } catch {}
-    return { ok: false, error: 'limits.json could not be written (' + ((lastErr && lastErr.code) || 'EWRITE') + ').' };
+    writeWhole(target, out, fsMod);
+  } catch (err) {
+    return { ok: false, error: 'limits.json could not be written (' + (err.code || 'EWRITE') + ').' };
   }
   return { ok: true, ...readProjectLimits(ctxDir, slug, fsMod) };
 }
 
 module.exports = {
   DEFAULT_LIMIT, DEFAULT_REARM, LIMITS_MAX_BYTES, SLUG_RE,
-  RENAME_RETRIES, validLimit, validRearm, slugForProject, projectKey, readLimitsDoc, effectiveLimits,
+  validLimit, validRearm, slugForProject, projectKey, readLimitsDoc, effectiveLimits,
   readProjectLimits,
   validationError, writeProjectLimits,
 };
