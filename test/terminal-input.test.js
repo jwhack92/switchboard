@@ -100,3 +100,52 @@ test('the key handler sends it once, on keydown, by what the session is at that 
     global.isWordJumpKey = saved.isWordJumpKey;
   }
 });
+
+// ── Ctrl+C, Ctrl+V and Ctrl+F by the key, not by the letter ───────────
+function keyboard(selection = '') {
+  const done = [];
+  let handler = null;
+  const terminal = {
+    attachCustomKeyEventHandler: (fn) => { handler = fn; },
+    hasSelection: () => !!selection,
+    getSelection: () => selection,
+    clearSelection: () => { selection = ''; },
+  };
+  const names = { handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, isSessionNavKey: () => false,
+    gridViewActive: false, copyText: (text) => done.push(`copy ${text}`), window: { api: {} } };
+  const before = Object.fromEntries(Object.keys(names).map((name) => [name, globalThis[name]]));
+  Object.assign(globalThis, names);
+  setupTerminalKeyBindings(terminal, { querySelector: () => null }, () => 's', { onFind: () => done.push('find') });
+  return {
+    done,
+    press: (key, code) => handler(kd({ key, code, keyCode: 0, ctrlKey: true })) ? 'to the program' : 'ours',
+    restore: () => Object.assign(globalThis, before),
+  };
+}
+
+test('Ctrl+C copies with Caps Lock on and on a Russian keyboard, and Ctrl+F and Ctrl+V work too', () => {
+  for (const [c, f, v] of [['c', 'f', 'v'], ['C', 'F', 'V'], ['\u0441', '\u0430', '\u043c']]) {
+    const k = keyboard('text');
+    try {
+      assert.equal(k.press(c, 'KeyC'), 'ours');
+      assert.equal(k.press(f, 'KeyF'), 'ours');
+      assert.equal(k.press(v, 'KeyV'), 'ours');
+      assert.deepEqual(k.done, ['copy text', 'find']);
+    } finally { k.restore(); }
+  }
+});
+
+test('where a Latin letter is on another key, the letter counts', () => {
+  const k = keyboard('text');
+  // Dvorak: the key named KeyC types "j".
+  try { assert.equal(k.press('j', 'KeyC'), 'to the program'); } finally { k.restore(); }
+});
+
+test('Ctrl+C after a copy goes to the program', () => {
+  const k = keyboard('text');
+  try {
+    assert.equal(k.press('c', 'KeyC'), 'ours');
+    assert.equal(k.press('c', 'KeyC'), 'to the program');
+    assert.deepEqual(k.done, ['copy text']);
+  } finally { k.restore(); }
+});

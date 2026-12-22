@@ -66,9 +66,19 @@ function modifiedEnterSequence(e, { mac, plainTerminal }) {
 }
 
 function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, isPlainTerminal = () => false } = {}) {
+  /**
+   * Is this the key of the letter? e.key alone is "C" with Caps Lock on and "\u0441"
+   * on a Russian keyboard; xterm goes by the key and would send Ctrl+C for both.
+   */
+  function isLetterKey(e, letter) {
+    const typed = e.key.toLowerCase();
+    if (typed === letter) return true;
+    return typed.length === 1 && typed > '\x7f' && e.code === `Key${letter.toUpperCase()}`;
+  }
+
   const handleKey = (e) => {
     // Cmd/Ctrl+F → open terminal search bar
-    if (e.key === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
+    if (isLetterKey(e, 'f') && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
       if (e.type === 'keydown' && onFind) onFind();
       return false;
     }
@@ -106,16 +116,18 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // On Windows/Linux, Ctrl+V is captured by xterm as a control character (0x16)
     // instead of triggering a paste. Return false to block xterm's key pipeline and
     // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste.
-    if (!isMac && e.key === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && isLetterKey(e, 'v') && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       return false;
     }
 
     // On Windows/Linux, Ctrl+C with a selection should copy instead of sending SIGINT.
     // When nothing is selected, Ctrl+C falls through to xterm (sends SIGINT as normal).
-    if (!isMac && e.key === 'c' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && isLetterKey(e, 'c') && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       if (terminal.hasSelection()) {
         if (e.type === 'keydown') {
           copyText(terminal.getSelection());
+          // Or the next Ctrl+C, meant to interrupt, would copy again.
+          terminal.clearSelection();
         }
         return false;
       }
