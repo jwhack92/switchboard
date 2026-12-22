@@ -28,7 +28,10 @@ function endOf(entry) {
   if (!entry || entry.isSidechain === true) return null;
   const { content } = entry.message || {};
   if (entry.type === 'assistant') {
-    if (entry.isApiErrorMessage !== true) return { end: 'done', text: '' };
+    if (entry.isApiErrorMessage !== true) {
+      const waitsForTool = Array.isArray(content) && content.some((block) => block?.type === 'tool_use');
+      return { end: waitsForTool ? 'open' : 'done', text: '' };
+    }
     const text = oneLine(textOf(content));
     return { end: entry.error === 'rate_limit' || LIMIT.test(text) ? 'limit' : 'error', text };
   }
@@ -41,7 +44,8 @@ function endOf(entry) {
 /**
  * { end, text, atMs } of the last turn, or null when the file does not tell.
  * end: 'done', 'stopped' (by the user), 'limit' or 'error' with its text, or
- * 'open': the last thing is a question to Claude or the result of a tool.
+ * 'open': the last thing is a question to Claude, a tool that has no result yet,
+ * or the result of one.
  */
 async function lastTurnEnd(file) {
   let left = LINES_MOST;

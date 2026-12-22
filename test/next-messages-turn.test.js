@@ -32,6 +32,7 @@ const CASES = [
   ['words about a limit are no limit', 'done', [user('go'), answer('The usage limit reached 50.')]],
   ['no answer', 'open', [answer('before'), user('go')]],
   ['the result of a tool', 'open', [user('go'), user([{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }])]],
+  ['a tool that has no result yet', 'open', [user('go'), answer('I look.'), { type: 'assistant', timestamp: AT, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: {} }] } }]],
   ['a command of the program', 'done', [answer('before'), user('<command-name>/model</command-name>'), user('<local-command-stdout>Set</local-command-stdout>')]],
   ['agents, notes and half a line behind it', 'done', [answer('Done.'), user('x', { isSidechain: true }), user('note', { isMeta: true }), { type: 'system', subtype: 'user' }, '{"type":"user","mess']],
 ];
