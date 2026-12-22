@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 02:35
-integ/2026-12-21: 8125e2b
-integ/next: 45c86b0
+Last round: 2026-12-22 03:11
+integ/2026-12-21: 694613f
+integ/next: dea545d
 
 ## Rounds, newest first
+- 2026-12-22 03:11 03:12 new sidebar, away panel, terminal menu, one-field start merged into features; main batch dea545d; five new cloud runs
 - 2026-12-22 02:35 02:45 memory leak of ended sessions repaired; main batch 8125e2b green; five new cloud runs; sidebar at its taskbar step
 - 2026-12-22 02:19 02:20 first start repaired (list at 7.7 s, was 53.7 s); settings filter and many-sessions work merged; CI running
 - 2026-12-22 01:54 01:55 tested 20bfe51; next f062f07; features 7b4b9e8 with Waiting for you; sidebar merge started in the cloud; 12 cloud runs
