@@ -14,9 +14,9 @@
 // which are stamped in UTC, so a local evening reads as the next day): every
 // keydown had document.hasFocus() false, and the last window event was a blur
 // with no focus after it. Neither shows what CAUSED it, because nothing recorded what came
-// before the blur. Electron 41 lacks an upstream fix (electron PR #54380) that
-// names a dismissed alert()/confirm() as one trigger. That is a lead, not a
-// finding.
+// before the blur. Electron 41 lacked an upstream fix (electron PR #54380) that
+// names a dismissed alert()/confirm() as one trigger; 44.5.0 and later have it.
+// That is a lead, not a finding: a report from 44.5 or later points to another cause.
 //
 // So this file does three things and repairs nothing:
 //
