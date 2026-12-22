@@ -52,7 +52,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 - [Writing to sessions](docs/writing-to-sessions.md): saved prompts, next messages, the menu of the terminal, model and effort, Remote Control
 - [Seeing what needs you](docs/what-needs-you.md): notifications, setting aside, voice, usage limits, memory and CPU
 - [Several windows and the session grid](docs/windows-and-grid.md): moving sessions, closing windows, full screen
-- [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, pull requests
+- [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, staying up to date with main, pull requests
 - [Agent files and notes](docs/notes.md): your own folders of notes, the links between them, and their graph
 - [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and agent files
 - [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`

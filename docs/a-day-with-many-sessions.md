@@ -45,6 +45,7 @@ You do not have to look through the windows for questions:
 - The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Needs you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
+- To answer without leaving another program, set **Key for a small answer window** in **Global settings**. [More about it](what-needs-you.md#while-you-are-in-another-program)
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
 

@@ -18,8 +18,6 @@
 - When another running session changed one of the same files in the last hour, the header says so.
 - Files changed by a shell command are not seen.
 
-`Ctrl+Shift+L` lists the files you last opened in the session.
-
 ## One session: what it left behind
 
 **Work of this session**, behind **…** in the terminal header, under **More** in the menu of a session and in the quick switcher, opens one page about a session, also about one that has ended: its commits, files and branches, its pull requests, open tasks and agents, and what it said last.
@@ -52,7 +50,7 @@ The Git tab of a project has three views, **Changes**, **History** and **Worktre
 
 A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
 
-Looking changes nothing in the repository. Staging, committing, discarding and merging do, making and removing worktrees does, and so do **Add to .gitignore**, saving a file you edited, and **Take back**. Switchboard never pulls, fetches only when you press **Fetch**, and pushes only the branch you make a pull request for.
+Looking changes nothing in the repository. Staging, committing, discarding and merging do, making and removing worktrees does, and so do **Add to .gitignore**, saving a file you edited, and **Take back**. Switchboard never pulls. It fetches only when you press **Fetch**, and pushes only the branch you make a pull request for.
 
 ## The commits: History
 
@@ -103,7 +101,7 @@ While your sessions work, the main branch goes on. Switchboard says how many com
 - Nothing is fetched by itself. **Fetch** asks `origin` what is new, and changes no file and no branch of yours, also where the settings of the repository would have it do that. A bare clone or a mirror keeps no branches of `origin` beside its own, so there it fetches nothing and says so. It says when there is no answer or the sign-in is refused. It cannot ask for a password; a terminal can.
 - **Bring in main…** is beside it, and behind **More** in the menu of a session whose branch is behind. It is **Merge into…** the other way round: the commits, the files, whether it fits, and **Undo** afterwards. A branch with commits of its own gets a merge commit, any other moves on without one. Nothing is rebased and nothing is pushed. There is no **Undo** for the main branch itself, which is then where `origin` is.
 - While a session works in the folder, or files there are not committed, nothing is merged. **Ask the session to do it** puts a message into its next messages, and it goes when no turn runs. When files would have a conflict, **Ask the session to solve it** names them in the message. When the session does not run, the list is paused until you open it and press **Go on**.
-- For several, choose them in the Worktrees view, or **Choose all**, then **Bring main into…**. They are done one after the other. Those that do not fit are left as they are and named at the end.
+- For several, choose them in the Worktrees view, or **Choose all**, then press the button beside it, which says into how many main is brought. They are done one after the other. Those that do not fit are left as they are and named at the end. **Undo** is above the list.
 
 ## Making a pull request
 
