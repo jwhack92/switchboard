@@ -7478,6 +7478,29 @@ test('browser: a clear re-key lands while the asks-first box is open: the yes st
 
 const HOUR = 3600000;
 
+test('browser: hidden, and main sees the session at work for longer than the page: before the app types it looks again', async () => {
+  let keepsOn;
+  const h = boot({ readCtxState: true, page: { addEventListener() {}, whileVisible: (_run, _ms, options) => { ({ keepsOn } = options); return () => {}; } } });
+  let busy = true, reads = 0;
+  h.knobs.ctxReply = () => { reads++; return { sidecar: null, state: null, codes: {}, handoffReadable: null, busy }; };
+  const allowed = () => h.run(`typingGate({ ...handoffInputs('${SID}'), pendingRow: false, running: true }).allowed`);
+  const look = async () => { h.run(`handoffLookAgain('${SID}')`); await h.advance(1000); };
+  await h.ticks(2);
+  h.busyEvent(true);
+  h.run('document.hidden = true');
+  h.busyEvent(false);
+  await h.advance(10000);
+  assert.equal(keepsOn(), false, 'no round runs');
+  await look();
+  assert.equal(allowed(), false, 'main still sees it at work');
+  busy = false;
+  await look();
+  assert.equal(allowed(), true);
+  const before = reads;
+  await look();
+  assert.equal(reads, before, 'one at rest is not read again');
+});
+
 test('browser: after the clock was set back the files are still read', async () => {
   const h = await bootEnded();
   const before = h.header().primary;

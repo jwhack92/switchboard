@@ -1720,6 +1720,18 @@ function handoffRefresh(id) {
   return read;
 }
 
+/**
+ * Before the app types by itself: a session that counts as at work is read once
+ * more. Nothing tells this page when main stops to see it at work, and in a
+ * window nobody sees no round finds it.
+ */
+async function handoffLookAgain(id) {
+  if (!handoffInputs(id).busy) return;
+  const wait = handoffReadWaitMs(id, Date.now());
+  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  await handoffRefresh(id);
+}
+
 // --- Painting ---
 
 function handoffSetText(el, text) {

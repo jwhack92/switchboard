@@ -30,6 +30,7 @@ function setup({ screen = BOX(), onScreen = 'a', inputs = {}, program = true } =
     console, Date, Map, Set, Promise, WeakMap, clearTimeout,
     setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 40 : 2),
     openSessions: page.openSessions, sessionOnScreen: () => onScreen, isOwnedElsewhere: (id) => page.owned.has(id),
+    handoffLookAgain: async () => {},
     handoffInputs: () => ({ running: true, busy: false, screen: PromptScreen.promptScreen(entry.screen), request: { phase: 'idle', atMs: 0 }, ...inputs }),
     handoffScreenRead: () => entry.screen, typingGate, catchUpTerminal: () => true,
     window: {
