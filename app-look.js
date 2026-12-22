@@ -7,7 +7,9 @@
 // windows, and none has to load again.
 //
 // The one thing left is the ground of the window itself, which shows until a
-// page has drawn, at the start and after a crash.
+// page has drawn, at the start and after a crash. Before Chromium has drawn even
+// that, a window is white, whatever the look is: so it is shown only then.
+// Not at ready-to-show, which also waits for the scripts of the page: a second.
 
 const LOOKS = ['dark', 'light', 'system'];
 const GROUND = { dark: '#111118', light: '#fbfbfd' }; // --c-ground in public/colors.css
@@ -30,4 +32,18 @@ function createAppLook({ nativeTheme, settings, windows }) {
   };
 }
 
-module.exports = { createAppLook, GROUND };
+const SHOW_MS = 3000;
+
+/** For a window made with show: false. One whose page crashes or takes too long comes anyway: nobody could close it. */
+function showWhenDrawn(win) {
+  const show = () => {
+    clearTimeout(late);
+    if (!win.isDestroyed() && !win.isVisible()) win.show(); // it may have been called for since
+  };
+  const late = setTimeout(show, SHOW_MS);
+  win.webContents.ipc.once('page-drawn', show);
+  win.webContents.once('render-process-gone', show);
+  win.once('closed', () => clearTimeout(late));
+}
+
+module.exports = { createAppLook, showWhenDrawn, GROUND };

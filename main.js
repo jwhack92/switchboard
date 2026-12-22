@@ -436,7 +436,8 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   openSession: (id) => sessionOutside.open(id),
 });
 // Dark, light, or as the system is.
-const appLook = require('./app-look').createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
+const { createAppLook, showWhenDrawn } = require('./app-look');
+const appLook = createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
 // Notifications of the system.
 const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, Notification }, registry, log,
@@ -694,6 +695,7 @@ function createWindow(opts = {}) {
     minHeight: 500,
     title: 'Switchboard',
     backgroundColor: appLook.ground(), // until the page has drawn
+    show: false,
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -701,6 +703,7 @@ function createWindow(opts = {}) {
       contextIsolation: true,
     },
   });
+  showWhenDrawn(win);
   registry.register(win);
   sessionRestore.letGo(); // the others may all be closing, but this one stays
 

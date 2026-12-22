@@ -505,3 +505,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-tasks-changed', (_event, projectPath) => callback(projectPath));
   },
 });
+
+// The page has its ground: main shows the window (app-look.js). The second frame,
+// because the first is asked for before it is drawn. Tests run this without a page.
+const nextFrame = globalThis.requestAnimationFrame;
+nextFrame?.(() => nextFrame(() => ipcRenderer.send('page-drawn')));
