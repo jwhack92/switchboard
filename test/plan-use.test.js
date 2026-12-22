@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { AFTER_MS } = require('../plan-use');
 const { boot, T0 } = require('../test-support/plan-use-boot');
-const { againAfter, paceText, aheadChip, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
+const { againAfter, paceText, aheadChip, hintText, goOnText, allTick, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;

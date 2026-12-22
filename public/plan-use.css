@@ -51,6 +51,7 @@
 .pu-stopped { padding: 10px 12px; border: 1px solid rgb(var(--c-waiting-tint7) / 0.4); border-radius: 7px; }
 .pu-stop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; }
 .pu-tick { display: flex; padding: 5px 2px; cursor: pointer; }
+.pu-all { align-items: center; gap: 10px; color: var(--c-quiet-79); }
 .pu-tick input { margin: 0; accent-color: var(--c-accent-fill-76); }
 .pu-name { min-width: 0; max-width: 100%; padding: 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--c-text-93c); font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .pu-name:hover { text-decoration: underline; }
