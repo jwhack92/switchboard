@@ -208,22 +208,25 @@ const gitCommit = (() => {
 
   // --- What main knows ---
 
+  const lastKey = ({ head, ahead }) => `${head} ${ahead}`;
+  /** When the commit to amend is not the last one any more. What was written for it is not lost. */
+  function dropOldAmend({ draft, last }) {
+    if (!draft.amend || draft.amend.id === last?.id) return false;
+    if (draft.amend.on && draft.amend.text !== draft.amend.was) draft.text = [draft.text.trimEnd(), draft.amend.text].filter(Boolean).join('\n\n');
+    draft.amend = null;
+    return true;
+  }
+
   /** The last commit, asked for when it is another one, or was pushed. */
   async function askLast({ project, repo, state }) {
-    const now = `${repo.head} ${repo.ahead}`;
+    const now = lastKey(repo);
     if (state.asked === now) return;
     state.asked = now;
     const answer = await window.api.projectGitLastCommit(project.id, repo.path).catch(() => null);
     if (state.asked !== now) return;
     state.last = answer?.commit || null;
     if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
-    const { draft } = state;
-    if (answer && !answer.error && draft.amend && draft.amend.id !== state.last?.id) {
-      // That commit is not the last one any more. What was written for it is not lost.
-      if (draft.amend.on && draft.amend.text !== draft.amend.was) draft.text = [draft.text.trimEnd(), draft.amend.text].filter(Boolean).join('\n\n');
-      draft.amend = null;
-      keep(state);
-    }
+    if (answer && !answer.error && dropOldAmend(state)) keep(state);
     if (shown?.state === state) paint();
   }
 
@@ -261,7 +264,12 @@ const gitCommit = (() => {
       state.made = { ...answer.made, amended: !!amend };
       const { draft } = state;
       if (amend) { if (draft.amend?.text === message) draft.amend = null; } else if (draft.text === message) draft.text = '';
-      state.last = null;
+      // It came with the answer, so that nobody has to ask for it when the box is drawn.
+      state.last = answer.last || null;
+      if (answer.last && answer.state) {
+        state.asked = lastKey(answer.state);
+        dropOldAmend(state);
+      }
       keep(state);
       // What a hook changed stays until the next commit.
       if (!answer.made.differs.length) sayFor(state);
@@ -271,7 +279,7 @@ const gitCommit = (() => {
     else if (!answer?.made) state.failed = { why: answer?.error || 'Git gave no answer.', output: '' };
     if (shown?.state === state) paint();
     // Without a list after a commit the page reads it.
-    if (answer?.changes || answer?.made || answer?.failed) showGitChanges(project, repo.path, answer.changes || repo.changes);
+    if (answer?.changes || answer?.made || answer?.failed) showGitChanges(project, repo.path, answer.changes || repo.changes, answer.state);
   }
 
   addEventListener('storage', ({ key }) => {

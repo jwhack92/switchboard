@@ -80,7 +80,7 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     const left = answer?.left || [];
     const count = changes.length - left.length;
     const what = changes.length === 1 ? changes[0].path : `${count} ${count === 1 ? 'file' : 'files'}`;
-    if (answer?.changes) await done(answer.changes, count > 0 ? `${on ? 'Staged' : 'Unstaged'}: ${what}` : '');
+    if (answer?.changes) await done(answer.changes, count > 0 ? `${on ? 'Staged' : 'Unstaged'}: ${what}` : '', answer.state);
     paintAll();
     const not = on ? 'Not staged' : 'Not unstaged';
     const why = answer?.changes ? gitLeftText(left) : answer?.error || 'Git gave no answer.';
