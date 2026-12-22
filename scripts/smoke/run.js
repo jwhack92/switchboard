@@ -54,6 +54,7 @@ const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
+const { checkSearchFinds } = require('./search-finds');
 const keepHistory = require('./keep-history');
 const attempts = require('./attempts');
 const firstStart = require('./first-start');
@@ -312,6 +313,10 @@ async function runChecks(run, out, results) {
     await page.waitFor('the whole list', `(${shown(row(SESSIONS.agents))}) && document.getElementById('search-status').hidden && !document.querySelector('.session-passage')`);
     await backToSession();
   });
+
+  await check('the search puts the best hit first, mends a typing error and says why it found a session', () => checkSearchFinds({
+    page, home: run.home, titled: SESSIONS.short, words: 'boats the red', deep: SESSIONS.long, word: DEEP.word, wrong: 'foghron', folder: path.basename(run.harbor).toLowerCase(), picture,
+  }));
 
   await check('the conversation of an agent opens from the history', async () => {
     await viewMessages(page, SESSIONS.agents);

@@ -72,6 +72,7 @@ const HELP_NEWS = [
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the taskbar button', show: 'setting:sv-taskbarCount', also: 'badge dock number' },
 
     { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search', also: 'grep transcript text' },
+    { id: 'search-best', group: 'search', text: 'Search for a folder, a day such as 14 March, or a word with a typing error, and see the best match first.', where: 'The search box over the list of sessions, and the quick switcher', show: 'search', also: 'date typo fuzzy rank' },
     { id: 'search-id', group: 'search', text: 'Find a session by the start of its ID, or by a pull request it names, such as #123.', where: 'The same search box, and the quick switcher', show: 'search', also: 'github' },
 
     { id: 'paste-picture', group: 'terminal', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste', also: 'image clipboard photo drop' },

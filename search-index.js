@@ -4,7 +4,8 @@ const path = require('path');
 const { scanLines } = require('./jsonl-scan');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { createDeflate, createInflate } = require('./small-zlib');
-const { fold, isShort, quoted, bestMatch, numberedAt, snippetAt } = require('./search-text');
+const { foldPlain: fold, isShort, quoted, bestMatch, inARow, numberedAt, snippetAt } = require('./search-text');
+const { fits, textPoints, unmarked, WHOLE_TITLE, canBeWrong } = require('./public/search-rank');
 const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
 
 /**
@@ -23,7 +24,7 @@ const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
  * one another in the order of the conversation, and an id says which file it belongs to.
  */
 
-const VERSION = 2;          // another number: the file is deleted and everything read again
+const VERSION = 3;          // another number: the file is deleted and everything read again
 const PER_FILE = 2 ** 20;
 
 const SCHEMA = `
@@ -36,7 +37,8 @@ const SCHEMA = `
     mtimeMs REAL NOT NULL,
     head TEXT NOT NULL,            -- hashHead: another value, another file
     readTo INTEGER NOT NULL,       -- the byte after the last whole line that is in the index
-    messages INTEGER NOT NULL
+    messages INTEGER NOT NULL,
+    own BLOB NOT NULL              -- a bit for each message: the user wrote it
   );
   CREATE TABLE messages (id INTEGER PRIMARY KEY, uuid TEXT, text BLOB NOT NULL);
   CREATE VIRTUAL TABLE words USING fts5(text, tokenize='trigram', detail=none, content='', contentless_delete=1);
@@ -57,6 +59,12 @@ const LONGER_LOOK = 10;     // the same, while at least every third message that
 const AT_ONCE = 25000;      // messages the first question about a word asks for, and hits a later one should give
 const MOST_QUESTIONS = 25;  // about one word: in a very large index the questions are larger, not more
 
+const NEAR_LOOKS = 12;      // words that are looked up in the texts for one with a typing error
+const NEAR_TEXTS = 5;       // texts for each of them
+const MOST_SOME = 8;        // words that are looked for one by one when no session has all
+
+const hasBit = (bits, n) => ((bits[n >> 3] || 0) >> (n & 7)) & 1;
+
 const trigrams = (word) => {
   const chars = [...word];
   return chars.slice(2).map((_, i) => chars.slice(i, i + 3).join(''));
@@ -68,10 +76,16 @@ function mayHold(words) {
   return Array.from({ length: some }, (_, i) => quoted(all[Math.floor(i * all.length / some)])).join(' AND ');
 }
 
+/** Whether the user typed it, and not a program in the user's place: a command, a reminder, the summary of what was before. */
+const isOwn = (entry, text) => (entry.type === 'user' || entry.role === 'user') && !entry.isMeta && !entry.isCompactSummary && !/^\s*<[a-z]/.test(text);
+
 function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, deflate = createDeflate(), inflate = createInflate(), many = MANY, textCost = TEXT_COST, atOnce = AT_ONCE }) {
   let db = null;
   let stmts = null;
   let isComplete = false;
+  // files.id → its column `own`, once it was asked for: to read all of them takes as long as a small search.
+  // This is the only one that writes the file, so what is written goes in here too.
+  const ownBits = new Map();
 
   // --- The file ---
 
@@ -93,8 +107,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       // '0' is the character after '/': every path that starts with "folder/".
       filesOf: db.prepare("SELECT path, size, mtimeMs FROM files WHERE path >= ? || '/' AND path < ? || '0'"),
       file: db.prepare('SELECT * FROM files WHERE path = ?'),
-      newFile: db.prepare('INSERT INTO files (path, size, mtimeMs, head, readTo, messages) VALUES (?, -1, 0, ?, 0, 0)'),
-      saveFile: db.prepare('UPDATE files SET size = ?, mtimeMs = ?, readTo = ?, messages = ? WHERE id = ?'),
+      newFile: db.prepare('INSERT INTO files (path, size, mtimeMs, head, readTo, messages, own) VALUES (?, -1, 0, ?, 0, 0, zeroblob(0))'),
+      saveFile: db.prepare('UPDATE files SET size = ?, mtimeMs = ?, readTo = ?, messages = ?, own = ? WHERE id = ?'),
       dropFile: db.prepare('DELETE FROM files WHERE id = ?'),
       addMessage: db.prepare('INSERT INTO messages (id, uuid, text) VALUES (?, ?, ?)'),
       addWords: db.prepare('INSERT INTO words (rowid, text) VALUES (?, ?)'),
@@ -108,6 +122,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
   function close() {
     const old = db;
     db = stmts = null;
+    ownBits.clear();
     if (old) old.close();
   }
 
@@ -130,6 +145,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       stmts.dropWords.run(BigInt(from), BigInt(to));
       stmts.dropMessages.run(from, to);
       stmts.dropFile.run(row.id);
+      ownBits.delete(row.id);
     })();
   }
 
@@ -196,7 +212,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
         let entry = null;
         try { entry = JSON.parse(line); } catch {}
         const text = messageText(entry).normalize('NFC');
-        if (text.trim()) found.push({ uuid: typeof entry.uuid === 'string' ? entry.uuid : null, text });
+        if (text.trim()) found.push({ uuid: typeof entry.uuid === 'string' ? entry.uuid : null, text, own: isOwn(entry, text) });
         return now() < until;
       }, st.size);
       return { goesOn, head, found, readTo: consumed, atEnd: !stopped, size: st.size, mtimeMs: st.mtimeMs };
@@ -219,21 +235,28 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       if (err.code === 'ENOENT') drop(name);
       return true;   // cannot be read now: its next change, or the next look at every folder, comes back to it
     }
+    let written = null;
     db.transaction(() => {
-      let id = row?.id, n = row?.messages;
+      let id = row?.id, n = row?.messages, bits = row?.own;
       if (!part.goesOn) {
         drop(name);
         id = Number(stmts.newFile.run(name, part.head).lastInsertRowid);
         n = 0;
+        bits = Buffer.alloc(0);
       }
-      for (const { uuid, text } of part.found) {
+      const own = Buffer.alloc((Math.min(PER_FILE, n + part.found.length) + 7) >> 3);
+      bits.copy(own);
+      for (const { uuid, text, own: isOwnText } of part.found) {
         if (n >= PER_FILE) break;
+        if (isOwnText) own[n >> 3] |= 1 << (n & 7);
         const at = id * PER_FILE + n++;
         stmts.addMessage.run(at, uuid, deflate(text));
         stmts.addWords.run(at, fold(text) + '  ');
       }
-      stmts.saveFile.run(part.atEnd ? part.size : -1, part.mtimeMs, part.readTo, n, id);
+      stmts.saveFile.run(part.atEnd ? part.size : -1, part.mtimeMs, part.readTo, n, own, id);
+      written = [id, own];
     })();
+    ownBits.set(...written);
     return part.atEnd;
   }
 
@@ -265,6 +288,10 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       own.exec("CREATE VIRTUAL TABLE temp.trigrams USING fts5vocab('main', 'words', 'row'); BEGIN");
       return {
         files: own.prepare('SELECT id, path, messages FROM files ORDER BY id DESC'),
+        own: () => own.prepare('SELECT own FROM files WHERE id = ?').pluck(),
+        // For a word with a typing error alone: each takes as long to prepare as a small search does.
+        some: () => own.prepare('SELECT rowid FROM words WHERE words MATCH ? LIMIT ?').pluck(),
+        held: () => own.prepare('SELECT doc FROM trigrams WHERE term = ?').pluck(),
         message: own.prepare('SELECT uuid, text FROM messages WHERE id = ?'),
         // Upwards: FTS5 begins at the first bound then. Downwards it walks all that is above the last one.
         holding: own.prepare('SELECT rowid FROM words WHERE words MATCH ? AND rowid BETWEEN ? AND ? ORDER BY rowid').pluck(),
@@ -284,6 +311,12 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
    *   inTitle   for each word the places whose title holds it
    *   numbered  the word ends in a number, and only that whole number counts: numberedAt() in
    *             search-text.js. One word at a time.
+   *   points    what the title and the like are worth, for each place (titlePoints() in public/search-rank.js).
+   *             Then the places come in the order of their worth, with it as `points`, and a message of
+   *             the user goes before a newer one of Claude. Without it: in the order of `paths`
+   *   some      sessions with most of the words, for when none has all
+   *   near      nothing but these words: { instead: [] } answers for each what it was meant to be:
+   *             itself when it is in a text, null when nothing is near
    *   passages  for how many of the matches, from the front, to say where the match is
    * Returns { places, passages }. places: every session that holds all the words, each word in the
    * title or in any message, in the order of `paths`. passages: for the first of them { uuid, find,
@@ -296,13 +329,66 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
   function* search(request, isOver = () => false) {
     const reader = openReader();
     try {
-      return yield* searchIn(reader, request, isOver);
+      return yield* (request.near ? nearIn(reader, request.near, isOver) : searchIn(reader, request, isOver));
     } finally {
       reader.close();
     }
   }
 
-  function* searchIn(reader, { words, paths, inTitle, passages = 0, numbered = false }, isOver) {
+  /** What words were meant to be that are in no message: one letter wrong, missing or too many, or two that changed places. */
+  function* nearIn(reader, words, isOver) {
+    const known = new Map();
+    const some = reader.some(), held = reader.held();
+    const docs = (trigram) => {
+      if (!known.has(trigram)) known.set(trigram, held.get(trigram) || 0);
+      return known.get(trigram);
+    };
+    const fewest = (word) => {
+      let least = Infinity;
+      for (const one of trigrams(word)) { least = Math.min(least, docs(one)); if (!least) break; }
+      return least;
+    };
+    /** How often it stands in a few of the texts that may hold it, those with the whole word counted more. */
+    function* standsIn(word) {
+      let n = 0;
+      for (const id of some.all(mayHold([word]), NEAR_TEXTS)) {
+        if (isOver()) yield;
+        n += fits(fold(inflate(reader.message.get(id).text)), word);
+      }
+      return n;
+    }
+    const instead = [];
+    for (const word of words) {
+      if (isShort(word) || (fewest(word) && (yield* standsIn(word)))) { instead.push(word); continue; }
+      if (!canBeWrong(word)) { instead.push(null); continue; }
+      const letters = new Set('abcdefghijklmnopqrstuvwxyz' + word);
+      const tries = new Set();
+      for (let i = 1; i <= word.length; i++) { // the first letter is hardly ever the wrong one
+        const before = word.slice(0, i), after = word.slice(i);
+        if (after.length > 1) tries.add(before + after[1] + after[0] + after.slice(2));
+        if (after) tries.add(before + after.slice(1));
+        for (const letter of letters) { tries.add(before + letter + after); if (after) tries.add(before + letter + after.slice(1)); }
+      }
+      if (isOver()) yield;
+      const there = [];
+      for (const one of tries) {
+        const n = one === word || one.length < 4 ? 0 : fewest(one);
+        if (n) there.push({ one, n });
+        if (isOver()) yield;
+      }
+      let best = null;
+      for (const { one, n } of there.sort((a, b) => b.n - a.n).slice(0, NEAR_LOOKS)) {
+        const stands = yield* standsIn(one);
+        // The whole words first, and of those the one in most messages.
+        if (stands && (!best || stands > best.stands || (stands === best.stands && n > best.n))) best = { one, n, stands };
+      }
+      instead.push(best && best.one);
+    }
+    return { places: [], passages: [], instead };
+  }
+
+  function* searchIn(reader, { words: typed, paths, inTitle, passages = 0, numbered = false, points = null, some = false }, isOver) {
+    const words = typed.map(unmarked);   // as the index has them
     const placeOf = new Map(paths.map((name, place) => [name, place]));
     const placeOfFile = new Map();   // files.id → place
     const fileAt = new Map();        // place → its row of files
@@ -314,6 +400,14 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       fileAt.set(place, file);
     }
     const placeAt = (id) => placeOfFile.get(Math.floor(id / PER_FILE));
+    let ownStmt = null;
+    function isOwn(id) {
+      const file = Math.floor(id / PER_FILE);
+      if (!ownBits.has(file)) ownBits.set(file, (ownStmt ||= reader.own()).get(file));
+      return !!hasBit(ownBits.get(file), id % PER_FILE);
+    }
+    /** Which messages to go through one after the other: with an order by worth those of the user first. */
+    const ROUNDS = points ? [isOwn, (id) => !isOwn(id)] : [() => true];
 
     function messageAt(id) {
       const row = reader.message.get(id);
@@ -434,21 +528,28 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
 
     const all = new Set(paths.keys());
     const together = new Map();  // place → the newest message that holds every word
-    const mayBeTogether = words.length > 1 ? yield* candidates() : [];
+    const mayBeTogether = words.length > 1 && !some ? yield* candidates() : [];
+    const row = points && words.length > 1 ? inARow(words) : null;
+    const rows = new Set();      // places whose message in `together` has the words one after the other
     /** Looks for `together` in these sessions, in at most so many messages of each; in up to `longer` while that finds them. */
     function* lookTogether(places, most, longer = most) {
+      for (const goes of ROUNDS) yield* lookRound(goes, places, most, longer);
+    }
+    function* lookRound(goes, places, most, longer) {
       const looked = new Map();
       let read = 0;
       for (const id of mayBeTogether) {
         const place = placeAt(id);
-        if (!places.has(place) || together.has(place)) continue;
+        if (!places.has(place) || together.has(place) || !goes(id)) continue;
         const before = looked.get(place) || 0;
         if (before >= (together.size * 3 >= read ? longer : most)) continue;
         read++;
         looked.set(place, before + 1);
         if (isOver()) yield;
         const text = foldedAt(id);
-        if (words.every((w) => text.includes(w))) together.set(place, id);
+        if (!words.every((w) => text.includes(w))) continue;
+        together.set(place, id);
+        if (row?.test(text)) rows.add(place);
       }
     }
 
@@ -456,25 +557,56 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     yield* lookTogether(all, FIRST_LOOK, LONGER_LOOK);
     let left = new Set([...all].filter((place) => !together.has(place)));
     const hit = new Map();       // place → the newest message with the longest word that is in the text
-    for (const word of [...words].sort((a, b) => b.length - a.length)) {
-      if (!left.size) break;
-      if (isOver()) yield;
-      const inText = isShort(word) ? yield* newestShort(word, left) : new Map();
-      if (!isShort(word)) {
-        for (const id of yield* holding(mayHold([word]), left)) {
+    /** A message with this word of each of these sessions: place → id. */
+    function* textsWith(word, places) {
+      if (isShort(word)) return yield* newestShort(word, places);
+      const inText = new Map();
+      const ids = yield* holding(mayHold([word]), places);
+      for (const goes of ROUNDS) {
+        for (const id of ids) {
           const place = placeAt(id);
-          if (!left.has(place) || inText.has(place)) continue;
+          if (!places.has(place) || inText.has(place) || !goes(id)) continue;
           if (isOver()) yield;
           const text = foldedAt(id);
           if (numbered ? numberedAt(text, word) !== -1 : text.includes(word)) inText.set(place, id);
         }
       }
-      for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
-      const titled = new Set(inTitle[words.indexOf(word)]);
-      left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
+      return inText;
+    }
+    const longestFirst = [...words].sort((a, b) => b.length - a.length);
+    const count = new Map();     // for `some`: place → how many of the words it has
+    if (some) {
+      left = new Set();
+      for (const word of longestFirst.slice(0, MOST_SOME)) {
+        if (isOver()) yield;
+        const inText = yield* textsWith(word, all);
+        for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
+        for (const place of new Set([...inText.keys(), ...inTitle[words.indexOf(word)]])) count.set(place, (count.get(place) || 0) + 1);
+      }
+      const most = Math.max(...count.values(), 0);
+      if (most * 2 >= Math.min(words.length, MOST_SOME)) left = new Set([...count].filter(([, n]) => n === most).map(([place]) => place));
+    } else {
+      for (const word of longestFirst) {
+        if (!left.size) break;
+        if (isOver()) yield;
+        const inText = yield* textsWith(word, left);
+        for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
+        const titled = new Set(inTitle[words.indexOf(word)]);
+        left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
+      }
     }
 
-    const places = [...left, ...together.keys()].sort((a, b) => a - b);
+    const worth = new Map();
+    if (points) {
+      for (const place of [...left, ...together.keys()]) {
+        const id = together.get(place) ?? hit.get(place);
+        // Where the title says it all, the text adds nothing: of two such sessions the newer one is first.
+        const inText = points[place] >= WHOLE_TITLE || id === undefined ? 0
+          : textPoints({ all: together.has(place) || words.length === 1, own: isOwn(id), inARow: rows.has(place) });
+        worth.set(place, points[place] + inText);
+      }
+    }
+    const places = [...left, ...together.keys()].sort((a, b) => (points ? worth.get(b) - worth.get(a) : 0) || a - b);
     const shown = places.slice(0, passages);
     const apart = new Set(shown.filter((place) => !together.has(place)));
     if (apart.size) yield* lookTogether(apart, Infinity);
@@ -487,7 +619,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       const { find, at } = numbered ? { find: words[0], at: numberedAt(fold(text), words[0]) } : bestMatch(text, words);
       said.push({ uuid, find, snippet: snippetAt(text, at) });
     }
-    return { places, passages: said };
+    return { places, passages: said, ...(points && { points: places.map((place) => worth.get(place)) }) };
   }
 
   return { open, close, remove, changed, changedIn, readSome, finish, counts, search, complete: () => isComplete };

@@ -69,7 +69,7 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. A click on a line opens the message history there. **Tt** searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt** searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 

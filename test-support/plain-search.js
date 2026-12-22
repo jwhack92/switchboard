@@ -2,10 +2,11 @@
 // What a search has to answer, worked out the slow and simple way: every message is looked at.
 // search-index.js must answer the same.
 
-const { fold, bestMatch, snippetAt } = require('../search-text');
+const { foldPlain: fold, bestMatch, snippetAt } = require('../search-text');
 
 /** request: as for search() in search-index.js. messagesOf(path): [{ uuid, text }] in the order of the conversation. */
-function plainSearch({ words, paths, inTitle, passages = 0 }, messagesOf) {
+function plainSearch({ words: typed, paths, inTitle, passages = 0 }, messagesOf) {
+  const words = typed.map(fold);
   const newestFirst = paths.map((path) => messagesOf(path).map((m) => ({ ...m, folded: fold(m.text) })).reverse());
   const newestWith = (place, some) => newestFirst[place].find((m) => some.every((w) => m.folded.includes(w)));
   const places = [...paths.keys()].filter((place) => words.every((w, i) => inTitle[i].includes(place) || newestWith(place, [w])));
