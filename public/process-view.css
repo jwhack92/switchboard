@@ -1,0 +1,122 @@
+/* The process view (process-view.js). */
+#process-view-btn:hover { color: #8ccbff; border-color: rgba(140,203,255,0.55); }
+
+.process-view-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0,0,0,0.6);
+}
+.process-view {
+  display: flex;
+  flex-direction: column;
+  width: 760px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 16px 0 12px;
+  background: #1e1e2a;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  color: #d0d0e8;
+  font-size: 12px;
+  outline: none;
+}
+.process-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px 8px;
+}
+.process-view-title { font-size: 15px; font-weight: 600; }
+.process-view-note { padding: 0 20px 8px; color: #e0b354; overflow-wrap: anywhere; }
+.process-view-note:empty { display: none; }
+
+/* Rows, their heading and the processes under a row share these columns. */
+.process-view-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 56px 72px 84px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+}
+.process-view-head { padding-bottom: 6px; color: #9a9aa8; font-size: 11px; }
+.process-view-memory, .process-view-cpu, .process-view-count, .process-view-pid {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.process-view-list {
+  min-height: 60px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-top: 1px solid rgba(255,255,255,0.08);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+/* The heading leaves room for the same scrollbar, so the columns line up. */
+.process-view-head { overflow-y: hidden; scrollbar-gutter: stable; }
+.process-view-list, .process-view-head { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent; }
+.process-view-item + .process-view-item { border-top: 1px solid rgba(255,255,255,0.05); }
+.process-view-item.is-ended { opacity: 0.55; }
+
+.process-view-toggle {
+  position: relative;
+  min-width: 0;
+  padding: 7px 0 7px 16px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.process-view-toggle::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 12px;
+  border: 4px solid transparent;
+  border-left-color: #9a9aa8;
+}
+.process-view-toggle[aria-expanded="true"]::before { transform: rotate(90deg); transform-origin: 2px 50%; }
+.process-view-name, .process-view-folder, .process-view-process-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.process-view-folder { color: #9a9aa8; font-size: 11px; }
+.process-view-state { color: #e0b354; font-size: 11px; }
+
+.process-view-children { padding: 2px 0 8px; background: rgba(0,0,0,0.18); }
+.process-view-process {
+  /* name, pid, then memory and CPU below those of the row */
+  grid-template-columns: minmax(0, 1fr) 64px 76px 56px 72px 84px;
+  padding-left: 36px;
+  color: #bdbdc8;
+  font-size: 11px;
+  line-height: 20px;
+}
+.process-view-pid { color: #9a9aa8; }
+
+.process-view-close, .process-view-end {
+  padding: 3px 10px;
+  background: none;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 4px;
+  color: #bdbdc8;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.process-view-close:hover { color: #fff; border-color: rgba(255,255,255,0.35); }
+.process-view-end:hover:not(:disabled) { color: #ff8f85; border-color: rgba(255,143,133,0.55); }
+.process-view-end:disabled { opacity: 0.6; cursor: default; }
+.process-view button:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+
+.process-view-footer { padding: 10px 20px 0; color: #9a9aa8; font-size: 11px; }

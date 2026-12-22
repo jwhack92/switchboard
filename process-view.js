@@ -44,11 +44,7 @@ function createProcessView({
   let closed = false;
 
   const sampler = createSampler({
-    onHelperEnded: (err) => {
-      if (!views.size) return;
-      disarm();
-      failed(err);
-    },
+    onHelperEnded: (err) => { if (views.size) failed(err); },
   });
 
   const anyVisible = () => [...views.values()].includes('visible');
