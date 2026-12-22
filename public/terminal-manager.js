@@ -1029,7 +1029,7 @@ function createTerminalEntry(session) {
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Esc)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');

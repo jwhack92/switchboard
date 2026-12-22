@@ -97,7 +97,7 @@
     };
     button('terminal-search-prev', 'Previous (Shift+Enter)', '\u25B2', () => goTo(active - 1));
     button('terminal-search-next', 'Next (Enter)', '\u25BC', () => goTo(active + 1));
-    button('terminal-search-close', 'Close (Escape)', '\u00D7', () => close());
+    button('terminal-search-close', 'Close (Esc)', '\u00D7', () => close());
     anchor.appendChild(bar);
     target.parentElement.insertBefore(anchor, target);
 

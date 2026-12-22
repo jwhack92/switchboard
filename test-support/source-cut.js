@@ -146,6 +146,13 @@ function load(block, { file, globals = {}, modules = {} } = {}) {
       inGrid: () => vm.runInContext('typeof gridViewActive !== "undefined" && gridViewActive', context),
     });
   }
+  // And key-titles.js, with the keys of the page.
+  if (!('KeyTitles' in context) && /\bKeyTitles\b/.test(block)) {
+    context.KeyTitles = require('../public/key-titles').createKeyTitles({
+      platform: globals.isMac || globals.window?.api?.platform === 'darwin' ? 'darwin' : 'linux',
+      AppKeys: context.AppKeys || require('../public/app-keys').createAppKeys({ mac: !!globals.isMac }),
+    });
+  }
   script.runInContext(context);
   return context;
 }

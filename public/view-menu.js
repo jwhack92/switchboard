@@ -216,9 +216,6 @@
   // Not before app.js, which has what they show: the page is on screen while it loads.
   document.addEventListener('DOMContentLoaded', () => {
     viewBtn.onclick = () => openViewMenu();
-    const namePlus = () => { plusBtn.title = `New Scratch session${AppKeys.inBrackets('scratch')}`; };
-    AppKeys.onChange(namePlus);
-    namePlus();
     // Not for the second click of a double click: that would start two.
     plusBtn.onclick = (e) => { if (e.detail < 2) startScratchSession(); };
     newBtn.onclick = () => showContextMenu(plusItems({

@@ -304,9 +304,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   }
 
   button.addEventListener('click', () => open());
-  const nameButton = () => { button.title = `What is new, and all keys${AppKeys.inBrackets('help')}`; };
-  AppKeys.onChange(() => { nameButton(); if (isOpen()) view.drawKeys(); });
-  nameButton();
+  AppKeys.onChange(() => { if (isOpen()) view.drawKeys(); });
   // Capturing: the panels and the quick switcher keep the keys pressed in them to
   // themselves, and a terminal would send them on.
   window.addEventListener('keydown', (e) => {

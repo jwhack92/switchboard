@@ -218,7 +218,7 @@ function initFilePanel() {
 
   const diffSaveBtn = document.createElement('button');
   diffSaveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-  diffSaveBtn.title = 'Save changes';
+  KeyTitles.put(diffSaveBtn, 'Save changes', 'save');
   diffSaveBtn.innerHTML = window.ICONS.save(14);
   diffSaveBtn.addEventListener('click', handleDiffSave);
   diffControls.appendChild(diffSaveBtn);

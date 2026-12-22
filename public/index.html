@@ -161,7 +161,7 @@
       </div>
       <div id="session-filters">
         <button id="view-menu-btn" title="View: filters, grid, windows and lists" aria-label="View"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></svg></button>
-        <button id="new-tmp-btn" title="New Scratch session" aria-label="New Scratch session"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+        <button id="new-tmp-btn" data-key-of="scratch" title="New Scratch session" aria-label="New Scratch session"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
         <button id="new-menu-btn" title="More to start" aria-label="More to start"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
         <span id="loading-status" style="display:none;"></span>
       </div>
@@ -210,7 +210,7 @@
     <div id="settings-viewer" style="display:none;">
       <div id="settings-viewer-header">
         <span id="settings-viewer-title">Settings</span>
-        <input type="text" id="settings-filter" placeholder="Find a setting" aria-label="Find a setting" title="Ctrl/Cmd+F or /" spellcheck="false" autocomplete="off">
+        <input type="text" id="settings-filter" placeholder="Find a setting" aria-label="Find a setting" data-key-of="find-setting" title="Find a setting" spellcheck="false" autocomplete="off">
         <span id="settings-found" role="status"></span>
       </div>
       <div id="settings-viewer-main">
@@ -222,7 +222,7 @@
       <div id="jsonl-viewer-header">
         <span id="jsonl-viewer-title">Message history</span>
         <span id="jsonl-viewer-session-id"></span>
-        <button id="history-find-btn" type="button" title="Find in the message history (Ctrl+F)">Find</button>
+        <button id="history-find-btn" type="button" data-key-of="find" title="Find in the message history">Find</button>
         <button id="history-mine-btn" type="button">My messages</button>
         <button id="history-marks-btn" type="button">Bookmarks</button>
         <button id="history-save-btn" type="button">Export</button>
@@ -268,7 +268,7 @@
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
   </div>
-  <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Saved prompts</button><span id="status-bar-speech"></span><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><button id="status-bar-quota" type="button" title="Plan usage: how long it lasts, and which sessions use it" style="display:none;"></button><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
+  <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="saved-prompts-btn" class="stop-btn" type="button" data-key-of="prompts" title="Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts">Saved prompts</button><span id="status-bar-speech"></span><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" data-key-of="help" title="What is new, and all keys">Help</button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><button id="status-bar-quota" type="button" title="Plan usage: how long it lasts, and which sessions use it" style="display:none;"></button><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
   <!-- Every script has `defer`: they still run one after the other in this order,
        but are fetched together and run in one go. Without it the first row of the
        list came 200 ms later. One tag without it would run before all the others;
@@ -291,6 +291,8 @@
   <script defer src="editor-load.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
   <script defer src="app-keys.js"></script>
+  <script defer src="keyboard-keys.js"></script>
+  <script defer src="key-titles.js"></script>
   <script defer src="quit-question.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="shown-log.js"></script>
@@ -566,7 +568,6 @@
   <script defer src="agents-page.js"></script>
   <!-- After git-graph-panel.js, whose panel it opens in. -->
   <script defer src="help-news.js"></script>
-  <script defer src="keyboard-keys.js"></script>
   <script defer src="taken-keys.js"></script>
   <script defer src="keys-settings.js"></script>
   <script defer src="settings-carry.js"></script>
@@ -609,8 +610,8 @@
   <script defer src="question-screen.js"></script>
   <script defer src="answer-outside.js"></script>
   <script defer src="grid-answers.js"></script>
-  <script defer src="command-find.js"></script>
   <script defer src="grid-all.js"></script>
+  <script defer src="command-find.js"></script>
   <script defer src="run-command.js"></script>
   <script defer src="session-paste.js"></script>
   <script defer src="terminal-menu.js"></script>

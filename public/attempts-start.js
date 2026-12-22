@@ -123,7 +123,7 @@
     function paintGo() {
       go.textContent = busy ? 'Making the worktrees…' : `Start ${draft.count} sessions`;
       go.disabled = busy || !ready;
-      go.title = `${isMac ? 'Cmd' : 'Ctrl'}+Enter`;
+      KeyTitles.put(go, 'Start the sessions', 'attempts-go');
       cancel.textContent = busy ? 'Close' : 'Cancel';
     }
 
