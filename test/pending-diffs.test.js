@@ -261,3 +261,12 @@ test('a page that lets a session go closes its diff without an answer', () => {
   assert.equal(p.editors[0].destroyed, true);
   assert.deepEqual(p.sent, []);
 });
+
+test('what is typed in a diff after its session got a new id is told under that id', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.ctx.rekeyFilePanelState('s', 's-new');
+  p.editors[0].type('typed');
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's-new', 'd', 'typed']]);
+});
