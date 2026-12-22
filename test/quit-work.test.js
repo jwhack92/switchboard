@@ -46,6 +46,11 @@ test('a session counts by the rule of its row: works, waits, a workflow; an ende
   ]);
 });
 
+test('a session of the background service that is only shown here goes on, so it is no reason to ask', async () => {
+  const h = make({ sessions: { shown: { attachedTo: 'k3f9' } }, signals: { shown: sig({ busy: true, busySinceMs: 5 }) } });
+  assert.equal(await h.ask(), null);
+});
+
 test('at most six sessions are named, and the rest is counted', async () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const h = make({ sessions: Object.fromEntries(ids.map((id) => [id, {}])), signals: Object.fromEntries(ids.map((id) => [id, sig({ busy: true })])) });

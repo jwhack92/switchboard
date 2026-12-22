@@ -297,7 +297,7 @@ function createSessionFilesView(sessionId) {
 }
 
 function openSessionFiles(sessionId) {
-  openPanelOver({ sessionId, title: 'Files of this session', view: () => createSessionFilesView(sessionId) });
+  openPanelOver({ sessionId, title: 'Changed files', view: () => createSessionFilesView(sessionId) });
 }
 
 async function showSessionFileEvent(sessionId, event) {

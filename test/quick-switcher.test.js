@@ -839,3 +839,15 @@ test('a long list of sessions leaves room for the rest', () => {
   assert.equal(h.names().at(-1), 'Open Stats');
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^8 more/);
 });
+
+test('a session is muted and unmuted there without the voice too, for that also silences its notifications', () => {
+  for (const [muted, name] of [[false, 'Mute this session'], [true, 'Unmute this session']]) {
+    const h = harness([session('a')], { active: 'a', running: ['a'] });
+    h.window.speech = { isEnabled: () => false, isMuted: () => muted };
+    h.press('KeyP');
+    h.typeText('mute');
+    assert.deepEqual(h.names(), [name]);
+    h.typeKey('Enter');
+    assert.deepEqual(h.calls.at(-1), ['mute', 'a']);
+  }
+});

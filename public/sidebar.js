@@ -844,7 +844,7 @@ async function archiveSessionList(sessions) {
 function drawMute(el, sessionId, name) {
   const muted = !!(window.speech && window.speech.isMuted(sessionId));
   el.className = 'session-mute' + (muted ? ' muted' : '');
-  el.title = muted ? 'Muted: no voice, no notifications. Click to undo' : 'Mute this session';
+  el.title = muted ? 'Muted: no voice, no notifications. Click to undo' : 'Mute this session: no voice, no notifications';
   el.innerHTML = muted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
   if (typeof pressable === 'function') pressable(el, { label: `Mute ${name || 'this session'}` });
   el.setAttribute('aria-pressed', String(muted));

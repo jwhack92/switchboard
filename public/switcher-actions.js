@@ -130,14 +130,14 @@ function switcherActions(here) {
     const sessionNow = () => sessionMap.get(idNow()) || session;
     const isClaude = session.type !== 'terminal';
     const handoff = document.getElementById('handoff-primary-btn');
-    const canSpeak = !!(window.speech && window.speech.isEnabled() && window.tts && window.tts.isAvailable());
-    const muted = canSpeak && window.speech.isMuted(here);
+    // Not only for the voice: a muted session sends no notifications either (session-alerts.js).
+    const muted = !!window.speech?.isMuted(here);
     add(live, 'stop', 'Stop this session', () => confirmAndStopSession(idNow()), { also: 'end kill' });
     add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
       'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
     add(true, 'rename', 'Rename this session', () => askSessionName(sessionNow()), { also: 'name title' });
     add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
-    add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'voice unmute' });
+    add(!!window.speech, 'mute', muted ? 'Unmute this session' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'mute voice speak notifications' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });

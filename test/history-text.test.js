@@ -117,6 +117,12 @@ test('a selection is copied as it reads, without times, buttons and what is fold
     'Ob \n\n- a\n  1. x\n  2. y\n- b', 'only the selected part of each text');
 });
 
+test('an icon in a selection is passed over: the class of an <svg> is no text', () => {
+  const icon = el('svg', { baseVal: '' }, el('title', { baseVal: '' }, 'icon'));
+  const block = el('DIV', 'code-block', el('DIV', 'code-block-head', el('BUTTON', 'code-block-copy', icon)), el('PRE', '', el('CODE', '', 'mend lamp\n')));
+  assert.equal(T.historyPlainText(el('DIV', 'jsonl-entry', el('P', '', 'So:'), block)), 'So:\n\nmend lamp');
+});
+
 test('hostile text costs no more time than other text of its length', () => {
   const from = Date.now();
   T.historyTyped({ type: 'user', message: { content: '<system-reminder>'.repeat(200000) } });

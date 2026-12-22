@@ -219,9 +219,10 @@ const viewHistory = createViewHistory({
 
 /** step: -1 back, 1 forward. What lies over the page is what "back" leaves first. */
 function goInViewHistory(step) {
+  if (isDialogOpen()) return;
   closeOpenMenus(); // open-menus.js
   if (quickSwitcher) { quickSwitcher.close(); return; }
-  if (isDialogOpen()) return;
+  if (window.RecentFiles?.close()) return;
   if (historyPanel || processView) { if (step < 0) closeCoveringViews(); return; }
   // The conversation of an agent has a way back of its own.
   const inner = document.getElementById('history-back-btn');
@@ -248,6 +249,13 @@ function startViewHistory() {
   observer.observe(terminalsEl, { attributes: true, attributeFilter: ['class'] });
   const pressed = createSideButtons(goInViewHistory);
   window.api.onViewHistory((step) => pressed('window', step));
+  // Going down it is no click: a backdrop would close its layer, and the button that
+  // comes up then go one step more. It would also take the keyboard from a dialog.
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   window.addEventListener('mouseup', (e) => {
     if (e.button !== 3 && e.button !== 4) return;
     e.preventDefault();

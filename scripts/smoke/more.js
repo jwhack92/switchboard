@@ -1005,6 +1005,13 @@ async function runChecks(run, out, results) {
     await page.waitFor('it to close', `!(${isOpen})`);
     await page.click('#sv-cancel-btn', 'Cancel');
     await hasKeyboard(page, dashed.id, 'after the settings');
+    // Over the recent files: two that both held the keyboard would never let go of it.
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the recent files', 'document.activeElement.getAttribute("aria-controls") === "recent-files-list"');
+    await f1();
+    await page.waitFor('Help in their place', `(${isOpen}) && !document.querySelector('#recent-files-list') && !!document.activeElement.closest('.help')`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after Help over the recent files');
     await showMe('Read a conversation');
     await page.waitFor('the message history', shown('#jsonl-viewer'));
     await tab('sessions');

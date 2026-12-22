@@ -7,8 +7,9 @@
 //
 // Uses, when it runs: sessionRoots, openFileInPanel,
 // fileOnScreen, focusPanel (file-panel.js), FileBrowser (file-browser.js), sessionOnScreen,
-// showQuickSwitchNote, ignoreHeldKey, filterQuickSwitchItems and the look of the
-// list (quick-switcher.js), restoreFocusAfterAppDialog and isDialogOpen (dialogs.js).
+// showQuickSwitchNote, ignoreHeldKey, quickSwitchKey, handleQuickSwitchKey,
+// filterQuickSwitchItems and the look of the list (quick-switcher.js), isMac
+// (terminal-manager.js), restoreFocusAfterAppDialog and isDialogOpen (dialogs.js).
 (function (root) {
   const STORE_KEY = 'recentFiles';
   const FILES_KEPT = 30;
@@ -63,8 +64,14 @@
 
   function toggle() {
     ignoreHeldKey();
-    if (list) list.close();
-    else open();
+    if (!close()) open();
+  }
+
+  /** For whatever takes the place of the list. False when there was none. */
+  function close() {
+    if (!list) return false;
+    list.close();
+    return true;
   }
 
   function rowsFor(sessionId) {
@@ -164,7 +171,8 @@
       const item = shown[index];
       if (!item) return;
       close({ focus: false });
-      await openFileInPanel(sessionId, item.filePath);
+      // The session on screen is still this one, but /clear may have given it another id.
+      await openFileInPanel(sessionOnScreen() || sessionId, item.filePath);
       focusPanel();
     }
 
@@ -174,6 +182,12 @@
       e.stopPropagation();
       // Enter and the arrows belong to an input method while it composes.
       if (e.isComposing || e.keyCode === 229) return;
+      // The two of the quick switcher work here as over the panels, and this list makes room.
+      if (quickSwitchKey(e, isMac)) {
+        if (!e.repeat) close();
+        handleQuickSwitchKey(e);
+        return;
+      }
       const mod = root.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
       if (e.key === 'Escape' || (e.code === 'KeyL' && mod && e.shiftKey && !e.altKey)) {
         e.preventDefault();
@@ -199,7 +213,7 @@
     input.focus();
   }
 
-  const api = { createStore, toggle,
+  const api = { createStore, toggle, close,
     note: (...args) => files().note(...args),
     rekey: (...args) => files().rekey(...args),
     rename: (...args) => files().rename(...args) };
