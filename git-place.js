@@ -9,6 +9,7 @@
 //   forget(dir)          the next question goes to git
 //   indexFile(place), indexStamp(place), headStamp(place), configStamp(place), stateStamp(place)
 //       a stamp is another text once somebody has written what it is about
+//   configWritten(place, ms)  whether one of the config files was written since then, or just before
 //
 // Each start of git costs 100 to 400 ms on a busy Windows computer, and these were
 // asked for again before everything the Git tab does. One git answers all of them, and
@@ -21,8 +22,8 @@
 // Every other command still finds the repository by itself: a folder that git refuses
 // to open is refused there.
 //
-// HEAD and the refs are not read here, only when their files were written: with packed
-// refs or reftable they are somewhere else, and git knows where.
+// What a ref says is not read here, only when its files were written: with packed refs
+// or reftable it is somewhere else, and git knows where.
 
 const fsp = require('fs/promises');
 const os = require('os');
@@ -32,7 +33,8 @@ const KEPT = 200;
 const QUESTIONS = ['--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir', '--show-toplevel'];
 // With one of these git does not look for .git from the folder upwards.
 const ELSEWHERE = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
-const CLOCK_STEP_MS = 10; // the times of files can be that far behind
+const CLOCK_STEP_MS = 20;      // the times of files can be that far behind
+const COARSE_STEP_MS = 2_000;  // and that far on a disk that knows only every other second (FAT)
 
 const kept = new Map();   // dir → { place, guard }
 const asking = new Map(); // dir → the answer that is on its way
@@ -47,17 +49,28 @@ function stampText(stat, platform = process.platform) {
   return [stat.dev, stat.ino, stat.birthtimeNs, ...times].join('-');
 }
 
-/** One text for "this file was not written since". */
+/** One text for "this file was not written since". Of a link also what it leads to: git writes there, and the link stays. */
 async function written(file) {
   try {
-    return stampText(await fsp.lstat(file, { bigint: true }));
+    const own = await fsp.lstat(file, { bigint: true });
+    return own.isSymbolicLink() ? `${stampText(own)}>${stampText(await fsp.stat(file, { bigint: true }))}` : stampText(own);
   } catch (err) {
     return err.code === 'ENOENT' || err.code === 'ENOTDIR' ? '' : `? ${Math.random()}`; // cannot be told: never the same
   }
 }
 
+/**
+ * Whether a file was written after this moment, or so shortly before that its time cannot tell. Not by the mtime
+ * alone: a file that was moved or copied there keeps an old one (on Windows the ctime is no help: stampText).
+ * Of a folder, whether it was made then.
+ */
+function isWrittenSince(stat, ms, platform = process.platform) {
+  if (stat.isDirectory()) return stat.birthtimeMs > ms - CLOCK_STEP_MS;
+  return (platform !== 'win32' && stat.ctimeMs > ms - CLOCK_STEP_MS) || stat.mtimeMs > ms - (stat.mtimeMs % 1000 ? CLOCK_STEP_MS : COARSE_STEP_MS);
+}
+
 /** Whether one of these was written while git was asked, or just before: then its answer can be of the time before. */
-const writtenSince = async (files, ms) => (await Promise.all(files.map(file => fsp.lstat(file).then(stat => stat.mtimeMs > ms - CLOCK_STEP_MS, () => false)))).some(Boolean);
+const writtenSince = async (files, ms) => (await Promise.all(files.map(file => fsp.stat(file).then(stat => isWrittenSince(stat, ms), () => false)))).some(Boolean);
 
 const configFiles = ({ gitDir, commonDir }) => [path.join(commonDir, 'config'), path.join(gitDir, 'config.worktree')];
 
@@ -111,7 +124,7 @@ async function placeOf(read, dir) {
       const from = Date.now();
       const place = await askGit(read, dir);
       const guard = await guardOf(dir, place);
-      if (guard !== null && !await writtenSince(configFiles(place), from)) {
+      if (guard !== null && !await writtenSince([path.join(place.root, '.git'), ...configFiles(place)], from)) {
         if (kept.size >= KEPT) kept.delete(kept.keys().next().value);
         kept.set(dir, { place, guard });
       }
@@ -148,8 +161,17 @@ const indexFile = ({ root, gitDir }) => (process.env.GIT_INDEX_FILE ? path.resol
  */
 const indexStamp = (place) => written(indexFile(place));
 
-/** Another text once a commit was made here, or HEAD moved in another way: where git keeps no log of that, only when it is on another branch. */
-const headStamp = async ({ gitDir }) => (await Promise.all([path.join(gitDir, 'HEAD'), path.join(gitDir, 'logs', 'HEAD')].map(file => written(file)))).join('|');
+/**
+ * Another text once a commit was made here, or HEAD moved in another way. git may keep no log of that, so the file
+ * of the branch counts too: it is written each time, also when the branch was among the packed ones. With reftable
+ * all of it is in the tables that these lists name.
+ */
+async function headStamp({ gitDir, commonDir }) {
+  const head = path.join(gitDir, 'HEAD');
+  const [, branch] = /^ref: (refs\/[^\r\n]+)/.exec(await fsp.readFile(head, 'utf8').catch(() => '')) || [];
+  const tables = [...new Set([gitDir, commonDir])].map(dir => path.join(dir, 'reftable', 'tables.list'));
+  return (await Promise.all([head, path.join(gitDir, 'logs', 'HEAD'), ...(branch ? [path.join(commonDir, branch)] : []), ...tables].map(file => written(file)))).join('|');
+}
 
 /** One text for the config, HEAD and the index as they are: what "git status" says of a file that nobody writes hangs on them. */
 async function stateStamp(place) {
@@ -166,4 +188,7 @@ function userConfigFiles() {
 /** One text for the config of the repository, and for what the user sets up for all of theirs. */
 const configStamp = async (place) => (await Promise.all([...configFiles(place), ...userConfigFiles()].map(file => written(file)))).join('|');
 
-module.exports = { placeOf, worktreePlace, forget, stampText, indexFile, indexStamp, headStamp, stateStamp, configStamp };
+/** Then what git said of them may be older than they are, and a stamp cannot tell. */
+const configWritten = (place, ms) => writtenSince([...configFiles(place), ...userConfigFiles()], ms);
+
+module.exports = { configWritten, isWrittenSince, placeOf, worktreePlace, forget, stampText, indexFile, indexStamp, headStamp, stateStamp, configStamp };

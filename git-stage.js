@@ -136,7 +136,7 @@ const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path ===
 
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
-  const { root, place, head, changes, off, ownFilters } = await git.changedFiles(dir);
+  const { root, head, changes, off, ownFilters, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
@@ -149,6 +149,7 @@ async function apply(dir, files, on, options) {
   }
   const lock = await lockFile(root);
   await indexFree(lock, options);
+  await mustNameNoOther(); // the wait may have been long
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
     { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
   let undone = NOTHING;
@@ -167,7 +168,7 @@ async function apply(dir, files, on, options) {
       if (gone.size) await index(['--force-remove', '-z', '--stdin'], list([...gone]));
     } else await unstage(root, names, index, !!head.oid);
   };
-  try { await git.writingIndex(place, wanted, write); } catch (err) {
+  try { await write(); } catch (err) {
     // One started between the look and this.
     if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock, undone);
     throw err;
@@ -184,6 +185,18 @@ function inTurn(act) {
   return result;
 }
 
-const setStaged = (dir, files, on, options) => inTurn(() => apply(dir, files, on, options));
+/**
+ * inTurn, but while a commit runs in this repository it is refused at once: not after what is before it in
+ * the row, and not after a look at the files, for which git needs its time beside the hooks.
+ */
+async function unlessCommitting(dir, act) {
+  const free = committing.size ? git.placeOf(dir).then(({ root }) => notWhileCommitting(root), () => {}) : Promise.resolve();
+  const turn = inTurn(() => free.then(act)); // its place in the row is the one of the click
+  turn.catch(() => {}); // it is awaited below
+  await free;
+  return turn;
+}
 
-module.exports = { setStaged, inTurn, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };
+const setStaged = (dir, files, on, options) => unlessCommitting(dir, () => apply(dir, files, on, options));
+
+module.exports = { setStaged, inTurn, unlessCommitting, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };

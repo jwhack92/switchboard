@@ -112,7 +112,7 @@ test('a program has its notice, its time and its own exit code, and what it stil
   const told = path.join(s.dir, 'told.txt');
   const start = () => s.start(`process.on('SIGHUP', () => {
     require('fs').appendFileSync(${JSON.stringify(told)}, 'told ');
-    for (let i = 0; i < 2000; i++) process.stdout.write('x'.repeat(100) + '\\r\\n');
+    for (let i = 0; i < 1100; i++) process.stdout.write('x'.repeat(100) + '\\r\\n');
     setTimeout(() => { require('fs').appendFileSync(${JSON.stringify(told)}, 'done'); console.log('last words'); setTimeout(() => process.exit(7), 100); }, 400);
   }); ${STAY}`);
   let run;

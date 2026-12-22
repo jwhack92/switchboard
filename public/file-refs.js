@@ -14,6 +14,7 @@
   function headOf(answer, choices) {
     if (answer.guessed) return 'Guessed from recent projects';
     if (answer.worktrees) return 'Only in another worktree';
+    if (answer.beside) return 'In a folder beside this project';
     const kind = choices.every(choice => choice.directory) ? 'folder' : 'file';
     return choices.length > 1 ? `Open which ${kind}?` : `Open this ${kind}?`;
   }

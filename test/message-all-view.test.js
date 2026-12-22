@@ -386,7 +386,7 @@ test('the chip counts the copies that wait, and a click opens the box', () => {
   assert.equal(h.chip.title, '1 message waits to be typed: show the list (Ctrl+Shift+Y)');
   h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'waiting')])]);
   assert.equal(h.chip.textContent, '✉ 2 waiting');
-  assert.equal(h.chip.title, '2 messages wait to be typed. Click for the list.');
+  assert.equal(h.chip.title, '2 messages wait to be typed: show the list (Ctrl+Shift+Y)');
   h.chip.click();
   assert.equal(h.isOpen(), true);
   assert.equal(h.all('message-all-copy').length, 2);
