@@ -37,9 +37,10 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt)
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
+ * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
@@ -127,6 +128,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
       onOutsiders();
       mine._cli = { pid, status: null, at: null };
     }
+    tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
 
@@ -139,6 +141,17 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
       if ((record.realSessionId === sessionId || record.pty?.pid === pid) && fits(record)) return record;
     }
     return null;
+  }
+
+  /** An older Claude Code does not say it: then the screen does (public/remote-link.js). */
+  function tellRemote(record, bridge) {
+    const remote = typeof bridge === 'string' && bridge ? bridge : null;
+    const before = record._cli.remote;
+    if (before === remote || (before === undefined && bridge === undefined)) return;
+    const id = idOf(record);
+    if (!id) return;
+    record._cli.remote = remote;
+    try { onRemote(id, record, remote); } catch (err) { log.error('[cli-status]', err); }
   }
 
   function tell(record, data) {
@@ -162,6 +175,8 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     watch, stop, knows,
     /** The session id its program says it has now, or null. A /clear is seen here first. */
     idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
+    /** Whether the file says if this terminal is connected to Remote Control. */
+    knowsRemote: (record) => record._cli?.remote !== undefined,
     /** The version of Claude Code in this terminal, as its file says, or null. */
     versionOf(record) {
       const version = files.get(record._cli?.pid)?.version;

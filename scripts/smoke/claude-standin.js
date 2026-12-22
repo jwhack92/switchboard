@@ -177,6 +177,16 @@ function remoteSign(how) {
   return `  \x1b]8;id=rc;https://claude.ai/code/session_smoke${process.pid}?m=0\x07\x1b[2m/rc active\x1b[22m\x1b]8;;\x07`;
 }
 
+/**
+ * The console of Windows 10 takes the link off the sign. There the stand-in says
+ * it as a newer Claude Code does, in its status file, until it is off again.
+ */
+function tellRemote(sign) {
+  if (process.platform !== 'win32' || Number(os.release().split('.')[2]) >= 22000) return;
+  fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true });
+  tellStatus(sign ? 'idle' : null, undefined, sessionId, { bridgeSessionId: sign.includes('active') ? `session_smoke${process.pid}` : null });
+}
+
 /** The screen of the program with its input box. Returns what takes its input. done: the box has ended. */
 function drawBox(done) {
   const rule = '\u2500'.repeat(40);
@@ -222,7 +232,7 @@ function drawBox(done) {
         } else if (draft === 'suggest') answer = suggestion();
         else if (draft === 'limit') meetLimit();
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
-        else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
+        else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
         shell = false;
@@ -257,11 +267,11 @@ function meetLimit() {
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */
-function tellStatus(status, waitingFor, id = sessionId) {
+function tellStatus(status, waitingFor, id = sessionId, more = {}) {
   const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
   if (!status) { fs.rmSync(file, { force: true }); return; }
   fs.writeFileSync(file, JSON.stringify({
     pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
-    status, statusUpdatedAt: Date.now(), waitingFor,
+    status, statusUpdatedAt: Date.now(), waitingFor, ...more,
   }));
 }
