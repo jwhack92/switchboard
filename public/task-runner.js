@@ -36,6 +36,10 @@
 // via leaveTaskLogView() (terminal-manager.js:788). Both halves are required:
 // while leaveTaskLogView was uncalled, one click did both things.
 
+// How much of a log is remembered here to tell whether the terminal already
+// shows it. Main keeps 256 KB of a task's output (task-manager.js), so more
+// than that never compares equal.
+const TASK_OUTPUT_KEPT = 256 * 1024;
 const taskLogViews = new Map();
 let activeTaskView = null;
 let openTaskPopover = null;
@@ -826,6 +830,7 @@ registerTaskListener('onTaskOutput', (projectPath, label, data) => {
   if (entry.loading) entry.queued.push(data);
   else {
     entry.outputMirror += data;
+    if (entry.outputMirror.length > 2 * TASK_OUTPUT_KEPT) entry.outputMirror = entry.outputMirror.slice(-TASK_OUTPUT_KEPT);
     // The write callback is where db188d1 hangs the settled repaint for
     // sessions; task output never reaches that path, so it is hung here.
     entry.terminal.write(data, () => repaintTaskLogWhenSettled(entry));
