@@ -195,7 +195,7 @@ test('the settings panel saves an edited font and leaves an unedited one out', a
   assert.ok(!('terminalFontSize' in untouched.merged), 'Ctrl+wheel may have saved another size since');
   assert.ok(!('terminalFontFamily' in untouched.merged));
 
-  const edited = await saveSettings(stored, { 'sv-terminal-font-size': '99', 'sv-terminal-font': '' });
+  const edited = await saveSettings(stored, { 'sv-terminal-font-size': '32', 'sv-terminal-font': '' });
   assert.equal(edited.merged.terminalFontSize, 32);
   assert.equal(edited.merged.terminalFontFamily, '', 'emptied means back to the built-in list');
 });

@@ -63,7 +63,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
       getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {},
       mergeSetting: async (key, patch) => {
-        patches.push(patch);
+        patches.push({ ...patch });
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
         return { ok: true, value: store[key] };
       },
@@ -109,4 +109,80 @@ test('a project that asks for no permission mode keeps that choice over the glob
   assert.equal(again.el('sv-perm-mode').value, '');
   await again.save();
   assert.equal(store['project:/p'].permissionMode, null);
+});
+
+test('Save writes what was edited here, and nothing else', async () => {
+  const store = { global: { speechVoice: 'Zira', shellProfile: 'gone', terminalTheme: 'switchboard', uiScale: 1.25, speakAlerts: true } };
+  const p = await openPanel(store); // no voices yet, and a shell that is no longer installed
+  assert.equal(p.el('sv-speech-voice').value, '');
+  store.global = { ...store.global, terminalTheme: 'neutral', speakAlerts: false }; // another window saves meanwhile
+  p.set('sv-project-base', '/work');
+  await p.save();
+  assert.deepEqual(p.patches, [{ projectBaseDir: '/work' }]);
+  assert.deepEqual(store.global, { speechVoice: 'Zira', shellProfile: 'gone', terminalTheme: 'neutral', uiScale: 1.25, speakAlerts: false, projectBaseDir: '/work' });
+
+  const untouched = await openPanel(store);
+  await untouched.save();
+  assert.equal(untouched.saved(), true);
+  assert.deepEqual(untouched.patches.filter((patch) => Object.keys(patch).length), []);
+});
+
+test('a number out of range is refused in words and nothing is saved; an empty one is the default', async () => {
+  for (const [id, value, says] of [
+    ['sv-visible-count', '-5', 'Max Visible Sessions must be a whole number from 1 to 100.'],
+    ['sv-max-age', '1.5', 'Session Max Age must be a whole number from 1 to 365.'],
+    ['sv-terminal-font-size', '99', 'Terminal Font Size must be a whole number from 8 to 32.'],
+    ['sv-speech-rate', '9', 'Speech Rate must be a number from 0.5 to 3.'],
+    ['sv-speech-window', '1', 'Spoken Window must be a whole number from 5 to 300.'],
+  ]) {
+    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, speechRate: 2, speechWindowSec: 60 } };
+    const p = await openPanel(store);
+    p.set(id, value);
+    p.set('sv-project-base', '/work');
+    await p.save();
+    assert.equal(p.error(), says);
+    assert.equal(p.saved(), false);
+    assert.deepEqual(p.patches, []);
+    p.set(id, '');
+    await p.save();
+    assert.equal(p.error(), '');
+    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12],
+      'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
+    assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
+  }
+  const typo = await openPanel({});
+  typo.set('sv-speech-rate', '');
+  typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
+  await typo.save();
+  assert.match(typo.error(), /Speech Rate/);
+});
+
+test('a save that fails says so and leaves the page open', async () => {
+  for (const mergeSetting of [async () => { throw new Error('disk full'); }, async () => ({ ok: false, error: 'disk full' })]) {
+    const p = await openPanel({}, { api: { mergeSetting } });
+    p.set('sv-chrome', true);
+    await p.save();
+    assert.equal(p.error(), 'Not saved: disk full');
+    assert.equal(p.saved(), false);
+  }
+});
+
+test('Save Settings takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
+  const reply = (own) => ({ ok: true, own, effective: { limit: 400000, rearm: 150000 }, defaults: { limit: 400000, rearm: 150000 }, code: null });
+  const written = [];
+  const api = {
+    readCtxLimits: async () => reply({ limit: 500000, rearm: null }),
+    writeCtxLimits: async (...args) => { written.push(args); return args[1] > 950000 ? { ok: false, error: 'Too much.' } : reply({ limit: args[1], rearm: args[2] }); },
+  };
+  const p = await openPanel({}, { project: '/p', api });
+  await p.save();
+  assert.deepEqual(written, [], 'not edited, not written');
+  p.set('sv-ctx-limit', '2000');
+  await p.save();
+  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved: Too much.');
+  assert.equal(p.error(), 'The handoff limits were not saved, see above.');
+  p.set('sv-ctx-limit', '600');
+  await p.save();
+  assert.deepEqual(written.at(-1), ['/p', 600000, null]);
+  assert.equal(p.saved(), true);
 });
