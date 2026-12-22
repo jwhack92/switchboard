@@ -67,7 +67,8 @@ function createNewest({ run, inMain, promised, tools }) {
         const id = runningOne(s);
         if (!id || !await inRowMenu(page, id, 'Next messages') || !await comes(page, '.nm-box')) return false;
         await page.value(`window.randomUserNext = ${say(id)}`);
-        if (n < 2) await sayTo(id, 'box'); // only there a message can be typed
+        // Only in its box a message can be typed, and only with turns one comes after the other.
+        if (n < 3) { await sayTo(id, 'box'); await sayTo(id, 'turns'); }
         await until(page, '!!document.querySelector(".nm-state")?.textContent');
       }
       const id = await page.value('window.randomUserNext');
@@ -348,7 +349,7 @@ function createNewest({ run, inMain, promised, tools }) {
 
 /**
  * An expression for the page: { wrong: what it shows otherwise than main has it, next:
- * what waits in the lists of the sessions `ids`, and the one that is being sent }. Never "all" of the next
+ * what waits in the lists of the sessions `ids`, and why the list rests }. Never "all" of the next
  * messages: a page asks that once, when it loads, and main takes it for a new page.
  */
 const AGREES = (ids) => `(async () => {
@@ -358,7 +359,7 @@ const AGREES = (ids) => `(async () => {
   const texts = (selector) => [...document.querySelectorAll(selector)].map((el) => el.textContent);
   const list = (id) => window.api.nextMessages('list', id);
   const next = {};
-  for (const id of ${JSON.stringify(ids)}) { const { items = [], sending } = await list(id); next[id] = { texts: items.map((one) => one.text), sending: items.find((one) => one.id === sending)?.text }; }
+  for (const id of ${JSON.stringify(ids)}) { const { items = [], paused, why } = await list(id); next[id] = { texts: items.map((one) => one.text), why: paused ? why : '' }; }
   const button = document.getElementById('next-messages-btn');
   if (button?.dataset.sessionId && button.dataset.sessionId === activeSessionId) {
     const main = await list(activeSessionId);
@@ -372,7 +373,13 @@ const AGREES = (ids) => `(async () => {
   const { tasks } = await window.api.sessionAttempts('list');
   bad('the attempts', Attempts.all().map((task) => task.id), tasks.map((task) => task.id));
   const { on } = await window.api.pullChecks();
+  const folders = await window.api.getFolderColors();
   if (activeTab === 'sessions' && projectReload.isOnScreen()) {
+    for (const header of document.querySelectorAll('#sidebar-content .project-header[data-pin-color]')) if (!folders.some(({ folder }) => 'ph-' + folderId(folder) === header.id)) wrong.push('the header ' + header.id + ' has a color, and main has none');
+    for (const { folder, color } of folders) {
+      const header = document.getElementById('ph-' + folderId(folder));
+      if (header) bad('the color of the folder ' + folder, header.dataset.pinColor || null, color);
+    }
     if (!on) bad('the marks of pull requests', document.querySelectorAll('#sidebar-content .session-pull').length, 0);
     for (const row of document.querySelectorAll('#sidebar-content .session-item')) {
       const session = sessionMap.get(row.dataset.sessionId);

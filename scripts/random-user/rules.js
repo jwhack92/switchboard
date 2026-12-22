@@ -222,4 +222,18 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   return found;
 }
 
-module.exports = { LOOK, judge, judgeWindow, judgeTyped, typedIn, short };
+/**
+ * What stays wrong from look to look. Several sessions at work change something all the time,
+ * and the list says it up to a second later: then there is hardly a moment in which nothing is
+ * wrong, but none of it stays. Answers a function: (found, now) => found, each with `forMs`.
+ */
+function createLasting() {
+  let since = new Map();
+  return (found, now) => {
+    const key = ({ rule, text }) => `${rule}\n${text}`;
+    since = new Map(found.map((one) => [key(one), since.get(key(one)) ?? now]));
+    return found.map((one) => ({ ...one, forMs: now - since.get(key(one)) }));
+  };
+}
+
+module.exports = { createLasting, LOOK, judge, judgeWindow, judgeTyped, typedIn, short };

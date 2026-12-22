@@ -535,4 +535,4 @@ function createNextMessages({
   };
 }
 
-module.exports = { createNextMessages, MAX_ITEMS, MAX_TEXT };
+module.exports = { createNextMessages, MAX_ITEMS, MAX_TEXT, WHY };

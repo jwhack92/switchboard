@@ -15,13 +15,14 @@ const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
 const { alive, preparePage } = require('../smoke/measure');
 const { createHands } = require('./hands');
-const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
+const { LOOK, createLasting, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 const { createWatch } = require('./watch');
 const { AGREES } = require('./newest');
 const { agentWriter } = require('../smoke/agents-page');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
+const RESTLESS_MS = 25000; // so long it looks for a moment in which nothing is wrong, when nothing of it stays
 const POLL_MS = 8000; // a window asks this often who runs, when nothing does
 const LOAD_MS = 15000; // for a new window, or a session that is opening, beside other copies
 const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or terminal alone takes Windows half of that
@@ -232,9 +233,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return { looks, found: [...judge(looks), ...differs, ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
-    /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
+    /** Looks until nothing is wrong. What is wrong for SETTLE_MS without a break is a fault. */
     async function settle() {
-      const from = Date.now();
+      const from = Date.now(), lasting = createLasting();
       for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
         let state;
         try { state = await look(); } catch (err) {
@@ -242,9 +243,11 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
-          : state.found.every(({ rule }) => ['runs unseen', 'lists differ'].includes(rule)) ? POLL_MS + SETTLE_MS : SETTLE_MS;
-        if (!state.found.length || Date.now() - from > patience) return state;
+        const patienceOf = ({ rule }) => (rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
+          : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : SETTLE_MS);
+        const stays = lasting(state.found, Date.now()).filter((one) => one.forMs > patienceOf(one));
+        if (stays.length || !state.found.length) return { ...state, found: stays };
+        if (Date.now() - from > RESTLESS_MS) return { ...state, found: [] };
         // The list holds its rows while the pointer is on it.
         if (state.found.some(({ rule }) => rule === 'lists differ')) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
         await sleep(wait);
