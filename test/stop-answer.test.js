@@ -62,7 +62,8 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
   const activePtyIds = new Set(['sess1', 'other']);
   const terminalHeader = { style: { display: '' } };
   const placeholder = { style: { display: 'none' } };
-  const entry = { session: { sessionId: 'sess1' } };
+  const classes = new Set(['visible']);
+  const entry = { session: { sessionId: 'sess1' }, element: { classList: { remove: (name) => classes.delete(name) } } };
   const ctx = load(STOP_FLOW, {
     file: 'public/app.js',
     globals: {
@@ -95,7 +96,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       cleanDisplayName: (name) => name,
     },
   });
-  return { ctx, seen, activePtyIds, terminalHeader, placeholder };
+  return { ctx, seen, activePtyIds, terminalHeader, placeholder, terminalShown: () => classes.has('visible') };
 }
 
 /** The single pane was emptied: no session shown, header hidden, placeholder back. */
@@ -1051,4 +1052,14 @@ test("stop answer: with the stop helper missing, 'stop all work' stops no sessio
   assert.equal(await rejection(page.ctx.stopRunningWork({ sessions: [{ sessionId: 's1' }], tasks: work.tasks })), null);
   assert.deepEqual(page.log, ['task C:\\work\\api build', 'task C:\\work\\api lint', 'task C:\\work\\web serve', 'poll']);
   assert.deepEqual([...page.activePtyIds], ['s1', 'elsewhere']);
+});
+
+test('a session that takes a while to end leaves the pane at once, and one that did not stop stays', async () => {
+  // Its terminal stood there without a header until the program was gone, and what was typed went into it.
+  const stopped = bootStop();
+  await stopped.ctx.confirmAndStopSession('sess1');
+  assert.equal(stopped.terminalShown(), false);
+  const failed = bootStop({ answer: { ok: false, error: 'stop failed' } });
+  await failed.ctx.confirmAndStopSession('sess1');
+  assert.equal(failed.terminalShown(), true);
 });

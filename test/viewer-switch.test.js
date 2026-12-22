@@ -27,7 +27,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     sidebarContent: box(''), projectsContent: box('none'), plansContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
     sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
     searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway },
-    activeTab: tab, gridViewActive: false, activeSessionId: null, openSessions: new Map(),
+    activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '', currentMemoryContent: '',
     document: { querySelectorAll: () => tabs },
     CSS: { escape: String },
@@ -85,5 +85,15 @@ test('back on the Sessions tab, the list is no longer filtered by a search that 
     changed.ctx.changedWhileAway = true;
     changed.click('sessions');
     assert.deepEqual(changed.calls, ['load plans', ['load projects', { resort: search !== null }]], 'a reload repaints by itself');
+  }
+});
+
+test('back on the Sessions tab without an active session: the last one comes back, but not over a task log', () => {
+  for (const [last, task, asked, words] of [[true, null, true, 'none'], [false, null, true, ''], [true, { label: 'build' }, undefined, '']]) {
+    const page = boot({ tab: 'plans' });
+    Object.assign(page.ctx, { last, activeTaskView: task });
+    page.click('sessions');
+    assert.equal(page.ctx.askedForLast, asked);
+    assert.equal(page.ctx.placeholder.style.display, words);
   }
 });

@@ -157,7 +157,7 @@
     }
 
     function onFocusIn(e) {
-      if (!overlay.contains(e.target) && !isDialogOpen()) input.focus();
+      if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
     }
 
     function close({ focus = true } = {}) {

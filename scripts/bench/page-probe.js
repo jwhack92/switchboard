@@ -68,11 +68,11 @@ function pageProbe() {
     for (const label of document.querySelectorAll('.sessions-more-label')) count += Number(/\d+/.exec(label.textContent)?.[0] || 0);
     return count;
   };
-  /** Opens the fold of the older sessions, where there is one: only then they have rows. */
-  probe.openOlder = () => {
-    document.querySelector('.older-fold-head.collapsed')?.click();
-    for (const el of document.querySelectorAll('#older-fold .sessions-more-toggle:not(.expanded)')) el.click();
-  };
+  /**
+   * Opens the fold of the older sessions, where there is one: only then they have rows. "show all" of
+   * its folders is not pressed, as "+ 12 older" is not in an app from before.
+   */
+  probe.openOlder = () => { document.querySelector('.older-fold-head.collapsed')?.click(); };
   /** How long the list takes to be drawn again, with its layout, though nothing has changed. */
   probe.redraws = (times) => Array.from({ length: times }, () => {
     const from = performance.now();

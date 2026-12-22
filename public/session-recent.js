@@ -23,9 +23,9 @@ const SessionRecent = (() => {
     if (leaving.delete(oldId)) leaving.add(newId);
   }
 
-  /** The one shown last that is still open here, or null. */
+  /** The one shown last that is still open here, or null. Not one that was told to stop: it takes no more keys. */
   function previous(goneId, open) {
-    return recent.findLast((id) => id !== goneId && open.has(id) && !open.get(id).closed) || null;
+    return recent.findLast((id) => id !== goneId && !leaving.has(id) && open.has(id) && !open.get(id).closed) || null;
   }
 
   /** Call when the pane has just become empty. Shows the previous session, and says whether there was one. */

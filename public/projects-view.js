@@ -960,6 +960,7 @@ function selectProject(id, { tab } = {}) {
     setActiveSession(null);
     document.querySelectorAll('.terminal-container.visible').forEach(el => el.classList.remove('visible'));
     document.querySelectorAll('.session-item.active, .pane-session.here').forEach(el => el.classList.remove('active', 'here'));
+    document.querySelectorAll('.grid-card.focused').forEach(el => el.classList.remove('focused'));
     if (typeof terminalHeader !== 'undefined') terminalHeader.style.display = 'none';
   }
   projectsUi.selectedProjectId = id;
@@ -1019,6 +1020,17 @@ function showProjectHome() {
 function leaveProjectViews() {
   if (projectViewer) projectViewer.style.display = 'none';
   leaveWorking();
+}
+
+/**
+ * Plans and Agent files show their list and leave the pane as it is. Coming from
+ * the page of a project, which has just gone, there was nothing left in it.
+ */
+function showPaneAfterProject() {
+  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none')) return;
+  terminalArea.style.display = '';
+  if (gridViewActive) markGridCardAgain();
+  if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
 }
 
 /**
@@ -1203,10 +1215,11 @@ function applySessionStatus(project) {
 /** Called at the end of showSession(). Turns working mode on or off. */
 function onSessionShown(sessionId) {
   if (activeTab !== 'projects') return;
-  if (gridViewActive) { leaveWorking(); return; }
+  // Without the page of the project: it would stay beside the terminals.
+  if (gridViewActive) { hideProjectChrome(); return; }
   const session = sessionMap.get(sessionId);
   const info = projectForSession(session);
-  if (!info) { leaveWorking(); return; }
+  if (!info) { hideProjectChrome(); return; }
   enterWorking(info.project, session);
 }
 
@@ -3883,6 +3896,8 @@ function projectStatusChip(project) {
 // The app can come back from a sleep or a throttled background window after
 // a wake time passed. Focus is the moment the user looks, so repaint then.
 window.addEventListener('focus', () => {
+  // A new window can get the focus while its page still loads, before app.js has run.
+  if (typeof projectsLoadedOnce === 'undefined' || !projectsLoadedOnce) return;
   if ((currentProjectTree()?.projects || []).some(p => p.snoozedUntil)) renderProjectList();
 });
 

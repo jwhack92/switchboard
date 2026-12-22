@@ -442,6 +442,10 @@ function buildProjectLists() {
       archived: meta?.archived || 0,
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
+      // Where it was filed (projects.js fileSessions puts it there).
+      projectId: meta?.projectId || null,
+      trackId: meta?.trackId || null,
+      formerTrackName: meta?.formerTrackName || null,
     };
     entry(all, row.projectPath).sessions.push(s);
     if (s.archived) archiveFiltered.add(row.projectPath);
@@ -496,6 +500,7 @@ function buildProjectLists() {
       name: meta?.name || null, starred: meta?.starred || 0, archived: 0, messageCount: 0,
       modified: openedAt, created: openedAt,
       type: 'terminal',
+      ...(session.projectId && { projectId: session.projectId, trackId: session.trackId || null }),
     };
     for (const map of [shown, all]) {
       const { sessions } = entry(map, session.projectPath);
