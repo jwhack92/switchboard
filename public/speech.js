@@ -53,6 +53,23 @@
   // reply path and at load.
   let cachedSettings = {};
 
+  // The switch and the mutes are the same in every window: the browser tells the
+  // others what one has written (never the one that wrote it).
+  let changed = () => {};
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORE_ENABLED) {
+      enabled = readStore(STORE_ENABLED, false) === true;
+      if (!enabled) cancel();
+    } else if (e.key === STORE_MUTED) {
+      readMuted();
+      if (muted.has(replyOf)) cancel();
+    } else return;
+    changed();
+  });
+
+  /** To draw the button and the rows again after a change in another window. */
+  function onChanged(draw) { changed = draw; }
+
   function isEnabled() { return enabled; }
 
   function setEnabled(value) {
@@ -193,12 +210,13 @@
   async function speakReply(sessionId, whenOff) {
     if (!shouldSpeakFor(sessionId)) return;
 
-    const settings = await currentSettings();
-    if (settings.speakReplies !== 'focused') { if (whenOff) whenOff(); return; }
-
+    // Before the first wait: cancel() can only drop what is counted here.
     const token = (turnToken.get(sessionId) || 0) + 1;
     turnToken.set(sessionId, token);
     const stale = () => turnToken.get(sessionId) !== token || !shouldSpeakFor(sessionId);
+
+    const settings = await currentSettings();
+    if (settings.speakReplies !== 'focused') { if (whenOff) whenOff(); return; }
 
     let res;
     try {
@@ -274,6 +292,7 @@
     warmUp,
     forget,
     rekey,
+    onChanged,
     isEnabled,
     setEnabled,
     isMuted,

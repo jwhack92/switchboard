@@ -894,6 +894,7 @@ function renderSpeechControl() {
 // on them, so render once now and again once the list settles.
 if (window.tts) {
   renderSpeechControl();
+  if (window.speech) window.speech.onChanged(() => { renderSpeechControl(); refreshSidebar(); });
   window.tts.loadVoices().then(renderSpeechControl).catch(() => {});
 }
 

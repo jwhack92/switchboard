@@ -66,3 +66,45 @@ test('with Speak Alerts off, no background session is announced', async () => {
   on.speech.announceFinished('a', 'Harbor');
   assert.deepEqual(on.spoken, ['Harbor finished.']);
 });
+
+test('voice off in one window is voice off in all, at once', async () => {
+  const store = sharedStore({ speechEnabled: 'true' });
+  const [a, b] = [await openWindow({ store }), await openWindow({ store })];
+  let drawn = 0;
+  b.speech.onChanged(() => { drawn += 1; });
+  const before = b.canceled();
+  a.speech.setEnabled(false);
+  assert.equal(b.speech.isEnabled(), false);
+  assert.ok(b.canceled() > before, 'what the other window is saying stops');
+  assert.equal(b.speech.announceFinished('s', 'Harbor'), false);
+  assert.ok(drawn > 0, 'its button is drawn again');
+
+  a.speech.setEnabled(true);
+  await flush();
+  assert.equal(b.speech.isEnabled(), true);
+  assert.deepEqual([a.spoken, b.spoken], [['Voice on.'], []], 'only the window with the click confirms it');
+});
+
+test('a session muted in one window is muted in the window it moves to', async () => {
+  const store = sharedStore({ speechEnabled: 'true' });
+  const [a, b] = [await openWindow({ store }), await openWindow({ store })];
+  await b.speech.speakReply('s');
+  const before = b.canceled();
+  a.speech.toggleMuted('s');
+  assert.equal(b.speech.isMuted('s'), true);
+  assert.ok(b.canceled() > before, 'its reply stops where it is being read');
+  assert.equal(b.speech.announceFinished('s', 'Harbor'), false);
+  assert.equal(b.speech.toggleMuted('s'), false);
+  assert.equal(a.speech.isMuted('s'), false);
+});
+
+test('a session left while its reply is still being fetched is not read aloud', async () => {
+  const w = await openWindow();
+  let settings;
+  w.window.api.getEffectiveSettings = () => new Promise((resolve) => { settings = resolve; });
+  const reading = w.speech.speakReply('s');
+  w.speech.cancel(); // another session is shown
+  settings({ speakReplies: 'focused' });
+  await reading;
+  assert.deepEqual(w.spoken, []);
+});
