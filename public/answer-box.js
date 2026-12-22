@@ -179,7 +179,9 @@
   /** How high all of it is: main makes the window so high, as far as the screen goes. */
   function measure() {
     if (!isOpen || !canShow) return;
-    window.api.height(byId('card-place').offsetHeight + document.querySelector('.ab-head').offsetHeight + document.querySelector('.ab-foot').offsetHeight + 2);
+    // Not offsetHeight: that is rounded, and a part of a pixel too little brings a scrollbar.
+    const parts = [byId('card-place'), document.querySelector('.ab-head'), document.querySelector('.ab-foot')];
+    window.api.height(Math.ceil(parts.reduce((sum, el) => sum + el.getBoundingClientRect().height, 2))); // 2: the border
   }
   let canShow = false; // the window comes with the first height
 
@@ -314,16 +316,15 @@
 
   /** One reading at a time. */
   async function refresh() {
-    const mine = turn;
     if (!isOpen) return;
     if (reading) { isOld = true; return; }
     reading = true;
     try {
       do {
         isOld = false;
+        const mine = turn;
         const rows = await window.api.rows();
-        if (turn !== mine || !isOpen) { isOld = isOpen; continue; }
-        take(rows);
+        if (turn === mine) take(rows); else isOld = true; // closed meanwhile, perhaps opened again
       } while (isOld && isOpen);
     } catch (err) {
       console.warn('[answer-box]', err);

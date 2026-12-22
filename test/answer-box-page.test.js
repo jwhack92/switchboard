@@ -216,6 +216,21 @@ test('closed while a message is on its way: it is sent, and its text does not co
   assert.equal(at.field().value, '');
 });
 
+test('closed and opened again while the questions are read: they are read once more, not for ever', async () => {
+  const at = await boot([asks('a')]);
+  const arrive = [];
+  at.page.window.api.rows = () => new Promise((resolve) => { arrive.push(resolve); });
+  at.tell('changed');
+  at.tell('closed');
+  await at.open();
+  arrive[0]([asks('old')]);
+  await settle();
+  assert.deepEqual([arrive.length, at.name()], [2, 'Name a']);
+  arrive[1]([asks('b')]);
+  await settle();
+  assert.deepEqual([arrive.length, at.name()], [2, 'Name b']);
+});
+
 test('text of a session is only ever text', () => {
   for (const name of ['answer-box.js', 'question-card.js']) assert.doesNotMatch(read(name), /innerHTML|insertAdjacentHTML|outerHTML/);
   assert.match(read('answer-box.html'), /default-src 'none'/);
