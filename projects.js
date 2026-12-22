@@ -69,7 +69,7 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 
 const scheduleTime = require('./public/schedule-time');
 
-let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let db, log, notifyRendererProjectsChanged, isHarnessId;
 let onScheduleSkipped = () => {};
 let onScheduleHeldBack = () => {};
 let isScheduleStarting = () => false;
@@ -87,8 +87,6 @@ function init(ctx) {
   onScheduleHeldBack = ctx.onScheduleHeldBack || (() => {});
   // A start is under way that no session shows yet (schedule-runs.js).
   isScheduleStarting = ctx.isScheduleStarting || (() => false);
-  // Where Claude Code keeps plan-mode plans (~/.claude/plans), for adopting one.
-  plansDir = ctx.plansDir || path.join(os.homedir(), '.claude', 'plans');
 }
 
 // --- Root and slugs ---
@@ -204,10 +202,6 @@ function writeIfMissing(filePath, content) {
 function writeProjectFiles(root, name, folderPaths) {
   const brief = managedBlock(name, root, folderPaths);
   for (const file of BRIEF_FILES) writeIfMissing(path.join(root, file), brief);
-}
-
-function dataDir() {
-  return process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
 }
 
 /**

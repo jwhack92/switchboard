@@ -1,11 +1,10 @@
 const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
-const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -134,7 +133,7 @@ const ptyGuard = createPtyGuard({
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
-const { refreshShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { refreshShellProfiles, resolveShell, isWslShell, windowsToWslPath } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
@@ -938,7 +937,6 @@ projects.init({
   // that default is for tests, and here it would let a track name any CLI id
   // and then fail at launch with nothing to run it.
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
-  plansDir: PLANS_DIR,
   onScheduleSkipped: (id, at) => scheduleRuns.skipped(id, at),
   onScheduleHeldBack: (id, at) => scheduleRuns.heldBack(id, at),
   isScheduleStarting: (id) => scheduleRuns.isStarting(id),
