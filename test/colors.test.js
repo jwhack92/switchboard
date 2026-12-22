@@ -111,3 +111,15 @@ test('the dots of the states can be seen in light, told apart, and keep their hu
   const hues = dots.map((name) => hue(light[name])).sort((a, b) => a - b);
   hues.forEach((one, i) => assert.ok(((hues[(i + 1) % hues.length] - one + 360) % 360) > 25, `hues ${hues}`));
 });
+
+test('the light terminal: each of its colors can be read, and plain text that a program dims', () => {
+  const theme = require('node:vm').runInNewContext(`${read('terminal-themes.js')}\nTERMINAL_THEMES.switchboardLight`);
+  for (const name of ['foreground', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) {
+    assert.ok(contrast(theme[name], theme.background) >= 4.5, name);
+    const bright = `bright${name[0].toUpperCase()}${name.slice(1)}`;
+    if (theme[bright]) assert.ok(contrast(theme[bright], theme.background) >= 4.5, bright);
+  }
+  // xterm draws dim text at half its strength (DIM_OPACITY), and leaves it out of the contrast it sees to.
+  const half = channels(theme.foreground).map((v, i) => (v + channels(theme.background)[i]) / 2).join(' ');
+  assert.ok(contrast(half, theme.background) >= 3.9);
+});
