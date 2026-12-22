@@ -347,6 +347,23 @@ test('after a start of the app every list is there, paused, and nothing is sent'
   assert.deepEqual(h.jobs, []);
 });
 
+test('a message whose Enter had gone to the terminal when the app ended is not taken for one that was not sent', async () => {
+  const before = rig();
+  await before.add('one', 'two');
+  await before.pass(2000);
+  before.next.typed('a', PASTE('one'));
+  const early = rig({ store: new Map(before.store) });
+  assert.equal(await early.why(), 'Switchboard was started again.');
+  before.next.typed('a', '\r');
+  const h = rig({ store: new Map(before.store) });
+  assert.deepEqual([(await h.view()).items.map((one) => one.text), (await h.view()).paused], [['one', 'two'], true]);
+  assert.match(await h.why(), /ended while it sent “one”. It may have been sent/);
+  // Once it is known, nothing of it is kept.
+  before.listeners['next-message-done']({ win: 1 }, before.jobs[0].no, { outcome: 'sent' });
+  const after = rig({ store: new Map(before.store) });
+  assert.deepEqual([(await after.view()).items.map((one) => one.text), await after.why()], [['two'], 'Switchboard was started again.']);
+});
+
 test('what is damaged in the store is left out', async () => {
   const store = new Map([['nextMessages', '["a","b","c"]'], ['nextMessages:a', '{"items":[{"id":"1","text":"one"},{"id":2},null],"sent":"x"}'], ['nextMessages:b', '7']]);
   const h = rig({ store });
