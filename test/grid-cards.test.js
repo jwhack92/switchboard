@@ -32,7 +32,7 @@ function boot({ tab = 'sessions' } = {}) {
   const page = load(CARDS, {
     file: 'public/grid-view.js',
     globals: {
-      gridViewActive: true, activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
+      gridViewActive: true, matchMedia: () => ({ matches: false }), activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
       sessionMap: new Map(), activePtyIds: new Set(['a', 'b']),
       cleanDisplayName: String, shortProjectPath: String, formatDate: String,
       terminalsEl: element(), placeholder: element(), terminalHeader: element(), gridViewer: element(),

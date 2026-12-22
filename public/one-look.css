@@ -62,3 +62,13 @@ button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { ou
   .ws-header .ws-btn:not(.ws-btn--icon) { padding-inline: 8px; }
   .ws-header :has(> .ws-btn) { gap: 5px; }
 }
+
+/* ---- "Reduce motion" of the system ----
+   Every move and every pulse ends at once. The mark on a setting that Help shows stays: it fades and does not move. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.help-shown), ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
