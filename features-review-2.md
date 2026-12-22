@@ -1,0 +1,7 @@
+# claude/features-review-2: tonight's features next to each other
+Start from origin/integ/features (newest). It holds what was built this night on top of origin/integ/next: diagrams, git review with marks, saved prompts, ask before quit, sessions that run elsewhere, notifications, first start, back and forward, one keyboard for dialogs, pasted pictures and files, front matter, which session changed a file, a command to the prompt, the packed scrollback, recent files, the voice in turns. Each was reviewed alone. Read `git diff origin/integ/next...origin/integ/features` as somebody who has to live with it.
+1. Where two of them act on the same press, event or place: is there one answer? (Escape, Enter, Ctrl+Shift keys, a click in the terminal, focus after closing, what lies over what, a reload, a session that gets a new id after /clear, a move to another window, quit.)
+2. What costs time while nothing happens: timers, watchers, listeners for every session, an ipc for every output, work in hidden windows. Measure with scripts/bench and compare with integ/next: start, switching a session, typing while ten sessions print, idle CPU, memory with 20 sessions. Anything more than 5 % worse is a fault.
+3. What a page can ask main for: every new ipc checks its arguments, and gives nothing the page has no business with.
+4. Words: one name for one thing in the whole app.
+Prove, repair small, with tests. Report the measurements as a table.
