@@ -38,13 +38,10 @@ const emptyProjectPath = (filePath, folder, pick) => projectOfEmpty(firstCwd(fil
 /** The same for one whose directory was read already. */
 const projectOfEmpty = (cwd, folder, pick) => (belongsToFolder(cwd, folder) ? pick(cwd) : null);
 
-/** One transcript as folder-scan.js wants it: { session, emptyCwd, mtimeMs }. session: null when it holds no conversation. */
+/** One transcript as folder-scan.js wants it: { session, emptyCwd }. session: null when it holds no conversation. */
 function readTranscript(filePath, folder) {
-  // Before the read, never after: see refreshNow in session-cache.js.
-  let mtimeMs = 0;
-  try { mtimeMs = fs.statSync(filePath).mtimeMs; } catch {}
   const session = readSessionFile(filePath, folder, null);
-  return { session, emptyCwd: session ? null : firstCwd(filePath), mtimeMs };
+  return { session, emptyCwd: session ? null : firstCwd(filePath) };
 }
 
 /** Whether a transcript in this folder started in the project `isThisProject` tells. */

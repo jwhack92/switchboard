@@ -19,11 +19,11 @@ function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map(), settings = new Map();
-  const searchDeletes = [], nameWrites = [];
-  let onBroadcast = () => {};
+  const searchDeletes = [], nameWrites = [], said = [];
+  let onBroadcast = () => {}, onSearchWrite = () => {};
   const context = () => ({
-    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {} },
-    broadcast: (channel) => onBroadcast(channel),
+    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, error() {} },
+    broadcast(channel, text) { if (channel === 'status-update') said.push(text); onBroadcast(channel, text); },
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); },
       getCachedByFolder: (folder) => [...cache.values()].filter((s) => s.folder === folder),
@@ -31,7 +31,7 @@ function boot(t) {
       upsertCachedSessions(list) { for (const s of list) cache.set(s.sessionId, s); },
       deleteCachedSession: (id) => cache.delete(id),
       deleteSearchFolder() {}, deleteSearchSession: (id) => searchDeletes.push(id),
-      upsertSearchEntries(list) { for (const e of list) search.set(e.id, e); },
+      upsertSearchEntries(list) { onSearchWrite(); for (const e of list) search.set(e.id, e); },
       setFolderMeta: (folder, projectPath, indexMtimeMs, emptyPaths = []) => meta.set(folder, { folder, projectPath, indexMtimeMs, emptyPaths }),
       getFolderMeta: (folder) => meta.get(folder) || null,
       getAllFolderMeta: () => meta, getAllCached: () => [...cache.values()],
@@ -43,7 +43,9 @@ function boot(t) {
   sessionCache.init(context());
   let tick = 0;
   return {
-    root, context, cache, meta, names, search, settings, searchDeletes, nameWrites,
+    root, context, cache, meta, names, search, settings, searchDeletes, nameWrites, said,
+    onBroadcast: (listen) => { onBroadcast = listen; },
+    onSearchWrite: (listen) => { onSearchWrite = listen; },
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
       const file = path.join(root, folder, id + '.jsonl');
@@ -471,6 +473,25 @@ test('a quit in the middle: the next start goes on with the search entries, or s
   sessionCache.startIndexing({ empty: false });
   await done;
   assert.equal(h.cache.size, 30, 'the scan was made again');
+});
+
+test('what is written on during the scan is found, also when a later change in the folder was read by it', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 300; i++) h.append('F', 's' + String(i).padStart(3, '0'), user('/p').repeat(20));
+  let changed = false;
+  const done = new Promise((resolve) => h.onBroadcast((channel, text) => {
+    if (channel === 'projects-changed') resolve();
+    // The first files are read, the last ones are not.
+    if (changed || !/\(\d+\/300\)/.test(text)) return;
+    changed = true;
+    h.append('F', 's000', user('/p'));
+    h.append('F', 'new', user('/p'));
+    h.append('F', 's299', user('/p'));
+  }));
+  sessionCache.populateCacheViaWorker();
+  await done;
+  assert.ok(changed);
+  assert.deepEqual(['s000', 'new', 's299'].map((id) => h.cache.get(id)?.messageCount), [21, 1, 21]);
 });
 
 test('the check in a worker finds what the one on the main thread finds, and who asks meanwhile shares it', async (t) => {

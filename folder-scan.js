@@ -24,7 +24,11 @@ const runWorker = (file, workerData, onMessage) => {
   return { worker, ended };
 };
 
-/** The transcripts of every folder: [{ folder, mtimeMs, files }]. The folder's time is read first: a file that comes later makes it newer. */
+/**
+ * The transcripts of every folder: [{ folder, indexMtimeMs, files }]. The time is that of the folder
+ * and of its newest transcript before the first one is read. With times taken while they are read, a
+ * late one could hide what was written to another transcript after its turn.
+ */
 async function listTranscripts(projectsDir) {
   let entries;
   try { entries = await fs.promises.readdir(projectsDir, { withFileTypes: true }); } catch (err) {
@@ -34,24 +38,23 @@ async function listTranscripts(projectsDir) {
   }
   const lists = await Promise.all(entries.filter((d) => d.isDirectory() && d.name !== '.git').map(async ({ name: folder }) => {
     try {
-      const { mtimeMs } = await fs.promises.stat(path.join(projectsDir, folder));
-      const files = (await fs.promises.readdir(path.join(projectsDir, folder))).filter((f) => f.endsWith('.jsonl'));
-      return { folder, mtimeMs, files };
+      const folderPath = path.join(projectsDir, folder);
+      const { mtimeMs } = await fs.promises.stat(folderPath);   // before readdir: a file that comes later makes it newer
+      const files = (await fs.promises.readdir(folderPath)).filter((f) => f.endsWith('.jsonl'));
+      const times = await Promise.all(files.map((file) => fs.promises.stat(path.join(folderPath, file)).then((s) => s.mtimeMs, () => 0)));
+      return { folder, indexMtimeMs: times.reduce((a, b) => Math.max(a, b), mtimeMs), files };
     } catch { return null; }
   }));
   return lists.filter(Boolean);
 }
 
 /** What the cache keeps of one folder, or null when nothing in it names a directory. */
-function assemble({ folder, mtimeMs }, projectPath, transcripts) {
+function assemble({ folder, indexMtimeMs }, projectPath, transcripts) {
   if (!projectPath) return null;
   const pick = projectPathPicker(folder, projectPath);
   const sessions = [];
   const emptyPaths = new Set();
-  // The time each file had when it was read, never a later one: see refreshNow in session-cache.js.
-  let indexMtimeMs = mtimeMs;
-  for (const { session, emptyCwd, mtimeMs: fileMtimeMs } of transcripts) {
-    if (fileMtimeMs > indexMtimeMs) indexMtimeMs = fileMtimeMs;
+  for (const { session, emptyCwd } of transcripts) {
     if (session) sessions.push({ ...session, projectPath: pick(session.cwd) });
     else emptyPaths.add(projectOfEmpty(emptyCwd, folder, pick));
   }
