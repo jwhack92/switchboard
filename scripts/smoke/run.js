@@ -589,7 +589,13 @@ async function runChecks(run, out, results) {
 
   await check('Stats open and close', async () => {
     await tab('stats');
-    await page.waitFor('the activity', `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && document.querySelector('.stats-notice')`, 15000);
+    const drawn = `(${shown('#stats-viewer-body')}) && !document.querySelector('.stats-spinner') && !!document.querySelector('.stats-notice')`;
+    // The app gives its short run a minute, however patient this one is.
+    if (PATIENCE > 1) {
+      await page.waitFor('the activity, or the offer of a longer run', `(${drawn}) || !!document.querySelector('.stats-long-update')`, 15000);
+      if (await page.eval(`!!document.querySelector('.stats-long-update')`)) await page.click('.stats-long-update', 'Update anyway');
+    }
+    await page.waitFor('the activity', drawn, 15000);
     const failed = await page.eval('document.querySelector(".stats-refresh-error")?.textContent');
     if (failed) throw new Error(failed);
     await picture();

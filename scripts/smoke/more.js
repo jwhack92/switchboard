@@ -434,7 +434,7 @@ async function runChecks(run, out, results) {
 
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
-    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')); } catch { return []; } },
+    binned: () => outside().filter(({ what }) => what === 'binned').map(({ file }) => path.basename(file)),
   }));
 
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
