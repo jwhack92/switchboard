@@ -66,16 +66,20 @@
     return { took: null, now: '' };
   }
 
+  const bare = (row) => row.replace(/\u00a0/g, ' ').trimEnd();
+  /** Whether this row repeats the line. The input box begins like that too: under its upper line. */
+  const isEcho = (rows, y, line) => /^[\u276f>] (.*)$/.exec(bare(rows[y]))?.[1].trim() === line && !/^\u2500{10,}/.test(rows[y - 1] || '');
+  const echoesOn = (rows, line) => rows.filter((_row, y) => isEcho(rows, y, line)).length;
+
   /**
    * The answer to a line on the screen, '' when it is not there (yet). rows: the screen as
    * text. Claude Code repeats the line it got, and puts what it says about it under that.
+   * before: how often the line stood there before it was typed; an answer to one of those is an old one.
    */
-  function answerOn(rows, line) {
-    const bare = (row) => row.replace(/\u00a0/g, ' ').trimEnd();
+  function answerOn(rows, line, before = 0) {
+    if (before && echoesOn(rows, line) <= before) return '';
     for (let y = rows.length - 1; y >= 0; y--) {
-      const echo = /^[\u276f>] (.*)$/.exec(bare(rows[y]));
-      // The input box begins like that too: under its upper line.
-      if (!echo || echo[1].trim() !== line || /^\u2500{10,}/.test(rows[y - 1] || '')) continue;
+      if (!isEcho(rows, y, line)) continue;
       const first = /^\s*\u23bf\s*(\S.*)$/.exec(bare(rows[y + 1] || ''));
       if (!first) return '';
       const said = [first[1]];
@@ -85,7 +89,7 @@
     return '';
   }
 
-  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, effortLabel, labelOf, plain, readAnswer, answerOn };
+  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, effortLabel, labelOf, plain, readAnswer, answerOn, echoesOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ModelWords = api;
 })(typeof window !== 'undefined' ? window : globalThis);

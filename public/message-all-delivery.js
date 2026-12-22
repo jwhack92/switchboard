@@ -60,6 +60,8 @@ async function deliverMessageCopy(view) {
   if (!offer || offer.typed !== true) return;
 
   const { copyId, text, isCommand } = offer;
+  // The same line can stand there from an earlier time, with the answer to that.
+  const before = isCommand && read ? window.ModelWords.echoesOn(read.screen.rows, text) : 0;
   const held = async () => {
     const now = await settledMessageScreen(view);
     return now ? { box: window.PromptScreen.boxState(now.screen, text), mark: now.mark, screen: now.screen } : { box: 'unreadable' };
@@ -88,7 +90,7 @@ async function deliverMessageCopy(view) {
     last = now.box;
     if (last !== 'empty') continue;
     // The answer to /model or /effort comes a moment after the box is empty.
-    if (isCommand) said = window.ModelWords.answerOn(now.screen.rows, text);
+    if (isCommand) said = window.ModelWords.answerOn(now.screen.rows, text, before);
     if (!isCommand || said) break;
   }
   // The screen was never read: main says after a while that it is not known.
