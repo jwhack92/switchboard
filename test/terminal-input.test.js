@@ -75,10 +75,13 @@ test('plain Enter, other modifier mixes and other keys are not taken', () => {
 
 test('the key handler sends it once, on keydown, by what the session is at that moment', () => {
   const sent = [];
-  const saved = { window: global.window, isSessionNavKey: global.isSessionNavKey, handleQuickSwitchKey: global.handleQuickSwitchKey };
+  const saved = { window: global.window, isSessionNavKey: global.isSessionNavKey, handleQuickSwitchKey: global.handleQuickSwitchKey,
+    handleWindowShortcut: global.handleWindowShortcut, isWordJumpKey: global.isWordJumpKey };
   global.window = { api: { sendInput: (id, data) => sent.push([id, data]) } };
   global.isSessionNavKey = () => false;
   global.handleQuickSwitchKey = () => false;
+  global.handleWindowShortcut = () => false;
+  global.isWordJumpKey = () => false;
   try {
     let handler;
     let plain = false;
@@ -93,5 +96,7 @@ test('the key handler sends it once, on keydown, by what the session is at that 
     global.window = saved.window;
     global.isSessionNavKey = saved.isSessionNavKey;
     global.handleQuickSwitchKey = saved.handleQuickSwitchKey;
+    global.handleWindowShortcut = saved.handleWindowShortcut;
+    global.isWordJumpKey = saved.isWordJumpKey;
   }
 });

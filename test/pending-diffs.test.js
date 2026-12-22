@@ -204,6 +204,7 @@ function page() {
       document: { createElement: element },
       diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
       window: {
+        TextBase: require('../public/text-base'),
         createUnifiedMergeViewer: make, createMergeViewer: make,
         api: {
           mcpDiffResponse: (...args) => sent.push(['answer', ...args]),
