@@ -161,6 +161,66 @@ test('a save that wrote something else shows it, and asks when the user typed on
   assert.equal(notice(panel), 'changed');
 });
 
+// --- The file is newer and nobody told the viewer ---
+
+test('a save over a newer file is refused; the user can load it', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  page.disk.set(A, 'agent\n');
+  await panel._save();
+  assert.equal(page.disk.get(A), 'agent\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(notice(panel), 'refused');
+  await page.write(A, 'agent\n');
+  assert.equal(notice(panel), 'refused', 'the watcher’s late news does not take "Not saved" away');
+  press(panel, 'Load the file');
+  assert.equal(panel.getContent(), 'agent\n');
+});
+
+test('or save over it, unless it changed once more', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  page.disk.set(A, 'agent\n');
+  await panel._save();
+  page.disk.set(A, 'agent 2\n');
+  press(panel, 'Save my text');
+  await page.settle();
+  assert.equal(page.disk.get(A), 'agent 2\n');
+  assert.equal(notice(panel), 'refused');
+  press(panel, 'Save my text');
+  await page.settle();
+  assert.equal(page.disk.get(A), 'one\nMINE');
+  assert.equal(notice(panel), null);
+});
+
+test('Keep my text and then a save replaces the file', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  await page.write(A, 'agent\n');
+  press(panel, 'Keep my text');
+  await panel._save();
+  assert.equal(page.disk.get(A), 'one\nMINE');
+});
+
+test('Ctrl+S with nothing typed shows the newer file and asks nothing', async () => {
+  const { page, panel } = opened();
+  page.disk.set(A, 'agent\n');
+  await panel._save();
+  assert.equal(panel.getContent(), 'agent\n');
+  assert.equal(page.disk.get(A), 'agent\n');
+  assert.equal(notice(panel), null);
+});
+
+test('two quick saves: the second starts from what the first wrote', async () => {
+  const { page, panel } = opened();
+  type(panel, 'a');
+  const first = panel._save();
+  type(panel, 'b');
+  await Promise.all([first, panel._save()]);
+  assert.equal(page.disk.get(A), 'one\nab');
+  assert.equal(notice(panel), null);
+});
+
 // --- Another file in the same viewer ---
 
 const B = 'C:\\w\\b.md';

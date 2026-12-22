@@ -24,7 +24,7 @@ const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content) => window.api.savePlan(filePath, content),
+  onSave: (filePath, content, base) => window.api.savePlan(filePath, content, base),
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -39,7 +39,7 @@ const memoryViewer = document.getElementById('memory-viewer');
 const memoryPanel = new ViewerPanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content) => window.api.saveMemory(filePath, content),
+  onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
 });
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');

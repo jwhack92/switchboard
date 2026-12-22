@@ -20,6 +20,11 @@ async function panelPage() {
   page.body.querySelector('#terminal-area').appendChild(Object.assign(new page.El(), { id: 'terminals' }));
   page.mcp = {};
   for (const name of ['onMcpOpenDiff', 'onMcpOpenFile', 'onMcpCloseAllDiffs', 'onMcpCloseTab']) page.api[name] = (cb) => { page.mcp[name] = cb; };
+  // The right side of the diff is an editor too; `b` is where file-panel.js looks for it.
+  page.window.createMergeViewer = (parent, _old, text) => {
+    const view = page.window.createEditableViewer(parent, text);
+    return { dom: view.dom, b: view, destroy() {} };
+  };
   page.run('file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
@@ -127,4 +132,55 @@ test('typed text outlives the close button, and says so when the file is opened 
   await page.openIn('s1', FILE);
   assert.equal(page.viewer.getContent(), 'v1\ntyped');
   assert.equal(notice(page.viewer), 'restored');
+});
+
+// --- The Save button of a diff ---
+
+/** A diff of FILE from 'v1' to 'new' in s1; `answer` is what the user says to the question. */
+async function diffPage(answer) {
+  const page = await panelPage();
+  page.asked = [];
+  page.said = [];
+  page.window.confirmDialog = async (message) => { page.asked.push(message); return answer; };
+  page.window.alert = (message) => page.said.push(message);
+  page.answers = [];
+  page.api.mcpDiffResponse = (...args) => page.answers.push(args);
+  page.mcp.onMcpOpenDiff('s1', 'd1', { oldFilePath: FILE, oldContent: 'v1\n', newContent: 'new\r\n' });
+  page.save = () => page.eval('handleDiffSave()');
+  return page;
+}
+
+test('saving a diff twice asks nothing', async () => {
+  const page = await diffPage();
+  await page.save();
+  await page.save();
+  assert.equal(page.disk.get(FILE), 'new\n');
+  assert.deepEqual([page.asked, page.said], [[], []]);
+});
+
+test('the file changed after the diff came in: ask first', async () => {
+  for (const answer of [false, true]) {
+    const page = await diffPage(answer);
+    page.disk.set(FILE, 'agent\n');
+    await page.save();
+    assert.equal(page.asked.length, 1);
+    assert.equal(page.disk.get(FILE), answer ? 'new\n' : 'agent\n');
+  }
+});
+
+test('a diff that cannot be saved says so', async () => {
+  const page = await diffPage();
+  page.disk.delete(FILE);
+  await page.save();
+  assert.deepEqual(page.said, ['Not saved: File does not exist']);
+});
+
+test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CRLF', async () => {
+  let page = await diffPage();
+  page.eval("handleDiffAction('s1', getSessionState('s1').currentTab, 'accept')");
+  assert.deepEqual(page.answers, [['s1', 'd1', 'accept', null]]);
+  page = await diffPage();
+  type({ editorView: page.eval("getSessionState('s1').currentTab.editorView.b") }, 'x\n');
+  page.eval("handleDiffAction('s1', getSessionState('s1').currentTab, 'accept')");
+  assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });

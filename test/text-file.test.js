@@ -68,19 +68,19 @@ test('keepFileFormat: a byte order mark stays, once', () => {
 test('a save without an edit leaves a CRLF file as it was, byte for byte', () => {
   const batch = '@echo off\r\ngoto end\r\n:end\r\n';
   const filePath = file(batch);
-  assert.deepEqual(saveTextFile(filePath, edited(batch)), { ok: true });
+  assert.deepEqual(saveTextFile(filePath, edited(batch), batch), { ok: true });
   assert.equal(text(filePath), batch);
 });
 
 test('one changed word changes one line', () => {
   const filePath = file('one\r\ntwo\r\nthree\r\n');
-  saveTextFile(filePath, edited(text(filePath), 'two', '2'));
+  saveTextFile(filePath, edited(text(filePath), 'two', '2'), text(filePath));
   assert.equal(text(filePath), 'one\r\n2\r\nthree\r\n');
 });
 
 test('a file that is not UTF-8 is not written', () => {
   const filePath = file(LATIN1);
-  const answer = saveTextFile(filePath, 'changed');
+  const answer = saveTextFile(filePath, 'changed', fs.readFileSync(filePath, 'utf8'));
   assert.equal(answer.ok, false);
   assert.equal(answer.code, 'NOT_UTF8');
   assert.match(answer.error, /not UTF-8/);
@@ -89,7 +89,7 @@ test('a file that is not UTF-8 is not written', () => {
 
 test('a file that is not there is made as given', () => {
   const filePath = path.join(dir, 'new.md');
-  assert.equal(saveTextFile(filePath, 'a\n').ok, true);
+  assert.equal(saveTextFile(filePath, 'a\n', '').ok, true);
   assert.equal(text(filePath), 'a\n');
 });
 
@@ -106,9 +106,34 @@ test('every save from an editor goes through saveTextFile', () => {
     ["ipcMain.handle('save-memory'", '// --- IPC: search ---'],
   ]) {
     const block = cut('main.js', start, end);
-    assert.match(block, /return saveTextFile\(/, start);
+    assert.match(block, /return saveTextFile\(resolved, content, base\);/, start);
     assert.doesNotMatch(block, /writeFileSync/, start);
   }
+});
+
+// --- Someone else wrote the file meanwhile ---
+
+test('a save that started from an older text is refused, with the newer text in the answer', () => {
+  const filePath = file('one\r\nagent\r\n');
+  const answer = saveTextFile(filePath, 'one\nmine\n', 'one\n');
+  assert.deepEqual({ ...answer, error: '' }, { ok: false, code: 'CONFLICT', error: '', disk: 'one\r\nagent\r\n' });
+  assert.equal(text(filePath), 'one\r\nagent\r\n');
+  // With the newer text as the base it is what the user asked for.
+  assert.equal(saveTextFile(filePath, 'one\nmine\n', answer.disk).ok, true);
+  assert.equal(text(filePath), 'one\r\nmine\r\n');
+});
+
+test('no conflict when only the line ends differ, or the file already holds the text', () => {
+  const filePath = file('\uFEFFone\r\n');
+  assert.equal(saveTextFile(filePath, 'one\ntwo\n', 'one\n').ok, true);
+  assert.equal(saveTextFile(filePath, 'one\ntwo\n', 'older\n').ok, true);
+  assert.equal(text(filePath), '\uFEFFone\r\ntwo\r\n');
+});
+
+test('a save that does not say what it started from is refused', () => {
+  const filePath = file('one\n');
+  assert.equal(saveTextFile(filePath, 'two\n').ok, false);
+  assert.equal(text(filePath), 'one\n');
 });
 
 // --- One line of a checklist ---
@@ -159,7 +184,7 @@ test('the brief keeps its line ends, and its folder block does not mix them', as
   await projects.syncProjectBrief('p');
   assert.equal(fs.statSync(p.at('CLAUDE.md')).mtimeMs, before, 'the next sync has nothing to write');
 
-  const answer = await projects.saveBrief('p', edited(synced, 'Text', 'More'));
+  const answer = await projects.saveBrief('p', edited(synced, 'Text', 'More'), { file: 'AGENTS.md', base: edited(synced) });
   assert.equal(answer.ok, true);
   assert.equal(text(p.at('CLAUDE.md')), synced.replace('Text', 'More'));
   assert.equal(text(p.at('AGENTS.md')), text(p.at('CLAUDE.md')));
@@ -169,9 +194,20 @@ test('a brief that is not UTF-8 stops the save before either file is written', a
   const p = project();
   fs.writeFileSync(p.at('CLAUDE.md'), 'good\n');
   fs.writeFileSync(p.at('AGENTS.md'), LATIN1);
-  const answer = await projects.saveBrief('p', 'new\n');
+  const answer = await projects.saveBrief('p', 'new\n', { base: 'good\n' });
   assert.match(answer.error, /^AGENTS\.md: .*not UTF-8/);
   assert.equal(text(p.at('CLAUDE.md')), 'good\n');
   await projects.syncProjectBrief('p');
   assert.deepEqual(fs.readFileSync(p.at('AGENTS.md')), LATIN1);
+});
+
+test('a brief that a session changed meanwhile is not overwritten', async () => {
+  const p = project();
+  for (const name of ['CLAUDE.md', 'AGENTS.md']) fs.writeFileSync(p.at(name), 'agent\n');
+  const answer = await projects.saveBrief('p', 'mine\n', { file: 'AGENTS.md', base: 'old\n' });
+  assert.equal(answer.code, 'CONFLICT');
+  assert.equal(answer.disk, 'agent\n');
+  assert.equal(text(p.at('CLAUDE.md')), 'agent\n');
+  assert.equal(text(p.at('AGENTS.md')), 'agent\n');
+  assert.match((await projects.saveBrief('p', 'x', { file: '../x.md', base: '' })).error, /Unknown file/);
 });

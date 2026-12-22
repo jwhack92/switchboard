@@ -2032,7 +2032,7 @@ function ensureProjectEditor() {
   host.className = 'ws-editor-panel';
   const panel = new ViewerPanel(host, {
     copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
-    onSave: (filePath, content) => saveProjectEditorFile(filePath, content),
+    onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
   });
   projectEditor = { host, panel, projectId: null, rel: null };
   return projectEditor;
@@ -2042,16 +2042,16 @@ function isBriefFile(rel) {
   return rel === 'CLAUDE.md' || rel === 'AGENTS.md';
 }
 
-async function saveProjectEditorFile(filePath, content) {
+async function saveProjectEditorFile(filePath, content, base) {
   const ed = projectEditor;
   const project = ed ? findTreeProject(ed.projectId) : null;
   if (!project) return { ok: false };
   const { rel } = ed;   // another file may be open when the answer comes
   let result;
   if (isBriefFile(rel)) {
-    result = await window.api.saveProjectBrief(project.id, content);
+    result = await window.api.saveProjectBrief(project.id, content, { file: rel, base });
   } else {
-    result = await window.api.saveFileForPanel(filePath, content);
+    result = await window.api.saveFileForPanel(filePath, content, base);
   }
   // The panel says why in its notice.
   if (!result || result.error || result.ok === false) return { ...result, ok: false };

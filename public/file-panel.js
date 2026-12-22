@@ -83,7 +83,7 @@ function initFilePanel() {
 
   fpViewerPanel = new ViewerPanel(vpContainer, {
     language: 'auto',
-    onSave: (filePath, content) => window.api.saveFileForPanel(filePath, content),
+    onSave: (filePath, content, base) => window.api.saveFileForPanel(filePath, content, base),
     onClose: handleClose,
   });
 
@@ -199,11 +199,21 @@ async function handleDiffSave() {
   }
   if (content == null) return;
 
-  const result = await window.api.saveFileForPanel(tab.filePath, content);
-  if (result.ok) {
-    const btn = diffToolbarEl.querySelector('.fp-save-btn');
-    if (btn) flashButtonText(btn, 'Saved!');
+  // The left side of the diff is the file as it was when the diff came in.
+  let result = await window.api.saveFileForPanel(tab.filePath, content, tab.savedContent ?? tab.oldContent);
+  if (result.code === 'CONFLICT') {
+    const replace = await confirmDialog('This file changed on disk after the diff was opened. Replace it with the text of the diff?',
+      { title: 'File changed', confirm: 'Replace the file', danger: true });
+    if (!replace) return;
+    result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
+  if (!result.ok) {
+    alert('Not saved: ' + (result.error || 'the file could not be written.'));
+    return;
+  }
+  tab.savedContent = content;
+  const btn = diffToolbarEl.querySelector('.fp-save-btn');
+  if (btn) flashButtonText(btn, 'Saved!');
 }
 
 function handleDiffModeToggle() {

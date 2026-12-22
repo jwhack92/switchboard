@@ -125,7 +125,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
       saves.push({ filePath, content, base });
       if (!disk.has(filePath)) return { ok: false, error: 'File does not exist' };
       const now = disk.get(filePath);
-      if (base !== undefined && plain(now) !== plain(base) && plain(now) !== plain(content)) {
+      if (plain(now) !== plain(base) && plain(now) !== plain(content)) {
         return { ok: false, code: 'CONFLICT', error: 'The file changed on disk.', disk: now };
       }
       disk.set(filePath, content);

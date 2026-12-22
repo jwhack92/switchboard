@@ -522,25 +522,34 @@ async function syncAllProjectBriefs() {
  * Save the brief from the project page. CLAUDE.md and AGENTS.md always carry
  * the same text in the project root. The managed folder block is re-synced, which
  * puts it back if the user deleted it. Returns the text as written.
+ *
+ * `file` is the one of the two that was open in the editor, `base` the text it
+ * held then: a newer one is not overwritten (text-file.js).
  */
-async function saveBrief(projectId, content) {
+async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   if (typeof content !== 'string') return { error: 'Brief must be text' };
+  if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
   try {
-    const paths = BRIEF_FILES.map(file => path.join(project.root, file));
     // Asked for both files first, so that a refusal leaves both as they were.
-    for (const filePath of paths) {
-      const refused = refuseTextSave(filePath);
-      if (refused) return { ...refused, error: `${path.basename(filePath)}: ${refused.error}` };
+    // The other file was not open, so it has no base: it gets this text whatever
+    // it holds, as long as it is UTF-8.
+    const saves = BRIEF_FILES.map((name) => {
+      const filePath = path.join(project.root, name);
+      return { name, filePath, base: name === file ? base : readTextOrEmpty(filePath) };
+    });
+    for (const s of saves) {
+      const refused = refuseTextSave(s.filePath, text, s.base);
+      if (refused) return { ...refused, error: `${s.name}: ${refused.error}` };
     }
-    for (const filePath of paths) saveTextFile(filePath, text);
+    for (const s of saves) saveTextFile(s.filePath, text, s.base);
   } catch (err) {
     return { error: `Could not write the brief: ${err.message}` };
   }
   await syncProjectBrief(projectId);
-  const saved = fs.readFileSync(path.join(project.root, 'CLAUDE.md'), 'utf8');
+  const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
   return { ok: true, content: saved };
 }
 
@@ -1833,9 +1842,9 @@ function appendPlanItem(projectId, kind, text) {
   if (!clean) return { error: 'Nothing to add' };
   const filePath = path.join(project.root, name);
   const heading = `${project.name} ${kind === 'plan' ? 'plan tracker' : 'todos'}`;
-  const refused = refuseTextSave(filePath);
-  if (refused) return { error: `${name}: ${refused.error}` };
-  const content = planParser.appendItem(readTextOrEmpty(filePath), clean, heading);
+  const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const content = planParser.appendItem(disk.content, clean, heading);
   fs.writeFileSync(filePath, content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, content);
   return { ok: true };

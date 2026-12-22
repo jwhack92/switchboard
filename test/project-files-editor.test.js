@@ -121,3 +121,18 @@ test('the brief comes back with its folder block, and the editor shows it', asyn
   assert.equal(panel.isDirty(), false);
   assert.equal(page.window.projectsUi.files.get('p1:CLAUDE.md').content, 'block\n# brief\nx');
 });
+
+test('a save says which file it was and what it started from', async () => {
+  const page = filesTab();
+  const briefs = [];
+  page.api.saveProjectBrief = async (...args) => { briefs.push(args); return { ok: true, content: args[1] }; };
+  await page.render();
+  await page.open('CLAUDE.md');
+  type(page.editor().panel, 'x');
+  await page.editor().panel._save();
+  assert.equal(JSON.stringify(briefs), JSON.stringify([['p1', '# brief\nx', { file: 'CLAUDE.md', base: '# brief\n' }]]));
+  await page.open('plan.md');
+  type(page.editor().panel, 'x');
+  await page.editor().panel._save();
+  assert.deepEqual(page.saves, [{ filePath: real('plan.md'), content: 'one\nx', base: 'one\n' }]);
+});

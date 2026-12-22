@@ -950,7 +950,7 @@ ipcMain.handle('list-env-files', guarded((folderPath) => ({
   files: projects.listEnvFiles(String(folderPath || '')),
   defaults: projects.defaultEnvSelection(String(folderPath || '')),
 })));
-ipcMain.handle('save-project-brief', guarded((id, content) => projects.saveBrief(id, content)));
+ipcMain.handle('save-project-brief', guarded((id, content, from) => projects.saveBrief(id, content, from)));
 ipcMain.handle('create-project-file', guarded((id, name, content) => projects.createProjectFile(id, name, content)));
 // Open folder / reveal / rename / move-to-trash for an entry in the file
 // browser. NOT wrapped in guarded(): that helper drops the event, and both the
@@ -1292,7 +1292,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
+ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1301,7 +1301,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
-    return saveTextFile(resolved, content);
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -1386,13 +1386,13 @@ ipcMain.handle('read-plan', (_event, filename) => {
 });
 
 // --- IPC: save-plan ---
-ipcMain.handle('save-plan', (_event, filePath, content) => {
+ipcMain.handle('save-plan', (_event, filePath, content, base) => {
   try {
     const resolved = path.resolve(filePath);
     if (!resolved.startsWith(PLANS_DIR)) {
       return { ok: false, error: 'path outside plans directory' };
     }
-    return saveTextFile(resolved, content);
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving plan:', err);
     return { ok: false, error: err.message };
@@ -1862,7 +1862,7 @@ ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { a
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
 // script into the renderer.
-ipcMain.handle('save-memory', (_event, filePath, content) => {
+ipcMain.handle('save-memory', (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1872,7 +1872,7 @@ ipcMain.handle('save-memory', (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not list this as a memory file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
-    return saveTextFile(resolved, content);
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving memory file:', err);
     return { ok: false, error: err.message };

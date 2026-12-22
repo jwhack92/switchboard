@@ -27,9 +27,11 @@ class ViewerPanel {
   /**
    * @param {HTMLElement} container - Parent element to render into
    * @param {Object} opts
-   * @param {Function}  opts.onSave       - async (filePath, content) => { ok } or
-   *   { ok: false, error }. `content` in the result is the file's text when the
-   *   save wrote something other than what it was given.
+   * @param {Function}  opts.onSave       - async (filePath, content, base) => { ok }
+   *   or { ok: false, error }. `base` is the text the edit started from. In the
+   *   result, `disk` is the file's text when the save was refused because that
+   *   is newer, and `content` is it when the save wrote something other than
+   *   what it was given.
    * @param {Function}  opts.onClose      - () => void
    * @param {boolean}   opts.copyPath     - Show copy-path button
    * @param {boolean}   opts.copyContent  - Show copy-content button
@@ -68,7 +70,8 @@ class ViewerPanel {
 
     this.notice = window.createViewerNotice({
       load: () => this._loadDisk(this._disk),
-      keep: () => { this._base = window.TextBase.plainText(this._disk); this.notice.hide(); },
+      keep: () => this._keepText(),
+      save: () => { this._keepText(); this._save(); },
     });
     container.appendChild(this.notice.el);
 
@@ -501,13 +504,17 @@ class ViewerPanel {
     const content = this.getContent();
     this._saves++;
     let result;
-    try { result = await this.opts.onSave(filePath, content); } catch (err) {
+    try { result = await this.opts.onSave(filePath, content, this._base); } catch (err) {
       result = { ok: false, error: err.message };
     }
     const saved = !!result && result.ok !== false;
     if (saved) this._savedAs(filePath, window.TextBase.plainText(content));
     // Another file is open by now. Text that was not saved waits in _drafts.
     if (opened !== this._opened) return;
+    if (typeof result?.disk === 'string') {
+      this._diskHolds(result.disk, { refused: true });
+      return;
+    }
     if (!saved) {
       this.notice.show('failed', result?.error || 'the file could not be written.');
       return;
@@ -605,19 +612,27 @@ class ViewerPanel {
     this._diskHolds(result.content);
   }
 
-  /** The file holds `text` now. Show it if nothing was typed, else ask. */
-  _diskHolds(text) {
+  /** The file holds `text` now. Show it if nothing was typed, else ask.
+   *  `refused`: a save has just failed because of it. */
+  _diskHolds(text, { refused = false } = {}) {
     const { plainText, diskChange } = window.TextBase;
     const disk = plainText(text);
     const change = diskChange({ base: this._base, current: plainText(this.getContent()), disk });
     if (change === 'load') this._loadDisk(text);
     else if (change === 'conflict') {
       this._disk = text;
-      this.notice.show('changed');
+      // The watcher often reports the change just after the save it refused.
+      this.notice.show(refused || this.notice.kind === 'refused' ? 'refused' : 'changed');
     } else {
       this._base = disk;
-      if (this.notice.kind === 'changed') this.notice.hide();
+      if (this.notice.kind === 'changed' || this.notice.kind === 'refused') this.notice.hide();
     }
+  }
+
+  /** The user has seen that the file is newer and wants the typed text all the same. */
+  _keepText() {
+    this._base = window.TextBase.plainText(this._disk);
+    this.notice.hide();
   }
 
   /** Put the file's text in the editor. An edit like any other, so undo brings the old text back. */
