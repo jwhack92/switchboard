@@ -621,10 +621,12 @@ const stmts = {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `),
   settingsDelete: db.prepare('DELETE FROM settings WHERE key = ?'),
+  // CROSS JOIN keeps this order of the tables: SQLite would begin with search_map and
+  // ask the full-text index once for every session, over a second for a common word.
   searchQuery: db.prepare(`
     SELECT search_map.id, snippet(search_fts, 1, '<mark>', '</mark>', '...', 40) as snippet
     FROM search_fts
-    JOIN search_map ON search_fts.rowid = search_map.rowid
+    CROSS JOIN search_map ON search_fts.rowid = search_map.rowid
     WHERE search_map.type = ? AND search_fts MATCH ?
     ORDER BY rank
     LIMIT ?
