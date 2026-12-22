@@ -69,6 +69,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 ![Status Notifications](build/screenshot-notifications.png)
 
 - **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
+- **Set aside** — **Set aside…** in the menu of a session, or in the quick switcher for the session on screen, is for a question that can wait: for an hour, until tomorrow, until a time you pick, or until the session does something new. Until then the session is in no count, not in **Waiting for you**, and has no notifications and no voice. Its row stays in the list and says until when. A new question brings it back sooner, unless you turn that off in the box. **Take it back** in the same menu, or on the row, ends it at once. It outlasts a restart of the app.
 - **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 - **Outside the app** — **Notify When a Session Needs You** and **Notify When a Session Finishes** in **Global Settings** turn on system notifications; both are off at first. Click one to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you, unless **Count on the Taskbar Button** is off.
@@ -187,7 +188,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Set aside |
 | `Home`, `End` | same | First, last row | Menus, My messages |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |

@@ -13,7 +13,7 @@
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
-// stateForSession, projectOrder (signals-client.js), nestWorktrees, worktreeName, samePathKey,
+// stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
@@ -46,6 +46,7 @@ function isListedAbove(session) {
     alarm: stateForSession(session).alarm || didNotOpen(id),
     starred: !!session.starred,
     unread: responseReadySessions.has(id),
+    aside: isSessionSetAside(id),
   });
 }
 
@@ -759,6 +760,9 @@ function rebindSidebarEvents(projects) {
       };
     }
 
+    const backBtn = item.querySelector('.session-back-btn');
+    if (backBtn) backBtn.onclick = (e) => { e.stopPropagation(); window.SetAside.takeBack(session.sessionId); };
+
     const moreBtn = item.querySelector('.session-more-btn');
     if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); openSessionMenu(session, { anchor: moreBtn }); };
 
@@ -822,6 +826,7 @@ function openSessionMenu(session, position) {
   const box = position.anchor?.getBoundingClientRect();
   const facts = {
     alive: isSessionRunning(id),
+    ...window.SetAside.factsOf(session),
     dismissible: isRowDismissible(id),
     unread: responseReadySessions.has(id),
     starred: !!session.starred,
@@ -836,6 +841,7 @@ function openSessionMenu(session, position) {
     viewMessages: () => showJsonlViewer(session),
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
+    ...window.SetAside.actionsOf(session),
     resumeWithConfig: () => showResumeSessionDialog(session),
     togglePin: () => toggleSessionStar(session),
     toggleMute: () => toggleSessionMute(session),
@@ -906,6 +912,7 @@ function buildMark(className, title, html) {
 function buildRowActions(session) {
   const id = session.sessionId;
   const looks = {
+    back: ['session-back-btn', 'Take it back', SidebarMenu.BACK_ICON],
     stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
     dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
     archive: ['session-archive-btn', session.archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
@@ -917,6 +924,7 @@ function buildRowActions(session) {
     alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,    // as in isListedAbove
     dismissible: isRowDismissible(id),
     isTerminal: session.type === 'terminal',
+    aside: isSessionSetAside(id),
   });
   for (const action of shown) {
     const button = document.createElement('button');

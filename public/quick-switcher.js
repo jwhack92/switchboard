@@ -22,7 +22,7 @@
 //   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
-// signals-client.js (sessionNeedsYou),
+// signals-client.js (sessionNeedsYou, isSessionSetAside),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -36,7 +36,7 @@
 /** Rows built at once. The rest is counted under the list: typing narrows it. */
 const QUICK_SWITCH_MAX_ROWS = 60;
 
-const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working: 'Working' };
+const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working: 'Working', aside: 'Set aside' };
 const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
 
 /** Every dialog of the page. The switcher keeps out of their way. */
@@ -51,7 +51,7 @@ function isQuickSwitchRunning(sessionId) {
 
 /**
  * What a session is doing: 'attention', 'ready' (finished, not looked at),
- * 'working', or '' for anything else.
+ * 'working', 'aside' (set aside until later), or '' for anything else.
  *
  * The only place this file asks. Needs you is main's word, the one the pill
  * shows, for a session in any window and until the question is answered. The two
@@ -60,6 +60,7 @@ function isQuickSwitchRunning(sessionId) {
  * only on rows it shows), so one that does not run has no status.
  */
 function quickSwitchStatus(sessionId) {
+  if (isSessionSetAside(sessionId)) return 'aside';
   if (!isQuickSwitchRunning(sessionId)) return '';
   if (sessionNeedsYou(sessionId)) return 'attention';
   // Before 'ready': a session can be marked unread by hand while it works.

@@ -33,6 +33,14 @@ test('read, pinned, muted and archived flip their labels', () => {
   for (const want of ['Mark as read', 'Unpin', 'Unmute', 'Unarchive']) assert.ok(l.includes(want), want);
 });
 
+test('set aside: offered where something could call for the user; one that is aside can be taken back, in the menu and on the row', () => {
+  const aside = (facts) => labels(M.sessionItems(s, { ...live, ...facts }, act)).filter((label) => /aside|back/i.test(label));
+  assert.deepEqual(aside({}), []);
+  assert.deepEqual(aside({ aside: '', canSetAside: true }), ['Set aside…']);
+  assert.deepEqual(aside({ aside: 'until 3:00 PM', canSetAside: true }), ['Take it back', 'Set aside until another time…']);
+  assert.deepEqual(M.rowActions({ alive: true, dismissible: false, isTerminal: false, aside: true }), ['back', 'stop', 'archive', 'more']);
+});
+
 test('a terminal row: Stop, Mark as unread, Pin, Mute, Move to window…, Copy session ID', () => {
   assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Stop', 'Mark as unread', 'Pin', 'Mute', 'Move to window…', 'Copy session ID']);
 });

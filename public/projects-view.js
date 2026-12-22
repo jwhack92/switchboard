@@ -613,7 +613,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   const stateClasses = [
     isSessionRunning(id) ? 'running' : '',
     needsYou ? 'needs-attention' : '',
-    typeof responseReadySessions !== 'undefined' && responseReadySessions.has(id) ? 'response-ready' : '',
+    typeof responseReadySessions !== 'undefined' && responseReadySessions.has(id) && !isSessionSetAside(id) ? 'response-ready' : '',
     working ? 'cli-busy' : '',
   ].filter(Boolean).join(' ');
   row.className = className + (id === activeSessionId ? ' here' : '') + (stateClasses ? ' ' + stateClasses : '');
@@ -674,6 +674,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
 function sessionState(session) {
   const { state, alarm } = stateForSession(session);
   if (alarm) return state;
+  if (state === 'aside') return '';
   return isSessionRunning(session.sessionId) ? 'running' : '';
 }
 
@@ -683,7 +684,7 @@ function sessionActivity(session) {
 }
 
 const GROUP_STATE_ORDER = SessionState.STATE_ORDER;
-const GROUP_STATE_LABEL = { error: 'Error', long: 'Long turn', running: 'Working', ready: 'Finished, not read yet', attention: 'Needs you', idle: 'Open', woke: 'Back from snooze' };
+const GROUP_STATE_LABEL = { error: 'Error', long: 'Long turn', running: 'Working', ready: 'Finished, not read yet', attention: 'Needs you', idle: 'Open', aside: 'Set aside', woke: 'Back from snooze' };
 // Every class a project dot can carry: the session states plus the woke marker.
 const PROJECT_DOT_STATES = [...GROUP_STATE_ORDER, 'woke'];
 
@@ -3489,6 +3490,7 @@ function sessionMenuItems(session) {
     session.type !== 'terminal' && !running ? { label: 'Resume with config…', icon: ICONS.launchConfig(14), onClick: () => showResumeSessionDialog(session) } : null,
     session.type !== 'terminal' ? { label: 'Fork', icon: PICONS.fork(14), onClick: () => forkSession(session, forkTarget) } : null,
     session.type !== 'terminal' ? { label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? ICONS.markRead(14) : ICONS.markUnread(14), onClick: () => { if (unread) clearUnread(session.sessionId); else markUnread(session.sessionId); refreshSidebar(); } } : null,
+    ...window.SetAside.menuItems(session),
     session.type !== 'terminal' ? { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) } : null,
     session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
   ].filter(Boolean);
