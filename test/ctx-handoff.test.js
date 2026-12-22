@@ -4745,7 +4745,7 @@ test('ctx-handoff: typingGate asks first unless the screen says empty', () => {
   const gate = (screen) => typingGate(buttonArgs({ screen }));
   assert.deepEqual(gateFacts(gate(scr('empty'))), { allowed: true, override: false, reason: '', advice: '' });
   assert.deepEqual(gateFacts(gate(scr('draft'))), { allowed: true, override: true, reason: TEXT_IN_BOX, advice: '' });
-  for (const screen of [scr('unknown'), undefined, null, 'empty', {}, scr('a state of a later version')]) {
+  for (const screen of [scr('unknown'), scr('working'), undefined, null, 'empty', {}, scr('a state of a later version')]) {
     assert.deepEqual(gateFacts(gate(screen)), { allowed: true, override: true, reason: NO_PROMPT, advice: '' }, JSON.stringify(screen));
   }
   assert.deepEqual(gateFacts(gate(scr('question'))), { allowed: false, override: false, reason: ASKING, advice: 'Answer it in the terminal first.' });
@@ -5025,6 +5025,35 @@ test('browser: the page reads the live screen with its cursor row, and the rows 
   assert.equal(h.run('handoffScreenRead("' + SID + '")'), null);
   assert.equal(h.run('handoffScreenRows("' + SID + '")'), null);
   assert.equal(h.inputs().screen.state, 'unknown');
+  assert.deepEqual(h.errors, []);
+});
+
+test("browser: the page's screen read carries solid rows only when cells can be read", async () => {
+  const h = await bootUltra(false);
+  const read = () => JSON.parse(h.run('JSON.stringify(handoffScreenRead("' + SID + '"))'));
+  assert.deepEqual(read().solid, {}, 'the lines of this fake have no getCell');
+  assert.equal(h.inputs().screen.state, 'empty');
+  // Lines with cells, the suggestion in the box dim. The rows stand below some scrolled-off ones.
+  h.knobs.scrollback = ['old', 'older'];
+  h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'keep going';
+  h.run(`{
+    const buffer = window._openSessions.get("${SID}").terminal.buffer;
+    const active = Object.getOwnPropertyDescriptor(buffer, 'active').get;
+    Object.defineProperty(buffer, 'active', { get() {
+      const real = active.call(buffer);
+      return { ...real, getLine(y) {
+        const line = real.getLine(y);
+        if (!line) return line;
+        const text = line.translateToString(true);
+        return { translateToString: line.translateToString, length: text.length, getCell: (x) => ({
+          getChars: () => text[x], getWidth: () => 1, isDim: () => (x >= 2 && text.startsWith('${PROMPT_POINTER}') ? 1 : 0),
+          isFgRGB: () => false, getFgColor: () => -1,
+        }) };
+      } };
+    } });
+  }`);
+  assert.deepEqual(read().solid, { [PROMPT_CURSOR_ROW]: PROMPT_POINTER });
+  assert.equal(h.inputs().screen.state, 'empty');
   assert.deepEqual(h.errors, []);
 });
 
@@ -6291,7 +6320,7 @@ test('browser: a working line above the box of a busy session whose turn has end
   showEmptyPrompt(h);
   h.knobs.rows[48] = '✻ Pondering… (3s · esc to interrupt)';
   await h.tick();
-  assert.equal(h.inputs().screen.state, 'unknown');
+  assert.equal(h.inputs().screen.state, 'working');   // the gate takes it for 'unknown'
   assert.equal(h.header().primaryEnabled, true);
   assert.equal(h.header().primaryOverride, true);
   h.knobs.confirmAnswer = false;

@@ -452,7 +452,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
@@ -476,7 +476,7 @@ test('a session that ends is shown by no window any more, and every window is to
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
   });

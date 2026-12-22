@@ -28,6 +28,7 @@ const HELP_NEWS = [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
     { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'With its key, or on the page without a session', key: 'start', show: 'action:start' },
+    { id: 'message-all', group: 'sessions', text: 'Send one message to all running sessions, each when it can take it: not into an open question or a line half written.', where: 'The menu beside + over the list of sessions', key: 'message-all', show: 'action:message-all' },
     { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
     { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
     { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, with blanks for the branch, the date or a word it asks for, and put one into a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },

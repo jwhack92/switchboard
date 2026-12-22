@@ -31,6 +31,7 @@ More to read:
 - **Settings** — `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The list beside the form leads to its groups. A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In the settings of a project, a ticked **Use global default** shows the global value, and what the project has of its own is marked. `Esc` empties the filter, then closes the page.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Waiting for you** — `Ctrl+Shift+A`, or the count in the status bar, lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. Questions that are long, want text or cannot be read for certain have only **Open**.
+- **Message all sessions** — `Ctrl+Shift+Y`, or the menu beside **+**, sends one text to all running Claude sessions of all windows, or to the ones you leave ticked. Each gets it when it can be typed safely. A session that works gets it at once, and Claude Code takes it up as a message you type meanwhile. One that asks something gets it after your answer, and one with text at its prompt after that text is gone. Until then **✉ 2 waiting** over the list of sessions counts them. A click shows what became of each copy, and **Cancel** takes back one that still waits. A text that starts with `/`, `!`, `#` or `&`, or is only `exit` or `quit`, is not sent. What still waits when you quit is not sent later.
 - **Since you were away** — `Ctrl+Shift+S` shows what each session of all windows did since you last looked at it: waiting with its question, failed, done or still working, how long it worked, what it said last, and the files it changed. A click on the name goes to the session, a click on the files to their changes, and **Mark all as seen** empties the list. A session counts as looked at while it is on screen and you use the window. When you come back after more than 10 minutes and something finished or waits, one line in the status bar offers the list, in one window only. Nothing is sent anywhere for it.
 - **Saved prompts** — `Ctrl+Shift+E`, or **Prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. **Edit list…** is where you add, sort, import and export them, for all projects or for one. `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in, `{?Which file?}` asks you first. The **+** menu, the New Session dialog and the scheduled task dialog offer the same list.
 - **Menu of the terminal** — A right click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, scroll to the end, and clear the scrollback. A program that uses the mouse gets the right click itself, and with `Shift` held nothing opens; the keys work there too.
@@ -131,6 +132,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Ctrl+Shift+A` | | Open or close **Waiting for you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
 | `Ctrl+Shift+S` | | Open or close **Since you were away**: what each session did since you last looked at it | Everywhere, but not over a dialog |
+| `Ctrl+Shift+Y` | | Open or close **Message all sessions** | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+B` | | Start a session: type what it is to do; close the field again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
@@ -204,13 +206,14 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Waiting for you, Since you were away |
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field, Message all sessions |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

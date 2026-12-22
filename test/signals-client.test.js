@@ -345,6 +345,13 @@ test('a reader that throws, a screen that cannot be read and a closed terminal r
   assert.deepEqual(h.reports, []);
 });
 
+test("a running turn's screen is not reported", async () => {
+  const h = bootScreens({ b: 'working' });
+  h.api.snapshot = { b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual([h.reads, h.reports], [['b'], []]);
+});
+
 test('a terminal that is behind its output catches up before its screen is read; one that cannot is read at the next check', async () => {
   const screens = { a: 'empty', b: 'empty', c: 'empty' };
   const h = bootScreens(screens);

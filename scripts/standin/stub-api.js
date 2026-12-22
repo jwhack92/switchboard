@@ -99,6 +99,8 @@
     listTasksForProjects: (paths) => Object.fromEntries(paths.map(p => (
       [p, (data.tasks && data.tasks[p]) || { tasks: [], error: null, hasTaskFile: false }]))),
     getMainFaults: () => [],
+    messageAllList: () => data.messageAll || [],
+    returnedSessions: () => [],
     getPlans: () => [],
     getHarnesses: () => [],
     getShellProfiles: () => [],

@@ -4,7 +4,9 @@
 // rule rows, the pointer, a question panel, a working line. PROMPT_MARKS says
 // which Claude Code version they were read on; they are edited at every redraw
 // of the program. promptScreen reads one screen with them and says what it
-// shows: an empty prompt, text in the input box, a question, or "unknown".
+// shows: an empty prompt ('empty'), text in the input box ('draft'), a running
+// turn and nothing typed in the box ('working'), a question ('question'), or
+// 'unknown', which includes a running turn with text in the box.
 //
 // Loaded directly before ctx-handoff.js, which reads the session's screen
 // through window.PromptScreen. ultracodeScreen in ctx-handoff.js is the other
@@ -28,11 +30,17 @@
     FULL_RULE: /^─{20,}\s*$/,              // a row of line characters only
     QUESTION: Object.freeze([/^\s*❯\s*\d+\.\s/, /Enter to confirm/, /Esc to cancel/]),
     WORKING: /^\s{0,2}[^\s\w]\s+\S[^(…]{0,60}…/u,   // one symbol, a space, a short text, then an ellipsis
+    // How the text the program suggests in an empty box is drawn: the dim attribute,
+    // or one RGB color. Text in any other look counts as typed.
+    SUGGESTION: Object.freeze({ dim: true, rgb: null }),
+    CHIP: /\[(?:Image|Pasted text|\.\.\.Truncated text) #\d/,   // something attached, however it is drawn
   });
 
   // The example in an empty box. The console of Windows 10 drops that it is dim,
   // so it is told by its words and by the cursor, which stands before it.
   const EXAMPLE = /^\u276f\s*Try ".*"\s*$/;
+
+  const MENU_FOOT = /Enter to confirm|Esc to cancel/;   // the line under a menu
 
   /**
    * How many columns the input box takes, or 0 for all of them. Next to it the
@@ -65,6 +73,55 @@
       if (!blank(row) && row[0] !== ' ') return -1;
     }
     return -1;
+  }
+
+  /** The rows of the input box the cursor is in, { first, end }, or null. A draft can take several. */
+  function inputBox(rows, cursorY) {
+    if (!Number.isInteger(cursorY) || cursorY < 1 || cursorY >= rows.length - 1) return null;
+    let top = cursorY;
+    while (top > 0 && !PROMPT_MARKS.RULE.test(rows[top])) top--;
+    let end = cursorY;
+    while (end < rows.length && !PROMPT_MARKS.RULE.test(rows[end])) end++;
+    if (top === cursorY || end === rows.length || !PROMPT_MARKS.RULE.test(rows[top])) return null;
+    return rows[top + 1].startsWith(PROMPT_MARKS.POINTER) ? { first: top + 1, end } : null;
+  }
+
+  /** A terminal line's text with blanks where the program's suggestion stands; null when its cells cannot be read. */
+  function solidText(line, width) {
+    if (!line || typeof line.getCell !== 'function') return null;
+    const { dim, rgb } = PROMPT_MARKS.SUGGESTION;
+    let text = '';
+    for (let x = 0; x < (width || line.length); x++) {
+      const cell = line.getCell(x);
+      if (!cell) return null;
+      if (cell.getWidth() === 0) continue;      // the second half of a wide character
+      const chars = cell.getChars() || ' ';
+      const suggested = (dim && cell.isDim()) || (rgb !== null && cell.isFgRGB() && cell.getFgColor() === rgb);
+      text += suggested ? ' '.repeat(chars.length) : chars;
+    }
+    return text.trimEnd();
+  }
+
+  /**
+   * { row: solidText } for the rows of the input box, for the read promptScreen
+   * gets. lineAt(row) is the terminal's line; width: boxWidth's answer.
+   */
+  function solidRows(rows, cursorY, lineAt, width = 0) {
+    const solid = {};
+    const box = inputBox(rows, cursorY);
+    for (let y = box ? box.first : 0; box && y < box.end; y++) {
+      const text = solidText(lineAt(y), width);
+      if (text !== null) solid[y] = text;
+    }
+    return solid;
+  }
+
+  /** A row of the box as the user typed it: without the program's own text, when the read can tell. */
+  function typedRow(read, y) {
+    const row = read.rows[y];
+    if (y === read.cursorY && read.cursorX === 2 && EXAMPLE.test(row)) return PROMPT_MARKS.POINTER;
+    const solid = read.solid && read.solid[y];
+    return typeof solid === 'string' && !PROMPT_MARKS.CHIP.test(row) ? solid : row;
   }
 
   function promptScreen(read) {
@@ -110,13 +167,16 @@
 
       if (!cursorKnown || cursorY !== P) return { state: 'unknown', why: 'the cursor is not in the input box' };
 
+      const typed = typedRow(read, P).slice(PROMPT_MARKS.POINTER.length).trim() !== '';
       for (let y = P - 2; y >= Math.max(0, P - 21); y--) {
-        if (PROMPT_MARKS.WORKING.test(rows[y])) return { state: 'unknown', why: 'a working line in row ' + y };
+        if (!PROMPT_MARKS.WORKING.test(rows[y])) continue;
+        return typed ? { state: 'unknown', why: 'a working line in row ' + y + ', and text in the input box' }
+          : { state: 'working', why: 'a working line in row ' + y + ' above an empty input box' };
       }
 
-      if (EXAMPLE.test(rows[P]) && read.cursorX === 2) return { state: 'empty', why: 'an empty input box with an example in it' };
-      if (rows[P].slice(PROMPT_MARKS.POINTER.length).trim() !== '') return { state: 'draft', why: 'text in the input box' };
-      return { state: 'empty', why: 'an empty input box' };
+      if (typed) return { state: 'draft', why: 'text in the input box' };
+      const shown = rows[P].slice(PROMPT_MARKS.POINTER.length).trim() !== '';
+      return { state: 'empty', why: shown ? 'an empty input box with an example or a suggestion in it' : 'an empty input box' };
     } catch {
       return { state: 'unknown', why: 'the screen could not be read' };
     }
@@ -161,7 +221,7 @@
     try {
       const { state } = promptScreen(read);
       if (state === 'question' || !read || !Array.isArray(read.rows)) return null;
-      // Its example text is nobody's.
+      // An example or a suggestion is nobody's.
       if (state === 'empty') return '';
       const { rows, cursorY } = read;
       if (!Number.isInteger(cursorY) || rows.some((row) => typeof row !== 'string')) return null;
@@ -183,7 +243,7 @@
         for (let y = top - 2; y >= Math.max(0, top - 21); y--) if (PROMPT_MARKS.WORKING.test(rows[y])) return null;
       }
       // The line under a menu, wherever the menu is.
-      if (rows.slice(top).some((row) => /Enter to confirm|Esc to cancel/.test(row))) return null;
+      if (rows.slice(top).some((row) => MENU_FOOT.test(row))) return null;
       return box.join('').slice(PROMPT_MARKS.POINTER.length).replace(/\s/g, '');
     } catch {
       return null;
@@ -205,7 +265,35 @@
     return box === String(text).replace(/\s/g, '') || PASTE_MARK.test(box);
   }
 
-  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, shellBox, boxHolds, boxWidth };
+  /**
+   * What the input box holds after `text` was typed into it when it was empty:
+   *   'ours'    that text and nothing else, or the reference a long paste shows as
+   *   'empty'   nothing, or only an example or a suggestion
+   *   'other'   anything else, the text with more around it too
+   *   'none'    no box with the cursor in it, a panel above the box, or a menu under it
+   * Unlike promptBox it also answers while a turn runs. 'ours' is asked of the
+   * rows as they are shown: should typed text ever be drawn like a suggestion,
+   * a draft beside our text still shows here.
+   */
+  function boxState(read, text) {
+    try {
+      const box = inputBox(read.rows, read.cursorY);
+      if (!box || panelAbove(read.rows, box.first) >= 0) return 'none';
+      if (read.rows.slice(box.end).some((row) => MENU_FOOT.test(row))) return 'none';
+      const held = (rowText) => {
+        let all = '';
+        for (let y = box.first; y < box.end; y++) all += rowText(y).slice(y === box.first ? PROMPT_MARKS.POINTER.length : 0);
+        return all.replace(/\s/g, '');
+      };
+      const shown = held((y) => read.rows[y]);
+      if (shown && (shown === text.replace(/\s/g, '') || PASTE_MARK.test(shown))) return 'ours';
+      return held((y) => typedRow(read, y)) ? 'other' : 'empty';
+    } catch {
+      return 'none';
+    }
+  }
+
+  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, shellBox, boxHolds, boxWidth, solidRows, boxState };
 
   // Expose globally. Guarded, and mirrored onto module.exports, so this file
   // can be required under Node, where `window` does not exist.

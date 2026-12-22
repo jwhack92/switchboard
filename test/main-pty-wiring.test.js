@@ -205,6 +205,10 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   const scheduleRuns = { calls: runCalls };
   for (const name of ['started', 'notStarted', 'typed', 'ended', 'quitting']) scheduleRuns[name] = (...args) => { runCalls.push([name, ...args]); };
   scheduleRuns.claim = () => null;
+  // The queue of "Message all sessions", as a recorder too (test/message-all.test.js).
+  const messageCalls = [];
+  const messageAll = { calls: messageCalls };
+  for (const name of ['typed', 'ended']) messageAll[name] = (...args) => { messageCalls.push([name, ...args]); };
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -218,6 +222,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
     scheduleRuns,
+    messageAll,
     sessionTransitions,
     sessionSignals,
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
@@ -3846,6 +3851,30 @@ test('main-pty-wiring: terminal-input tells the session signals each write of th
   h.session('s-new', { owner: a, realSessionId: 's-new', priorIds: ['s-old'], rekeyedAtMs: Date.now() });
   h.emit('terminal-input', a, 's-old', 'x');
   assert.deepEqual(calls.slice(1), [['input', 's-new', 'x']]);
+});
+
+test('main-pty-wiring: a key of the owner reaches the message queue, also while the status file decides; one of another window does not', () => {
+  const h = boot({ blocks: ['input'] });
+  const a = h.window();
+  const b = h.window();
+  const session = h.session('s1', { owner: a });
+  const { calls } = h.globals.messageAll;
+  h.emit('terminal-input', a, 's1', 'l');
+  h.emit('terminal-input', b, 's1', 'x');
+  h.globals.cliStatus.knows = () => true;
+  h.emit('terminal-input', a, 's1', '\r');
+  assert.deepEqual(calls.map(([name, , data]) => [name, data]), [['typed', 'l'], ['typed', '\r']]);
+  assert.ok(calls.every(([, one]) => one === session));
+});
+
+test('main-pty-wiring: an exit is told to the message queue once', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const { session, proc } = await start(h, env, h.window(), 's1');
+  assert.equal(h.globals.messageAll.calls.length, 0);
+  proc.emitExit({ exitCode: 0 });
+  assert.equal(h.globals.messageAll.calls.length, 1);
+  assert.deepEqual([h.globals.messageAll.calls[0][0], h.globals.messageAll.calls[0][1] === session, session.exited], ['ended', true, true]);
 });
 
 test('open-terminal: starting an archived session takes it out of the archive, once it has started', async (t) => {

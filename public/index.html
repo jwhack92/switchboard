@@ -64,6 +64,7 @@
   <link rel="stylesheet" href="colors.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="quick-switcher.css">
+  <link rel="stylesheet" href="message-all-view.css">
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="session-memory.css">
   <link rel="stylesheet" href="viewer-notice.css">
@@ -132,6 +133,7 @@
       </div>
     </div>
     <div id="search-status" role="status" hidden></div>
+    <div id="message-all-slot"><button id="message-all-chip" type="button" hidden></button></div>
     <div id="sidebar-content"></div>
     <!-- renderProjectList() morphdoms into this and returns early when it is
          missing, so an absent element fails silently rather than loudly. -->
@@ -494,6 +496,8 @@
   <script defer src="continue-name.js"></script>
   <script defer src="prompt-screen.js"></script>
   <script defer src="ctx-handoff.js"></script>
+  <script defer src="message-all-delivery.js"></script>
+  <script defer src="message-all-view.js"></script>
   <!-- After worktree-groups.js, prompt-screen.js and ctx-handoff.js, whose rules they use. -->
   <script defer src="prompt-text.js"></script>
   <script defer src="prompt-typing.js"></script>

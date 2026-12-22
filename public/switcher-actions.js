@@ -11,6 +11,7 @@
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
+//   message-all-view.js: messageRecipients
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -39,7 +40,7 @@ function matchesProject(project, words) {
  */
 function matchesAction(action, words) {
   const text = `${action.name} ${action.also || ''}`.toLowerCase();
-  const own = text.replace(/\b(this session|the|of|to|a)\b/g, '');
+  const own = text.replace(/\b(this session|all sessions|the|of|to|a)\b/g, '');
   return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
 }
 
@@ -155,6 +156,7 @@ function switcherActions(here) {
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: shortcut('S') });
+  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS.KeyY, { also: 'broadcast send every', shortcut: shortcut('Y') });
   add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });

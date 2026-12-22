@@ -3,7 +3,7 @@
 // data: projects (as get-project-lists replies), active (running ids), order,
 // signals ({ id: Signals }, as get-session-signals will reply), and optionally
 // ready (finished, not read), collapsed (project paths), contexts
-// ({ id: tokens }), ultracode ([ids]), owners ({ id: windowId }), schedules,
+// ({ id: tokens }), ultracode ([ids]), owners ({ id: windowId }), schedules, messageAll (main's list),
 // tasks ({ path: reply }) and inject() for anything else the page needs after boot.
 // Check kinds are listed in shoot.js. Every name and path here is invented.
 (function () {
@@ -481,6 +481,24 @@
       ],
     },
     // What other features say of a session: runs elsewhere, in the background, unread by hand, did not open.
+    // A message to all sessions: one has it, two are not ready for it.
+    'message-waiting': {
+      build(nowMs) {
+        const data = emptyData();
+        const ids = running(data, nowMs, [3]);
+        data.signals[ids[0]].needsYou = true;
+        const copy = (n, state, reason) => ({ copyId: n + 2, sessionId: ids[n], state, reason });
+        data.messageAll = [{ id: 1, text: 'Find a safe stopping point, write your notes, and stop.', atMs: nowMs,
+          copies: [copy(0, 'waiting', 'question'), copy(1, 'waiting', 'draft'), copy(2, 'sent', null)] }];
+        return data;
+      },
+      expect: [
+        text('#message-all-chip', '\u2709 2 waiting'), visible('#message-all-chip', { equals: 1 }),
+        after("document.getElementById('message-all-chip').click();", visible('.message-all-copy', { equals: 3 })),
+        after("document.querySelector('.sidebar-tab[data-tab=\"plans\"]').click();", visible('#message-all-chip', { equals: 0 })),
+        count('#__pageErrors li', 0),
+      ],
+    },
     'more-marks': {
       build(nowMs) {
         const data = emptyData();

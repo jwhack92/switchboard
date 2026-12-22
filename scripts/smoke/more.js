@@ -24,6 +24,7 @@ const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
+const { checkMessageAll } = require('./message-all');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -933,6 +934,10 @@ async function runChecks(run, out, results) {
 
   await check('from another program a key and an icon lead to the session that waits, and back', () => checkFromAnywhere({
     page, second, open, picture, outside, dir: outsideDir, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('a message to all sessions waits for the ones that ask or have a draft', () => checkMessageAll({
+    page, second, picture, idle: SESSIONS.spaced, asks: SESSIONS.special, drafts: SESSIONS.dashed, there: SESSIONS.main,
   }));
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
