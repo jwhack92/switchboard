@@ -91,7 +91,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
   const asked = [];
   const gate = { wait: null };
   const find = { waits: false, calls: [] };
-  const names = ['placeholder', 'terminalArea', 'jsonlViewer', 'jsonlViewerTitle', 'jsonlViewerSessionId'];
+  const names = ['placeholder', 'terminalArea', 'jsonlViewer', 'jsonlViewerTitle', 'jsonlViewerSessionId', 'projectViewer'];
   const els = Object.fromEntries(names.map((n) => [n, new El()]));
   const header = new El();
   header.append(els.jsonlViewerTitle);
@@ -144,7 +144,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
     } while (timers.length);
   };
   return {
-    body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, back: header.children[0],
+    body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, els, back: header.children[0],
     page: () => vm.runInContext('historyPage', context),
     step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el)),
     open: (id) => context.showJsonlViewer({ sessionId: id }),
@@ -161,6 +161,13 @@ const user = (text) => ({ type: 'user', message: { content: text } });
 const many = (name, n) => Array.from({ length: n }, (_, i) => user(`${name}${i}`));
 const call = (id) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'run ' + id } }] } });
 const result = (id) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'output ' + id }] } });
+
+test('the messages take the place of the page of a project', async () => {
+  const v = viewer([many('a', 3)]);
+  v.els.projectViewer.style.display = 'flex';
+  await v.show();
+  assert.deepEqual([v.els.projectViewer, v.els.jsonlViewer].map((el) => el.style.display), ['none', 'flex']);
+});
 
 test('the last page is shown first, at its end; earlier pages come while the reader is within a screen of the top', async () => {
   const v = viewer([many('a', 3), many('b', 8), many('c', 8)]);

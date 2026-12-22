@@ -210,8 +210,11 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
-// The keyboard stays with the terminal.
-sidebarList.addEventListener('mousedown', (e) => { if (e.target.closest(JUMP)) e.preventDefault(); });
+const GAPS = '#sidebar-content, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
+// The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
+sidebarList.addEventListener('mousedown', (e) => {
+  if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
+});
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
   if (target) jumpToAlarm(target.dataset.kind || target.dataset.part, target.dataset.edge);

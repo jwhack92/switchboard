@@ -781,6 +781,8 @@ async function showJsonlViewer(session, at = null) {
 /** The view comes on screen for this session, with nothing in it yet. Also for the Agents page (agents-page.js). */
 function enterHistory(session, agents, useMarks) {
   hideAllViewers();
+  // The page of a project is none of those. Its strip and its pane stay beside the messages.
+  if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';

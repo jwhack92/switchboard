@@ -22,7 +22,7 @@ function boot({ onScreen = true, loaded = true } = {}) {
   const window = {};
   load(SOURCE, { file: FILE, globals: {
     window,
-    document: { ...node('document'), getElementById: node },
+    document: { ...node('document'), getElementById: node, querySelector: () => null },
     performance: { now: () => nowMs },
     setTimeout: (run, ms) => { const timer = { run, at: nowMs + ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); },

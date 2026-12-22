@@ -1005,6 +1005,18 @@ test('a tab picked or closed from the strip keeps the keyboard in the panel', as
   assert.equal(document.activeElement, page.viewer.editorEl, 'the edit mark does not take the focus');
 });
 
+test('a panel that closes because its session left the window lets go of the keyboard', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  const { document } = page.context;
+  page.focused = page.viewer.editorEl;
+  page.focused.blur = () => { page.focused = null; };
+  page.show(null);
+  assert.equal(page.visible(), false);
+  assert.equal(document.activeElement, document.body);
+});
+
 test('the wheel scrolls the strip sideways, and a faded end says where more tabs are', async () => {
   const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
   page.show('A');
@@ -1170,6 +1182,31 @@ test('a line that was found opens with the match marked, and the list and the ke
   page.field.emit('keydown', { key: 'Escape' });
   assert.equal(page.finder.el.parentElement, null, 'put away, the file gets the height');
   assert.equal(page.shown('file-panel-viewer'), true);
+});
+
+test('back and forward keep the keyboard in the panel when the button that was pressed goes with its view', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  page.filesButton();
+  await page.open('A', A);
+  page.context.navigate('back');
+  const button = page.panel.all('.viewer-forward-btn').at(-1);
+  page.focused = button;
+  button.getClientRects = () => []; // the folder's toolbar is not shown over a file
+  page.context.navigate('forward');
+  assert.equal(page.shown('file-panel-viewer'), true);
+  assert.equal(page.focused, page.panel);
+});
+
+test('a folder shown while a search covers its list gives the keyboard to the field of the search', async () => {
+  const page = await searched();
+  page.focused = null;
+  page.context.openFileBrowser('A', 'src', { focus: true });
+  assert.equal(page.focused, page.field);
+  page.filesButton();
+  page.focused = null;
+  page.filesButton();
+  assert.equal(page.focused, page.field, 'and with the Files button');
 });
 
 test('a line in a page or a picture opens as source, a name as the page', async () => {

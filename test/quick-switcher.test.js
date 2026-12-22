@@ -139,7 +139,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
     isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
-    restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
+    restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); (el || terminal).focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
     viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field'), 'message-all': did('message all') }, messageRecipients: () => running,
     launchTargetFor: (p) => ({ projectPath: p.root, projectId: p.id, trackId: null, projectName: p.name }),
@@ -349,6 +349,18 @@ test('a session another window shows: that window comes forward and the session 
   assert.deepEqual(h.calls, [['focus back'], ['focus window of', 'a'], ['clear', 'a']]);
 });
 
+test('a list that closed for a session gives the keyboard back when none comes on screen here', async () => {
+  for (const [id, more] of [['theirs', { owned: { theirs: true } }], ['ended', { live: { ended: null } }]]) {
+    const h = harness([session(id)], more);
+    h.document.activeElement = h.document.body; // "Waiting for you" lets go of it: the session is next
+    await h.goToSession({ session: session(id), running: true });
+    assert.deepEqual(h.calls.filter(([what]) => what === 'focus back' || what === 'open'), [['focus back']], id);
+  }
+  const h = harness([session('theirs')], { owned: { theirs: true } });
+  await h.goToSession({ session: session('theirs'), running: true });
+  assert.ok(!h.calls.some(([what]) => what === 'focus back'), 'what has the keyboard keeps it');
+});
+
 test('when that window has just closed, or main cannot be reached, the session opens here', async () => {
   for (const focusReply of [{ ok: false }, new Error('gone')]) {
     const h = harness([session('a')], { owned: { a: true }, focusReply });
@@ -407,11 +419,13 @@ test('the key that closed the list does not run on into the terminal', () => {
     h.press('KeyP');
     assert.equal(h.windowKey('keyup', 'p'), false);
     h.typeKey(k);
+    assert.equal(h.windowKey('keypress', k), true, 'the character that the browser sends after the keydown');
     assert.equal(h.windowKey('keydown', k, true), true, 'a repeat of the held key');
     assert.equal(h.windowKey('keydown', 'Shift', false), false);
     assert.equal(h.windowKey('keydown', k, true), true, 'a modifier does not end it');
     assert.equal(h.windowKey('keyup', k), false);
     assert.equal(h.windowKey('keydown', k, false), false, 'pressed again, it is meant');
+    assert.equal(h.windowKey('keypress', k), false);
     assert.equal(h.windowKey('keydown', k, true), false);
     assert.equal(h.winHeard.length, 0);
   }

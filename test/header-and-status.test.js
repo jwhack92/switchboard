@@ -1306,6 +1306,7 @@ function bootRenameBox(session, sync, redraw) {
   const globals = {
     document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]), SessionChains: require('../test-support/no-session-chains'),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
+    SidebarMotion: { release() {} },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
   if (redraw) Object.assign(globals, { setTimeout, refreshSidebar: () => redraw(row.shows) });

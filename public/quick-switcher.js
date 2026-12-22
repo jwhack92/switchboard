@@ -145,6 +145,7 @@ async function goToListedSession({ session, running }) {
       if (reply && reply.ok) {
         // Looked at over there, so whatever this window still held is old.
         clearNotifications(id);
+        keepKeyboardHere();
         return;
       }
       // That window closed in the meantime; nobody shows the session now.
@@ -152,8 +153,13 @@ async function goToListedSession({ session, running }) {
     await openSessionHere(sessionMap.get(meta.sessionId) || { ...session, sessionId: meta.sessionId, projectPath: meta.projectPath });
     return;
   }
-  if (running) { showQuickSwitchNote('That session has ended'); return; }
+  if (running) { showQuickSwitchNote('That session has ended'); keepKeyboardHere(); return; }
   await openSessionHere(session);
+}
+
+/** No session came on screen here. A list that closed for one has left the keyboard nowhere. */
+function keepKeyboardHere() {
+  if (!document.activeElement || document.activeElement === document.body) restoreFocusAfterAppDialog(null);
 }
 
 /** The session the user sees. activeSessionId alone stays set behind Stats and the other views. */
@@ -215,19 +221,22 @@ let ignoringHeldKey = false;
  * Drop the repeats of a key that is still down, until it comes up or another
  * one goes down. The key that closes the list hands the keyboard to a terminal
  * at once: a held Enter would go on to answer the prompt waiting there, and a
- * held Escape would interrupt the session.
+ * held Escape would interrupt the session. The character of the key itself goes
+ * there too: the browser sends it after the keydown, to what has the keyboard then.
  */
 function ignoreHeldKey() {
   if (ignoringHeldKey) return;
   ignoringHeldKey = true;
   const onKey = (e) => {
     if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-    if (e.type === 'keydown' && e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.type === 'keypress' || (e.type === 'keydown' && e.repeat)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     ignoringHeldKey = false;
     window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keypress', onKey, true);
     window.removeEventListener('keyup', onKey, true);
   };
   window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keypress', onKey, true);
   window.addEventListener('keyup', onKey, true);
 }
 

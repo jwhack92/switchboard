@@ -68,7 +68,18 @@
   let stale = false;    // a change that no draw has shown yet (drawSoon)
 
   let dragging = false;    // a project is being dragged, and the page hears nothing of the pointer
-  const isHeld = () => over || dragging;
+  // A name is being typed in a row: a row that goes to another place loses its box, and the
+  // rest of the name would go to the terminal. The first click of a double click starts the session.
+  const renaming = () => typeof document !== 'undefined' && !!document.querySelector('#sidebar-content .session-rename-input');
+  // The first click of a double click can move the row away, and the second would hit what is there then.
+  const DOUBLE_CLICK_MS = 600;
+  let pressed = null;    // the timer while a second click can follow
+  function press() {
+    clearTimeout(pressed);
+    pressed = setTimeout(() => { pressed = null; release(); }, DOUBLE_CLICK_MS);
+  }
+
+  const isHeld = () => over || dragging || pressed !== null || renaming();
   const owe = () => { owed = true; };
 
   function release() {
@@ -222,6 +233,8 @@
   /** For a change asked for from the sidebar itself: nothing is held until the pointer comes back to the list. */
   function letGo() {
     over = false;
+    clearTimeout(pressed);
+    pressed = null;
   }
 
   // --- the slide ---
@@ -288,7 +301,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, flush, drawStill, letGo, places, sameBlocks, slide, outline };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, flush, drawStill, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
@@ -297,6 +310,7 @@
     sidebar.addEventListener('pointerenter', enter);
     // The list too: after letGo() the pointer may still be in the sidebar.
     document.getElementById('sidebar-content').addEventListener('pointerenter', enter);
+    document.getElementById('sidebar-content').addEventListener('pointerdown', press);
     sidebar.addEventListener('pointerleave', () => {
       over = false;
       release();

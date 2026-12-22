@@ -301,6 +301,7 @@
 
   async function launch(item, options, text, there, send) {
     let id = null;
+    window.SidebarMotion?.letGo();    // the user asked for it: its row does not wait for the pointer to leave the list
     const run = async () => { id = await launchNewSession(item.target, options, { focus: there }); };
     try { await (there ? launchInView(run) : run()); } catch (err) { console.error('[start-box] the session was not started:', err); }
     let isOver = false;

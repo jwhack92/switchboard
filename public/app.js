@@ -1787,7 +1787,8 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // A scheduled launch runs in the background: it shows up in the lists like
   // any session, but does not take over whatever the user is looking at.
   // Shown at the click, and not again: the user may be somewhere else by now.
-  if (focus) placeOpened(entry, false);
+  // The grid shows every open session, so there it gets its card.
+  if (focus || gridViewActive) placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }
@@ -2038,7 +2039,7 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
