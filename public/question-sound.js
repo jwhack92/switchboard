@@ -13,7 +13,7 @@
   const APART_MS = 1000; // two sessions that ask at once are one sound
 
   let isOn = false;
-  let playedAt = -Infinity;
+  const PLAYED = 'questionSoundAt'; // in localStorage, which all windows share
   const rung = new Set(); // sessions whose open question has been told
 
   function play() {
@@ -36,12 +36,22 @@
     last.onended = () => context.close(); // nothing of it stays
   }
 
+  /** Whether any window has played it a moment ago. Else it is this one that does now. */
+  function justPlayed() {
+    const now = Date.now();
+    let last = 0;
+    try {
+      last = Number(localStorage.getItem(PLAYED)) || 0;
+      if (Math.abs(now - last) >= APART_MS) localStorage.setItem(PLAYED, String(now)); // the clock can have been set back
+    } catch { /* no store: then it is played */ }
+    return Math.abs(now - last) < APART_MS;
+  }
+
   /** A session asks. byVoice: the voice says it already. Claude Code can tell of one question more than once. */
   function ask(sessionId, { byVoice = false } = {}) {
     if (rung.has(sessionId)) return;
     rung.add(sessionId);
-    if (!isOn || byVoice || Date.now() - playedAt < APART_MS) return;
-    playedAt = Date.now();
+    if (!isOn || byVoice || justPlayed()) return;
     try { play(); } catch (err) { console.warn('[question-sound]', err); }
   }
 
