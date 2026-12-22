@@ -299,3 +299,22 @@ test('a workflow without a journal that can be read has ended when its record sa
   await h.agents.changed(['']); // no agent of it writes any more
   assert.deepEqual(Object.values(h.news.at(-1).runs).map((run) => run.ended), [true, true]);
 });
+
+test('an agent that lies in two places is listed once, where it was written last', async (t) => {
+  const h = boot(t);
+  const inRun = (run) => `subagents/workflows/${run}/agent-a1.jsonl`;
+  const written = (name, s) => fs.utimesSync(path.join(h.dir, name), T0 / 1000 + s, T0 / 1000 + s);
+  h.agent('a1', null, user(1, 'Go'));
+  h.put(inRun('wf_1'), lines(user(1, 'Go')));
+  written('subagents/agent-a1.jsonl', 5);
+  written(inRun('wf_1'), 5);
+  assert.deepEqual([...(await h.open()).all.keys()], ['wf_1/agent-a1']);
+  h.add('subagents/agent-a1.jsonl', lines(says(9, text('Yes'), { stop_reason: 'end_turn' })));
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.deepEqual([h.news.at(-1).agents.map((a) => a.key), h.news.at(-1).gone], [['agent-a1'], ['wf_1/agent-a1']]);
+  h.put(inRun('wf_2'), lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_3/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_4/agent-b1.jsonl', lines(user(1, 'Go')));
+  written(inRun('wf_2'), 1);
+  assert.deepEqual([...(await h.open()).all.keys()].sort(), ['agent-a1', 'wf_3/agent-b1', 'wf_4/agent-b1'], 'two runs are two');
+});

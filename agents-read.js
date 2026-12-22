@@ -382,6 +382,29 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   let busy = Promise.resolve();
   let opened = false, closed = false;
 
+  /** Where the conversations are, each once: the same agent can lie among those of a workflow and beside them. The one written last counts. */
+  async function placesNow() {
+    const places = await filesOf(dir);
+    const beside = new Map(places.filter(({ run }) => !run).map((place) => [place.agentId, place]));
+    const twice = new Map(); // agent id -> its places
+    for (const place of places) {
+      const other = place.run && beside.get(place.agentId);
+      if (other) twice.set(place.agentId, [...(twice.get(place.agentId) || [other]), place]);
+    }
+    const old = new Set();
+    for (const same of twice.values()) {
+      const written = await Promise.all(same.map(({ file }) => fsp.stat(file).then(({ mtimeMs }) => mtimeMs, () => 0)));
+      const last = written.lastIndexOf(Math.max(...written)); // that of the workflow, if they are the same
+      same.forEach((place, i) => { if (i !== last) old.add(place); });
+    }
+    return places.filter((place) => !old.has(place));
+  }
+
+  function forgetAllBut(places) {
+    const there = new Set(places.map((place) => place.key));
+    for (const key of known.keys()) if (!there.has(key)) known.delete(key);
+  }
+
   function readOne(place) {
     const { key } = place;
     try { known.set(key, { place, read: readAgent(place, known.get(key)?.read) }); } catch (err) {
@@ -492,9 +515,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   /** Everything as far as `forMs` goes; the rest is sent. Again: from the start of the list. */
   const open = (forMs = 100) => inTurn(async () => {
     const until = now() + forMs;
-    const places = await filesOf(dir);
-    const there = new Set(places.map((place) => place.key));
-    for (const key of known.keys()) if (!there.has(key)) known.delete(key);
+    const places = await placesNow();
+    forgetAllBut(places);
     const [whole] = await Promise.all([main.read(() => now() >= until), readSome(places).then(() => readRuns())]);
     if (whole) await readOthers(true);
     if (opened) tell(); else news(); // another window may show the page already
@@ -528,7 +550,8 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       // A workflow that is stopped writes nothing more itself.
       for (const [run, { ended }] of journals) if (!ended) runs.add(run);
     }
-    const places = unknown ? await filesOf(dir) : [...known.values()].map(({ place }) => place);
+    const places = unknown ? await placesNow() : [...known.values()].map(({ place }) => place);
+    if (unknown) forgetAllBut(places);
     await readSome(places.filter(({ key }) => keys.has(key) || !known.has(key)));
     for (const key of keys) {
       const reader = others.get(key);
