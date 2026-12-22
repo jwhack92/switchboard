@@ -1248,8 +1248,7 @@ test("main pty wiring (pin): close-terminal detaches and broadcasts only for the
   });
 });
 
-// ==============================================================});
-
+// =====================================================================
 // Pins 6 to 10: the exit report, delete-track, before-quit, reattach, adopt
 // =====================================================================
 //
@@ -3297,7 +3296,8 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
-=======
+});
+
 // --- The session signals ---
 
 test('main-pty-wiring: a spawn tells the session signals after the record is stored; an exit tells noteExit after both deletes, with both ids while the start id is still ours', async (t) => {
