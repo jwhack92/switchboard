@@ -22,6 +22,7 @@ const { checkWhileAway } = require('./while-away');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
+const { checkEase } = require('./ease');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -733,6 +734,10 @@ async function runChecks(run, out, results) {
 
   await check('a session starts from one field, behind the one on screen and on the empty page', () => checkStartBox({
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
+  }));
+
+  await check('a session is named without opening it, Escape leaves the messages, and changes without a project lead to Git', () => checkEase({
+    page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
   }));
 
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
