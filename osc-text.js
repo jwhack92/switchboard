@@ -1,5 +1,6 @@
 'use strict';
-// Which part of a terminal's output main.js reads its OSC sequences from.
+// How main.js reads the OSC sequences in a terminal's output: from which text,
+// and which OSC 9 texts are not for the user.
 //
 // The output comes in chunks, and a chunk can end anywhere: also inside a
 // title or a notification. Its start is then in one chunk and its end in the
@@ -34,4 +35,13 @@ function takeOscText(session, data) {
   return text;
 }
 
-module.exports = { takeOscText, unfinishedOsc, MAX_CARRY };
+/**
+ * Is this OSC 9 text a command to the terminal, and not a message to the user?
+ * ConEmu and Windows Terminal number theirs 1 to 12: 9;4 is progress (main.js
+ * reads it), 9;9;<folder> is written by a shell at every prompt.
+ */
+function isOsc9Command(payload) {
+  return /^(?:[1-9]|1[0-2])(?:;|$)/.test(payload);
+}
+
+module.exports = { takeOscText, unfinishedOsc, isOsc9Command, MAX_CARRY };

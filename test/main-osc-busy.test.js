@@ -826,6 +826,22 @@ test('main-osc-busy: a sequence that is split over two chunks counts as if it ha
   });
 });
 
+test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Windows prompt, is no notification', () => {
+  for (const payload of ['9;C:\\work\\permission-service', '9;"C:\\needs your attention"', '9;C:\\work\\app', '1;500', '3;tab title', '12', '5']) {
+    for (const end of [BEL, ST]) {
+      const h = boot({ session: { isPlainTerminal: true } });
+      feed(h, osc9(payload, end));
+      assert.deepEqual([h.events, h.flashed], [[], []], payload);
+      assert.ok(!h.session._waiting, payload);
+    }
+  }
+  // A text that only holds or starts with a number is still one.
+  for (const payload of ['Claude needs your permission', 'Claude Code \u00b7 9;9 fix: Go on?', '12 tests failed', '13;x', '9 to go; wait']) {
+    assert.deepEqual(notices(feed(boot(), osc9(payload))), [payload]);
+  }
+  assert.deepEqual(busyEvents(feed(boot(), progress(1, ';40'))), [true]);
+});
+
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
   const line94 = (level, payload, wasBusy, titleNow) =>
     `[OSC 9;4] session=${FULL_ID} level=${level} payload="${payload}" wasBusy=${wasBusy} titleNow=${titleNow}`;

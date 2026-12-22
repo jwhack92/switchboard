@@ -153,7 +153,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
-const { takeOscText } = require('./osc-text');
+const { isOsc9Command, takeOscText } = require('./osc-text');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -2750,6 +2750,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
             log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
           }
+        } else if (isOsc9Command(payload)) {
+          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
         } else {
           // Regular notification (attention, permission, etc.)
           const notice = claudeHarness.classifyNotification(payload, {
