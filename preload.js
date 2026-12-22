@@ -484,6 +484,7 @@ contextBridge.exposeInMainWorld('api', {
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
+  sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not

@@ -101,6 +101,22 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
   await page.waitFor('the empty list', `document.querySelector('.ao-empty')?.textContent === 'No session waits for an answer.'`);
   await page.key(...KEY);
   await hasKeyboard(page, long.id, 'after the key closed the list');
+
+  // The last answer closes the list, and an Escape that was meant for it stops no turn.
+  await sleep(500); // the stand-in says a moment after an answer that it rests
+  await page.typeLine('permit');
+  await page.waitFor('the count', `document.getElementById('waiting-count-btn').textContent === '1 needs you'`);
+  await page.key(...KEY);
+  await until('its question', (all) => all.length === 1 && all[0].choices.length === 3);
+  await sleep(SETTLE_MS);
+  await page.eval('window.smokeSent.length = 0');
+  await press(0, 1);
+  await page.waitFor('the list to close by itself', `!document.querySelector('.ao-box')`);
+  await page.escape();
+  await says(page, long.id, 'answered: 1');
+  if (await page.eval(`window.smokeSent.includes('\\x1b')`)) throw new Error('the Escape went into the terminal');
+  await sleep(SETTLE_MS);
+  await hasKeyboard(page, long.id, 'after the last answer');
   await talk(page, long.id, 'and on');
   await hasKeyboard(second, theirs.id);
   await talk(second, theirs.id, 'on we go');

@@ -200,7 +200,7 @@ test('closing the last window flushes the snapshot before ownership is released'
   assert.equal(h.writes.length, 1);
 });
 
-test('closing one of two windows does not freeze, and its sessions stay in the record without a window', () => {
+test('closing one of two windows does not freeze, and it stays in the record with its place and its sessions', () => {
   const h = boot();
   const first = h.window();
   const second = h.window();
@@ -210,8 +210,24 @@ test('closing one of two windows does not freeze, and its sessions stay in the r
   assert.equal(h.controller.isFrozen(), false);
   assert.deepEqual(h.steps, ['layout'], 'the drag ghost stays: the other window may be dragging');
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.savedIds(), [['b']]);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['b'], ['a']]);
+  assert.deepEqual(h.saved().windows[1].bounds, BOUNDS);
+  assert.deepEqual(h.saved().unowned, []);
+});
+
+test('windows closed one after the other, as at night: each comes back with its sessions, but not one whose sessions another took', () => {
+  const h = boot();
+  const [first, second, third] = [h.window(), h.window(), h.window()];
+  h.session('a', first);
+  h.session('b', second);
+  h.session('c', third);
+  first.shut();
+  h.registry.setOwner('a', third.id);
+  h.advance(5000);
+  second.shut();
+  h.advance(5000);
+  third.shut();
+  assert.deepEqual(h.savedIds(), [['a', 'c'], ['b']]);
 });
 
 test('two windows closed together: both are still there at the second close, and each keeps its sessions', () => {
@@ -244,8 +260,7 @@ test('two of three windows closing do not freeze', () => {
   second.gone();
   assert.equal(h.controller.isFrozen(), false);
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.savedIds(), [['c']]);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['c'], ['a']]);
 });
 
 test('a window whose page keeps it open is not closing: the record goes on', () => {
@@ -286,7 +301,7 @@ test('on a Mac the app outlives its last window, so closing it does not freeze',
   win.shut();
   assert.equal(h.controller.isFrozen(), false);
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['a']]);
 });
 
 test('before-quit flushes and freezes before the kill loop', () => {

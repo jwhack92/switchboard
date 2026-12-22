@@ -32,7 +32,7 @@ const SNAPSHOT_DEBOUNCE_MS = 500;
 /**
  * readSnapshot()            the record as it was stored, or null
  * writeSnapshot(snapshot)   stores it
- * collect()                 -> { windows, sessions } as buildSnapshot takes them
+ * collect()                 -> { windows, sessions, closed } as buildSnapshot takes them
  * transcriptExists(projectFolder, sessionId)   whether there is a conversation to resume
  * onError(err)              a read or a save that failed; nothing here throws
  */
@@ -58,7 +58,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     if (!canSave()) return;
     cancelTimer();
     try {
-      const { windows, sessions } = collect();
+      const { windows, sessions, closed } = collect();
       if (phase === 'waiting') {
         // With nothing open yet the stored record is still the whole truth.
         savedWhileWaiting ||= sessions.some(isRecorded);
@@ -88,6 +88,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
       writeSnapshot(buildSnapshot({
         windows: [...windows.map((w, i) => ({ ...w, activeSessionId: activeOf(w.id, i) })), ...unmade],
         sessions,
+        closed,
         pending: pending.map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
         nowIso: nowIso(),
       }));
