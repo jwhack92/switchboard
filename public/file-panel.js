@@ -275,10 +275,12 @@ function setSessionMcpActive(sessionId, active) {
 
 function rekeyFilePanelState(oldId, newId) {
   const state = filePanelState.get(oldId);
-  if (state) {
-    filePanelState.delete(oldId);
-    filePanelState.set(newId, state);
-  }
+  if (!state) return;
+  filePanelState.delete(oldId);
+  filePanelState.set(newId, state);
+  // The session on screen got its id a moment before this, and the panel was
+  // closed, because nothing was known under the new one.
+  if (currentPanelSessionId === newId) switchPanel(newId);
 }
 
 // ── Tab Operations ──────────────────────────────────────────────────
