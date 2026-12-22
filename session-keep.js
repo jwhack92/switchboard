@@ -77,7 +77,7 @@ function whenText(leftMs, days) {
 }
 
 /**
- * db              the calls of createKeepTable, getCachedSession, getMeta
+ * db              the calls of createKeepTable, getCachedSession, getCachedFolder, getMeta
  * claudeDir       Claude Code's own folder; dir: where the copies are
  * limitGb()       how much they may use
  * changed()       the lists look different now
@@ -97,7 +97,7 @@ function createSessionKeep({
   let closed = false;
 
   const usedBytes = () => [...kept.values()].reduce((sum, one) => sum + one.bytes, 0);
-  const isGone = (id) => kept.has(id) && !db.getCachedSession(id);
+  const isGone = (id) => kept.has(id) && !db.getCachedFolder(id); // not its row: that has all the text for the search, and every list asks
 
   const send = (jobs, told) => run({
     projectsDir, copiesDir: dir, jobs, limits: { usedBytes: usedBytes(), limitBytes: limitGb() * GB },

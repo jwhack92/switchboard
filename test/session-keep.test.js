@@ -29,6 +29,7 @@ function setup(t, { limitGb = 1, ids = ['a', 'b'] } = {}) {
   s.db = {
     listKept: () => [...kept.values()], putKept: (one) => kept.set(one.sessionId, one), deleteKept: (id) => kept.delete(id),
     setKeepCopy: (id, on) => { if (on) wanted.add(id); else wanted.delete(id); }, keepIds: () => [...wanted],
+    getCachedFolder: (id) => cached.get(id)?.folder || null,
     getCachedSession: (id) => cached.get(id) || null,
   };
   s.make = () => createSessionKeep({
@@ -180,6 +181,14 @@ test('a clock that is set back does not put the copy off', async (t) => {
   }
   await s.keep.start();
   assert.deepEqual(s.runs[0], ['copy a']);
+});
+
+test('the list asks for no whole rows', async (t) => {
+  const s = setup(t);
+  s.keep.choose('a', true);
+  await s.keep.start();
+  s.db.getCachedSession = () => assert.fail('that has all the text for the search');
+  assert.deepEqual(s.keep.goneRows(), []);
 });
 
 test('the words on the card and in Settings', () => {
