@@ -1,0 +1,8 @@
+# claude/upgrade-path: from the version in daily use to the new one, and back
+In use today is commit b5bfedf (origin/feat/multi-window-session-tearoff). In the morning it is replaced by origin/integ/next, and maybe later by origin/integ/features. If something is wrong the user goes back to b5bfedf within a minute. Prove that all of these ways are safe, and repair what is not. Start from origin/integ/next (newest).
+1. Build a data folder with b5bfedf, by running it (xvfb, scripts/smoke has what is needed) and by its own modules: sessions with names, stars, archive, tags, settings of every kind, global and per project, schedules, muted and snoozed ones, open windows and their sessions to restore, handoff limits, a search index, a large cache (a few thousand sessions), and files as somebody else's older version could have left them.
+2. Open it with integ/next: everything is there and means the same. Measure the first start against b5bfedf, also with the large cache: a migration must not hold the window up. Kill it in the middle of a migration and start again.
+3. Go back to b5bfedf with that same folder: it starts, nothing is lost that it knew, and settings it does not know do no harm. Then forward again.
+4. The same from integ/next to integ/features and back.
+5. localStorage of the page, files under the data folder, and files in ~/.claude that Switchboard writes: the same questions.
+Write test/upgrade-path.test.js for what can be tested without the app (a small stored copy of the old tables, made by script, not by hand), and docs/upgrade.md: one page, what changes in the data, and how to go back.

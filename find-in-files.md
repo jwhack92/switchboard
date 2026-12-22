@@ -1,0 +1,7 @@
+# claude/find-in-files: find words in the files of a project
+Start from origin/integ/features (newest). The files of a session's folder can be browsed and read next to the terminal, but not searched. Add it to the Files panel (public/file-browser.js, file-panel.js) and the Files tab of a project.
+- One field with two answers: names of files (typed letters in any order of the path, best first) and lines in files (the words as typed; upper and lower case only when a capital is typed; a switch for a regular expression). Results come as they are found, grouped by file, with the line and its number; a click or Enter opens the file at that line with the match marked, and the list stays for the next one. Up and Down go through the results.
+- It uses `git grep`/`git ls-files` where the folder is a repository (also untracked files, never ignored ones), and a walk of its own elsewhere that leaves out node_modules, .git and large or binary files. Never through a shell; words that begin with "-" are words. It runs off the main process, ends at once when the words change or the panel closes, has limits (time, number of results, length of a line) and says when it has reached one.
+- It reads only inside the folder of the session, as the file panel does, links out of it included.
+- Key: the one find already has, once more pressed: Ctrl+F in the folder list goes to this field. No new global key.
+Measure with a repository of 50 000 files. Tests as in the parts beside it, and a smoke step.
