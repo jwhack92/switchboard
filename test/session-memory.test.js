@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('vm');
 const { EventEmitter } = require('node:events');
 const { createProcessView, INTERVAL_MS, TOTAL_INTERVAL_MS } = require('../process-view');
-const { totalMemory, createMemoryLow } = require('../session-memory');
+const { totalMemory, mostMemory, createMemoryLow } = require('../session-memory');
 
 // The memory of all sessions in the status bar: read with what the process view
 // reads, at most once in 30 s, and never while no window can be seen.
@@ -166,30 +166,40 @@ test('little memory: from below 10 percent until above 12, and never on a Mac', 
 test('the page: the number, its words, and a hint that is not written again', async () => {
   const added = [];
   const element = () => {
-    const el = { attributes: {}, writes: 0, setAttribute(name, value) { this.attributes[name] = value; } };
+    const el = { attributes: {}, writes: 0, replaceChildren(...nodes) { this.textContent = nodes.map((node) => node.textContent).join(''); }, setAttribute(name, value) { this.attributes[name] = value; } };
     let text = '';
     Object.defineProperty(el, 'textContent', { get: () => text, set: (value) => { text = value; el.writes++; } });
     return el;
   };
   const listeners = {};
   const document = {
-    hidden: false, createElement: element, addEventListener: (name, fn) => { listeners[name] = fn; },
+    hidden: false, createElement: element, createTextNode: (textContent) => ({ textContent }), addEventListener: (name, fn) => { listeners[name] = fn; },
     getElementById: () => ({ after: (...els) => added.push(...els) }),
   };
   const modes = [];
   let tell;
   const api = { watchSessionMemory: async (mode) => { modes.push(mode); return null; }, onSessionMemory: (fn) => { tell = fn; } };
-  vm.runInNewContext(read('public/session-memory.js'), { document, window: { api }, formatProcessMemory: (bytes) => `${bytes} MB` });
-  const [total, hint] = added;
+  vm.runInNewContext(read('public/session-memory.js'), { document, window: { api }, formatProcessMemory: (bytes) => `${bytes} MB`,
+    FileBrowser: { formatBytes: (bytes) => `${bytes} B` }, sessionFilesName: (id) => `name of ${id}` });
+  const [total, hint, diskHint] = added;
   assert.equal(total.hidden, true);
   tell({ bytes: 900, processes: 12, sessions: 3, low: null });
   assert.equal(total.textContent, '900 MB');
   assert.match(total.title, /^Memory of all 3 running sessions together, in 12 processes\./);
   assert.equal(total.attributes['aria-label'], 'Memory of all sessions: 900 MB');
   for (const freeBytes of [80, 70]) tell({ bytes: 1, processes: 1, sessions: 1, low: { freeBytes, totalBytes: 1000 } });
-  assert.equal(hint.textContent, 'Little memory left');
+  assert.equal(hint.textContent, 'Low memory');
   assert.match(hint.title, /has 70 MB of 1000 MB free/);
-  assert.equal(hint.writes, 2, 'emptied once, written once');
+  assert.equal(hint.writes, 1, 'written once');
+  tell({ bytes: 1, processes: 1, sessions: 1, low: { freeBytes: 70, totalBytes: 1000, most: { sessionId: 's1', bytes: 600 } } });
+  assert.equal(hint.textContent, 'Low memory: “name of s1” uses the most');
+  assert.match(hint.title, /“name of s1” uses the most: 600 MB/);
+  assert.equal(diskHint.textContent, '');
+  tell({ bytes: 1, processes: 1, sessions: 1, low: null, disk: { drive: 'C:', freeBytes: 3, totalBytes: 100, transcripts: { bytes: 50, most: { sessionId: 's2', bytes: 40 } } } });
+  assert.equal(diskHint.textContent, 'C: nearly full: “name of s2” takes the most');
+  assert.match(diskHint.title, /^3 B of 100 B are free on C:\. The conversations of all sessions take 50 B, “name of s2” the most: 40 B\./);
+  tell({ bytes: 1, processes: 1, sessions: 1, low: null, disk: { drive: '', freeBytes: 3, totalBytes: 100, transcripts: null } });
+  assert.deepEqual([hint.textContent, diskHint.textContent, diskHint.title], ['', 'Disk nearly full', '3 B of 100 B are free on the disk.']);
   tell({ bytes: null, processes: 0, sessions: 0, low: null });
   assert.equal(total.hidden, true);
   assert.equal(hint.textContent, '');

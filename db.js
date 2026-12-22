@@ -583,6 +583,7 @@ ensureColumns('session_meta', [
   'projectId TEXT', 'trackId TEXT', 'formerTrackName TEXT',
   'scheduleId TEXT', 'scheduledAt TEXT',
   'labels TEXT', // a JSON list, null for none (public/session-labels.js)
+  'startOptions TEXT', // JSON, null for none (public/start-options.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -639,6 +640,10 @@ const stmts = {
   upsertLabels: db.prepare(`
     INSERT INTO session_meta (sessionId, labels) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET labels = excluded.labels
+  `),
+  upsertStartOptions: db.prepare(`
+    INSERT INTO session_meta (sessionId, startOptions) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET startOptions = excluded.startOptions
   `),
   // Session cache statements
   cacheCount: db.prepare('SELECT COUNT(*) as cnt FROM session_cache'),
@@ -831,6 +836,16 @@ function copyLabels(fromId, toId) {
   if (!labels || stmts.get.get(toId)?.labels) return false;
   stmts.upsertLabels.run(toId, labels);
   return true;
+}
+
+function setStartOptions(sessionId, text) {
+  stmts.upsertStartOptions.run(sessionId, text);
+}
+
+/** The session goes on under another id. */
+function copyStartOptions(fromId, toId) {
+  const text = stmts.get.get(fromId)?.startOptions;
+  if (text) stmts.upsertStartOptions.run(toId, text);
 }
 
 // --- Session cache functions ---
@@ -1348,7 +1363,7 @@ function closeDb() {
 const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing, onDisk });
 
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setStartOptions, copyStartOptions,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,

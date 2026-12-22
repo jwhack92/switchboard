@@ -1113,6 +1113,14 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- Branches with work that is not merged, for a project's page ---
+require('./project-branches').registerProjectBranches({
+  ipcMain, log, foldersOf: (id) => {
+    if (!dbModule.getProject(id)) throw new Error('Project not found');
+    return dbModule.listProjectFolders(id).map((folder) => folder.path);
+  },
+});
+
 // --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
 require('./session-branch').registerSessionBranch({
   ipcMain, log, branchOf: require('./git').folderBranch,
@@ -2415,7 +2423,11 @@ ipcMain.handle('driver-clear-halt', () => {
 });
 
 // --- The process view: which session uses how much (process-view.js) ---
-const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
+// A disk that gets full is said in the status bar, with the memory.
+const diskLow = require('./disk-space').createDiskLow({
+  log, projectsDir: PROJECTS_DIR, folders: () => [...activeSessions.values()].filter((session) => !session.exited).map((session) => session.projectPath),
+});
+const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log, diskLow });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
 ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
@@ -3648,6 +3660,7 @@ sessionTransitions.init({
   copyStar: dbModule.copyStar,
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
+  copyStartOptions: dbModule.copyStartOptions,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.
@@ -3719,6 +3732,23 @@ function startProjectsWatcher() {
 
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
+
+// --- What was chosen for a session at its start ---
+require('./session-start-options').registerStartOptions({ ipcMain, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
+
+// --- "Delete for good…" of an archived session ---
+// It waits at the gate of open-terminal: nothing starts a session whose files are on their way to the bin.
+require('./session-delete').registerSessionDelete({
+  ipcMain, log, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, trash: (file) => shell.trashItem(file), oneAtATime: oneLaunchPerSession,
+  isArchived: (id) => !!getMeta(id)?.archived, elsewhere: (id) => sessionElsewhere.check(id),
+  runsHere: (id) => [...activeSessions].some(([key, session]) => !session.exited && (key === id || session.realSessionId === id)),
+  deleted: (id, folders) => {
+    for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
+    // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
+    sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
+    notifyRendererProjectsChanged('sessions');
+  },
+});
 
 // Which Switchboard this is, and whether the one on disk is another by now.
 const appBuild = require('./app-build').createAppBuild({

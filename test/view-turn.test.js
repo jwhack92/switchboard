@@ -68,7 +68,7 @@ test('a new session, a new terminal and a schedule made by hand stay behind what
       const page = boot({
         crypto: { randomUUID: () => 'n' }, encodeProjectPath: String, pendingSessions: new Map(), sessionMap: new Map(),
         cachedProjects: [], cachedAllProjects: [], refreshSidebar() {}, pollActiveSessions() {},
-        RelaunchOptions: { remember: () => ({}), started() {} }, resolveDefaultSessionOptions: async () => ({}),
+        StartOptions: require('../public/start-options'), RelaunchOptions: { remember: () => ({}), started() {} }, resolveDefaultSessionOptions: async () => ({}),
         window: { api: { createScheduleSession: async () => ({ sessionId: 'n' }) } },
         createTerminalEntry: (session) => ({ session }),
         askForTerminal: () => new Promise((resolve) => { ready = () => resolve({ ok: true }); }),

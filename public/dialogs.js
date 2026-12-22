@@ -5,7 +5,8 @@
 // holdMenuKeys (menu-keys.js)
 
 // --- New session dialog ---
-async function resolveDefaultSessionOptions(project) {
+/** sessionId: of one that is started again: with what was chosen for it (start-options.js). */
+async function resolveDefaultSessionOptions(project, sessionId = null) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
   const options = {};
   if (effective.dangerouslySkipPermissions) {
@@ -21,7 +22,7 @@ async function resolveDefaultSessionOptions(project) {
   if (effective.preLaunchCmd) options.preLaunchCmd = effective.preLaunchCmd;
   if (effective.addDirs) options.addDirs = effective.addDirs;
   if (effective.mcpEmulation === false) options.mcpEmulation = false;
-  return options;
+  return sessionId ? StartOptions.apply(options, await StartOptions.of(sessionId)) : options;
 }
 
 async function forkSession(session, project) {
@@ -303,7 +304,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
 }
 
 async function showResumeSessionDialog(session) {
-  const effective = await window.api.getEffectiveSettings(session.projectPath);
+  const effective = StartOptions.apply(await window.api.getEffectiveSettings(session.projectPath), await StartOptions.of(session.sessionId));
 
   const overlay = document.createElement('div');
   overlay.className = 'new-session-overlay';
@@ -352,6 +353,7 @@ async function showResumeSessionDialog(session) {
     delete options.worktree;
     delete options.worktreeName;
     close({ focus: false });
+    StartOptions.keep(session.sessionId, options, resolveDefaultSessionOptions({ projectPath: session.projectPath }));
     openSession(session, options);
   }
 

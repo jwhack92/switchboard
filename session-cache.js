@@ -15,6 +15,7 @@ const { inSlices, atOnce } = require('./slices');
 const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
 const { nearestParts } = require('./session-links');
+const { read: readStartOptions } = require('./public/start-options');
 
 /**
  * Session cache module.
@@ -487,6 +488,7 @@ function buildProjectLists() {
       labels: readLabels(meta?.labels),
       keepCopy: meta?.keepCopy || 0,
       onlyCopy: !!row.onlyCopy,
+      startOptions: readStartOptions(meta?.startOptions),
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
       // Where it was filed (projects.js fileSessions puts it there).

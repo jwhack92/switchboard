@@ -285,7 +285,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
     globals: {
       console: { warn() {} }, openSessions, runRestore,
       sessionMap: new Map(['a', 'b'].map((id) => [id, { sessionId: id, projectPath: '/work/' + id }])),
-      RelaunchOptions: require('../public/relaunch-options'),
+      StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },

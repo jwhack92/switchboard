@@ -83,6 +83,12 @@ contextBridge.exposeInMainWorld('api', {
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
   sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
+  // What was chosen for a session when it was started, over the settings (start-options.js).
+  keepStartOptions: (id, chosen) => ipcRenderer.invoke('keep-start-options', id, chosen),
+  getStartOptions: (id) => ipcRenderer.invoke('get-start-options', id),
+  // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
+  lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
+  deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),
@@ -191,6 +197,10 @@ contextBridge.exposeInMainWorld('api', {
   deleteTrack: (id, options) => ipcRenderer.invoke('delete-track', id, options),
   getProjectsRoot: () => ipcRenderer.invoke('get-projects-root'),
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
+  // { repositories: [{ path, base, branches: [{ name, hash, ms, subject, ahead }], more }] }, or { error }.
+  getProjectBranches: (id) => ipcRenderer.invoke('project-branches', id),
+  // Who made these commits [{ hash, ms }], where a transcript tells: { ok, by: [[hash, sessionId]] }.
+  getCommittedBy: (id, folderPath, commits) => ipcRenderer.invoke('committed-by', id, folderPath, commits),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
   getProjectGitPictures: (id, folderPath, filePath, oldPath) => ipcRenderer.invoke('get-project-git-pictures', id, folderPath, filePath, oldPath),

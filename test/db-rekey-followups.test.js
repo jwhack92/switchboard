@@ -114,3 +114,13 @@ test('session links: a row for each session, written again when more is known; a
   const first = { sessionId: 'b', continues: 'a', kind: 'clear' };
   assert.deepEqual(out, { before: [first, { sessionId: 'c', continues: 'b', kind: 'handoff' }], after: [first] });
 });
+
+test('db re-key follow-ups: what was chosen at the start goes along, over a row that is there and into one that is not', async () => {
+  const out = await inDb(`
+    db.setStartOptions('old-1', '{"model":"opus"}'); db.setName('new-1', 'named');
+    db.copyStartOptions('old-1', 'new-1'); db.copyStartOptions('old-1', 'new-2');
+    db.setName('old-3', 'named'); db.copyStartOptions('old-3', 'new-3'); db.copyStartOptions('old-4', 'new-4');
+    return ['new-1', 'new-2', 'new-3', 'new-4'].map((id) => { const m = db.getMeta(id); return m && [m.name, m.startOptions]; });
+  `);
+  assert.deepEqual(out, [['named', '{"model":"opus"}'], [null, '{"model":"opus"}'], null, null]);
+});

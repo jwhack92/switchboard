@@ -869,7 +869,8 @@ function openSessionMenu(session, position) {
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
   };
-  const items = SidebarMenu.sessionItems(session, facts, {
+  // As it is now: a row waits with its new content while the pointer is on the list.
+  const items = SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
@@ -886,6 +887,7 @@ function openSessionMenu(session, position) {
     toggleMute: () => toggleSessionMute(session),
     moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     toggleArchive: () => toggleArchiveSession(session),
+    deleteForGood: () => deleteSessionForGood(session),    // session-delete.js
   }, copyIdItems(session), SessionChains.menuItems(session));
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.

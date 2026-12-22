@@ -32,6 +32,7 @@
       labels: LABEL_ICON,
       copy: ICONS.copy(14),
       settings: ICONS.gear(14),
+      remove: PICONS.trash(14),
     };
   }
 
@@ -42,6 +43,12 @@
       aside && { label: 'Take it back', icon, hint: aside, onClick: act.takeBack },
       (aside || canSetAside) && { label: aside ? 'Set aside until another time…' : 'Set aside…', icon, onClick: act.setAside },
     ].filter(Boolean);
+  }
+
+  /** What was chosen for it at its start, and is used again at the next one. A click leads to where it is changed. */
+  function startedWithItem(session, alive, onClick) {
+    const options = typeof StartOptions === 'undefined' ? null : StartOptions.describe(session.startOptions);
+    return options && { label: `Started with: ${options.short}`, title: `${options.long}\n\nUsed again when it is started from its row.`, muted: true, disabled: alive, onClick };
   }
 
   /**
@@ -72,6 +79,7 @@
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
+        claude && startedWithItem(session, alive, act.resumeWithConfig),
       ],
       [
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
@@ -82,7 +90,10 @@
         { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },
         ...copyItems,
       ],
-      [claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive }],
+      [
+        claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive },
+        claude && archived && act.deleteForGood && { label: 'Delete for good…', icon: icon.remove, danger: true, disabled: alive, onClick: act.deleteForGood },
+      ],
     ];
     return sections.map((items) => items.filter(Boolean)).filter((items) => items.length)
       .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));
@@ -112,7 +123,7 @@
     ].filter(Boolean);
   }
 
-  const api = { LABEL_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
+  const api = { LABEL_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, startedWithItem, sessionItems, rowActions, headerItems };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

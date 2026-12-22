@@ -1745,6 +1745,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   const folder = encodeProjectPath(projectPath);
   const launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   pendingSessions.set(sessionId, { session, projectPath, folder, launch });
+  StartOptions.keep(sessionId, options, launch.settings);
 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
@@ -2033,7 +2034,7 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
   const options = running ? { adopt: true }
-    : { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+    : { ...(await resolveDefaultSessionOptions({ projectPath }, sessionId)), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);

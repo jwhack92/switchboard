@@ -1175,6 +1175,7 @@ function refreshSideData(project) {
   const side = projectViewer.querySelector('#ws-side');
   if (!side) return;
   bindRecentFilesCard(project, side);
+  showProjectBranches(project, side);
   loadProjectFiles(project).then(() => {
     if (side.isConnected && shown() && !editingInPage() && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
   });
@@ -2573,6 +2574,7 @@ function renderSideCards(project, side) {
       <div class="ws-card-h"><span class="ws-card-title">Recent files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-recent-files-all" title="Every file in the project folder">All files</button></div>
       <div class="ws-recent-list" id="ws-recent-files">${recentFilesHtml(project)}</div>
     </div>
+    <div class="ws-card pb-card" id="ws-branches" hidden></div>
     <div class="ws-card">
       <div class="ws-card-h"><span class="ws-card-title">Attached folders</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-folders-add">${PICONS.plus(11)}<span>Attach</span></button></div>
       ${(project.folders || []).length ? (project.folders || []).map(f => `
@@ -2600,6 +2602,7 @@ function renderSideCards(project, side) {
   side.querySelector('#ws-folders-add').onclick = () => attachFolderAsk(project);
   bindAddedFilesCard(project, side);
   bindRecentFilesCard(project, side);
+  showProjectBranches(project, side);
   // The item is looked up now: an edit in place can give it another line later.
   side.querySelectorAll('.ws-todo input').forEach(box => {
     const item = open.find(t => t.line === Number(box.dataset.line));
@@ -3520,6 +3523,7 @@ function sessionMenuItems(session) {
     : folder;
   const sessionActions = [
     session.type !== 'terminal' && !running ? { label: 'Resume with config…', icon: ICONS.launchConfig(14), onClick: () => showResumeSessionDialog(session) } : null,
+    session.type !== 'terminal' ? SidebarMenu.startedWithItem(session, running, () => showResumeSessionDialog(session)) : null,
     session.type !== 'terminal' ? { label: 'Fork', icon: PICONS.fork(14), onClick: () => forkSession(session, forkTarget) } : null,
     session.type !== 'terminal' ? { label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? ICONS.markRead(14) : ICONS.markUnread(14), onClick: () => { if (unread) clearUnread(session.sessionId); else markUnread(session.sessionId); refreshSidebar(); } } : null,
     ...window.SetAside.menuItems(session),
@@ -3534,6 +3538,7 @@ function sessionMenuItems(session) {
     running ? { label: 'Stop', icon: '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>', onClick: () => confirmAndStopSession(session.sessionId) } : null,
     isDismissibleSession(session.sessionId) ? { label: 'Dismiss', icon: PICONS.x(14), hint: 'never started', onClick: () => dismissSession(session.sessionId) } : null,
     session.type !== 'terminal' ? { label: session.archived ? 'Unarchive' : 'Archive', icon: PICONS.archive(14), onClick: () => toggleArchiveSession(session) } : null,
+    session.type !== 'terminal' && session.archived ? { label: 'Delete for good…', icon: PICONS.trash(14), danger: true, disabled: running, onClick: () => deleteSessionForGood(session) } : null,
   ].filter(Boolean);
   return [
     ...sessionActions,

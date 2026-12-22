@@ -7,7 +7,7 @@
 // `click` there is a click on the newest notification, a file `close` one on the
 // close button of the window: the debugging port can only close a page, and the
 // app is never asked then. A file `copied` holds the paths of files (JSON) that a
-// file manager puts on the clipboard.
+// file manager puts on the clipboard, a file `memory` what the status bar shows.
 
 const fs = require('fs');
 const path = require('path');
@@ -68,6 +68,13 @@ electron.dialog.showOpenDialog = async () => {
   const file = path.join(dir, 'folder');
   return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
 };
+// The recycle bin: a folder of the run. Runners have none, and a user's own is not for this.
+electron.shell.trashItem = async (file) => {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.renameSync(file, path.join(bin, `${fs.readdirSync(bin).length}-${path.basename(file)}`));
+  note('binned', { file });
+};
 
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
@@ -88,6 +95,8 @@ const requests = {
     electron.clipboard.writeBuffer('text/uri-list', Buffer.from(uris));
     note('copied');
   },
+  // What the status bar is told, for a computer that is short of memory or space.
+  memory: (text) => { for (const win of electron.BrowserWindow.getAllWindows()) win.webContents.send('session-memory', JSON.parse(text)); },
 };
 setInterval(() => {
   for (const [name, act] of Object.entries(requests)) {

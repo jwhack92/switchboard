@@ -414,7 +414,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     console: { warn: (...a) => calls.warns.push(a), error() {}, log() {} },
     encodeProjectPath: (p) => 'enc:' + p,
     pendingSessions: new Map(),
-    RelaunchOptions: require('../public/relaunch-options'),
+    StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
     sessionMap: new Map(),
     cachedProjects: [],
     cachedAllProjects: [],

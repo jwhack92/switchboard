@@ -38,7 +38,7 @@ function page({ settings = {}, answers = [] } = {}) {
       + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---')
       + cut('public/app.js', 'window.api.onProcessExited(', '// ── Session tear-off (see session-drag.js for the gesture)'),
     { file: 'public/app.js', globals: {
-      window: { api }, console, RelaunchOptions,
+      window: { api }, console, StartOptions: require('../public/start-options'), RelaunchOptions,
       crypto: { randomUUID: () => 'new-id' },
       encodeProjectPath, resolveDefaultSessionOptions: async () => ({ ...p.settings }),
       pendingSessions: new Map(), sessionMap: new Map(), openSessions, cachedProjects: [], cachedAllProjects: [], gridCards: new Map(),

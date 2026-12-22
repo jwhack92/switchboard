@@ -45,10 +45,10 @@ function openFailureReason(error) {
  * The options a stopped session is asked for with. One whose first start failed
  * gets that start again: its fork, first prompt or project (relaunch-options.js).
  *   chosen   what the user has just chosen in the Resume dialog, or null: the
- *            folder's settings as they are now
+ *            folder's settings as they are now, and what was chosen for it before
  */
 async function sessionStartOptions(sessionId, projectPath, chosen) {
-  const now = chosen || await resolveDefaultSessionOptions({ projectPath });
+  const now = chosen || await resolveDefaultSessionOptions({ projectPath }, sessionId);
   return RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, now, chosen);
 }
 
