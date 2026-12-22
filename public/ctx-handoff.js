@@ -984,6 +984,7 @@ const HANDOFF_ENDED_AFTER_MS = 6000;
 const HANDOFF_CONTINUE_LOCK_MS = 3000;
 const HANDOFF_MIN_READ_GAP_MS = 500;
 const HANDOFF_CONTINUE_FAILED = 'The new session could not be started.';
+const HANDOFF_CONTINUE_GONE = 'Not started: the handoff is gone or no longer current.';
 const HANDOFF_CONTINUE_NO_FOLDER = 'The new session could not be started: this session has no folder to start it in.';
 // How long a failed Continue stays on screen.
 const HANDOFF_ERROR_SHOWN_MS = 60000;
@@ -2106,17 +2107,26 @@ async function handoffContinue(id) {
   // (buttonModel continueLocked) and the 1 s tick brings it back.
   if (handoffContinueLocked(entry, Date.now())) return;
   if (!canContinue(entry.state, entry.handoffReadable, handoffIsRunning(id))) return;
-  const info = handoffInfo(entry.state, entry.handoffReadable);
   const lockFloor = Date.now() + HANDOFF_CONTINUE_LOCK_MS;
   entry.continueLockUntil = Infinity;
   entry.continueError = '';
   handoffRenderHeader();
   try {
+    // The last read can be old: up to 15 s for a running session, and nothing
+    // reads the files of one that has ended. A new session told to read a file
+    // that is not there begins with an error.
+    await handoffRefresh(id);
+    // entry.id from here on: the session can get a new one during the read.
+    if (!canContinue(entry.state, entry.handoffReadable, handoffIsRunning(entry.id))) {
+      handoffContinueFailed(entry, HANDOFF_CONTINUE_GONE);
+      return;
+    }
+    const info = handoffInfo(entry.state, entry.handoffReadable);
     if (typeof resolveDefaultSessionOptions !== 'function' || typeof launchNewSession !== 'function') {
       handoffContinueFailed(entry, HANDOFF_CONTINUE_FAILED, 'launchNewSession() / resolveDefaultSessionOptions() are missing');
       return;
     }
-    const target = handoffLaunchTarget(id);
+    const target = handoffLaunchTarget(entry.id);
     if (!target) {
       handoffContinueFailed(entry, HANDOFF_CONTINUE_NO_FOLDER);
       return;
@@ -2130,7 +2140,7 @@ async function handoffContinue(id) {
     // `--effort ultracode` is ultracode on at xhigh (harnesses/claude.js).
     if (ultracodeValue(entry.state, entry.ultraConfirmed) === true) options.effort = 'ultracode';
     options.initialPrompt = continuePrompt(info.path);
-    const name = handoffContinueName(id);
+    const name = handoffContinueName(entry.id);
     const newId = await launchNewSession(target, options, { name });
     // Remembered, so that continuing the sibling counts its number up and
     // does not append another.

@@ -7359,3 +7359,22 @@ test('browser: after the clock was set back Continue is not locked for that long
   await h.ticks(5);
   assert.equal(h.header().primaryEnabled, true);
 });
+
+// ── Continue and the box, at the moment of the click ──
+
+test('browser: Continue looks at the handoff file once more, and starts nothing when it is gone', async () => {
+  for (const running of [true, false]) {
+    const h = boot({ readCtxState: true });
+    let there = true;
+    h.knobs.ctxReply = () => ({ sidecar: VM_SIDECAR, state: writtenVmState(h), codes: { handoff: there ? null : 'ENOENT' }, handoffReadable: there, busy: false });
+    await h.refresh();
+    if (!running) h.run('activePtyIds = new Set()'); // nobody reads its files any more
+    await h.tick();
+    assert.equal(h.header().primary, 'Continue in new session');
+    there = false;
+    await h.advance(600);
+    await h.click('primary');
+    assert.equal(h.launches.length, 0);
+    assert.equal(h.header().note, 'Not started: the handoff is gone or no longer current.');
+  }
+});
