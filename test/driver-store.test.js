@@ -274,6 +274,37 @@ test('a dead pid\'s lock whose file cannot be deleted now is refused once, as st
   } finally { store.init({ dir: d, log: { error() {} } }); cleanup(d); }
 });
 
+test('a lock that cannot be read just now is nobody\'s to break', () => {
+  const d = tmpdir();
+  try {
+    const file = path.join(d, 'LOCK');
+    fs.writeFileSync(file, JSON.stringify({ pid: 999999, startedAtMs: 1 }));
+    const old = new Date(Date.now() - 5 * 60 * 1000);
+    fs.utimesSync(file, old, old);
+    const readFileSync = () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); };
+    store.init({ dir: d, log: { error() {} }, fs: { ...fs, readFileSync } });
+    assert.equal(store.acquireLock(() => true).ok, false);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, 999999);
+  } finally { store.init({ dir: d, log: { error() {} } }); cleanup(d); }
+});
+
+test('two starts break the lock of a dead one at the same moment: only the last one holds it', () => {
+  const d = tmpdir();
+  try {
+    const file = path.join(d, 'LOCK');
+    const alive = (pid) => pid === 4242;
+    fs.writeFileSync(file, JSON.stringify({ pid: 999999, startedAtMs: 1 }));
+    assert.equal(store.acquireLock(alive).ok, true);
+    assert.equal(store.holdsLock(alive), true);
+    fs.writeFileSync(file, JSON.stringify({ pid: 4242, startedAtMs: 2 })); // the other one deleted ours, and made its own
+    assert.equal(store.holdsLock(alive), false);
+    assert.equal(store.holdsLock(() => false), true, 'it has closed');
+    fs.unlinkSync(file);
+    assert.equal(store.holdsLock(alive), true);
+    assert.equal(store.readJson(file).pid, process.pid, 'and it is there again for the next one');
+  } finally { cleanup(d); }
+});
+
 test('releaseLock will not remove a lock owned by another process', () => {
   const d = tmpdir();
   try {

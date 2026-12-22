@@ -232,7 +232,13 @@ function acquireLock(isPidAlive) {
   } catch (err) {
     if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
   }
-  const existing = readJson(p, null);
+  let raw = '';
+  try { raw = _fs.readFileSync(p, 'utf8'); } catch (err) {
+    // A scanner holds it for a moment: that says nothing about whose it is.
+    if (err.code !== 'ENOENT') return { ok: false, reason: err.message };
+  }
+  let existing = null;
+  try { existing = JSON.parse(raw); } catch { /* cut short, or being written */ }
   if (!existing || typeof existing.pid !== 'number') {
     // Written in one go right after it is made, so one that is still without a
     // pid later was cut short (a power cut) and nobody will ever release it.
@@ -257,6 +263,16 @@ function acquireLock(isPidAlive) {
   return acquireLock(isPidAlive);
 }
 
+/**
+ * Is the lock still ours? Two starts at the same moment, over the lock of a dead
+ * one, can each delete it and make their own: the last one written counts. A lock
+ * that somebody deleted is made again. Only another's name in it is a no.
+ */
+function holdsLock(isPidAlive) {
+  const lock = acquireLock(isPidAlive);
+  return lock.ok || typeof lock.pid !== 'number';
+}
+
 function releaseLock() {
   const p = paths().lock;
   const existing = readJson(p, null);
@@ -277,5 +293,6 @@ module.exports = {
   appendEvent,
   readEvents,
   acquireLock,
+  holdsLock,
   releaseLock,
 };
