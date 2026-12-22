@@ -78,6 +78,8 @@ let db, log, notifyRendererProjectsChanged, isHarnessId;
 let onScheduleSkipped = () => {};
 let onScheduleHeldBack = () => {};
 let isScheduleStarting = () => false;
+let readyToGo = async () => async () => {};
+let withoutWatches = (_top, act) => act();
 
 function init(ctx) {
   db = ctx.db;
@@ -92,6 +94,10 @@ function init(ctx) {
   onScheduleHeldBack = ctx.onScheduleHeldBack || (() => {});
   // A start is under way that no session shows yet (schedule-runs.js).
   isScheduleStarting = ctx.isScheduleStarting || (() => false);
+  // Before a checkout is deleted: throws what is in the way, answers what puts back what it took out (git-worktrees.js).
+  readyToGo = ctx.readyToGo || (async () => async () => {});
+  // As in file-watch.js.
+  withoutWatches = ctx.withoutWatches || ((_top, act) => act());
 }
 
 // --- Root and slugs ---
@@ -513,7 +519,18 @@ function realOrResolved(p) {
   }
 }
 
-function isInside(child, parent) {
+/** As the disk compares names. Windows: a terminal of VS Code says c:\app, others C:\app. */
+const spelled = (p, platform = process.platform) => (platform === 'win32' ? p.toLowerCase() : p);
+
+/** Are these two one folder? By the disk too: git names the share behind a mapped drive. */
+function isSameFolder(a, b) {
+  if (spelled(realOrResolved(a)) === spelled(realOrResolved(b))) return true;
+  const [one, other] = [folderIdentity(a), folderIdentity(b)];
+  return one !== null && one === other;
+}
+
+function isInside(child, parent, platform = process.platform) {
+  [child, parent] = [spelled(child, platform), spelled(parent, platform)];
   if (child === parent) return true;
   return child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 }
@@ -761,7 +778,7 @@ async function attachFolder(id, spec) {
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
   const existing = db.listProjectFolders(id);
-  if (existing.some(f => f.path === normalized.path)) return { ok: true, project: loadProjectNode(id) };
+  if (existing.some(f => spelled(f.path) === spelled(normalized.path))) return { ok: true, project: loadProjectNode(id) };
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: id, path: normalized.path, mode: 'in-place', sortOrder });
   db.updateProject(id, { modified: new Date().toISOString() });
@@ -871,14 +888,14 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
   try { top = await git.repoRoot(source); } catch { return { error: `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` }; }
-  if (realOrResolved(top) !== realOrResolved(source)) {
+  if (!isSameFolder(top, source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
   const branch = worktreeBranchFor(project, spec.branch);
   if (!BRANCH_NAME_RE.test(branch)) return { error: badBranch(branch) };
 
   const existing = db.listProjectFolders(project.id);
-  if (existing.some(f => f.sourcePath === source)) return { error: 'This repository is attached already.' };
+  if (existing.some(f => f.sourcePath && spelled(f.sourcePath) === spelled(source))) return { error: 'This repository is attached already.' };
   const target = path.join(project.root, REPOS_DIR, path.basename(source));
   if (fs.existsSync(target)) return { error: `${target} already exists` };
   if (existing.some(f => f.path === target)) return { error: 'This folder is attached already.' };
@@ -928,7 +945,7 @@ async function detachFolder(id, folderPath, opts = {}) {
     if (opts.removeWorktree) await folderAccess.mustAnswer(folder.path, folder.sourcePath);
     if (opts.removeWorktree && fs.existsSync(folder.path)) {
       try {
-        await git.worktreeRemove(folder.sourcePath, folder.path, { force: !!opts.force });
+        await removeCheckout(folder, !!opts.force);
         worktreeRemoved = true;
       } catch (err) {
         return { error: `Git did not delete the worktree. ${err.message}`, dirty: git.isDirtyWorktreeError(err) };
@@ -955,6 +972,34 @@ async function detachFolder(id, folderPath, opts = {}) {
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
   return { ok: true, project: loadProjectNode(id), worktreeRemoved, undo };
+}
+
+// Checkouts git took off its list without deleting all of them, in this run of the app.
+const halfGone = new Set();
+
+/**
+ * Deletes the folder of a worktree with git. On Windows a program that works in it keeps the folder, and by
+ * then git has forgotten the worktree and refuses to do it again: the rest is deleted here, now or the next time.
+ */
+async function removeCheckout({ path: checkout, sourcePath }, force) {
+  const rest = async () => {
+    await fs.promises.rm(checkout, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    halfGone.delete(checkout);
+  };
+  // Where git keeps what it knows of this worktree. It goes with the entry on the list.
+  let known = null;
+  try { known = path.resolve(checkout, /^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(path.join(checkout, '.git'), 'utf8'))[1]); } catch { /* then git says what is wrong */ }
+  // Not one that was attached anew at this place since: that is git's to look through.
+  if (halfGone.has(checkout) && !(known && fs.existsSync(known))) return withoutWatches(checkout, rest);
+  halfGone.delete(checkout);
+  const putBack = await readyToGo(checkout);
+  return withoutWatches(checkout, async () => {
+    try { await git.worktreeRemove(sourcePath, checkout, { force }); } catch (err) {
+      if (!known || fs.existsSync(known) || !fs.existsSync(path.dirname(path.dirname(known)))) { await putBack(); throw err; }
+      halfGone.add(checkout);
+      try { await rest(); } catch { throw new Error(`Git took it off its list, but could not delete all of its folder. A program may be using it. What is left is in ${checkout}`); }
+    }
+  });
 }
 
 /** Source repository of a project worktree folder, for task inheritance. */
@@ -986,7 +1031,7 @@ function launchContext(projectId, cwd) {
   const addDirs = [];
   for (const p of candidates) {
     const realP = realOrResolved(p);
-    if (realP === real || isInside(realP, real)) continue;
+    if (isInside(realP, real)) continue;
     if (!addDirs.includes(p)) addDirs.push(p);
   }
   // Starting inside a project worktree: the caller must not ask the CLI for
@@ -1984,6 +2029,21 @@ function startPlanWatcher(row, folder, known) {
   planWatchers.set(row.id, { watcher, snapshots, folder });
 }
 
+/**
+ * Run act(), which renames or deletes the folder `top`: on Windows a watch below
+ * it stands in the way (file-watch.js, without). What is still there is watched again.
+ */
+async function withoutPlanWatches(top, act) {
+  const key = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+  for (const row of planCtx ? db.listProjects() : []) {
+    const entry = planWatchers.get(row.id);
+    if (!entry || !(key(row.root) + path.sep).startsWith(key(top) + path.sep)) continue;
+    try { entry.watcher.close(); } catch {}
+    entry.folder = null; // watched anew, with what was read last
+  }
+  try { return await act(); } finally { refreshPlanWatchers(); }
+}
+
 /** The running session of a project that most recently started, or null. */
 function runningProjectSession(projectId) {
   let best = null;
@@ -2200,7 +2260,7 @@ module.exports = {
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
-  initPlanWatch, refreshPlanWatchers, stopPlanWatchers,
+  initPlanWatch, refreshPlanWatchers, stopPlanWatchers, withoutPlanWatches, isInside,
   editPlanItem,
   listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,

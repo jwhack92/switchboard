@@ -37,6 +37,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { fileURLToPath } = require('url');
 const { waitFor, sleep } = require('../smoke/app');
 const { smokeEnv } = require('../smoke/folders');
 const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
@@ -302,7 +303,7 @@ async function measureVersion(run, options, appDir, { label, numbers, details })
   for (const page of app.pages) await page.send('Performance.enable');
   const { frameTree } = await first.send('Page.getResourceTree');
   const files = [frameTree.frame.url, ...frameTree.resources.map((r) => r.url)].filter((url) => url.startsWith('file:'))
-    .map((url) => { try { return fs.statSync(decodeURIComponent(new URL(url).pathname)).size; } catch { return 0; } });
+    .map((url) => { try { return fs.statSync(fileURLToPath(url)).size; } catch { return 0; } });
   if (wants('start')) {
     add('start', 'files a window loads', '', files.length, 1);
     add('start', 'size of the files a window loads', 'KB', files.reduce((a, b) => a + b, 0) / 1024, 1);

@@ -361,3 +361,33 @@ test('a copy that breaks off names the file, and says that a part is there', asy
   code = 'ENOENT'; // a file that went while its folder was copied: the folder is still there
   assert.match((await p.act('in', 'copy-in', { sources: [box], keepBoth: true })).errors[0], /locked\.db” is not there any more/);
 });
+
+test('a rename waits for a program that holds the file for a moment, and looks at the folders anew', async (t) => {
+  const { renameSync } = fs;
+  const held = Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+  const p = project({ 'a.md': 'a', 'b.md': 'b' });
+  let refused = 2;
+  t.mock.method(fs, 'renameSync', (...args) => { if (refused-- > 0) throw held; return renameSync(...args); });
+  await p.act('a.md', 'rename', 'c.md');
+  assert.deepEqual(p.list(), ['b.md', 'c.md']);
+  // While it waits another file gets the name.
+  refused = 1;
+  t.mock.method(fs, 'renameSync', (...args) => {
+    if (refused-- > 0) { fs.writeFileSync(p.at('d.md'), 'new'); throw held; }
+    return renameSync(...args);
+  });
+  await assert.rejects(p.act('b.md', 'rename', 'd.md'), (err) => err.code === 'taken');
+  assert.equal(p.read('d.md'), 'new');
+});
+
+test('files of OneDrive, which Windows lists as links, are copied; a real link is not', async (t) => {
+  const p = project();
+  fs.mkdirSync(path.join(p.outside, 'cloud', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(p.outside, 'cloud', 'deep', 'a.md'), 'a');
+  const isLinked = link(p.root, path.join(p.outside, 'cloud', 'out'), 'dir');
+  const { readdir } = fs.promises;
+  t.mock.method(fs.promises, 'readdir', async (...args) => (await readdir(...args)).map((entry) => ({ name: entry.name, isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false })));
+  const answer = await p.act('', 'copy-in', { sources: [path.join(p.outside, 'cloud')] });
+  assert.deepEqual([answer.errors, answer.leftOut], [[], isLinked ? 1 : 0]);
+  assert.equal(p.read('cloud', 'deep', 'a.md'), 'a');
+});

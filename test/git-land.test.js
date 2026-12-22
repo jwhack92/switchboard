@@ -96,6 +96,18 @@ test('merges in the folder of the target, with the message as it was typed; Undo
   await assert.rejects(land.undo(repo, done.undo), /cannot be undone here any more/);
 });
 
+test('Undo knows the merge also when the folder was attached by another way to it', needsGit, async (t) => {
+  const { base, repo, landAll, branch, land, head } = setUp(t);
+  const other = path.join(base, 'other way');
+  fs.symlinkSync(repo, other, 'junction');
+  branch('fix', { 'new.txt': 'n\n' });
+  const before = head('main');
+  const done = await landAll('main', ['fix']);
+  assert.deepEqual((await land.merges(other)).map(({ id }) => id), [done.undo]);
+  await land.undo(other, done.undo);
+  assert.equal(head('main'), before);
+});
+
 test('fast-forward only when it is possible', needsGit, async (t) => {
   const { repo, land, branch, commit, head, landAll } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });

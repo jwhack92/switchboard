@@ -1648,7 +1648,7 @@ async function loadProjectsNow({ resort, reason }) {
     } else {
       // Still pending — re-inject into cached data
       for (const projList of [cachedProjects, cachedAllProjects]) {
-        let proj = projList.find(p => p.projectPath === pending.projectPath);
+        let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(pending.projectPath));
         if (!proj) {
           // Project not in list (no other sessions) — create a synthetic entry
           proj = { folder: pending.folder, projectPath: pending.projectPath, sessions: [] };
@@ -1794,7 +1794,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);

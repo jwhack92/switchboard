@@ -11,7 +11,7 @@ const path = require('path');
 //
 // A fake child stands in for the CLI, so nothing spawns and nothing is billed.
 
-function loadModule({ halted = false, startFails = false } = {}) {
+function loadModule({ halted = false, startFails = false, planClaude } = {}) {
   const modPath = require.resolve('../speech-ipc');
   const cpPath = require.resolve('child_process');
   const electronPath = require.resolve('electron');
@@ -67,7 +67,7 @@ function loadModule({ halted = false, startFails = false } = {}) {
   let isHalted = halted;
   mod.init({
     log: { info() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
-    cleanEnv: {},
+    cleanEnv: {}, planClaude,
     PROJECTS_DIR: path.join(__dirname, 'nowhere'),
     getCachedFolder: () => 'folder',
     driverStore: {
@@ -293,4 +293,24 @@ test('a claude that has gone does not end the app when the next text is written 
   assert.doesNotThrow(() => h.last().stdin.emit('error', new Error('write EPIPE')));
   h.last().emit('exit', 1);
   assert.equal((await p).error, 'process-died');
+});
+
+test('a claude.cmd, as npm installs it on Windows, is started by its plan; one that is not there is given up after three tries', async (t) => {
+  const { PATH, HOME, USERPROFILE } = process.env;
+  t.after(() => { for (const [key, value] of Object.entries({ PATH, HOME, USERPROFILE })) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  process.env.PATH = '';
+  process.env.HOME = process.env.USERPROFILE = path.join(__dirname, 'nowhere');
+  const h = loadModule({ planClaude: (args) => ({ how: 'direct', file: 'node.exe', args: ['cli.js', ...args] }) });
+  const p = h.mod.summarize('text', 40);
+  await tick();
+  assert.equal(h.spawned[0].bin, 'node.exe');
+  assert.deepEqual(h.spawned[0].args.slice(0, 2), ['cli.js', '-p']);
+  h.last().reply('short');
+  assert.equal((await p).summary, 'short');
+
+  const none = loadModule({ planClaude: () => ({ how: 'none', error: 'not found' }) });
+  const said = [];
+  for (let i = 0; i < 4; i++) said.push((await none.mod.summarize('text', 40)).error);
+  assert.deepEqual(said, ['spawn-failed', 'spawn-failed', 'spawn-failed', 'giving-up']);
+  assert.equal(none.spawned.length, 0);
 });

@@ -16,6 +16,8 @@ const path = require('path');
 const { resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry, resolveManagedEntry, isOtherSpelling } = require('./file-management');
 const { whyNotBinned } = require('./not-binned');
+const { tryWhileHeld } = require('./write-whole');
+const { kindOf } = require('./entry-kind');
 const { nameProblem } = require('./public/file-names');
 
 // A folder is counted for the question before it goes. A huge one is not counted
@@ -131,15 +133,21 @@ async function relocate(projectPath, relativePath, { folder, name, id, keepBoth 
     throw new Refusal('A folder cannot go into itself.', 'name');
   }
   let to;
-  await withoutWatches(filePath, () => {
+  const was = id || idOf(filePath);
+  // A scanner or a program that reads it can hold it for a moment on Windows. Each try looks at the paths anew.
+  await withoutWatches(filePath, () => tryWhileHeld(() => {
+    checkSame(filePath, was);
+    if (entryAt(projectPath, relativePath).filePath !== filePath || folderAt(projectPath, folder).dir !== dir) {
+      throw new Refusal('The folders were changed meanwhile. Nothing was changed here.', 'changed');
+    }
     for (const free of namesLike(name, stat.isDirectory())) {
       to = path.join(dir, free);
       // Looked at in the same step as the rename, which would replace it.
       if (!isThere(to) || isOtherSpelling(filePath, to)) break;
       if (!keepBoth) throw taken(free);
     }
-    try { fs.renameSync(filePath, to); } catch (err) { throw inWords(err, nameOf(relativePath)); }
-  });
+    fs.renameSync(filePath, to);
+  })).catch((err) => { throw err instanceof Refusal ? err : inWords(err, nameOf(relativePath)); });
   return { ...result, newFilePath: to, newRelativePath: path.relative(root, to), id: idOf(to) };
 }
 
@@ -186,7 +194,7 @@ async function look(projectPath, relativePath) {
     const dir = open.pop();
     try {
       for await (const entry of await fs.promises.opendir(dir)) {
-        if (entry.isDirectory()) { found.folders++; open.push(path.join(dir, entry.name)); } else found.files++;
+        if (kindOf(entry, path.join(dir, entry.name)) === 'folder') { found.folders++; open.push(path.join(dir, entry.name)); } else found.files++;
         if (found.files + found.folders >= COUNT_MAX || Date.now() > end) { found.more = true; break; }
       }
     } catch { /* gone meanwhile, or not to be read: it goes with its folder */ }
@@ -218,8 +226,9 @@ async function copyFolder(from, to, count) {
   await fs.promises.mkdir(to);
   for (const entry of await fs.promises.readdir(from, { withFileTypes: true })) {
     const [source, target] = [path.join(from, entry.name), path.join(to, entry.name)];
-    if (entry.isDirectory()) await copyFolder(source, target, count);
-    else if (entry.isFile()) await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+    const kind = kindOf(entry, source);
+    if (kind === 'folder') await copyFolder(source, target, count);
+    else if (kind === 'file') await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
     else count.leftOut++;
   }
 }

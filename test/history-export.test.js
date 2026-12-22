@@ -159,3 +159,17 @@ test('main: the user picks the place, and the page names a session and never a f
   assert.ok((await run('s1', {})).error);
   assert.equal(warned.length, 1);
 });
+
+test('a file that a program holds for a moment is replaced all the same', async (t) => {
+  const { dir, source, target } = folder(t);
+  fs.writeFileSync(target, 'old');
+  const { rename } = fs.promises;
+  let refused = 2;
+  t.mock.method(fs.promises, 'rename', async (...args) => {
+    if (refused-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    return rename(...args);
+  });
+  await writeHistoryExport(source, target, options());
+  assert.match(fs.readFileSync(target, 'utf8'), /^# Look here/);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['out.md', 'source.jsonl']);
+});

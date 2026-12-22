@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 require('../test-support/patient-git'); // before git.js
+const git = require('../git');
 const projects = require('../projects');
 
 const { initRepo, commitAll } = require('../test-support/git-repo');
@@ -16,7 +17,7 @@ const { initRepo, commitAll } = require('../test-support/git-repo');
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 
 /** The functions projects.js wants of db.js, on arrays. */
-function setUp(t) {
+function setUp(t, more = {}) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-projects-disk-')));
   t.after(() => { projects.stopPlanWatchers(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const rows = new Map();
@@ -38,7 +39,7 @@ function setUp(t) {
     listTracks: () => [], listAllTracks: () => [], listSchedules: () => [], listSchedulesByProject: () => [],
     insertPlanLink: (link) => links.push(link), listPlanLinks: (id) => links.filter((l) => l.projectId === id),
   };
-  projects.init({ db, log: {} });
+  projects.init({ db, log: {}, ...more });
   return { dir, db, make: async (spec) => { const r = await projects.createProject(spec); assert.equal(r.error, undefined); return r.project; } };
 }
 
@@ -240,4 +241,68 @@ test('a project whose folder was moved away says so, and is not given an empty o
   assert.match(projects.listRecentProjectFiles(id).error, /folder of the project is not there/);
   assert.match((await projects.addProjectFiles(id, [file])).error, /folder of the project is not there/);
   assert.equal(fs.existsSync(root), false);
+});
+
+test('a checkout that a program keeps half of is off the list of git, and the next try deletes the rest', needsGit, async (t) => {
+  let watched = 0;
+  const { dir, make } = setUp(t, { withoutWatches: (_top, act) => { watched++; return act(); } });
+  const repo = initRepo(path.join(dir, 'app'));
+  commitAll(repo, 'init');
+  const { id, folders: [{ path: checkout }] } = await make({ name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] });
+  // What git for Windows does when a terminal works in the folder: all goes but the folder.
+  const { worktreeRemove } = git;
+  t.mock.method(git, 'worktreeRemove', async (...args) => {
+    await worktreeRemove(...args);
+    fs.mkdirSync(checkout);
+    throw new Error(`failed to delete '${checkout}': Permission denied`);
+  });
+  const { rm } = fs.promises;
+  let held = true;
+  t.mock.method(fs.promises, 'rm', async (...args) => { if (held) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return rm(...args); });
+  assert.match((await projects.detachFolder(id, checkout, { removeWorktree: true })).error, /could not delete all of its folder/);
+  held = false;
+  const done = await projects.detachFolder(id, checkout, { removeWorktree: true });
+  assert.deepEqual([done.error, done.worktreeRemoved, fs.existsSync(checkout), watched], [undefined, true, false, 2]);
+
+  // Half gone once more, but its rest is deleted by hand and the repository attached again: that one is looked through.
+  git.worktreeRemove.mock.restore();
+  const attach = async () => assert.equal((await projects.attachFolder(id, { path: repo, mode: 'worktree' })).error, undefined);
+  await attach();
+  t.mock.method(git, 'worktreeRemove', async (...args) => { await worktreeRemove(...args); fs.mkdirSync(checkout); throw new Error('failed to delete'); });
+  held = true;
+  assert.match((await projects.detachFolder(id, checkout, { removeWorktree: true })).error, /could not delete all/);
+  git.worktreeRemove.mock.restore();
+  held = false;
+  fs.rmdirSync(checkout);
+  assert.equal((await projects.detachFolder(id, checkout, {})).error, undefined);
+  await attach();
+  fs.writeFileSync(path.join(checkout, 'new.txt'), 'mine');
+  assert.equal((await projects.detachFolder(id, checkout, { removeWorktree: true })).dirty, true);
+  assert.equal(fs.readFileSync(path.join(checkout, 'new.txt'), 'utf8'), 'mine');
+});
+
+test('a checkout with something in the way stays whole, and one git refuses gets its links back', needsGit, async (t) => {
+  let answer = async () => { throw new Error('It has a link that leads out of it: node_modules.'); };
+  const { dir, make } = setUp(t, { readyToGo: (...args) => answer(...args) });
+  const repo = initRepo(path.join(dir, 'app'));
+  commitAll(repo, 'init');
+  const { id, folders: [{ path: checkout }] } = await make({ name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] });
+  assert.match((await projects.detachFolder(id, checkout, { removeWorktree: true, force: true })).error, /leads out of it/);
+  assert.equal(fs.existsSync(path.join(checkout, '.git')), true);
+  let back = 0;
+  answer = async () => async () => { back++; };
+  fs.writeFileSync(path.join(checkout, 'new.txt'), 'mine');
+  assert.equal((await projects.detachFolder(id, checkout, { removeWorktree: true })).dirty, true);
+  assert.deepEqual([back, fs.readFileSync(path.join(checkout, 'new.txt'), 'utf8')], [1, 'mine']);
+});
+
+test('while a folder is renamed the plan in it is not watched, and is again after it', async (t) => {
+  const { dir, make } = setUp(t);
+  const { root } = await make({ name: 'Harbor' });
+  const open = new Set();
+  t.mock.method(fs, 'watch', (folder) => { const one = { folder, on() {}, close() { open.delete(one); } }; open.add(one); return one; });
+  projects.initPlanWatch({ activeSessions: new Map(), send() {} });
+  assert.deepEqual([...open].map(({ folder }) => folder), [root]);
+  await projects.withoutPlanWatches(path.join(dir, 'sw'), () => assert.equal(open.size, 0));
+  assert.deepEqual([...open].map(({ folder }) => folder), [root]);
 });

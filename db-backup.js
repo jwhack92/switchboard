@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { meaningOf } = require('./db-trouble');
 const { two } = require('./values');
+const { renameHeld } = require('./write-whole');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
@@ -91,7 +92,7 @@ function writeBackupFile(dir, tables, reason, at) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(part, file);
+    renameHeld(part, file); // a scanner looks at a new file at once
   } catch (err) {
     try { fs.unlinkSync(part); } catch {}
     throw err;

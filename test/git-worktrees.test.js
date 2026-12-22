@@ -66,6 +66,28 @@ test('a clean one goes, its branch stays, and what Git ignores is named before',
   assert.deepEqual(removed, [place]);
 });
 
+test('before a checkout of a project goes on Windows: what runs in it and what a link leads to stop it, and links inside are taken out', async (t) => {
+  const uses = [];
+  const { base, make, write, trees } = setUp(t, { uses: () => uses });
+  const place = make('fix');
+  const ready = (platform = 'win32') => trees.readyToGo(place, { platform });
+  write(path.join(place, 'node_modules', 'x', 'index.js'));
+  const inner = path.join(place, 'node_modules', 'y');
+  linkTo(path.join(place, 'node_modules', 'x'), inner);
+  const putBack = await ready();
+  assert.equal(fs.existsSync(inner), false);
+  await putBack();
+  assert.equal(fs.existsSync(path.join(inner, 'index.js')), true);
+
+  uses.push({ folder: path.join(place, 'sub'), running: true });
+  await assert.rejects(ready(), /A session runs in it/);
+  uses[0].running = false;
+  write(path.join(base, 'mine', 'a.txt'));
+  linkTo(path.join(base, 'mine'), path.join(place, 'node_modules', 'out'));
+  await assert.rejects(ready(), /leads out of it: node_modules.out/);
+  await ready('linux'); // git there takes a link for a link
+});
+
 test('the main folder stays', async (t) => {
   const { repo, make, trees } = setUp(t);
   make('fix');
