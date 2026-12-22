@@ -840,6 +840,8 @@ function applyTaskRun(run) {
     const project = findProject(run.projectPath);
     if (project) renderTaskPopover(project, openTaskPopover.element);
   }
+  // A folder that stood only in the Older fold gets a header while a task runs in it.
+  if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
 }
 
 async function restoreActiveTaskView() {

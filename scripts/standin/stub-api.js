@@ -67,9 +67,15 @@
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
     getSessionSignals: () => data.signals,
     getProjectOrder: () => data.order,
-    syncProjectOrder: () => data.order,
-    // As main does it, for this window alone.
+    // As main does both (project-order.js), for this window alone.
+    syncProjectOrder: (paths) => {
+      const unknown = (paths || []).filter((p) => !data.order.includes(p));
+      const isLast = (p) => p === answers.getScratchPath();
+      data.order = [...unknown.filter((p) => !isLast(p)), ...data.order, ...unknown.filter(isLast)];
+      return data.order;
+    },
     moveProject: (path, before) => {
+      if (!data.order.includes(path) || (before !== null && !data.order.includes(before))) return data.order;
       const rest = data.order.filter((p) => p !== path);
       rest.splice(before === null ? rest.length : rest.indexOf(before), 0, path);
       data.order = rest;

@@ -644,13 +644,13 @@ body { display: flex; flex-direction: column; }
   color: var(--c-text-83d);
   cursor: pointer;
 }
-:is(.project-header, .worktree-header):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+:is(.project-header, .worktree-header, .sessions-more-toggle):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
 .project-new-btn:hover { background: rgb(var(--c-running-tint5) / 0.1); color: var(--c-running-84b); }
 .project-more-btn:hover { background: rgb(var(--c-veil) / 0.1); color: var(--c-text-100); }
 .worktree-hide-btn:hover { background: rgb(var(--c-failed-tint3) / 0.1); color: var(--c-failed-82b); }
 
 /* The task badge: only while a task runs or has failed. */
-:is(.project-header, .worktree-header) .project-task-btn:not(.running, .error) { display: none; }
+:is(.project-header, .worktree-header, .sessions-more-toggle) .project-task-btn:not(.running, .error) { display: none; }
 
 .project-header .arrow {
   font-size: 9px;
@@ -989,6 +989,8 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .closed > .project-header { background: none; font-weight: 500; color: var(--c-quiet-72c); }
 #sidebar-content .closed > .project-header:hover { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-89c); }
 .closed > .project-header .arrow { transform: rotate(-90deg); }
+/* Found by a search for its name alone: there is nothing under it to open. */
+.project-header:has(+ .project-sessions:empty) .arrow { visibility: hidden; }
 #sidebar-content .closed > .worktree-header { font-weight: 500; color: var(--c-quiet-72c); }
 
 /* ---- The Older fold: one line for every session that has no row above ---- */
@@ -1233,6 +1235,8 @@ body { display: flex; flex-direction: column; }
    keeps its color and shape, its word is in the tooltip; a long turn keeps its
    minutes. */
 @container sidebar (max-width: 200px) {
+  /* Under the pointer the buttons of a folder take the place of its count. */
+  #sidebar-content .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label, .older-folder-empty),
   #sidebar-content .project-parent,
   #sidebar-content .ctx-bar,
   #sidebar-content .mark-label,

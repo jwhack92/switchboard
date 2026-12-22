@@ -160,8 +160,9 @@ function buildSlugGroup(fId, slug, sessions) {
 }
 
 /**
- * What a project's header and a worktree's have at the right: badges, there only
- * while they say something, and "+" and the menu, there under the pointer.
+ * What the header of a project or a worktree, and a folder's line in the Older
+ * fold, has at the right: badges, there only while they say something, and "+"
+ * and the menu, there under the pointer.
  */
 function addHeaderButtons(header, project, { worktree = false } = {}) {
   // Built by task-runner.js, which also repaints it between renders: a task that
@@ -214,7 +215,7 @@ function buildOlderFold(folders) {
   return fold;
 }
 
-function buildOlderFolder({ path, name, sessions, preview, total }) {
+function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   const fId = folderId(path);
   const folder = document.createElement('div');
   folder.className = 'older-folder';
@@ -253,6 +254,8 @@ function buildOlderFolder({ path, name, sessions, preview, total }) {
     addLabel('sessions-fewer-label', 'show fewer');
   }
   if (!total) addLabel('older-folder-empty', 'no sessions');
+  addHeaderButtons(line, project);
+  // Last, so that it does not move when the others come under the pointer.
   if (sessions.some((s) => !s.archived)) {
     const archiveBtn = document.createElement('button');
     archiveBtn.className = 'sessions-older-archive-btn';
@@ -288,7 +291,7 @@ function renderProjects(projects, resort) {
 
   // Process a project's sessions: filter, sort, order, and take out the ones that
   // go below the fold. A session above it is always a row of its own.
-  // Returns { project, filtered, visible, lastUsedMs }, or null for one that a filter leaves out.
+  // Returns { project, filtered, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
     if (showStarredOnly) filtered = filtered.filter(s => s.starred);
@@ -338,11 +341,12 @@ function renderProjects(projects, resort) {
     const older = [];
     for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
     // One with no session at all goes there too: it stands nowhere else.
-    if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), sessions: older });
+    if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: allItems.map(item => item.id) });
     const lastUsedMs = Math.max(0, ...allItems.map((item) => item.sortTime || 0));
-    return { project, filtered, visible, lastUsedMs };
+    const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
+    return { project, filtered, visible, lastUsedMs, hasTaskBadge };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
@@ -358,7 +362,7 @@ function renderProjects(projects, resort) {
   function placeGroups(groups) {
     const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
     const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
-      path: group.project.projectPath, lastUsedMs: group.lastUsedMs,
+      path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
       // All that a filter or a search finds is shown in its group.
       hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
     })), Date.now());
@@ -458,6 +462,7 @@ function renderProjects(projects, resort) {
     if (nested.has(project)) continue; // drawn with its parent
     group.worktrees = (worktreesOf.get(project) || []).map((wt) => drawn.get(wt));
     group.lastUsedMs = Math.max(group.lastUsedMs, ...group.worktrees.map((wt) => wt.lastUsedMs));
+    group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
   newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
@@ -481,7 +486,10 @@ function renderProjects(projects, resort) {
   const view = [showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   const sameView = view === shownView && !!sidebarContent.firstElementChild;
   shownView = view;
-  const hold = sameView && SidebarMotion.isHeld();
+  // A row that moves takes the keyboard from the name being typed in it, and what
+  // is there so far would be saved. startRename() draws what waited for it.
+  const isRenaming = !!document.activeElement?.matches('.session-rename-input');
+  const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
   const before = sameView ? SidebarMotion.places(sidebarContent) : new Map();
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
 
@@ -580,8 +588,8 @@ async function archiveProjectSessions(project) {
   await archiveSessionList(question.asked);
 }
 
-/** The header of a project or of a worktree. Every button is bound at each render: one is reused where another stood. */
-function bindHeader(header, project) {
+/** The buttons and the menu of a header or a folder's line. Bound at each render: a button is reused where another stood. */
+function bindHeaderButtons(header, project) {
   const bind = (selector, run) => {
     const btn = header.querySelector(selector);
     if (btn) btn.onclick = (e) => { e.stopPropagation(); run(btn); };
@@ -594,15 +602,24 @@ function bindHeader(header, project) {
     e.preventDefault();
     openHeaderMenu(project, { x: e.clientX, y: e.clientY });
   };
+}
+
+function bindHeader(header, project) {
+  bindHeaderButtons(header, project);
   header.onclick = (e) => {
     if (e.target.closest('button')) return;
     if (header.closest('.closed')) showInOlderFold(project);
-    else header.classList.toggle('collapsed');
+    // With no rows under it nothing would be seen of it until they are back.
+    else if (header.nextElementSibling?.childElementCount) header.classList.toggle('collapsed');
   };
 }
 
 /** A closed header has no rows under it: its sessions are in the Older fold. */
 function showInOlderFold(project) {
+  // It may have opened since, and wait for the pointer: then this click opens it.
+  SidebarMotion.flush();
+  const group = document.getElementById(folderId(project.projectPath));
+  if (group && !group.classList.contains('closed')) return;
   sessionStorage.setItem(OLDER_FOLD_KEY, '1');
   // Drawn at once and in its place, to be scrolled to.
   SidebarMotion.owe();
@@ -610,7 +627,7 @@ function showInOlderFold(project) {
   // Sometimes only a worktree of it has sessions.
   const isOfIt = (path) => path === project.projectPath
     || samePathKey(WORKTREE_PATH.exec(path)?.[1] || '') === samePathKey(project.projectPath);
-  const lines = [project, ...cachedAllProjects].filter((p) => p.sessions.length && isOfIt(p.projectPath))
+  const lines = [project, ...cachedAllProjects].filter((p) => p.sessions.length && isOfIt(p.projectPath)).concat(project)
     .map((p) => document.getElementById('older-' + folderId(p.projectPath)));
   const line = lines.find(Boolean);
   if (!line) return;
@@ -624,12 +641,7 @@ function rebindSidebarEvents(projects) {
     const header = document.getElementById('ph-' + fId);
     if (header) bindHeader(header, project);
     const olderLine = document.getElementById('older-' + fId);
-    if (olderLine) {
-      olderLine.oncontextmenu = (e) => {
-        e.preventDefault();
-        openHeaderMenu(project, { x: e.clientX, y: e.clientY });
-      };
-    }
+    if (olderLine) bindHeaderButtons(olderLine, project);
   }
 
   const foldHead = sidebarContent.querySelector('.older-fold-head');
@@ -697,7 +709,7 @@ function rebindSidebarEvents(projects) {
     const olderList = moreBtn.nextElementSibling;
     if (!olderList || !olderList.classList.contains('sessions-older')) return;
     moreBtn.onclick = (e) => {
-      if (!e.target.closest('.sessions-older-archive-btn')) moreBtn.classList.toggle('expanded');
+      if (!e.target.closest('button')) moreBtn.classList.toggle('expanded');
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
@@ -1096,6 +1108,13 @@ function startRename(summaryEl, session) {
   input.focus();
   input.select();
 
+  // The list waits while a name is typed (renderProjects). Not from inside the
+  // blur: a render gives the keyboard to the terminal, and what was clicked to
+  // leave the box would not get it.
+  const drawList = () => {
+    if (typeof refreshSidebar === 'function') setTimeout(() => refreshSidebar({ reason: 'sessions' }));
+  };
+
   const save = async () => {
     // Left as it was opened: nothing was typed, so nothing is saved and the
     // row goes back as it was. Without this an automatic title that changed
@@ -1103,6 +1122,7 @@ function startRename(summaryEl, session) {
     // matched `fallback` below and was saved as a typed name.
     if (input.value === openedWith) {
       input.replaceWith(summaryEl);
+      drawList();
       return;
     }
     const title = await saveSessionName(session, input.value);
@@ -1115,6 +1135,7 @@ function startRename(summaryEl, session) {
       startRename(newSummary, session);
     });
     input.replaceWith(newSummary);
+    drawList();
   };
 
   // The box goes, and the keyboard with it. Held, the key would go on into the session.
@@ -1139,6 +1160,7 @@ function startRename(summaryEl, session) {
         startRename(restored, session);
       });
       input.replaceWith(restored);
+      drawList();
       keyboardBack();
     }
   });

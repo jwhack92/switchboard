@@ -102,7 +102,17 @@
       if (order.join() !== nextIds.join()) owe();
       for (const id of keepOld) nextById.set(id, rows.get(id) || keepGone(liveById.get(id)));
       nextBox.replaceChildren(...[...nextBox.children].filter((el) => !el.id), ...order.map((id) => nextById.get(id)));
-      for (const id of order) if (liveById.has(id)) holdInside(liveById.get(id), nextById.get(id));
+      for (const id of order) {
+        const [from, to] = [liveById.get(id), nextById.get(id)];
+        if (!from) continue;
+        // In the Older fold, whether it waits behind "show all".
+        const isRest = from.classList.contains('older-rest');
+        if (isRest !== to.classList.contains('older-rest')) {
+          owe();
+          to.classList.toggle('older-rest', isRest);
+        }
+        holdInside(from, to);
+      }
     };
 
     // A group that opened gets its rows later, and one that closed keeps its own.

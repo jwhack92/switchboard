@@ -1278,10 +1278,11 @@ const RENAME_BOX = cut('public/sidebar.js', 'async function saveSessionName(sess
 /**
  * startRename on a row, with a text box that can be typed into and left.
  *   sync   what the page has as syncTerminalHeaderName; leave it out for a page without one
+ *   redraw what the page has as refreshSidebar; it is given what stands in the box's place
  * Answers the box (`input.value = ...; await input.leave()`) and `order`: every
  * save and every sync, with the name the record had at that moment.
  */
-function bootRenameBox(session, sync) {
+function bootRenameBox(session, sync, redraw) {
   const order = [];
   const row = { shows: null };
   const element = () => {
@@ -1307,6 +1308,7 @@ function bootRenameBox(session, sync) {
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
+  if (redraw) Object.assign(globals, { setTimeout, refreshSidebar: () => redraw(row.shows) });
   const ctx = load(RENAME_BOX, { file: 'public/sidebar.js', globals });
   const summaryEl = element();
   row.shows = summaryEl;
@@ -1353,6 +1355,24 @@ test('header-and-status: Enter and Escape in the rename box give the keyboard ba
   const left = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
   await left.input.leave();
   assert.deepEqual(left.order, []);
+});
+
+test('header-and-status: the list, which waits while a name is typed, is drawn once the box is gone, however it is closed', async () => {
+  const session = { sessionId: 's1', name: null, aiTitle: 'Auto title', summary: 'first words' };
+  const closings = {
+    'a new name': (input) => { input.value = 'My name'; return input.leave(); },
+    'left as it was': (input) => input.leave(),
+    Escape: (input) => input.press('Escape'),
+  };
+  for (const [how, close] of Object.entries(closings)) {
+    const drawn = [];
+    const { input } = bootRenameBox({ ...session }, () => {}, (shown) => drawn.push(shown === input));
+    assert.deepEqual(drawn, [], how);
+    await close(input);
+    assert.deepEqual(drawn, [], how + ': not while the keyboard is on its way to what was clicked');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(drawn, [false], how);
+  }
 });
 
 // The session-forked listener, cut by a prefix of its first line so the cut
