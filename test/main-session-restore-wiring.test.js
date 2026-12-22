@@ -20,6 +20,10 @@ const BLOCKS = {
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
+  ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
+  startup: ['main.js', 'const restoreMode = ', '    startProjectsWatcher();\n\n'],
+  onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
+  open: ['main.js', '// --- IPC: open-terminal ---', "ipcMain.handle('get-window-info', (event) => {"],
   lock: ['main.js', 'const gotSingleInstanceLock = app.requestSingleInstanceLock();', '// Focus the existing window when a second launch is attempted.'],
 };
 const run = (name, globals, modules) => {
@@ -30,7 +34,11 @@ const run = (name, globals, modules) => {
 const BOUNDS = { x: 5, y: 6, width: 1100, height: 800 };
 const quiet = { info() {}, warn() {}, error() {} };
 
-function boot({ platform = 'win32' } = {}) {
+/**
+ * record: the settings row the last run left. mode: the restoreOnStartup
+ * setting. startup: false leaves the start to the test (h.launch()).
+ */
+function boot({ platform = 'win32', record = null, mode, startup = true } = {}) {
   let now = 0;
   let timers = [];
   const windows = [];
@@ -47,6 +55,7 @@ function boot({ platform = 'win32' } = {}) {
         // Newest first: the saved order must not lean on Electron's.
         getAllWindows: () => windows.filter((w) => !w.isDestroyed()).reverse(),
         fromId: (id) => windows.find((w) => w.id === id) || null,
+        fromWebContents: (contents) => windows.find((w) => w.webContents === contents) || null,
       },
     },
   });
@@ -56,9 +65,12 @@ function boot({ platform = 'win32' } = {}) {
   const shared = {
     registry, activeSessions, path, console,
     log: { ...quiet, error: (...args) => { errors.push(args.map(String).join(' ')); } },
-    fs: { existsSync: (p) => files.has(p) },
+    fs: {
+      existsSync: (p) => files.has(p),
+      readdirSync: () => [...new Set([...files].map((p) => path.basename(path.dirname(p))))],
+    },
     PROJECTS_DIR: path.join('home', 'projects'),
-    getSetting: () => null,
+    getSetting: (key) => (key === 'sessionRestore' ? record : key === 'global' && mode ? { restoreOnStartup: mode } : null),
     setSetting: (key, value) => {
       steps.push('write');
       writes.push([key, JSON.parse(JSON.stringify(value))]);
@@ -72,8 +84,15 @@ function boot({ platform = 'win32' } = {}) {
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');
+  if (startup) {
+    shared.sessionRestore.startup('off');
+    shared.sessionRestore.flush();
+    writes.length = steps.length = 0;
+  }
 
-  return {
+  const handlers = {};
+  const made = []; // the options of every createWindow call
+  const h = {
     shared, registry, activeSessions, writes, steps, files, errors,
     controller: shared.sessionRestore,
     advance(ms) {
@@ -107,6 +126,25 @@ function boot({ platform = 'win32' } = {}) {
       run('windowEvents', { ...shared, win });
       return win;
     },
+    made,
+    /** main.js's start: the real lines around the first window, and the restore channels. */
+    launch() {
+      Object.assign(shared, {
+        SETTING_DEFAULTS: peek(run('defaults', {}), 'SETTING_DEFAULTS'),
+        screen: { getAllDisplays: () => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+        ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on: (name, fn) => { handlers[name] = fn; } },
+        createWindow: (opts) => { made.push(JSON.parse(JSON.stringify(opts))); return h.window(opts); },
+      });
+      shared.isOnSomeDisplay = run('onDisplay', shared).isOnSomeDisplay;
+      Object.assign(shared, run('ipc', shared));
+      run('startup', shared);
+    },
+    /** A message from a window; null is a sender that is no app window. */
+    ask: (name, win, ...args) => {
+      const answer = handlers[name]({ sender: win ? win.webContents : {} }, ...args);
+      return answer === undefined ? undefined : JSON.parse(JSON.stringify(answer));
+    },
+    windows,
     session(id, owner, fields = {}) {
       const session = { projectPath: '/work/' + id, projectFolder: '-work-' + id, isPlainTerminal: false, exited: false, ...fields };
       activeSessions.set(id, session);
@@ -114,6 +152,22 @@ function boot({ platform = 'win32' } = {}) {
       return session;
     },
   };
+  return h;
+}
+
+const entry = (id) => ({ sessionId: id, projectPath: '/work/' + id, projectFolder: '-work-' + id });
+const transcript = (id, folder = '-work-' + id) => path.join('home', 'projects', folder, id + '.jsonl');
+/** A last run with one window per list of ids, at the given places. */
+const recordOf = (lists, places = []) => ({
+  version: 1, savedAt: 'before', unowned: [],
+  windows: lists.map((ids, i) => ({ bounds: places[i] || BOUNDS, activeSessionId: ids[0], sessions: ids.map(entry) })),
+});
+/** Boots with that run in the settings row, its transcripts on disk, and starts. */
+function relaunch(lists, { places, ...options } = {}) {
+  const h = boot({ record: recordOf(lists, places), startup: false, ...options });
+  for (const id of lists.flat()) h.files.add(transcript(id));
+  h.launch();
+  return h;
 }
 
 test('closing the last window flushes the snapshot before ownership is released', () => {
@@ -299,7 +353,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
 });
 
 test('a second instance that quits at once never writes its empty list over the record', () => {
-  const h = boot();
+  const h = boot({ record: recordOf([['a']]), startup: false });
   const order = [];
   const src = cut(...BLOCKS.lock);
   load(src + '}', {
@@ -318,4 +372,132 @@ test('a second instance that quits at once never writes its empty list over the 
 test("SETTING_DEFAULTS.restoreOnStartup is 'ask'", () => {
   const context = run('defaults', {});
   assert.equal(peek(context, 'SETTING_DEFAULTS.restoreOnStartup'), 'ask');
+});
+
+// --- The next start ---
+
+const FAR = { x: 5000, y: 40, width: 900, height: 700 }; // on a display that is not there now
+const SECOND = { x: 700, y: 80, width: 900, height: 700 };
+
+test('restore-accept creates the extra windows with createWindow({ bounds }) and assigns them in order', () => {
+  const h = relaunch([['a', 'b'], ['c'], ['d']], { places: [BOUNDS, SECOND, FAR] });
+  assert.deepEqual(h.made, [{ bounds: BOUNDS }], 'the first window is where the last run had it');
+  const [first] = h.windows;
+  assert.deepEqual(h.ask('restore-status', first), { sessions: 4, windows: 3 });
+  assert.equal(h.ask('restore-take', first), null);
+  h.advance(60000);
+  assert.equal(h.writes.length, 0, 'the question is open');
+
+  h.ask('restore-accept', first);
+  assert.deepEqual(h.made.slice(1), [{ bounds: SECOND }, {}], 'the third would be on no display');
+  assert.equal(h.ask('restore-status', first), null);
+  assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w)), [
+    { sessions: [entry('a'), entry('b')], activeSessionId: 'a' },
+    { sessions: [entry('c')], activeSessionId: 'c' },
+    { sessions: [entry('d')], activeSessionId: 'd' },
+  ]);
+  assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w)), [null, null, null], 'a reload gets nothing');
+  h.ask('restore-accept', first);
+  assert.equal(h.made.length, 3);
+});
+
+test('a sender that is no app window gets nothing and starts nothing', () => {
+  const h = relaunch([['a'], ['b']]);
+  assert.equal(h.ask('restore-status', null), null);
+  h.ask('restore-accept', null);
+  h.ask('restore-note-active', null, 'a');
+  assert.equal(h.ask('restore-take', null), null);
+  assert.equal(h.made.length, 1);
+  assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 2 }, 'still open');
+});
+
+test("with restoreOnStartup 'auto' the windows are made at once and nothing is asked", () => {
+  const h = relaunch([['a'], ['b']], { places: [BOUNDS, SECOND], mode: 'auto' });
+  assert.deepEqual(h.made, [{ bounds: BOUNDS }, { bounds: SECOND }]);
+  assert.equal(h.ask('restore-status', h.windows[0]), null);
+  assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w).activeSessionId), ['a', 'b']);
+});
+
+test("with restoreOnStartup 'off', or with nothing saved, there is one window in the usual place", () => {
+  for (const h of [relaunch([['a']], { mode: 'off' }), relaunch([])]) {
+    assert.deepEqual(h.made, [{}]);
+    assert.equal(h.ask('restore-status', h.windows[0]), null);
+    h.ask('restore-accept', h.windows[0]);
+    assert.equal(h.made.length, 1);
+    assert.deepEqual(h.errors, []);
+  }
+});
+
+test('restore-dismiss: one window, and the record starts over', () => {
+  const h = relaunch([['a'], ['b']]);
+  h.ask('restore-dismiss', h.windows[0]);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.equal(h.made.length, 1);
+  assert.deepEqual(h.savedIds(), [[]]);
+});
+
+test('closing the last window with the question unanswered keeps the old record', () => {
+  const h = relaunch([['a']]);
+  h.windows[0].shut();
+  h.advance(60000);
+  assert.equal(h.writes.length, 0);
+});
+
+test('restore-note-active: the window is the sender', () => {
+  const h = relaunch([]);
+  const [win] = h.windows;
+  h.session('a', win);
+  h.ask('restore-note-active', win, 'a');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.equal(h.saved().windows[0].activeSessionId, 'a');
+  h.ask('restore-note-active', win, undefined);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.equal(h.saved().windows[0].activeSessionId, null);
+});
+
+test('a session whose transcript moved to another project folder still comes back; one without a transcript does not', () => {
+  const h = boot({ record: recordOf([['moved', 'gone']]), startup: false });
+  h.files.add(transcript('moved', '-work-moved--claude-worktrees-x'));
+  h.launch();
+  h.ask('restore-accept', h.windows[0]);
+  assert.deepEqual(h.ask('restore-take', h.windows[0]).sessions, [entry('moved')]);
+});
+
+test('open-terminal takes a session it attaches to off the waiting list', async () => {
+  const h = relaunch([['a', 'b']]);
+  const [win] = h.windows;
+  h.ask('restore-accept', win);
+  h.session('a', null, { outputBuffer: [] });
+  h.shared.resolveLiveSession = (id) => ({ id, session: h.activeSessions.get(id) || null });
+  h.shared.setMcpWindow = () => {};
+  h.shared.panelPaths = { watchWindow: (w) => w };
+  let open = null;
+  run('open', { ...h.shared, ipcMain: { handle: (_name, fn) => { open = fn; } } });
+  const answer = await open({ sender: win.webContents }, 'a', '/work/a', false, undefined);
+  assert.equal(answer.reattached, true);
+  h.activeSessions.delete('a'); // it ends again
+  h.controller.flush();
+  assert.deepEqual(h.savedIds(), [['b']]);
+});
+
+test('preload hands the window the five restore calls, each on its own channel', () => {
+  const calls = [];
+  let api = null;
+  load(cut('preload.js', "const { contextBridge", null), {
+    file: 'preload.js',
+    globals: {
+      process: { platform: 'win32' },
+      require: () => ({
+        contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } },
+        ipcRenderer: { invoke: (...args) => { calls.push(args); }, send: (...args) => { calls.push(['send', ...args]); }, on() {} },
+        webUtils: {}, webFrame: {},
+      }),
+    },
+  });
+  api.restoreStatus();
+  api.restoreAccept();
+  api.restoreDismiss();
+  api.restoreTake();
+  api.noteActiveSession('a');
+  assert.deepEqual(calls, [['restore-status'], ['restore-accept'], ['restore-dismiss'], ['restore-take'], ['send', 'restore-note-active', 'a']]);
 });

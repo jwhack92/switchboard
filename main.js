@@ -352,7 +352,14 @@ const { createRestoreController } = require('./session-restore');
 const sessionRestore = createRestoreController({
   readSnapshot: () => getSetting('sessionRestore'),
   writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
-  transcriptExists: (projectFolder, sessionId) => fs.existsSync(path.join(PROJECTS_DIR, projectFolder, sessionId + '.jsonl')),
+  // Claude Code moves the transcript along when a session enters a worktree or
+  // changes its directory, so it can be under another project than the one the
+  // terminal was started in. --resume finds it there by its id, and so must this.
+  transcriptExists: (projectFolder, sessionId) => {
+    const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
+    if (isIn(projectFolder)) return true;
+    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return false; }
+  },
   collect: () => ({
     // Ids count up, so this is the order the windows were made in. A minimized
     // window is kept (its sessions are open), at the place it restores to.
@@ -370,7 +377,7 @@ const sessionRestore = createRestoreController({
   }),
   setTimeout, clearTimeout,
   nowIso: () => new Date().toISOString(),
-  onError: (err) => log.error('[restore] the open sessions could not be saved:', err),
+  onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
 });
 registry.onOwnersChanged(sessionRestore.schedule);
 
@@ -2296,6 +2303,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // window is told to drop its view — this is what makes a session visible in
     // exactly one place, so two renderers can never fight over the PTY size.
     const previousOwner = registry.setOwner(sessionId, win.id);
+    sessionRestore.noteOpened(sessionId);
     if (previousOwner != null) {
       registry.sendTo(previousOwner, 'release-session', sessionId);
     }
@@ -2608,6 +2616,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
   registry.setOwner(sessionId, win.id);
+  sessionRestore.noteOpened(sessionId);
   registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
 
   ptyProcess.onData(data => {
@@ -2803,6 +2812,36 @@ ipcMain.handle('list-windows', () => registry.describeWindows());
 ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };
+});
+
+// ── The sessions of the last run (session-restore.js) ────────────────
+
+/** createWindow options for a saved place. One that is on no display any more gets the usual place. */
+function savedPlace(bounds) {
+  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds } : {};
+}
+
+/** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
+function reopenLastRun(firstWindowId) {
+  for (const { windowIndex, bounds } of sessionRestore.accept(firstWindowId)) {
+    sessionRestore.assign(windowIndex, createWindow(savedPlace(bounds)).id);
+  }
+}
+
+ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
+
+ipcMain.handle('restore-accept', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (windowId != null) reopenLastRun(windowId);
+});
+
+ipcMain.handle('restore-dismiss', () => sessionRestore.dismiss());
+
+ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
+
+ipcMain.on('restore-note-active', (event, sessionId) => {
+  const windowId = registry.windowIdOf(event);
+  if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
 });
 
 // Metadata a destination window needs to build a view for a session it may
@@ -3288,7 +3327,11 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
-    createWindow();
+    // Before the first window: it takes the place of the last run's first one.
+    const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
+    const { plan: lastRun } = sessionRestore.startup(restoreMode);
+    const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
 
     // Token store: opened 3 s later so it does not compete with the first
