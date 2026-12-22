@@ -80,10 +80,12 @@ test('a part that is not archived is never behind a row that is: with the archiv
 
 test('the name of the work is the newest one the user gave, not one the app counted up', () => {
   const named = (...names) => names.map((name, i) => part('s' + i, i + 1, null, { name, aiTitle: i === 1 ? 'Auto' : null }));
-  assert.equal(workName(named('Lamp', 'Lamp 2', 'Lamp 3')), 'Lamp');
-  assert.equal(workName(named('Lamp', 'Light', 'Light 2')), 'Light', 'renamed on the way');
+  const ours = (...counted) => (_id, name) => counted.includes(name);
+  assert.equal(workName(named('Lamp', 'Lamp 2', 'Lamp 3'), ours('Lamp 2', 'Lamp 3')), 'Lamp');
+  assert.equal(workName(named('Lamp', 'Light', 'Light 2'), ours('Light 2')), 'Light', 'renamed on the way');
+  assert.equal(workName(named('Step 1', 'Step 2')), 'Step 2', 'the user counts too, and what is typed is what shows');
   assert.equal(workName(named('Lamp', null, null)), 'Lamp', 'a new part without a name takes it over');
-  assert.equal(workName(named('Electron 41', 'Electron 42')), 'Electron 41', 'counted up from a name with a number');
+  assert.equal(workName(named('Electron 41', 'Electron 41 2'), ours('Electron 41 2')), 'Electron 41', 'counted up from a name with a number');
   assert.equal(workName(named('Lamp', 'Ship 7')), 'Ship 7', 'a number of the user');
   assert.equal(workName(named(null, 'Fix the lamp 2'), (id, name) => id === 's1' && name === 'Fix the lamp 2'), 'Fix the lamp', 'counted up from a title');
   assert.equal(workName(named(null, 'Fix the lamp 2')), 'Fix the lamp 2', 'nobody says that the app gave it');
@@ -138,7 +140,9 @@ const three = (more = {}) => [part('a', 1, null, { name: 'Lamp', ...more.a }), p
 
 test('page: one row, called after the work, with the number of its parts', () => {
   const sessions = three();
-  const { chains, rows, calls } = bootPage(sessions);
+  const { chains, rows, calls, names } = bootPage(sessions);
+  names.remember('b', 'Lamp 2');
+  names.remember('c', 'Lamp 3');
   assert.deepEqual(rows(), ['c']);
   assert.equal(chains.titleOf(sessions[2]), 'Lamp');
   assert.equal(chains.buildMark(sessions[2]).textContent, '3');

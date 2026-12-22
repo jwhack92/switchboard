@@ -102,8 +102,7 @@
       const { sessionId, name } = parts[i];
       if (!name) continue;
       const stem = i > 0 ? NUMBERED.exec(name)?.[1] : null;
-      const before = parts[i - 1]?.name || '';
-      if (!stem || !(isOurs(sessionId, name) || before === stem || NUMBERED.exec(before)?.[1] === stem)) return name;
+      if (!stem || !isOurs(sessionId, name)) return name;
       counted = stem;
     }
     if (counted) return counted;
