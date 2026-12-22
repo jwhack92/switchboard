@@ -69,6 +69,7 @@ function helpKey(e, mac) {
   }
 
   function noteSeen() {
+    if (!button.classList.contains('has-news')) return; // each write wakes the other windows
     try { localStorage.setItem(HELP_SEEN_KEY, JSON.stringify(helpNewsIds(HELP_NEWS))); } catch {}
     showDot();
   }

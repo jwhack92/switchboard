@@ -34,7 +34,7 @@ const HELP_NEWS = [
     { id: 'font', group: 'sessions', text: 'Choose the font of the terminals and its size.', where: 'Settings: Terminal Font', key: 'font-size', show: 'setting:sv-terminal-font' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
-    { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, also with the keyboard only.', where: 'Files in the terminal header', key: 'file-row', show: 'folder' },
+    { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, also with the keyboard only.', where: 'Files in the terminal header', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and whether another session changed the same ones.', where: 'Changed files in the terminal header', show: 'action:files' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
