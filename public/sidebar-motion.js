@@ -53,7 +53,15 @@
   // A name is being typed in a row: a row that goes to another place loses its box, and the
   // rest of the name would go to the terminal. The first click of a double click starts the session.
   const renaming = () => typeof document !== 'undefined' && !!document.querySelector('#sidebar-content .session-rename-input');
-  const isHeld = () => over || dragging || renaming();
+  // The first click of a double click can move the row away, and the second would hit what is there then.
+  const DOUBLE_CLICK_MS = 600;
+  let pressed = null;    // the timer while a second click can follow
+  function press() {
+    clearTimeout(pressed);
+    pressed = setTimeout(() => { pressed = null; release(); }, DOUBLE_CLICK_MS);
+  }
+
+  const isHeld = () => over || dragging || pressed !== null || renaming();
   const owe = () => { owed = true; };
 
   function release() {
@@ -205,7 +213,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, setDragging, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, holdList, flush, letGo, places, slide };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
@@ -214,8 +222,7 @@
     sidebar.addEventListener('pointerenter', enter);
     // The list too: after letGo() the pointer may still be in the sidebar.
     document.getElementById('sidebar-content').addEventListener('pointerenter', enter);
-    // A press says so too: the row must not go away between the two clicks of a double click.
-    document.getElementById('sidebar-content').addEventListener('pointerdown', enter);
+    document.getElementById('sidebar-content').addEventListener('pointerdown', press);
     sidebar.addEventListener('pointerleave', () => {
       over = false;
       release();

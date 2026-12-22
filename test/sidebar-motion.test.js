@@ -61,3 +61,17 @@ test('while a name is typed in a row the rows keep their places, wherever the po
   assert.equal(M.isHeld(), false);
   assert.equal(drawn, 1);
 });
+
+test('after a press the rows keep their places as long as a second click can follow', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let drawn = 0;
+  globalThis.refreshSidebar = () => { drawn += 1; };
+  t.after(() => { delete globalThis.refreshSidebar; });
+  M.letGo();
+  M.press();
+  M.owe();
+  M.release();
+  assert.deepEqual([M.isHeld(), drawn], [true, 0]);
+  t.mock.timers.tick(600);
+  assert.deepEqual([M.isHeld(), drawn], [false, 1]);
+});
