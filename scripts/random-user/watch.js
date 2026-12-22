@@ -16,6 +16,9 @@ const DRAFTS = ['The check "', 'Merge the local branch '];
 const UNSURE = /^(The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
 const START_MS = 20000; // a program with a first message, beside other copies
 
+/** What the app writes first and then gives the name of the file (write-whole.js). It is there for a moment. */
+const HALF_WRITTEN = /^\..+\.\d+-\d+\.tmp$/;
+
 /** "Replace in files" changes only this word for that one and back (newest.js). */
 const nameOfText = (text) => text.replaceAll('ship', 'boat');
 
@@ -109,9 +112,10 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
   const wrong = [];        // of what has come: it does not get right by waiting
 
   function files() {
-    for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (!edited.includes(file) && !known.has(id)) known.set(id, file);
-    const there = new Set([...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)].map(({ id }) => id));
     const found = [];
+    for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (HALF_WRITTEN.test(path.basename(file))) found.push({ rule: 'half a file is left', text: path.relative(run.root, file) });
+    else if (!edited.includes(file) && !known.has(id)) known.set(id, file);
+    const there = new Set([...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)].map(({ id }) => id));
     for (const [id, file] of known) if (!there.has(id)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin` });
     for (const file of edited) if (!fs.existsSync(file)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is not there` });
     const names = [...filesBelow(transcripts), ...filesBelow(run.trash)].map(({ file }) => path.basename(file));
