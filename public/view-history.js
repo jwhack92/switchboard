@@ -186,7 +186,7 @@ async function showView(view) {
       clickTab('projects');
       return selectProject(view.id, { tab: projectTab(view.id) });
     case 'stats': return showStats();
-    case 'settings': return openSettingsViewer(view.scope, view.projectPath);
+    case 'settings': return returnToSettings(view.scope, view.projectPath) ? undefined : openSettingsViewer(view.scope, view.projectPath);
     default: return undefined;
   }
 }

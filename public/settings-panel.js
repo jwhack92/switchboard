@@ -11,6 +11,7 @@
   const displayOf = (id) => document.getElementById(id).style.display;
 
   function closeSettingsViewer() {
+    window._settingsOf = null; // what the form holds is done with
     // Save closes a moment later: by then the user may have opened something else.
     if (settingsViewer.style.display === 'none') return;
     settingsViewer.style.display = 'none';
@@ -28,6 +29,18 @@
       const at = document.activeElement;
       restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
     }
+  }
+
+  /** Back to the form the user left without closing it, with what was typed. False: there is none for these. */
+  function returnToSettings(scope, projectPath) {
+    const of = window._settingsOf;
+    if (!of || of.scope !== scope || of.projectPath !== projectPath) return false;
+    if (settingsViewer.style.display === 'none') {
+      covered = window.ViewReturn.coveredViews(displayOf);
+      for (const id of Object.keys(covered)) document.getElementById(id).style.display = 'none';
+      settingsViewer.style.display = 'flex';
+    }
+    return true;
   }
 
   // One listener for the window, which finds the form that is on the page then.
@@ -740,4 +753,5 @@
   // Expose globally
   window.openSettingsViewer = openSettingsViewer;
   window.closeSettingsViewer = closeSettingsViewer;
+  window.returnToSettings = returnToSettings;
 })();
