@@ -331,6 +331,7 @@ const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
+  onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onStatus: createStatusEffects({
@@ -397,6 +398,7 @@ const sessionSignals = createSessionSignals({
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
+  nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
     of: (id) => sessionAside?.of(id) ?? null,
@@ -454,7 +456,7 @@ const keepAwake = require('./keep-awake').createKeepAwake({
 });
 // "Waiting for you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
-  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals,
+  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals, versionOf: cliStatus.versionOf,
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
     sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal
@@ -2357,7 +2359,7 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
-remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals });
+remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
 
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for

@@ -76,12 +76,12 @@ test('prompt-screen: the file loads under plain Node and puts the same object on
   vm.runInContext(fs.readFileSync(FILE, 'utf8'), context);
   // Only the two names of this commit are asked for: task 08 adds a third to the same object.
   assert.equal(typeof context.window.PromptScreen.promptScreen, 'function');
-  assert.equal(context.window.PromptScreen.PROMPT_MARKS.readOn, '2.1.289');
+  assert.equal(context.window.PromptScreen.PROMPT_MARKS.readOn, '2.1.355');
   assert.equal(context.window.PromptScreen.promptScreen(null).state, 'unknown');
 });
 
 test('prompt-screen: the marks say which Claude Code version they were read on', () => {
-  assert.equal(PROMPT_MARKS.readOn, '2.1.289');
+  assert.equal(PROMPT_MARKS.readOn, '2.1.355');
   assert.equal(PROMPT_MARKS.POINTER, '\u276f');
   assert.equal(Object.isFrozen(PROMPT_MARKS), true);
 });
@@ -279,3 +279,29 @@ function withText(read, text) {
   rows[read.cursorY] = P + NB + text;
   return { ...read, rows };
 }
+
+// As 2.1.355 draws them. Only the folder is invented.
+const EDGE = '\u2500'.repeat(160);
+const TRUST = { 1: EDGE, 2: ' Trust this folder?', 4: ' C:\\proj\\quay', 6: ' Files here can run code without asking. Learn more',
+  8: ' ' + P + ' No, exit', 9: '   Yes, I trust this folder', 11: ' enter to confirm \u00b7 esc to cancel' };
+
+test('a question is known by the line under it, in the wording of today and of before', () => {
+  // The pointer is on a choice without a number, so only that line tells.
+  assert.equal(promptScreen(screen(TRUST, 11)).state, 'question');
+  for (const line of [
+    ' tab to amend \u00b7 ctrl+x r to report unwanted prompt \u00b7 esc to cancel',
+    '  \u2191/\u2193 to navigate \u00b7 enter to select \u00b7 esc to cancel',
+    '  \u2191/\u2193 to navigate \u00b7 \u2190/\u2192 to switch \u00b7 enter to select \u00b7 esc to cancel',
+    ' Esc to cancel \u00b7 Tab to amend',
+    ' Enter to confirm',
+  ]) assert.equal(promptScreen(screen({ ...TRUST, 11: line }, 11)).state, 'question', line);
+  assert.equal(promptScreen(screen({ ...TRUST, 11: ' something else' }, 11)).state, 'unknown');
+  // In a panel over the input box, too.
+  const panel = { 45: '  ' + P + ' Yes', 46: '    Not now', 47: '', 49: '  enter to confirm \u00b7 esc to cancel' };
+  assert.equal(promptScreen(screen({ ...BANNER, ...TURN_1, ...PANEL, ...panel, ...BOX, ...STATUS }, 53)).state, 'question');
+});
+
+test('the words of that line in the conversation make no question of an empty prompt', () => {
+  const talk = { 17: '\u25cf Press enter to confirm, or esc to cancel.' };
+  assert.equal(promptScreen(screen({ ...BANNER, ...TURN_1, ...talk, ...BOX, ...STATUS }, 51)).state, 'empty');
+});

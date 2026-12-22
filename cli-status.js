@@ -39,9 +39,10 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
  * onMoved(record, id, sinceMs)   the program in this terminal went on to another session. sinceMs: when, or undefined
+ * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
@@ -134,6 +135,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
       mine._cli = { pid, status: null, at: null, on: null, shared: false };
     }
     noteSession(owners.get(pid), data);
+    tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
 
@@ -168,6 +170,17 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     try { onMoved(record, data.sessionId, data.sessionSince); } catch (err) { log.error('[cli-status]', err); }
   }
 
+  /** An older Claude Code does not say it: then the screen does (public/remote-link.js). */
+  function tellRemote(record, bridge) {
+    const remote = typeof bridge === 'string' && bridge ? bridge : null;
+    const before = record._cli.remote;
+    if (before === remote || (before === undefined && bridge === undefined)) return;
+    const id = idOf(record);
+    if (!id) return;
+    record._cli.remote = remote;
+    try { onRemote(id, record, remote); } catch (err) { log.error('[cli-status]', err); }
+  }
+
   function tell(record, data) {
     const { statusUpdatedAt, waitingFor } = data;
     const known = statusOf(data);
@@ -187,6 +200,13 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
 
   return {
     watch, stop, knows,
+    /** Whether the file says if this terminal is connected to Remote Control. */
+    knowsRemote: (record) => record._cli?.remote !== undefined,
+    /** The version of Claude Code in this terminal, as its file says, or null. */
+    versionOf(record) {
+      const version = files.get(record._cli?.pid)?.version;
+      return typeof version === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,30}$/.test(version) ? version : null;
+    },
     /** Whether this process had a terminal here. */
     wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
     /**

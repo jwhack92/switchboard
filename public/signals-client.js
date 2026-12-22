@@ -9,6 +9,8 @@ const sessionSignals = new Map();
 let signalsDrawnKey = '';
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
+const unknownQuestions = new Map();   // sessionId -> { part, sinceMs, told }: the unknown part of its question, since when, and whether main knows
+const QUESTION_DRAWN_MS = 5000;
 
 async function refreshSessionSignals() {
   if (!window.api || typeof window.api.getSessionSignals !== 'function') return;
@@ -117,7 +119,7 @@ function checkOwnedScreens() {
   const reader = window.PromptScreen;
   if (!open || !reader || typeof handoffScreenRead !== 'function') return;
   if (!window.api || typeof window.api.reportPromptScreen !== 'function') return;
-  for (const id of [...reportedScreens.keys()]) if (!open.has(id)) reportedScreens.delete(id);
+  for (const known of [reportedScreens, unknownQuestions]) for (const id of [...known.keys()]) if (!open.has(id)) known.delete(id);
   for (const [id, view] of open) {
     const signals = sessionSignals.get(id);
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
@@ -128,6 +130,7 @@ function checkOwnedScreens() {
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
+      tellUnknownQuestion(id, signals, state, read);
     } catch { continue; }
     if (state === 'unknown') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';
@@ -136,6 +139,23 @@ function checkOwnedScreens() {
     try {
       Promise.resolve(window.api.reportPromptScreen(id, state)).catch(() => reportedScreens.delete(id));
     } catch { reportedScreens.delete(id); }
+  }
+}
+
+/**
+ * A question that waits and is drawn in a form this app does not know: main
+ * writes that to the log, once (session-answer.js). It has to look the same for
+ * a while, for a check can see a box that is half drawn. Only the name of the part goes.
+ */
+function tellUnknownQuestion(id, signals, state, read) {
+  const waits = signals.needsYou && (state === 'question' || state === 'unknown');
+  const part = waits ? window.QuestionScreen?.unknownPart(read) : null;
+  const known = unknownQuestions.get(id);
+  if (!part) unknownQuestions.delete(id);
+  else if (known?.part !== part) unknownQuestions.set(id, { part, sinceMs: Date.now(), told: false });
+  else if (!known.told && Date.now() - known.sinceMs >= QUESTION_DRAWN_MS) {
+    known.told = true;
+    window.api.reportUnknownQuestion?.(id, part);
   }
 }
 

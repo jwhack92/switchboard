@@ -81,12 +81,15 @@ const currentId = (session, key) => session.realSessionId || key;
 
 /**
  * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
+ * nameOf(id)   the name of a session, or ''. Asked only for one that calls the user: a session
+ *   without a conversation is in no list of the other windows (sidebar-layout.js).
  * aside: session-aside.js. of(id), ids(), and news(id, kind), true when that brings the session back.
  */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
   workOf = () => null,
+  nameOf = () => '',
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
@@ -128,7 +131,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list),
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameOf(key), projectPath: kept.projectPath },
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -153,6 +156,7 @@ function createSessionSignals({
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
+      ...(sig.needsYou && !session.exited && { title: { name: nameOf(key), projectPath: session.projectPath ?? null } }),
     };
   }
 
@@ -307,11 +311,11 @@ function createSessionSignals({
     if (needsYou ? asks(session, sessionId, sig.movedOn) : setNeedsYou(session, false)) changed(sessionId);
   }
 
-  /** remote: { address, cols } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
+  /** remote: { address, cols, fromFile } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
   function noteRemote(session, sessionId, remote) {
     if (!readable(session)) return;
     const sig = sigOf(session);
-    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address) return;
+    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address && sig.remote?.fromFile === remote?.fromFile) return;
     sig.remote = remote;
     changed(sessionId);
   }
@@ -351,6 +355,7 @@ function createSessionSignals({
       exit: { code: exitCode ?? null, signal: signal ?? null, atMs: now() },
       priorIds: [...(session.priorIds || [])],
       spawnedAtMs: session._openedAt ?? null,
+      projectPath: session.projectPath ?? null,
     };
     const touched = new Set(ids);
     for (const id of ids) for (const dropped of dropExit(id)) touched.add(dropped);

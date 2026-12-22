@@ -11,7 +11,7 @@ const vm = require('node:vm');
 const { Terminal } = require('@xterm/xterm');
 const PromptScreen = require('../public/prompt-screen');
 const { addressOf } = require('../public/remote-link');
-const { registerRemoteLink, forLog } = require('../remote-link');
+const { registerRemoteLink, remoteOfFile, forLog } = require('../remote-link');
 const { createSessionSignals } = require('../session-signals');
 
 const FILE = path.join(__dirname, '..', 'public', 'remote-link.js');
@@ -222,7 +222,9 @@ function mainHalf() {
     registry: { windowIdOf: (event) => event.window, isOwner: (_id, window) => window === h.owner },
     findSession: (id) => ({ id, session: h.sessions.get(id) || null }),
     signals,
+    fileKnows: () => !!h.fileKnows,
   });
+  h.fromFile = (remote) => signals.noteRemote(h.sessions.get('a'), 'a', remoteOfFile(remote));
   h.report = (remote, window = 1) => h.handlers['report-remote-link']({ window }, 'a', remote);
   h.open = (...more) => h.handlers['open-remote-link']({ window: 2 }, 'a', ...more);
   return h;
@@ -257,6 +259,29 @@ test('main takes no other address, and holds none for a session that has ended o
   h.sessions.set('a', { isPlainTerminal: true });
   h.report({ address: ADDRESS });
   assert.equal(h.entry().remote, undefined);
+});
+
+test('the window does not look at the screen of a session whose status file says it', async () => {
+  const h = page();
+  h.signals.set('a', { live: true, remote: { address: ADDRESS, cols: 0, fromFile: true } });
+  await h.write(screen('  /rc failed'));
+  h.look();
+  assert.deepEqual(h.reported, []);
+});
+
+test('what the status file says is held, and no screen changes it', async () => {
+  const h = mainHalf();
+  h.report({ address: ADDRESS, cols: 90 });
+  h.fileKnows = true;
+  h.fromFile('session_fromfile1');
+  assert.deepEqual(h.entry().remote, { address: 'https://claude.ai/code/session_fromfile1', cols: 0, fromFile: true });
+  assert.equal(h.report(null), true);
+  assert.equal(await h.open(), true);
+  assert.deepEqual(h.opened, ['https://claude.ai/code/session_fromfile1']);
+  h.fromFile(null);
+  assert.equal(h.report({ address: ADDRESS }), true);
+  assert.equal(h.entry().remote, undefined);
+  for (const other of ['cse_1', 'session_a/../../b', 'session_a?x=1#y']) assert.ok([null, 'https://claude.ai/code/session_a'].includes(remoteOfFile(other).address), other);
 });
 
 test('the log has no address of a session', () => {

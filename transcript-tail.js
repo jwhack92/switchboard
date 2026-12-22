@@ -82,13 +82,16 @@ async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = 
   return { entries: entries.reverse(), start };
 }
 
-/** What the assistant said last, as { text, truncated }. Tool calls and thinking are not the reply. */
+/**
+ * What the assistant said last, as { text, truncated }. Tool calls and thinking are not the reply, nor
+ * are the copies of earlier messages that Claude Code keeps of its requests ('api-request-blob').
+ */
 async function lastAssistantMessage(filePath) {
   for await (const { line } of linesFromEnd(filePath)) {
     if (!line.includes('assistant')) continue;
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant')) continue;
+    if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant') || entry.type === 'api-request-blob') continue;
     const body = entry.message?.content;
     let text = '';
     if (typeof body === 'string') text = body;
