@@ -281,7 +281,7 @@ const DEEDS = {
     const id = `d${String(no).padStart(7, '0')}-0000-4000-8000-000000000000`;
     const text = makeTranscript({ sessionId: id, cwd: run.quay, title: `Doomed ${no}`, startMs: Date.now() - 7200000, turns: 2 });
     fs.writeFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.quay), `${id}.jsonl`), text);
-    await run.page.waitFor('the new session in the lists', `window.api.getProjectLists().then((lists) => lists.allProjects.some((one) => one.sessions.some((s) => s.sessionId === ${JSON.stringify(id)})))`, 15000);
+    await run.page.waitFor('the new session in the lists', `window.api.getProjectLists().then((text) => JSON.parse(text).allProjects.some((one) => one.sessions.some((s) => s.sessionId === ${JSON.stringify(id)})))`, 15000);
     await ask('archiveSession', id, 1, []);
     const found = await ask('lookAtSessionToDelete', id);
     if (found.error) throw new Error(found.error);
