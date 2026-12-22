@@ -125,11 +125,16 @@ function stateFrom(prev, folder) {
   };
 }
 
+const isText = (value) => typeof value === 'string' && value !== '';
+
 function applyLine(line, st, folder) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
+  if (!entry || typeof entry !== 'object') return;
 
-  if (entry.timestamp) {
+  // Only texts are taken from a record. The database refuses anything else, and
+  // it refuses the whole folder with it: one odd record hid every session there.
+  if (isText(entry.timestamp)) {
     if (!st.firstTimestamp || entry.timestamp < st.firstTimestamp) st.firstTimestamp = entry.timestamp;
     if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
   }
@@ -138,9 +143,9 @@ function applyLine(line, st, folder) {
   // later one is only a cd. An earlier one that does not fit is where it was
   // before a fork or a move into a worktree.
   if (!st.cwd && typeof entry.cwd === 'string' && belongsToFolder(entry.cwd, folder)) st.cwd = entry.cwd;
-  if (entry.slug && !st.slug) st.slug = entry.slug;
-  if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
-  if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
+  if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
+  if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
+  if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
 
   if (entry.type === 'user' || entry.type === 'assistant' ||
       (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'))) {
@@ -152,9 +157,9 @@ function applyLine(line, st, folder) {
   // corpus, which would need a new head-hash tag (see hashHead) and another
   // re-index to make old and new rows consistent.
   const msg = entry.message;
-  const text = typeof msg === 'string' ? msg :
-    (typeof msg?.content === 'string' ? msg.content :
-    (msg?.content?.[0]?.text || ''));
+  const found = typeof msg === 'string' ? msg :
+    (typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text);
+  const text = isText(found) ? found : '';
 
   if (!st.summary && (entry.type === 'user' || (entry.type === 'message' && entry.role === 'user'))) {
     // Skip local command messages (! prefix) — use the next real user message
