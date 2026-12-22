@@ -312,7 +312,7 @@ const {
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, getWriteCount,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   getProjectPathsBySlug,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
@@ -400,6 +400,7 @@ let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let planUse = null;      // too
 let sessionAside = null; // too
+let nextMessages = null; // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -426,6 +427,7 @@ const sessionSignals = createSessionSignals({
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
     if (planUse) planUse.signals(id, entry);
+    if (nextMessages) nextMessages.changed(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -440,6 +442,13 @@ const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
+// A list of messages for one session, each sent when the turn before it has ended.
+nextMessages = require('./next-messages').createNextMessages({
+  ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
+  signalsOf: (id) => sessionSignals.entry(id),
+  turnEnd: async (id, session) => (session?.projectFolder
+    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+});
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
@@ -3540,6 +3549,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
+  nextMessages.typed(liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   messageAll.typed(session, data);
@@ -3638,6 +3648,7 @@ sessionTransitions.init({
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
+    nextMessages.rekey(session.priorIds.at(-1), session.realSessionId);
     sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));

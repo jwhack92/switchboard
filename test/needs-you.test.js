@@ -68,7 +68,7 @@ test('/clear or a fork: the question is under the new id, and gone from the old 
   Object.assign(h.a, { realSessionId: 'b', priorIds: ['a'] });
   const init = {};
   load(`init = {\n${cut('main.js', '  waitingRekeyed: (session) => {', '  readClearOrigin:')}\n};`, {
-    file: 'main.js', globals: { init, sessionRestore: { noteRekeyed() {} }, sessionSignals: h.signals },
+    file: 'main.js', globals: { init, sessionRestore: { noteRekeyed() {} }, nextMessages: { rekey() {} }, sessionSignals: h.signals },
   }).init.waitingRekeyed(h.a);
   assert.deepEqual(h.told, [['a', false], ['b', true]]);
   assert.deepEqual(h.signals.waitingIds(), ['b']);

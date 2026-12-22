@@ -3279,6 +3279,15 @@ test('browser: a sibling whose terminal did not open is not remembered', async (
   assert.deepEqual(remembered(localStorage), []);
 });
 
+test('browser: the next messages go along to the session that Continue started, and nowhere when none was', async () => {
+  for (const [id, expected] of [['new-id', [[SID, 'new-id']]], [null, []]]) {
+    const { h } = await bootNamed({ name: 'Relaunch work' }, { ids: [id] });
+    h.run('window.followed = []; window.NextMessages = { follow: (...ids) => window.followed.push(ids) };');
+    await h.click('primary');
+    assert.deepEqual(JSON.parse(h.run('JSON.stringify(window.followed)')), expected);
+  }
+});
+
 // ── the ultracode button, and the mark on a reading that has stopped ────────
 //
 // Added with the ultracode button. The names are taken here and not at the

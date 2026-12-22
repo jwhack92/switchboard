@@ -22,8 +22,10 @@
 //           "permit" does too and says in the status file that it waits, "plain" ends the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
-//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
-//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
+//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago.
+//           After "turns" each message is a turn: it works for a moment and writes it down;
+//           one with "limit" in it ends at a usage limit. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -198,6 +200,7 @@ function drawBox(done) {
   let shell = false;
   let answer = [];
   let remote = '';
+  let turns = false;
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
@@ -235,6 +238,8 @@ function drawBox(done) {
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
+        if (turns) takeTurn(draft);
+        if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
       }
@@ -243,16 +248,23 @@ function drawBox(done) {
   };
 }
 
+const TURN_MS = 1500;
+function takeTurn(text) {
+  tellStatus('busy');
+  setTimeout(() => { remember(text, sessionId, text.includes('limit')); tellStatus('idle'); }, TURN_MS);
+}
+
 /** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
-function remember(text, id = sessionId) {
+function remember(text, id = sessionId, atLimit = false) {
   const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()));
   fs.mkdirSync(dir, { recursive: true });
   const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
   const line = (type, content, more) => JSON.stringify({
     type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
+    ...(atLimit && type === 'assistant' && { isApiErrorMessage: true, error: 'rate_limit' }),
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${id}.jsonl`),
-    line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+    line('user', text) + line('assistant', [{ type: 'text', text: atLimit ? "You've hit your limit \u00b7 resets 3pm" : `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
 }
 
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */

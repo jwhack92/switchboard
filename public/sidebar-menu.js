@@ -69,6 +69,7 @@
    * stops it or puts it away. What is rarely wanted is behind "More".
    *
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
+   * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
    * parts: a menu of the parts of its work (session-chains.js), when there is more than one
@@ -92,6 +93,7 @@
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         ...asideItems(facts, act),
+        ...(facts.nextMessages || []),
       ],
       [
         // Only a running one has a terminal to hand over.

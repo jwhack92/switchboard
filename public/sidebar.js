@@ -870,6 +870,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
+    nextMessages: window.NextMessages?.menuItems(session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.

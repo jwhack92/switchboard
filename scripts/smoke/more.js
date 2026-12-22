@@ -34,6 +34,7 @@ const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
+const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -1023,6 +1024,10 @@ async function runChecks(run, out, results) {
     page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
+  await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
+    page, second, open, picture, session: SESSIONS.dashed,
+  }));
+
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
     await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
@@ -1362,15 +1367,17 @@ async function runChecks(run, out, results) {
   const early = due - Date.now() < 12000;
   if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
-  await check('a setting changed in one window, and a session set aside, are there after a quit and a new start', async () => {
+  await check('a setting changed in one window, a session set aside and a list of next messages are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
     await second.click('#sv-save-btn', 'Save');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await asideOverQuit(page, SESSIONS.dashed);
+    await nextOverQuit(page, SESSIONS.dashed);
     await quit();
     await start();
     await asideStill(page, SESSIONS.dashed);
+    await nextStill(page, SESSIONS.dashed);
     await page.eval(`window.api.takeSessionBack(${JSON.stringify(SESSIONS.dashed.id)})`);
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');

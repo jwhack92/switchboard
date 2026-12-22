@@ -2182,6 +2182,8 @@ async function handoffContinue(id) {
     options.goesOnFrom = entry.id; // one row with it in the list (session-chains.js)
     const name = handoffContinueName(entry.id);
     const newId = await launchNewSession(target, options, { name });
+    // The messages that still wait are for the session that goes on.
+    if (typeof newId === 'string' && window.NextMessages) window.NextMessages.follow(entry.id, newId);
     // Remembered, so that continuing the sibling counts its number up and
     // does not append another.
     if (name && typeof newId === 'string') {

@@ -222,7 +222,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     mainFaults,
     scheduleRuns,
-    messageAll,
+    messageAll, nextMessages: { typed() {} },
     sessionTransitions,
     sessionSignals,
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
