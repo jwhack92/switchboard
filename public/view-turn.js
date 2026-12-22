@@ -22,5 +22,5 @@ function takeViewTurn() {
 // Before the click does what it does: a tab that the switcher presses comes
 // ahead of the session it then opens.
 const goesElsewhere = (selector) => (e) => { if (e.target.closest?.(selector)) takeViewTurn(); };
-document.addEventListener('click', goesElsewhere('.sidebar-tab, #global-settings-btn, .project-settings-btn, .session-jsonl-btn, #terminal-history-btn, .proj-row'), true);
+document.addEventListener('click', goesElsewhere('.sidebar-tab:not(.active), #global-settings-btn, .project-settings-btn, .session-jsonl-btn, #terminal-history-btn, .proj-row'), true);
 document.addEventListener('mousedown', goesElsewhere('.grid-card'), true);

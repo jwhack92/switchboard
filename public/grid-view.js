@@ -342,7 +342,6 @@ function getOrderedOpenSessionIds() {
 }
 
 function navigateSession(direction) {
-  takeViewTurn();
   const ids = getOrderedOpenSessionIds();
   const current = gridViewActive ? gridFocusedSessionId : activeSessionId;
   const idx = ids.indexOf(current);
@@ -353,6 +352,7 @@ function navigateSession(direction) {
     next = ids[(idx + direction + ids.length) % ids.length];
   }
   if (ids.length === 0 || !next) return;
+  takeViewTurn();
   if (gridViewActive) {
     focusGridCard(next);
   } else {
@@ -364,7 +364,6 @@ function navigateSession(direction) {
 // Project headings break the simple index math, so we use actual screen positions.
 function navigateGrid(direction) {
   if (!gridViewActive) return;
-  takeViewTurn();
   const cards = [...terminalsEl.querySelectorAll('.grid-card')];
   if (cards.length === 0) return;
   const currentCard = gridCards.get(gridFocusedSessionId || activeSessionId);
@@ -408,6 +407,7 @@ function navigateGrid(direction) {
     }
   }
   if (!best) return;
+  takeViewTurn();
   for (const [sid, card] of gridCards) {
     if (card === best) { focusGridCard(sid); return; }
   }

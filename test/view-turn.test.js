@@ -28,13 +28,30 @@ test('the last thing asked for is wanted, the ones before it no longer', () => {
 test('a tab, a page over the terminal and another card of the grid count, any other click does not', () => {
   const page = boot();
   for (const [type, selector, wanted] of [
-    ['click', '.sidebar-tab', false], ['click', '#global-settings-btn', false], ['click', '.project-settings-btn', false],
+    ['click', '.sidebar-tab:not(.active)', false], ['click', '.sidebar-tab', true], ['click', '#global-settings-btn', false], ['click', '.project-settings-btn', false],
     ['click', '.session-jsonl-btn', false], ['click', '#terminal-history-btn', false], ['click', '.proj-row', false],
     ['mousedown', '.grid-card', false], ['click', '.session-pin', true], ['mousedown', '.session-item', true],
   ]) {
     const stillWanted = page.takeViewTurn();
     page.press(type, selector);
     assert.equal(stillWanted(), wanted, selector);
+  }
+});
+
+test('a key that goes to another session counts, one with nowhere to go does not', () => {
+  const keys = cut('public/grid-view.js', 'function navigateSession(', '// Ctrl+Left/Right moves the cursor by word');
+  for (const grid of [false, true]) {
+    for (const others of [false, true]) {
+      const card = (left) => ({ getBoundingClientRect: () => ({ left, top: 0, width: 10, height: 10 }) });
+      const cards = others ? [card(0), card(100)] : [card(0)];
+      const page = boot({
+        gridViewActive: grid, gridFocusedSessionId: 'a', activeSessionId: 'a', getOrderedOpenSessionIds: () => (others ? ['a', 'b'] : []),
+        gridCards: new Map(cards.map((c, i) => ['ab'[i], c])), terminalsEl: { querySelectorAll: () => cards }, showSession() {}, focusGridCard() {},
+      }, [keys]);
+      const stillWanted = page.takeViewTurn();
+      if (grid) page.navigateGrid('right'); else page.navigateSession(1);
+      assert.equal(stillWanted(), !others, `${grid ? 'grid' : 'one session'}, ${others ? 'two' : 'none'} to go to`);
+    }
   }
 });
 
