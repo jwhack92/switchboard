@@ -29,7 +29,7 @@
   const MARKS = { running: '\u25cf', silent: '\u25d0', done: '\u2713', failed: '\u2715', stopped: '\u25a0' };
 
   let on = null; // what the page shows: { id, agents: Map, runs, aliveSince, key, error }, or null while it is closed
-  let request = 0;
+  let request = 0, opening = false;
   let filter = 'all', query = '', found = null, finding = 0, typing = 0;
   let most = ROWS;
   let tick = 0;
@@ -317,8 +317,10 @@
   async function open(id, { task = null } = {}) {
     if (sessionOf(id).type === 'terminal') return;
     const mine = ++request, before = historyScreen();
+    opening = true;
     const got = await window.api.agentsPageOpen(id).catch((err) => ({ error: err.message }));
     if (mine !== request) return;
+    opening = false;
     if (historyScreen() !== before) { close(); return; } // the user has moved on
     enterHistory({ ...sessionOf(id), sessionId: id }, []);
     if (on?.id !== id) { filter = 'all'; search.value = query = ''; found = null; }
@@ -359,7 +361,8 @@
 
   function leave() {
     request++;
-    if (on) close();
+    if (on || opening) close(); // main reads from the question on
+    opening = false;
   }
 
   const isOpen = () => !!on && jsonlViewer.style.display !== 'none';

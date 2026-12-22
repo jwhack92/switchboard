@@ -1,0 +1,87 @@
+'use strict';
+// The Agents page itself (public/agents-page.js) on a page faked just far enough: when it asks
+// and tells main, and what its rows do. How it looks and that it is wired: scripts/smoke/agents-page.js.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'agents-page.js'), 'utf8');
+
+class El {
+  constructor(cls = '', text = '') {
+    Object.assign(this, { cls, own: text, children: [], parent: null, dataset: {}, attributes: {}, listeners: {}, hidden: false, scrollTop: 0, value: '' });
+    this.style = { setProperty() {} };
+    this.classList = { contains: (name) => this.names.has(name), add: (name) => this.names.add(name), remove: (name) => this.names.delete(name) };
+    this.names = new Set(cls.split(' '));
+  }
+  get textContent() { return this.own + this.children.map((c) => c.textContent).join(''); }
+  set textContent(text) { this.own = String(text); this.children = []; }
+  append(...els) { for (const el of els) { el.parent = this; this.children.push(el); } }
+  prepend(...els) { this.append(...els); }
+  after(...els) { this.append(...els); }
+  replaceChildren(...els) { this.children = []; this.append(...els); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  addEventListener(type, fn) { this.listeners[type] = fn; }
+  fire(type, e = {}) { return this.listeners[type]?.({ target: this, preventDefault() {}, stopPropagation() {}, ...e }); }
+  contains(el) { for (let at = el; at; at = at.parent) if (at === this) return true; return false; }
+  all() { return [this, ...this.children.flatMap((c) => c.all())]; }
+  querySelectorAll(selector) { return this.all().filter((el) => el.names.has(selector.slice(1))); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  scrollIntoView() {}
+  focus() { this.focused = true; }
+}
+
+function boot(agents = []) {
+  const h = { asked: [], told: [], chosen: [], agents, screen: 'terminal', timers: new Map(), onDocument: {} };
+  const byId = new Map(), el = (id) => byId.get(id) || byId.set(id, new El()).get(id);
+  let ids = 0;
+  const viewer = el('jsonl-viewer');
+  viewer.style.display = 'none';
+  h.document = { hidden: false, activeElement: null, getElementById: el, addEventListener: (type, fn) => { h.onDocument[type] = fn; } };
+  h.answer = () => ({ agents: h.agents, runs: {}, aliveSince: 0 });
+  const context = vm.createContext({
+    console, document: h.document, jsonlViewer: viewer, jsonlViewerBody: new El(), jsonlViewerTitle: new El(), jsonlViewerSessionId: new El(),
+    window: {
+      AgentsModel: require('../public/agents-model'),
+      api: {
+        agentsPageOpen: async (id) => { h.asked.push(id); await h.slow; return h.answer(); },
+        agentsPageLeave: async (state) => { h.told.push(state); },
+        agentsPageFind: async () => h.found, agentsPageTexts: async () => ({ task: 'T', answer: h.said }), agentsPageMore: async () => ({}),
+        onAgentsPageNews: (fn) => { h.news = (news) => fn('s', news); },
+      },
+    },
+    makeEl: (tag, cls, text) => new El(cls, text), cleanDisplayName: (name) => name, copyText: async () => true, historySay() {},
+    sessionMap: new Map([['s', { sessionId: 's', name: 'S' }]]), openSessions: new Map(), activeSessionId: 's', historySessionId: null,
+    enterHistory: () => { h.screen = 'agents'; viewer.style.display = 'flex'; }, historyScreen: () => h.screen,
+    historyAgents: { setList() {}, open: (agent) => { h.chosen.push(agent.key); context.window.AgentsPage.shown(agent.key); } },
+    historyGrow: { more() {} }, viewHistory: { go() {} }, showQuickSwitchNote() {},
+    MutationObserver: class { observe() {} },
+    setTimeout: (fn, ms) => { h.timers.set(++ids, { fn, ms }); return ids; }, clearTimeout: (id) => h.timers.delete(id),
+  });
+  vm.runInContext(SOURCE, context);
+  h.page = context.window.AgentsPage;
+  h.list = viewer.children[0];
+  h.rowsEl = h.list.querySelector('.ag-rows');
+  h.rows = () => h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.children[2].textContent.split(' ')[0]].join(' '));
+  h.box = byId.get('jsonl-viewer-header').children[1];
+  h.settle = () => new Promise(setImmediate);
+  return h;
+}
+const NOW = Date.now();
+const agent = (key, more) => ({ key, agentId: key, run: null, phase: '', toolUseId: '', name: key, type: '', model: '', startedMs: NOW - 60000, lastMs: NOW, tokens: 0, did: '', end: 'works', ended: null, parent: null, ...more });
+
+test('a page that is given up before it is answered is closed in main', async () => {
+  const h = boot([agent('a')]);
+  let go;
+  h.slow = new Promise((resolve) => { go = resolve; });
+  const opened = h.page.open('s');
+  h.page.leave(); // a message history is shown instead
+  go();
+  await opened;
+  assert.deepEqual(h.told, ['closed']);
+  assert.equal(h.page.isOpen(), false);
+});
