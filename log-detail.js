@@ -26,6 +26,17 @@ function withoutContent(text) {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 
+// What an error may say beside its message. Others hold what a program was started with
+// (spawnargs, cmd: a prompt), what it printed (stdout, stderr) or was given (input).
+const ERROR_FIELDS = ['code', 'errno', 'syscall', 'signal', 'killed'];
+
+/** An error as one text, with those it came from. */
+function errorText(err, depth = 0) {
+  const fields = ERROR_FIELDS.filter((name) => ['string', 'number', 'boolean'].includes(typeof err[name])).map((name) => `${name}: ${err[name]}`);
+  const text = String(err.stack || err) + (fields.length ? ` { ${fields.join(', ')} }` : '');
+  return depth < 3 && err.cause instanceof Error ? `${text}\n[cause]: ${errorText(err.cause, depth + 1)}` : text;
+}
+
 /** For electron-log: every message before it is written. */
 function cleanMessage(message) {
   const data = message.data.map((one) => {
@@ -34,9 +45,11 @@ function cleanMessage(message) {
       return message.level === 'debug' && text.length > LONGEST_DETAIL ? `${text.slice(0, LONGEST_DETAIL)}…` : text;
     }
     if (!(one instanceof Error)) return one;
-    const whole = String(one.stack || one);
+    // One that is only its message and stack stays what it is.
+    const more = Object.keys(one).length > 0 || 'cause' in one || 'errors' in one;
+    const whole = more ? errorText(one) : String(one.stack || one);
     const text = withoutContent(whole);
-    return text === whole ? one : text;
+    return !more && text === whole ? one : text;
   });
   return { ...message, data };
 }

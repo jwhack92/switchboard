@@ -105,6 +105,20 @@ test('a quoted text with line breaks is taken out too', () => {
   }
 });
 
+test('an error is logged without what a program was started with, printed or was given', () => {
+  const started = Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT', syscall: 'spawn claude', spawnargs: ['--', 'my secret'], cmd: 'claude "my secret"', stdout: 'a secret answer' });
+  const [text] = cleanMessage({ level: 'error', data: [started] }).data;
+  assert.doesNotMatch(util.inspect(text), /secret/);
+  assert.match(text, /spawn claude ENOENT[^]*code: ENOENT, syscall: spawn claude/);
+  let address;
+  try { new URL('my secret'); } catch (err) { address = err; }
+  assert.doesNotMatch(util.inspect(cleanMessage({ level: 'error', data: [address] }).data[0]), /secret/);
+  const outer = new Error('not started', { cause: started });
+  const [both] = cleanMessage({ level: 'error', data: [outer] }).data;
+  assert.doesNotMatch(util.inspect(both), /secret/);
+  assert.match(both, /not started[^]*\[cause\]: Error: spawn claude ENOENT/);
+});
+
 test('the size is that of both files, and is said with its limit', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-log-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
