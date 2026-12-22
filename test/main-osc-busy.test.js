@@ -18,6 +18,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
+const { createSessionWaiting } = require('../session-waiting');
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may
@@ -102,6 +103,7 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     log: SILENT_LOG,
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
+    sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
       sendToOwner(ownerKey, channel, id, value, notice) {
@@ -176,6 +178,7 @@ function bootWithRules(rules) {
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
       flashUntilFocused() {},
+      sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
   });
@@ -757,6 +760,24 @@ test('main osc notifications: what a message means is worked out from the title 
   feed(h, working(), note('Go on?'), finished());
   assert.equal(h.kinds.at(-1), 'attention');
   assert.equal(h.flashed.length, 2);
+
+  // An open question is announced again minutes later: still a question, until the next turn.
+  clock.now += 488000;
+  feed(h, note('Claude needs your permission'), note('Go on?'));
+  assert.deepEqual(h.kinds.slice(-2), ['attention', 'attention']);
+  assert.equal(h.session._waiting, true);
+  feed(h, working());
+  assert.equal(h.session._waiting, false);
+  feed(h, finished());
+  clock.now += 60000;
+  feed(h, note('Go on?'));
+  assert.equal(h.kinds.at(-1), 'idle', 'the same words as an ordinary reply');
+  // A program's progress report means work too, before any title said idle.
+  const plainStart = boot();
+  feed(plainStart, osc9('Claude needs your permission'));
+  assert.equal(plainStart.session._waiting, true);
+  feed(plainStart, progress(3, ';'));
+  assert.equal(plainStart.session._waiting, false);
 
   // The session title is cut off as the title sequence gave it, colons and alarm words included.
   const named = boot();

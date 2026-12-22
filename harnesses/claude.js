@@ -348,8 +348,10 @@ function notificationText(message, title) {
  *
  * title, titleBusy and idleMs describe the session's OSC 0 title: its words, whether
  * it says working (undefined: it never said), and how long ago it went idle.
+ * asked is the set of texts that were 'attention' since the session last worked: an
+ * open question is announced again minutes later, in the same words.
  */
-function classifyNotification(message, { title, titleBusy, idleMs } = {}) {
+function classifyNotification(message, { title, titleBusy, idleMs, asked } = {}) {
   const whole = String(message || '');
   const text = notificationText(whole, title);
   if (text === whole) {
@@ -365,7 +367,7 @@ function classifyNotification(message, { title, titleBusy, idleMs } = {}) {
   if (/^Claude is waiting for your input\.?$/.test(text)) return { kind: 'idle', text };
   if (/^Claude Code login successful/.test(text)) return { kind: null, text };
   // The reminder has only been seen under an idle title; a question can arrive just ahead of it.
-  if (titleBusy === true) return { kind: 'attention', text };
+  if (titleBusy === true || asked?.has(text)) return { kind: 'attention', text };
   if (titleBusy === false && Number.isFinite(idleMs)) return { kind: idleMs < QUESTION_WITHIN_MS ? 'attention' : 'idle', text };
   return { kind: null, text };
 }

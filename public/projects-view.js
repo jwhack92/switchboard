@@ -623,6 +623,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
+  row.querySelector('.pane-meta').append(buildWaitingChip(id));
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -658,13 +659,14 @@ function sessionState(session) {
 /**
  * What a session is doing, for the roll-up dot: 'running' while the CLI is
  * working, 'ready' when it has finished and nobody has looked, 'attention'
- * when it wants an answer, 'idle' for a live session doing none of those.
+ * when it wants an answer (until it has one, seen or not), 'idle' for a live
+ * session doing none of those.
  */
 function sessionActivity(session) {
   const id = session.sessionId;
   const alive = isSessionRunning(id);
   // Unread is a reminder, so it must not hide live work or a request for input.
-  if (attentionSessions.has(id)) return 'attention';
+  if (attentionSessions.has(id) || waitingSessions.has(id)) return 'attention';
   if (alive && sessionBusyState.get(id) === true) return 'running';
   if (responseReadySessions.has(id)) return 'ready';
   return alive ? 'idle' : '';

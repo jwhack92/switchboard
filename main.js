@@ -150,6 +150,7 @@ const { encodeProjectPath } = require('./encode-project-path');
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
+const { createSessionWaiting } = require('./session-waiting');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -280,6 +281,8 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
 const activeSessions = new Map();
+const sessionWaiting = createSessionWaiting({ activeSessions, broadcast: (...args) => registry.broadcast(...args) });
+ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
 
 /**
  * Find a live session by an id that may be STALE.
@@ -2620,6 +2623,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
             session._cliBusy = true;
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
+            sessionWaiting.working(session);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
           } else if (isIdle && session._cliBusy) {
             session._cliBusy = false;
@@ -2656,6 +2660,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
               session._cliBusy = true;
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
+              sessionWaiting.working(session);
               registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
             }
           } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
@@ -2664,10 +2669,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         } else {
           // Regular notification (attention, permission, etc.)
           const notice = claudeHarness.classifyNotification(payload, {
-            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince,
+            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
           });
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
+          sessionWaiting.noticed(session, notice);
           if (notice.kind === 'attention') flashUntilFocused(registry.ownerWindow(currentId));
         }
       }
@@ -2710,6 +2716,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
     session.exited = true;
+    sessionWaiting.ended(session);
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
     shutdownMcpServer(mcpId);
@@ -2836,6 +2843,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
+  sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---

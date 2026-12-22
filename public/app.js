@@ -162,6 +162,38 @@ let searchMatchProjectPaths = null; // Set<string> of project paths matched by n
 const attentionSessions = new Set(); // sessions needing user action (OSC 9)
 const responseReadySessions = new Set(); // Claude finished, user hasn't looked (terminal state)
 const sessionBusyState = new Map(); // sessionId → boolean (currently active)
+const finishedAway = new Set(); // on screen when it finished, but nobody was looking
+
+/** Is this session's terminal to be seen in this window? activeSessionId stays
+ *  set while Stats, a project page or another viewer covers it. */
+function isTerminalShown(sessionId) {
+  const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
+  return !!element && element.getClientRects().length > 0;
+}
+
+function isUserLookingAt(sessionId) {
+  return document.hasFocus() && isTerminalShown(sessionId);
+}
+
+// The idle title that ends a turn also comes with a question, and the question
+// itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
+// is held back that long and dropped when it was not true.
+const FINISHED_HOLD_MS = 7000;
+const finishedAlerts = new Map(); // sessionId → timer
+
+function announceFinishedSoon(sessionId) {
+  if (!window.speech) return;
+  dropFinishedAlert(sessionId);
+  finishedAlerts.set(sessionId, setTimeout(() => {
+    finishedAlerts.delete(sessionId);
+    window.speech.announceFinished(sessionId, speechNameFor(sessionId));
+  }, FINISHED_HOLD_MS));
+}
+
+function dropFinishedAlert(sessionId) {
+  clearTimeout(finishedAlerts.get(sessionId));
+  return finishedAlerts.delete(sessionId);
+}
 
 // --- When something last happened to a session ---
 //
@@ -223,7 +255,11 @@ function setActivity(sessionId, active) {
   }
 
   // Working again: whatever it asked for has been answered.
-  if (active) clearAttention(sessionId);
+  if (active) {
+    clearAttention(sessionId);
+    finishedAway.delete(sessionId);
+    dropFinishedAlert(sessionId);
+  }
 
   if (responseReadySessions.has(sessionId)) {
     return;
@@ -252,18 +288,23 @@ function setActivity(sessionId, active) {
     // Activity ended → response-ready if user isn't looking at this session
     if (attentionSessions.has(sessionId)) {
       // Its question came just ahead of the idle title: blocked, not finished.
-    } else if (sessionId !== activeSessionId) {
-      responseReadySessions.add(sessionId);
-      const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-      if (item) {
-        item.classList.remove('cli-busy');
-        item.classList.add('response-ready');
+    } else {
+      const looking = isUserLookingAt(sessionId);
+      if (!looking) {
+        responseReadySessions.add(sessionId);
+        if (sessionId === activeSessionId) finishedAway.add(sessionId);
+        const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+        if (item) {
+          item.classList.remove('cli-busy');
+          item.classList.add('response-ready');
+        }
       }
-      // A session you are not looking at gets a short alert.
-      if (window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
-    } else if (window.speech) {
-      // The focused session gets the reply itself, read from the transcript.
-      window.speech.speakReply(sessionId);
+      // A session you are not looking at gets a short alert. The one on screen
+      // gets the reply itself, read from the transcript, and the alert only when
+      // you are away and replies are not read.
+      const announce = () => announceFinishedSoon(sessionId);
+      if (sessionId !== activeSessionId) announce();
+      else if (window.speech) window.speech.speakReply(sessionId, looking ? undefined : announce);
     }
   }
 
@@ -281,6 +322,8 @@ function setActivity(sessionId, active) {
 function markAttention(sessionId) {
   attentionSessions.add(sessionId);
   responseReadySessions.delete(sessionId);
+  finishedAway.delete(sessionId);
+  dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) {
     item.classList.remove('response-ready');
@@ -298,6 +341,8 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
+  finishedAway.delete(sessionId);
+  dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) {
     item.classList.remove('response-ready');
@@ -384,9 +429,10 @@ function rekeySessionMaps(oldId, newId) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
   }
-  for (const set of [attentionSessions, responseReadySessions]) {
+  for (const set of [attentionSessions, responseReadySessions, finishedAway]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
+  if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
   if (sessionBusyState.has(oldId)) {
     sessionBusyState.set(newId, sessionBusyState.get(oldId));
     sessionBusyState.delete(oldId);
@@ -755,6 +801,8 @@ window.api.onReleaseSession((sessionId) => {
   const wasActive = activeSessionId === sessionId;
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
+  // What happens to it from now on is told to the new owner only.
+  clearNotifications(sessionId);
   if (wasActive) {
     setActiveSession(null);
     if (!gridViewActive) {
@@ -840,18 +888,17 @@ if (window.tts) {
 // What a message means is decided once, in main, by harnesses/claude.js
 // classifyNotification; `notice` is its answer.
 window.api.onTerminalNotification((sessionId, message, notice) => {
-  const onScreen = sessionId === activeSessionId;
   if (notice?.kind === 'attention') {
-    // The session on screen is marked too, unless the user is at this window.
-    if (!onScreen || !document.hasFocus()) {
+    // The session on screen is marked too, unless the user is looking at it.
+    if (!isUserLookingAt(sessionId)) {
       markAttention(sessionId);
       // The CLI asking for something is an event: it should move the session up
       // the Projects tab even mid-turn, which is the one case sessionEventTime's
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
       // An alert cuts off whatever is being said, so it does not interrupt the
-      // reply of the session on screen.
-      if (window.speech && !(onScreen && window.tts && window.tts.isSpeaking())) {
+      // session's own reply.
+      if (window.speech && !window.speech.isReadingReply(sessionId)) {
         window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
       }
     }
@@ -868,10 +915,17 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
   }
 });
 
-// Coming to the window is looking at the session on screen.
-window.addEventListener('focus', () => {
-  if (activeSessionId) clearAttention(activeSessionId);
-});
+// The user has the session on screen in front of him now. That it still waits for
+// an answer is the chip's to say (waiting-mark.js). A row marked unread by hand
+// keeps that mark.
+function sessionOnScreenSeen() {
+  if (!activeSessionId || !isTerminalShown(activeSessionId)) return;
+  clearAttention(activeSessionId);
+  if (finishedAway.has(activeSessionId)) clearUnread(activeSessionId);
+}
+window.addEventListener('focus', sessionOnScreenSeen);
+// The terminal area comes back from behind another view.
+new ResizeObserver(() => { if (document.hasFocus()) sessionOnScreenSeen(); }).observe(terminalArea);
 
 // --- CLI busy state (OSC 0 title spinner detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
