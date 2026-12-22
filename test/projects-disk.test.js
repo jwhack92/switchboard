@@ -99,3 +99,14 @@ test('an item whose text is corrected keeps the sessions that worked on it', asy
   projects.editPlanItem(id, 'todos', 0, 'buy rope', '- buy roep');
   assert.deepEqual(db.links.filter((l) => l.itemText === 'buy rope').map((l) => [l.file, l.sessionId, l.kind]), [['todos', 's1', 'ticked']]);
 });
+
+test('a folder full of data does not keep a new file beside it out of Recent Files', async (t) => {
+  const { make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  fs.mkdirSync(path.join(root, 'data'));
+  for (let i = 0; i < 5200; i++) fs.writeFileSync(path.join(root, 'data', `${i}.txt`), '');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  fs.writeFileSync(path.join(root, 'notes.md'), 'new');
+  // The order a folder is listed in is the disk's: named so that it is after on most.
+  assert.equal(projects.listRecentProjectFiles(id).files[0].relativePath, 'notes.md');
+});

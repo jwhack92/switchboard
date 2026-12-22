@@ -371,16 +371,20 @@ function listRecentProjectFiles(projectId, limit = 5) {
   const root = project.root;
   const found = [];
   let visited = 0;
-  const walk = (rel, depth) => {
+  // Level by level: when the bound is reached, what was not looked at is deep
+  // down, and not the files that happen to come after a folder full of data.
+  const pending = [['', 0]];
+  while (pending.length && visited <= RECENT_FILES_MAX_ENTRIES) {
+    const [rel, depth] = pending.shift();
     let entries;
-    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
     for (const entry of entries) {
-      if (++visited > RECENT_FILES_MAX_ENTRIES) return;
+      if (++visited > RECENT_FILES_MAX_ENTRIES) break;
       if (entry.name.startsWith('.')) continue;
       const childRel = rel ? path.join(rel, entry.name) : entry.name;
       if (entry.isDirectory()) {
         if ((!rel && entry.name === REPOS_DIR) || ENV_SKIP_DIRS.has(entry.name) || depth >= RECENT_FILES_MAX_DEPTH) continue;
-        walk(childRel, depth + 1);
+        pending.push([childRel, depth + 1]);
       } else if (entry.isFile() && !(!rel && BRIEF_FILES.includes(entry.name))) {
         let stat;
         try { stat = fs.lstatSync(path.join(root, childRel)); } catch { continue; }
@@ -389,8 +393,7 @@ function listRecentProjectFiles(projectId, limit = 5) {
         found.push({ name: entry.name, relativePath: childRel, added: new Date(addedMs).toISOString(), size: stat.size, addedMs });
       }
     }
-  };
-  walk('', 0);
+  }
   found.sort((a, b) => b.addedMs - a.addedMs || a.relativePath.localeCompare(b.relativePath));
   return { ok: true, files: found.slice(0, count).map(({ addedMs, ...file }) => file) };
 }
