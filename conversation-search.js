@@ -1,5 +1,6 @@
 'use strict';
-const { fold, wordsOf } = require('./search-text');
+const { fold, wordsOf, numberedAt } = require('./search-text');
+const { idQuery, isWholeId, pullRequestQuery } = require('./public/session-lookup');
 
 /**
  * The search over sessions, for the sidebar and for the page of a project.
@@ -20,10 +21,11 @@ const timeOf = (s) => new Date(s.modified || 0).getTime() || 0;
  */
 function createConversationSearch({ index, sessions, titles, searchStart }) {
   /** Whole conversations. What the start of each one gives is added while something is not read yet. */
-  async function find(list, words, passages = 0) {
+  async function find(list, words, passages = 0, numbered = false) {
+    const has = (text, word) => (numbered ? numberedAt(text, word) !== -1 : text.includes(word));
     const titleOf = new Map(titles().map(({ id, title }) => [id, fold(title)]));
-    const inTitle = words.map((w) => list.flatMap((s, place) => (titleOf.get(s.sessionId)?.includes(w) ? [place] : [])));
-    const answer = await index.query({ words, paths: list.map((s) => s.folder + '/' + s.sessionId), inTitle, passages });
+    const inTitle = words.map((w) => list.flatMap((s, place) => (has(titleOf.get(s.sessionId) || '', w) ? [place] : [])));
+    const answer = await index.query({ words, paths: list.map((s) => s.folder + '/' + s.sessionId), inTitle, passages, ...(numbered && { numbered }) });
     const { ready, behind, failed, done, files } = index.state();
     const whole = !!answer && ready;
     const start = new Set(whole && !behind ? [] : searchStart(words));
@@ -40,6 +42,41 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
     return { ids, passages: passagesOf, coverage: answer && !failed ? 'reading' : 'start', done, files };
   }
 
+  const titledNumber = (words) => titles().filter(({ title }) => words.some((w) => numberedAt(fold(title), w) !== -1)).map(({ id }) => id);
+
+  /** What find() answers, for the sessions that name a pull request in any of these ways. */
+  async function findNumbered(list, words, passages) {
+    const answers = [];
+    for (const word of words) answers.push(await find(list, [word], passages, true));
+    const found = new Set(answers.flatMap((a) => a.ids));
+    return {
+      ...(answers.find((a) => a.coverage !== 'whole') || answers[0]),
+      ids: list.map((s) => s.sessionId).filter((id) => found.has(id)),
+      passages: Object.assign({}, ...answers.map((a) => a.passages)),
+    };
+  }
+
+  /**
+   * What the words of a query find in this list, and the session whose id was typed. words: those
+   * to mark in the text. A whole id means one session; its beginning can be a word as well.
+   */
+  async function findAny(list, query, passages) {
+    const words = wordsOf(query);
+    const id = idQuery(query);
+    const byId = id ? list.filter((s) => s.sessionId.startsWith(id)).map((s) => s.sessionId) : [];
+    if (byId.length && isWholeId(id)) return { ids: byId, passages: {}, coverage: 'whole', words: [] };
+    const pr = pullRequestQuery(query);
+    if (pr) {
+      const answer = await findNumbered(list, pr.any, passages);
+      if (answer.ids.length || !pr.orElse) return { ...answer, words: pr.any };
+      return { ...(await findNumbered(list, pr.orElse, passages)), words: pr.orElse };
+    }
+    const answer = await find(list, words, passages);
+    if (!byId.length) return { ...answer, words };
+    const found = new Set([...byId, ...answer.ids]);
+    return { ...answer, ids: list.map((s) => s.sessionId).filter((one) => found.has(one)), words };
+  }
+
   return {
     /** The answer for the search box: { ids, shown, words, ... }, the newest session first. */
     async search(query, titleOnly = false) {
@@ -47,17 +84,19 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
       if (!words.length) return { ids: [], shown: SHOWN, words };
       const list = sessions().filter((s) => s.listed).sort((a, b) => timeOf(b) - timeOf(a));
       if (titleOnly) {
-        const found = new Set(searchStart(words, { titleOnly: true }));
+        const id = idQuery(query);
+        const pr = pullRequestQuery(query);
+        const found = new Set(pr ? titledNumber(pr.any) : searchStart(words, { titleOnly: true }));
+        if (id) for (const s of list) if (s.sessionId.startsWith(id)) found.add(s.sessionId);
         return { ids: list.map((s) => s.sessionId).filter((id) => found.has(id)), shown: SHOWN, words };
       }
-      return { ...(await find(list, words, SHOWN)), shown: SHOWN, words };
+      return { ...(await findAny(list, query, SHOWN)), shown: SHOWN };
     },
     /** Which of these sessions match. */
     async within(query, sessionIds) {
-      const words = wordsOf(query);
-      if (!words.length) return [];
+      if (!wordsOf(query).length) return [];
       const wanted = new Set(sessionIds);
-      return (await find(sessions().filter((s) => wanted.has(s.sessionId)), words)).ids;
+      return (await findAny(sessions().filter((s) => wanted.has(s.sessionId)), query)).ids;
     },
   };
 }

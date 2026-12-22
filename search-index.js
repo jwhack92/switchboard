@@ -4,7 +4,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { scanLines } = require('./jsonl-scan');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
-const { fold, isShort, quoted, bestMatch, snippetAt } = require('./search-text');
+const { fold, isShort, quoted, bestMatch, numberedAt, snippetAt } = require('./search-text');
 const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
 
 /**
@@ -316,12 +316,14 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
    *   words     from wordsOf(), one at the least
    *   paths     the sessions to look at, "folder/id"; a place is a position in this list
    *   inTitle   for each word the places whose title holds it
+   *   numbered  the word ends in a number, and only that whole number counts: numberedAt() in
+   *             search-text.js. One word at a time.
    *   passages  for how many of the matches, from the front, to say where the match is
    * Answers { places, passages }. places: every session that holds all the words, each word in the
    * title or in any message, in the order of `paths`. passages: for the first of them { uuid, find,
    * snippet }: a message, what to look for in it, a line of it. Null when only the title matches.
    */
-  function query({ words, paths, inTitle, passages = 0 }) {
+  function query({ words, paths, inTitle, passages = 0, numbered = false }) {
     const placeOf = new Map(paths.map((name, place) => [name, place]));
     const placeAt = new Map();   // files.id → place
     const fileAt = new Map();    // place → its row of files
@@ -344,7 +346,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       } else for (const id of stmts.holding.all(mayHold([words[i]]))) {
         const place = placeAt.get(Math.floor(id / PER_FILE));
         if (place === undefined || inText.has(place) || !left.has(place)) continue;
-        if (!fold(messageAt(id).text).includes(words[i])) continue;
+        const text = fold(messageAt(id).text);
+        if (numbered ? numberedAt(text, words[i]) === -1 : !text.includes(words[i])) continue;
         inText.add(place);
         if (!hit.has(place)) hit.set(place, id);
       }
@@ -367,7 +370,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       const id = together.get(place) ?? hit.get(place);
       if (id === undefined) return null;
       const { uuid, text } = messageAt(id);
-      const { find, at } = bestMatch(text, words);
+      const { find, at } = numbered ? { find: words[0], at: numberedAt(fold(text), words[0]) } : bestMatch(text, words);
       return { uuid, find, snippet: snippetAt(text, at) };
     };
     return { places, passages: [...shown].map(passageOf) };
