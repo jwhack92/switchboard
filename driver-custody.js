@@ -69,6 +69,7 @@ function register(rec) {
     tag: rec.tag || null,          // e.g. the schedule name or session id
     cmdlineNeedle: rec.cmdlineNeedle || null,
     armId: rec.armId || null,
+    app: process.pid,              // the Switchboard that started it
   };
   const next = list().filter(r => r.pid !== entry.pid);
   next.push(entry);
@@ -164,6 +165,20 @@ function verify(record) {
   return { ok: true, live };
 }
 
+/**
+ * Does another Switchboard that still runs own this child? The registry is one for
+ * the computer, and a second copy with its own data folder starts and quits beside
+ * the first. Records of older versions do not name their app: the one with the lock.
+ * An app is older than what it started, so a younger process only has its number.
+ */
+function isOfAnotherApp(record) {
+  const app = record?.app ?? _store.readJson(_store.paths().lock, null)?.pid;
+  if (typeof app !== 'number' || app === process.pid || !isPidAlive(app)) return false;
+  const live = inspect(app);
+  return !live || typeof live.creationMs !== 'number' || typeof record.startedAtMs !== 'number'
+    || live.creationMs <= record.startedAtMs + CREATION_TOLERANCE_MS;
+}
+
 // -------------------------------------------------------------------- kill
 
 /** Kill a process and its descendants. Returns whether death was confirmed. */
@@ -214,9 +229,10 @@ function stop(record) {
 /**
  * Reap every recorded child. Call at startup BEFORE anything else runs, and on
  * halt. Returns a report; survivors are the loud case.
+ * all: also those of another Switchboard that runs, which only the global stop may end.
  */
-function reap() {
-  const records = list();
+function reap({ all = false } = {}) {
+  const records = list().filter((record) => all || !isOfAnotherApp(record));
   const results = records.map(stop);
   const survivors = results.filter(r => r.verified && !r.killed);
   if (records.length) {
@@ -233,7 +249,7 @@ function reap() {
 /** Kill everything and write the global stop, in that order. */
 function haltAndReap(reason) {
   _store.halt(reason);
-  return reap();
+  return reap({ all: true });
 }
 
 module.exports = {

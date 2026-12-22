@@ -175,6 +175,34 @@ test('a survivor makes the reap DEGRADED rather than silently clean', () => {
   } finally { h.cleanup(); }
 });
 
+test('a second Switchboard leaves the runs of the first alone, and the global stop ends them all the same', () => {
+  // The process that started this test stands for the other app.
+  const other = process.ppid;
+  const run = { pid: LIVE, startedAtMs: 1_000_000, app: other };
+  const h = harness({ inspectResult: { c: 900_000, l: 'electron' } });
+  try {
+    store.writeJsonAtomic(store.paths().children, [run]);
+    assert.deepEqual(custody.reap().results, []);
+    assert.equal(custody.list().length, 1, 'the other one can still stop it');
+    // A version that did not write its number down: the one that has the lock.
+    store.writeJsonAtomic(store.paths().children, [{ ...run, app: undefined }]);
+    store.writeJsonAtomic(store.paths().lock, { pid: other });
+    assert.deepEqual(custody.reap().results, []);
+    assert.equal(h.calls.taskkill.length, 0);
+    custody.haltAndReap('stop all');
+    assert.equal(custody.list().length, 0);
+  } finally { h.cleanup(); }
+});
+
+test('the runs of a Switchboard that is gone are cleared, also when its number belongs to another program now', () => {
+  const h = harness({ inspectResult: { c: 5_000_000, l: 'notepad' } });
+  try {
+    store.writeJsonAtomic(store.paths().children, [{ pid: DEAD, startedAtMs: 1_000_000, app: DEAD }, { pid: DEAD - 4, startedAtMs: 1_000_000, app: process.ppid }]);
+    assert.equal(custody.reap().results.length, 2);
+    assert.equal(custody.list().length, 0);
+  } finally { h.cleanup(); }
+});
+
 test('reap on an empty registry is a no-op', () => {
   const h = harness();
   try {
