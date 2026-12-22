@@ -1,6 +1,6 @@
 // Git tab for a project. Repositories are the folders attached to the project;
 // all commands run in main and the renderer only receives data. Read only, but
-// for "Add to .gitignore" on an untracked file.
+// for "Add to .gitignore" on an untracked file, and "Stage" (git-stage.js).
 // The tab has two views: Changes, here, and History (git-graph-panel.js). The
 // diffs of Changes are git-changes-view.js.
 
@@ -185,11 +185,24 @@ async function addGitIgnore(project, repo, change, button) {
     error = err?.message || 'Could not change .gitignore.';
   }
   if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  readGitChangesAgain(project, back);
+}
+
+/** Draws the Changes view with what is known and reads the list again, if it is still on screen. */
+function readGitChangesAgain(project, back) {
   // The page may have been built again meanwhile: refresh the one on screen.
   const body = document.getElementById('git-workspace-view');
   if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
     renderProjectGitTab(project, body, back);
   }
+}
+
+/** The new list that came with an answer: on screen at once, then all is read again. */
+function showGitChanges(project, repoPath, changes) {
+  const back = rememberFocus(document.getElementById('git-workspace-view'));
+  const repo = gitTabState(project.id).repositories?.find(item => item.path === repoPath);
+  if (repo) repo.changes = changes;
+  readGitChangesAgain(project, back);
 }
 
 /** [[status, changes]] in the order they are listed. */

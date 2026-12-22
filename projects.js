@@ -50,6 +50,7 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const gitReviewed = require('./git-reviewed');
+const gitStage = require('./git-stage');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -2217,11 +2218,17 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
 }
 
+/** Stage changed files, or take them out of the index again (git-stage.js). Same restriction. */
+async function projectGitStage(projectId, folderPath, paths, on) {
+  const folder = attachedFolder(projectId, folderPath);
+  return { ok: true, ...(await gitStage.setStaged(folder.path, paths, !!on)) };
+}
+
 module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,

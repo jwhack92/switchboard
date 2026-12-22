@@ -22,7 +22,7 @@
 // diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
 // and the list on the left is project-git-view.js's. Which session changed what
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
-// The tree of folders is git-file-tree.js's.
+// The tree of folders is git-file-tree.js's, and staging git-stage.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
@@ -143,7 +143,12 @@ function createGitChangesView(firstProject, firstRepo) {
   const pane = gitEl('div', 'gd-files');
   const side = gitEl('div', 'gd-side');
   const hint = gitEl('div', 'gd-by-hint');
-  side.append(hint, list);
+  const stage = createGitStage({
+    ask: (paths, on) => window.api.projectGitStage(project.id, repo.path, paths, on),
+    listed: () => listed.map(file => file.change),
+    done: (changes, text) => { spoken.textContent = text; showGitChanges(project, repo.path, changes); },
+  });
+  side.append(stage.el, hint, list);
   main.append(side, pane);
   const who = createChangedBy({ projectId: project.id, folderPath: repo.path, onChange: whoChanged });
   const unfolded = new Set(); // paths whose other sessions are shown
@@ -246,6 +251,7 @@ function createGitChangesView(firstProject, firstRepo) {
       file.el?.remove();
       if (near && file.el) near.unobserve(file.el);
       byPath.delete(file.path);
+      file.parts?.stage.forget();
       if (current?.file === file) current = null;
     }
     files = repo.changes.map((change) => {
@@ -253,7 +259,7 @@ function createGitChangesView(firstProject, firstRepo) {
       let file = byPath.get(change.path);
       if (!file) byPath.set(change.path, file = { path: change.path, diff: null, error: '', hash: '', model: null, stale: true, folded: false, changedSince: false, near: false, mark: null, el: null });
       if (!key || key !== file.key) file.stale = true;
-      if (file.change && file.change.status !== change.status) file.renew = true; // its header says another thing
+      if (file.change && file.change.code !== change.code) file.renew = true; // its header says another thing
       file.key = key;
       file.change = change;
       const mark = marks.get(change.path) || null;
@@ -389,8 +395,9 @@ function createGitChangesView(firstProject, firstRepo) {
       const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
       open.onclick = () => openFile(file);
       const by = gitEl('span', 'gd-head-by');
-      file.parts = { fold, code, path, since, lines, box, open, by };
-      file.head.append(fold, by, since, lines, reviewed, open);
+      const staging = stage.buttons(change);
+      file.parts = { fold, code, path, since, lines, box, open, by, stage: staging };
+      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open);
       paintBy(file);
     }
     const { fold, code, path, since, lines, box, open } = file.parts;
@@ -415,6 +422,7 @@ function createGitChangesView(firstProject, firstRepo) {
     box.checked = !!file.mark;
     box.disabled = !file.hash; // nobody has seen it yet
     box.setAttribute('aria-label', `Reviewed: ${file.path}`);
+    file.parts.stage.paint(change);
     open.hidden = !canOpen(file);
     open.setAttribute('aria-label', `Open ${file.path}`);
     file.el.classList.toggle('folded', file.folded);
@@ -739,6 +747,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function paintCounts() {
     const reviewed = listed.filter(file => file.mark).length;
     count.textContent = `${reviewed} of ${listed.length} reviewed`;
+    stage.paintAll();
     for (const [path, row] of rows) row.classList.toggle('reviewed', !!byPath.get(path)?.mark);
     markRow();
   }
@@ -1056,6 +1065,7 @@ function createGitChangesView(firstProject, firstRepo) {
       p: () => goChange(-1),
       o: () => { const file = fileOfKey(); if (file && !e.repeat) openFile(file); },
       r: () => { const file = fileOfKey(); if (file && !e.repeat) setReviewed(file, !file.mark); },
+      s: () => { const file = fileOfKey(); if (file && !e.repeat) stage.toggle(file.change); },
     }[e.key.toLowerCase()];
     if (!act) return;
     e.preventDefault();
