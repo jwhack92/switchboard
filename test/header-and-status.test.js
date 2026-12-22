@@ -1190,6 +1190,15 @@ test('header-and-status: the header is left alone when no session is active', as
   assert.equal(page.headerName.textContent, 'npm test', 'the task log keeps its label');
 });
 
+test('header-and-status: a renamed session has its new name in the note about shared files too', async () => {
+  const page = bootTypedName();
+  const id = await page.launch(null);
+  const told = [];
+  page.app.showSessionFilesNote = (sessionId) => told.push(sessionId);
+  page.app.syncTerminalHeaderName();
+  assert.deepEqual(told, [id]);
+});
+
 test('header-and-status: the header sync does nothing in grid view', async () => {
   const page = bootTypedName();
   const id = await page.launch(null);

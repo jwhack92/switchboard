@@ -1751,6 +1751,8 @@ function syncTerminalHeaderName() {
   if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
+  // It names other sessions, which may be the renamed ones.
+  if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
   const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
   if (!title || title === terminalHeaderName.textContent) return;
   terminalHeaderName.textContent = title;
