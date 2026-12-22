@@ -1635,6 +1635,8 @@ body { display: flex; flex-direction: column; }
 }
 
 .grid-card-dot.stopped { background: #6a6a80; }
+.grid-card-dot.attention { background: #f0a050; box-shadow: 0 0 6px rgba(240,160,80,0.5); }
+.grid-card-dot.error { background: #f06a6a; box-shadow: 0 0 6px rgba(240,106,106,0.5); }
 
 .grid-card-dot.busy {
   background: #3ecf5a;
@@ -5305,7 +5307,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 /* Keep an inactive session dot from reserving space after the task count. */
-.proj-status > .proj-dot:not(.running, .ready, .attention, .idle, .woke) {
+.proj-status > .proj-dot:not(.running, .ready, .attention, .idle, .woke, .error, .long) {
   display: none;
 }
 
@@ -5361,6 +5363,18 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .proj-dot.attention {
   background: #f0a050;
   box-shadow: 0 0 6px rgba(240,160,80,0.5);
+}
+
+.proj-dot.error {
+  background: #f06a6a;
+  box-shadow: 0 0 6px rgba(240,106,106,0.5);
+}
+
+/* A turn of 30 minutes or more: an amber outline, so it is not read as an alarm. */
+.proj-dot.long {
+  background: transparent;
+  border: 1.5px solid #f0a050;
+  box-sizing: border-box;
 }
 
 /* Finished and unread: the same blue the Sessions panel uses. */
@@ -6505,7 +6519,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 .pane-dot.running { background: #3ecf5a; box-shadow: 0 0 5px rgba(62,207,90,0.5); }
 .pane-dot.needs-attention { background: #f0a050; box-shadow: 0 0 5px rgba(240,160,80,0.5); }
-.pane-dot:not(.running):not(.needs-attention) { display: none; }
+/* !important: the finished and working looks of a pane row are more specific. */
+.pane-dot.error,
+.session-status-dot.error { display: block !important; background: #f06a6a !important; box-shadow: 0 0 5px rgba(240,106,106,0.5) !important; }
+.pane-dot:not(.running):not(.needs-attention):not(.error) { display: none; }
 
 .pane-tag {
   font-size: 9.5px;

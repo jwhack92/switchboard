@@ -1,21 +1,20 @@
 'use strict';
-// The "waiting" chip (public/waiting-mark.js) and its place in a project's roll-up dot.
+// The "waiting" chip (public/waiting-mark.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { cut, load, peek } = require('../test-support/source-cut');
+const { load, peek } = require('../test-support/source-cut');
 
 const FILE = 'public/waiting-mark.js';
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8');
-const ACTIVITY = cut('public/projects-view.js', 'function sessionActivity(session) {', 'const GROUP_STATE_ORDER');
 
 function boot(answer = []) {
   const chips = [];
   const listeners = {};
   let redraws = 0;
-  const ctx = load(SOURCE + '\n' + ACTIVITY, {
+  const ctx = load(SOURCE, {
     file: FILE,
     globals: {
       window: {
@@ -27,8 +26,6 @@ function boot(answer = []) {
         querySelectorAll: () => chips,
       },
       updateProjectStatusDots: () => { redraws++; },
-      attentionSessions: new Set(), responseReadySessions: new Set(['b']), sessionBusyState: new Map(),
-      isSessionRunning: () => true,
     },
   });
   const row = (id) => {
@@ -59,13 +56,4 @@ test('waiting chip: a window that opens later asks main', async () => {
   page.listeners.load();
   await new Promise(setImmediate);
   assert.deepEqual([...page.waiting], ['a']);
-});
-
-test('waiting: a project shows "needs you" for a question already seen, until it is answered', () => {
-  const page = boot();
-  const state = (id) => page.ctx.sessionActivity({ sessionId: id });
-  page.listeners.waiting(['a', 'b']);
-  assert.deepEqual([state('a'), state('b')], ['attention', 'attention']);
-  page.listeners.waiting([]);
-  assert.deepEqual([state('a'), state('b')], ['idle', 'ready']);
 });

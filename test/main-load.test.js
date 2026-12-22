@@ -38,7 +38,7 @@ const SLUG = 'C--main-load-proj';
 const SID = 'aaaaaaaa-1111-4222-8333-444444444444';
 const TOKEN_CHANNELS = ['token-stats-summary', 'token-stats-models', 'token-stats-daily', 'token-stats-sessions',
   'token-stats-context', 'token-stats-rescan', 'token-stats-disable', 'token-stats-enable'];
-const NEW_CHANNELS = TOKEN_CHANNELS.concat(['read-ctx-state']);
+const NEW_CHANNELS = TOKEN_CHANNELS.concat(['read-ctx-state', 'get-session-signals', 'dismiss-session-exit', 'report-prompt-screen']);
 
 // c is p or below it.
 function inside(c, p) {
