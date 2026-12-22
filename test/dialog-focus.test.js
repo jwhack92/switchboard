@@ -65,6 +65,7 @@ function bootPage() {
       browseFolder: async () => null,
     } },
     escapeHtml: String, shortProjectPath: String,
+    holdDialogKeys: () => ({ release() {} }), // public/dialog-keys.js, tested in dialog-keys.test.js
     SessionConfigForm: { mount: () => ({ getOptions: () => ({}) }) },
     launchNewSession: (project) => { page.calls.push('start ' + project.projectPath); },
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },

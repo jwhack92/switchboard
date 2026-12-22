@@ -510,6 +510,11 @@
     </div>
   `;
 
+    nameFields(settingsViewerBody);
+    // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
+    settingsViewerBody.tabIndex = -1;
+    settingsViewerBody.focus();
+
     // Use-global checkboxes toggle field disabled state
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
       cb.addEventListener('change', () => {

@@ -13,7 +13,7 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-pa
 test('Settings opened many times listen for updates once, and the form on the page is told', async () => {
   const listeners = [];
   let form = {}; // the elements of the form that is on the page, made anew when it is written
-  const fakeEl = () => ({ style: {}, addEventListener() {}, querySelector: () => fakeEl(), querySelectorAll: () => [] });
+  const fakeEl = () => ({ style: {}, focus() {}, addEventListener() {}, querySelector: () => fakeEl(), querySelectorAll: () => [] });
   const body = {
     ...fakeEl(),
     set innerHTML(_html) { form = {}; },
@@ -28,7 +28,7 @@ test('Settings opened many times listen for updates once, and the form on the pa
   };
   vm.runInContext(SOURCE, vm.createContext({
     window, document: { getElementById: (id) => (elements[id] ||= fakeEl()) },
-    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
 
   await window.openSettingsViewer('global');

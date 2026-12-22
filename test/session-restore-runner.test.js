@@ -446,7 +446,7 @@ async function settingsPanel(stored) {
   const el = (key) => {
     if (!elements.has(key)) {
       elements.set(key, {
-        style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
+        focus() {}, style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
         addEventListener(type, fn) { this.listeners[type] = fn; },
         querySelector: (selector) => el(selector),
         querySelectorAll: () => [],
@@ -466,7 +466,7 @@ async function settingsPanel(stored) {
   } };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-panel.js'), 'utf8'), vm.createContext({
     window, document: { getElementById: el, createElement: () => el('new') },
-    escapeHtml: String, shortProjectPath: String, setTimeout() {},
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, setTimeout() {},
     TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
   await window.openSettingsViewer('global');

@@ -110,6 +110,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     launchNewSession: async (project, options) => { calls.order.push('launch'); calls.launches.push({ project, options }); },
   };
   vm.createContext(ctx);
+  ctx.holdDialogKeys = () => ({ release() {} }); // public/dialog-keys.js, tested in dialog-keys.test.js
   vm.runInContext(fs.readFileSync(DIALOGS, 'utf8'), ctx, { filename: DIALOGS });
   const app = {
     ctx, calls,

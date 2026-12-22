@@ -9,7 +9,8 @@
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
-// (quick-switcher.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js).
+// (quick-switcher.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js),
+// holdDialogKeys (dialog-keys.js).
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
@@ -47,6 +48,7 @@ function openSessionHistory(sessionId) {
     historyPanel = null;
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('focusin', onFocusIn);
+    keys.release({ focus: false });
     view.destroy();
     overlay.remove();
     if (!focus) return;
@@ -79,6 +81,7 @@ function openSessionHistory(sessionId) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('focusin', onFocusIn);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay);
   view.mount(body);
   view.focus();
   historyPanel = { sessionId, close };

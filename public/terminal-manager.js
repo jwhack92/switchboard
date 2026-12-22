@@ -966,11 +966,11 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
     <span class="terminal-search-count" role="status"></span>
-    <button class="terminal-search-prev" title="Previous (Shift+Enter)">&#x25B2;</button>
-    <button class="terminal-search-next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
+    <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
@@ -1004,7 +1004,8 @@ function createTerminalEntry(session) {
     if (q) { searchAddon.findNext(q, searchOpts); } else { unmarkMatch(); searchAddon.clearDecorations(); searchCount.textContent = ''; }
   });
   searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeSearchBar(); e.preventDefault(); }
+    // Held, it would go on into the session and interrupt it.
+    if (e.key === 'Escape') { ignoreHeldKey(); closeSearchBar(); e.preventDefault(); }
     else if (e.key === 'Enter' && e.shiftKey) { searchAddon.findPrevious(searchInput.value, searchOpts); e.preventDefault(); }
     else if (e.key === 'Enter') { searchAddon.findNext(searchInput.value, searchOpts); e.preventDefault(); }
   });

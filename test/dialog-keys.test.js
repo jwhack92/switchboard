@@ -1,0 +1,149 @@
+'use strict';
+// While a dialog is open the keyboard is in it, and afterwards it is back
+// where it was. public/dialog-keys.js as it ships, in a small page.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { cut, load } = require('../test-support/source-cut');
+const { keyPage } = require('../test-support/key-page');
+
+function boot() {
+  const page = keyPage();
+  const calls = [];
+  const app = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
+    file: 'public/dialog-keys.js',
+    globals: {
+      ...page.globals,
+      ignoreHeldKey: () => calls.push('held key'),
+      restoreFocusAfterAppDialog: (previous) => { calls.push('restore'); if (previous.isConnected) previous.focus(); },
+    },
+  });
+  const behind = page.make('button', { text: 'behind' });
+  const terminal = page.make('textarea', { className: 'xterm-helper-textarea' });
+  function dialog(className = 'add-project-overlay', names = ['one', 'two', 'three']) {
+    const overlay = page.make('div', { className });
+    const box = page.make('div', { parent: overlay });
+    page.make('h3', { parent: box, text: 'New track' });
+    const parts = names.map((text) => page.make('button', { parent: box, text }));
+    return { overlay, box, parts };
+  }
+  return { ...page, app, calls, behind, terminal, dialog };
+}
+
+test('Tab goes round in the dialog, forwards and backwards', () => {
+  const { app, dialog, press, document } = boot();
+  const { overlay, parts: [one, , three] } = dialog();
+  app.holdDialogKeys(overlay);
+  three.focus();
+  assert.equal(press('Tab').defaultPrevented, true);
+  assert.equal(document.activeElement, one);
+  assert.equal(press('Tab', { shiftKey: true }).defaultPrevented, true);
+  assert.equal(document.activeElement, three);
+});
+
+test('between the ends Tab is the browser\'s', () => {
+  const { app, dialog, press } = boot();
+  const { overlay, parts: [, two] } = dialog();
+  app.holdDialogKeys(overlay);
+  two.focus();
+  assert.equal(press('Tab').defaultPrevented, false);
+});
+
+test('a part that is disabled or hidden is no end', () => {
+  const { app, dialog, press, document } = boot();
+  const { overlay, parts: [one, two, three] } = dialog();
+  one.hidden = true;
+  three.disabled = true;
+  app.holdDialogKeys(overlay);
+  two.focus();
+  assert.equal(press('Tab').defaultPrevented, true);
+  assert.equal(document.activeElement, two);
+});
+
+test('after a click on its text, Tab starts at the first part and not behind the dialog', () => {
+  const { app, dialog, press, document } = boot();
+  const { overlay, parts: [one] } = dialog();
+  app.holdDialogKeys(overlay);
+  assert.equal(document.activeElement, document.body);
+  press('Tab');
+  assert.equal(document.activeElement, one);
+});
+
+test('a terminal that takes the focus does not keep it', () => {
+  const { app, dialog, terminal, document } = boot();
+  const { overlay, parts: [one, two] } = dialog();
+  app.holdDialogKeys(overlay);
+  terminal.focus();
+  assert.equal(document.activeElement, one);
+  two.focus();
+  terminal.focus();
+  assert.equal(document.activeElement, two);
+});
+
+test('a second dialog over the first has the keyboard until it is gone', () => {
+  const { app, dialog, press, document } = boot();
+  const first = dialog();
+  app.holdDialogKeys(first.overlay);
+  first.parts[1].focus();
+  const second = dialog('new-session-overlay', ['yes']);
+  const keys = app.holdDialogKeys(second.overlay);
+  second.parts[0].focus();
+  press('Tab');
+  assert.equal(document.activeElement, second.parts[0]);
+  second.overlay.remove();
+  keys.release();
+  assert.equal(document.activeElement, first.parts[1]);
+  first.parts[2].focus();
+  press('Tab');
+  assert.equal(document.activeElement, first.parts[0]);
+});
+
+test('closed, the keyboard is back and nothing listens any more', () => {
+  const { app, dialog, press, behind, terminal, calls, document } = boot();
+  behind.focus();
+  const { overlay, parts: [one] } = dialog();
+  const keys = app.holdDialogKeys(overlay);
+  one.focus();
+  overlay.remove();
+  keys.release();
+  keys.release();
+  assert.equal(document.activeElement, behind);
+  assert.deepEqual(calls, ['held key', 'restore'], 'once');
+  assert.equal(press('Tab').defaultPrevented, false);
+  terminal.focus();
+  assert.equal(document.activeElement, terminal);
+});
+
+test('a dialog that starts a session does not hand the keyboard to the one before', () => {
+  const { app, dialog, calls } = boot();
+  const { overlay } = dialog();
+  const keys = app.holdDialogKeys(overlay);
+  overlay.remove();
+  keys.release({ focus: false });
+  assert.deepEqual(calls, ['held key']);
+});
+
+test('it is a dialog with its heading as the name, unless it says so itself', () => {
+  const { app, dialog } = boot();
+  const plain = dialog();
+  app.holdDialogKeys(plain.overlay);
+  assert.equal(plain.box.getAttribute('role'), 'dialog');
+  assert.equal(plain.box.getAttribute('aria-modal'), 'true');
+  assert.ok(plain.box.getAttribute('aria-labelledby'));
+  assert.equal(plain.box.getAttribute('aria-labelledby'), plain.box.querySelector('h3').id);
+  const named = dialog();
+  named.box.setAttribute('role', 'alertdialog');
+  named.box.setAttribute('aria-labelledby', 'own');
+  app.holdDialogKeys(named.overlay);
+  assert.equal(named.box.getAttribute('role'), 'alertdialog');
+  assert.equal(named.box.getAttribute('aria-labelledby'), 'own');
+});
+
+test('a line for what went wrong is read out when it is filled', () => {
+  const { app, dialog, make } = boot();
+  const { overlay, box } = dialog();
+  const line = make('div', { parent: box, className: 'add-project-error' });
+  app.holdDialogKeys(overlay);
+  assert.equal(line.getAttribute('role'), 'alert');
+});

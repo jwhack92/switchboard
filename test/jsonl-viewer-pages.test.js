@@ -13,6 +13,7 @@ const FILES = ['history-page.js', 'history-agents.js', 'jsonl-viewer.js'].map((n
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
 
 class El {
+  focus() {}
   constructor() {
     this.children = [];
     this.parentElement = null;
