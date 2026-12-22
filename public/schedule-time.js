@@ -90,7 +90,7 @@
   const CRON_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
   // Check if a cron field matches a value. Supports *, ranges (1-5), lists
-  // (1,3,5), steps (*/5, 1-30/5) and names. A step over * counts from 0, as in
+  // (1,3,5), steps (*/5, 5/15, 1-30/5) and names. A step over * counts from 0, as in
   // the old schedule-runner, so imported crons keep the days they had. Anything
   // else (1#1, 5L) never matches: read by the number it starts with, "the first
   // Monday" ran every Monday.
@@ -104,7 +104,8 @@
     if (from === '*') return to === undefined && value % step === 0;
     const number = (text) => (/^\d+$/.test(text) ? Number(text) : names.indexOf(text.toLowerCase()));
     const lo = number(from);
-    const hi = to === undefined ? lo : number(to);
+    // 5/15 is every 15 from 5 on, as cron has it.
+    const hi = to !== undefined ? number(to) : by === undefined ? lo : Infinity;
     return lo >= 0 && value >= lo && value <= hi && (value - lo) % step === 0;
   }
 

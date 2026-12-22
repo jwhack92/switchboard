@@ -60,3 +60,10 @@ test('the day of the next run is the calendar day, also on the days the clock ch
   assert.match(longDay, /^today /);
   assert.match(shortDay, /^tomorrow /);
 });
+
+test('a start with a step goes on to the end of the field, not only to its start', () => {
+  assert.deepEqual(next('0/15 * * * *', NOON), [12, 2, 12, 15]);
+  assert.deepEqual(next('5/20 * * * *', NOON + 5 * 60000), [12, 2, 12, 25]);
+  assert.deepEqual(next('0 8/4 * * *', NOON), [12, 2, 16, 0]);
+  assert.equal(next('0 25/2 * * *'), null);
+});
