@@ -182,6 +182,9 @@ async function trash(projectPath, relativePath, id, { shell, withoutWatches }) {
     if (!isThere(filePath)) throw gone(path.basename(filePath));
     throw new Refusal(`${quoted(path.basename(filePath))} could not be moved: ${err.message || 'the system refused it'}. It is still where it was.`, 'failed');
   }
+  let left = null;
+  try { left = idOf(filePath); } catch { /* gone, as it should be */ }
+  if (left === id) throw new Refusal(`${quoted(path.basename(filePath))} could not be moved: the system did not take it. It is still where it was.`, 'failed');
   return { projectPath, relativePath, filePath };
 }
 

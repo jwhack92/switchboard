@@ -268,3 +268,12 @@ test('another file with the number of a deleted one is not binned or taken back'
   await assert.rejects(p.act(newRelativePath, 'put-back', { to: 'a.md', id }), refused('changed'));
   assert.deepEqual([p.binned, p.read(newRelativePath)], [[], 'a session']);
 });
+
+test('a recycle bin that says yes and takes nothing is no success', async () => {
+  const p = project({ 'a.md': 'a' });
+  const { id } = await p.act('a.md', 'look');
+  await assert.rejects(p.act('a.md', 'trash', id, { shell: { trashItem: async () => {} } }), refused('failed', /still where it was/));
+  // Something new of the same name is another item: the old one did go.
+  const shell = { trashItem: async (file) => { fs.renameSync(file, path.join(p.outside, 'a.md')); fs.writeFileSync(file, 'new'); } };
+  assert.equal((await p.act('a.md', 'trash', id, { shell })).filePath, p.at('a.md'));
+});
