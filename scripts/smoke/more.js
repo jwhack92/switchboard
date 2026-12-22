@@ -28,6 +28,7 @@ const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
 const { checkEditorChanges } = require('./editor-changes');
+const { checkGitCommit } = require('./git-commit');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -520,6 +521,8 @@ async function runChecks(run, out, results) {
   await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
     page, run, out, session: SESSIONS.special, open, tab, picture,
   }));
+
+  await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;
