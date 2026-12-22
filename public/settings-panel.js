@@ -22,6 +22,12 @@
       projectPage: displayOf('project-viewer') !== 'none',
     });
     for (const [id, display] of Object.entries(views)) document.getElementById(id).style.display = display;
+    // The button that closed them is out of sight now, and would keep the
+    // keyboard. A save closes them later: the user may be in another field by then.
+    if (displayOf('terminal-area') !== 'none') {
+      const at = document.activeElement;
+      restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
+    }
   }
 
   async function openSettingsViewer(scope, projectPath) {

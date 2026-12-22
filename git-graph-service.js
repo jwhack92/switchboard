@@ -8,10 +8,11 @@
 //    which does not ask it, is told by diff.autoRefreshIndex), fetches nothing
 //    (GIT_NO_LAZY_FETCH, and for a git before 2.45, which does not know it, no
 //    protocol is allowed), and runs no program a repository's config names
-//    (core.fsmonitor, diff.external, textconv, and the filters: Git LFS would
-//    copy a changed file into the repository). So a file with a filter is
-//    compared as it is on disk: a changed LFS file against its pointer, and it
-//    counts as changed when only its time is new.
+//    (core.fsmonitor, diff.external, textconv). Of the filters only those run
+//    that the user has set up for all their repositories (git-filters.js;
+//    what Git LFS writes then goes elsewhere: git-lfs-store.js).
+//    With any other a file is compared as it is on disk, and counts as changed
+//    when only its time is new.
 //  - What the page sends is checked before any git runs: a commit is a full
 //    hash, a ref is a full refs/... name, a path stays in the repository and
 //    goes after "--" as a name, not a pattern. The FOLDER is not checked here:
@@ -26,7 +27,9 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
-const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS } = require('./git');
+const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
+const { filterArgs } = require('./git-filters');
+const { withOwnStore } = require('./git-lfs-store');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -40,9 +43,6 @@ const LIMITS = {
 };
 const MB = 1024 * 1024;
 const DEFAULT_PAGE = 300;
-
-// What git says when a file's text was left out of a partial clone.
-const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
 
 // git's name for "no files at all", for SHA-1 and SHA-256 repositories.
 const EMPTY_TREE = {
@@ -102,6 +102,13 @@ function parseLog(output) {
 }
 
 const REF_TYPES = { heads: 'head', remotes: 'remote', tags: 'tag' };
+
+/** The refs of "for-each-ref", at most LIMITS.refs, and whether there are more. */
+function refList({ stdout, truncated }) {
+  const lines = stdout.split('\n');
+  lines.pop(); // what follows the last line break: nothing, or a line cut short
+  return { refs: parseRefs(lines.slice(0, LIMITS.refs).join('\n')), truncated: truncated || lines.length > LIMITS.refs };
+}
 
 function parseRefs(output) {
   const refs = [];
@@ -176,7 +183,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     if (running >= LIMITS.processes) await new Promise(resolve => waiting.push(resolve));
     else running += 1;
     try {
-      return await git.runBounded([...GLOBAL_ARGS, ...args], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV });
+      return await withOwnStore(args, all => git.runBounded([...GLOBAL_ARGS, ...all], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV }));
     } finally {
       const next = waiting.shift();
       if (next) next(); // it takes over this place
@@ -252,7 +259,15 @@ function createGitGraphService({ git = require('./git') } = {}) {
     }));
   }
 
-  const statusArgs = (untracked, ...rest) => ['status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`, '--ignore-submodules=dirty', '--', ...rest];
+  async function status(root, off, untracked, options, ...names) {
+    const ask = (...more) => read([...off, 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`, '--ignore-submodules=dirty', ...more, '--', ...names], root, options);
+    try {
+      return await ask();
+    } catch (err) {
+      if (!MISSING.test(err.message)) throw err;
+      return ask('--no-renames'); // as in changes()
+    }
+  }
 
   /**
    * One page of the list. opts, all optional and all from the page:
@@ -272,25 +287,29 @@ function createGitGraphService({ git = require('./git') } = {}) {
     if (repo.state !== 'ok') return { ok: true, state: repo.state, folder };
     const { root } = repo;
 
-    const [head, branch, refsOut, refFound] = await Promise.all([
+    // The commits do not wait for the names, and come without them if need be:
+    // one branch whose commit is gone, and git lists no name at all.
+    const naming = more ? { refs: null, truncated: false }
+      : read(['for-each-ref', `--count=${LIMITS.refs + 1}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
+        'refs/heads', 'refs/remotes', 'refs/tags'], root).then(refList).catch(() => ({ refs: [], truncated: false, unknown: true }));
+    const [head, branch, refFound] = await Promise.all([
       textOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root, ''),
       textOr(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, ''),
-      more ? null : read(['for-each-ref', `--count=${LIMITS.refs}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
-        'refs/heads', 'refs/remotes', 'refs/tags'], root),
       ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
     ]);
-    const refs = refsOut && parseRefs(refsOut.stdout);
     const refMissing = ref != null && !refFound;
     if (refMissing) wanted.ref = null;
     const revspec = revspecFor(wanted).filter(entry => entry !== 'HEAD' || head);
     // No commit at all: asked for nothing, "git log" would fail over HEAD.
-    const nothing = !revspec.length || (!head && refs && !refs.length);
+    const without = head ? null : await naming;
+    const nothing = !revspec.length || (without && without.refs && !without.refs.length && !without.unknown);
 
     let statusUnknown = false;
-    const [page, stashes, uncommitted] = await Promise.all([
+    const [{ refs, truncated: refsTruncated, unknown: refsUnknown = false }, page, stashes, uncommitted] = await Promise.all([
+      naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : noFilters(read, root).then(off => read([...off, ...statusArgs('normal')], root, { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : filterArgs(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -303,6 +322,8 @@ function createGitGraphService({ git = require('./git') } = {}) {
       commits: page.commits,
       hasMore: page.hasMore,
       refs,
+      refsTruncated,
+      refsUnknown,
       stashes,
       uncommitted,
       statusUnknown,
@@ -320,7 +341,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   /** Files git does not know. All of them, or per folder where that is too many. */
   async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
-      const out = await read([...off, ...statusArgs(mode)], root, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
+      const out = await status(root, off, mode, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
       if (!out || (out.truncated && mode === 'all')) continue;
       return parsePorcelain(out.stdout).filter(change => change.status === 'untracked')
         .map(change => ({ path: change.path, oldPath: null, status: 'untracked', insertions: 0, deletions: 0 }));
@@ -330,7 +351,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
 
   async function changes(root, from, to) {
     const revs = sides(from, to);
-    const off = to == null ? await noFilters(read, root) : [];
+    const off = to == null ? await filterArgs(read, root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
       // To see a rename git compares texts, and in a partial clone some are missing.
@@ -340,6 +361,35 @@ function createGitGraphService({ git = require('./git') } = {}) {
     ]);
     const files = [...parseChanges(names.stdout, numbers && !numbers.truncated ? numbers.stdout : null), ...extra];
     return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated };
+  }
+
+  /**
+   * The commit that holds a stash's new files, or null. "git stash -u" makes
+   * it the third parent of the stash, a commit without a parent of its own.
+   */
+  async function newFilesOf(root, parents) {
+    if (parents.length !== 3) return null;
+    const out = await read(['log', '--max-count=1', '--no-color', '--no-show-signature', '--no-notes', '--pretty=tformat:%P%x00%<(100,trunc)%s', parents[2], '--'], root);
+    const [above, subject = ''] = out.stdout.split('\0');
+    return !above && subject.startsWith('untracked files on ') ? parents[2] : null;
+  }
+
+  /** The files of a commit against its first parent, and a stash's new files. */
+  async function filesOf(root, hash, parents) {
+    const [own, held] = await Promise.all([
+      changes(root, parents[0] || null, hash),
+      newFilesOf(root, parents).then(commit => commit && changes(root, null, commit)),
+    ]);
+    if (!held) return own;
+    // A file taken out of the index and then changed is on both sides, with
+    // the same text. The stash's own side says what changed in it.
+    const known = new Set(own.files.map(file => file.path));
+    const added = held.files.filter(file => !known.has(file.path));
+    return {
+      files: [...own.files, ...added.map(file => ({ ...file, status: 'untracked' }))].slice(0, LIMITS.files),
+      fileCount: own.fileCount + held.fileCount - (held.files.length - added.length),
+      filesCut: own.filesCut || held.filesCut,
+    };
   }
 
   /** One commit: its message and its files against its first parent. */
@@ -360,7 +410,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
         body: message.slice(0, LIMITS.bodyChars),
         bodyCut: message.length > LIMITS.bodyChars,
       },
-      ...(await changes(root, parents[0] || null, full)),
+      ...(await filesOf(root, full, parents)),
     };
   }
 
@@ -377,15 +427,22 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const revs = sides(from, to);
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    const off = to == null ? await noFilters(read, root) : [];
-    let out = await read([...off, ...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
+    const off = to == null ? await filterArgs(read, root) : [];
+    const diffOf = (between) => read([...off, ...DIFF_ARGS, '--unified=3', ...between, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });
+    let out = await diffOf(revs);
+    if (to != null && !out.stdout) {
+      // One of the new files of a stash is not in the stash's own commit.
+      const parents = await text(['log', '--max-count=1', '--no-show-signature', '--no-notes', '--pretty=tformat:%P', to, '--'], root);
+      const held = await newFilesOf(root, parents.split(' '));
+      if (held) out = await diffOf(sides(null, held));
+    }
     if (to == null && !out.stdout) {
       // A file git does not know has no diff. It is read from disk only when
       // git itself lists it, so this cannot be used to read an ignored file.
       const name = names[names.length - 1];
-      const listed = await read([...off, ...statusArgs('all', name)], root);
+      const listed = await status(root, off, 'all', {}, name);
       if (parsePorcelain(listed.stdout).some(change => change.status === 'untracked' && change.path === name)) {
         const nothing = process.platform === 'win32' ? 'NUL' : '/dev/null';
         out = await read([...off, ...DIFF_ARGS, '--no-index', '--unified=3', '--', nothing, name], root, { maxBytes: MB, allowExitCodes: [1] });

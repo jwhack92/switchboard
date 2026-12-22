@@ -873,10 +873,11 @@ function searchByType(type, words, { titleOnly = false } = {}) {
     ...(match ? ['search_fts MATCH ?'] : []),
     ...short.map(() => `instr(lower(${text}), ?) > 0`),
   ];
-  // Without a match search_map has to come first, so that only rows of the wanted type are read.
+  // CROSS JOIN keeps the order of the tables. With a match the full-text index comes first, or SQLite
+  // asks it once for every session. Without one search_map does, so that only rows of the wanted type are read.
   return db.prepare(`
     SELECT search_map.id
-    FROM ${match ? 'search_fts JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
+    FROM ${match ? 'search_fts CROSS JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
     WHERE ${where.join(' AND ')}
     ${match && type !== 'session' ? 'ORDER BY rank' : ''}
   `).pluck().all(type, ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);

@@ -2031,6 +2031,20 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
   return status;
 }
 
+/**
+ * { git: false } | { git: true, branch } for a folder the user has only picked.
+ * The dialog asks no more than this, so the folder's files and its status are
+ * left alone until it is attached.
+ */
+async function folderGitBranch(folderPath) {
+  try {
+    if (await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
+  } catch (err) {
+    log.info?.('[projects] git branch failed for', folderPath, err.message);
+  }
+  return { git: false };
+}
+
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
   if (!db.getProject(projectId)) throw new Error('Project not found');
@@ -2049,7 +2063,11 @@ async function projectGitInfo(projectId) {
     path: folder.path,
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
-    ...(await git.snapshot(folder.path)),
+    // One that cannot be read keeps its place, with what git says about it.
+    ...(await git.snapshot(folder.path).catch((err) => {
+      log.info?.('[projects] git info failed for', folder.path, err.message);
+      return { git: false, error: err.message };
+    })),
   })));
   return { ok: true, repositories };
 }
@@ -2078,7 +2096,7 @@ module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,

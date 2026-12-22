@@ -34,6 +34,7 @@ class Page {
     this.targetId = target.id;
     this.pending = new Map();
     this.seq = 0;
+    this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
       const { id, method, params, result, error } = JSON.parse(raw);
@@ -78,11 +79,14 @@ class Page {
   }
 
   /** The value of an expression in the page, where the names of its scripts are known. */
-  async eval(expression) {
-    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  async eval(expression, ms, awaitPromise = true) {
+    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise, returnByValue: true }, ms);
     if (thrown) throw new Error((thrown.exception && thrown.exception.description) || thrown.text);
     return result.value;
   }
+
+  /** The same for what is no promise. Waiting for one can fail while the page cleans up a lot of memory. */
+  value(expression, ms) { return this.eval(expression, ms, false); }
 
   waitFor(what, expression, ms) {
     return waitFor(what, () => this.eval(expression), ms);
@@ -107,6 +111,7 @@ class Page {
       const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
       return isOnTop && place;
     });
+    this.clicks++;
     await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
   }
@@ -124,6 +129,26 @@ class Page {
     await this.enter();
   }
 
+  /** Any text at once, in place of what the clicked field holds. */
+  async fill(selector, text, what) {
+    await this.click(selector, what);
+    await this.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+    await this.send('Input.insertText', { text });
+  }
+
+  /** Tab until the element has the keyboard. False when a terminal got it on the way: it keeps the Tab key. */
+  async tabTo(selector, what = selector) {
+    for (let i = 0; i < 200; i++) {
+      const at = await this.eval(`(() => {
+        const el = document.activeElement;
+        return el.matches(${JSON.stringify(selector)}) ? 'there' : el.matches('.xterm-helper-textarea') ? 'terminal' : '';
+      })()`);
+      if (at) return at === 'there';
+      await this.key('Tab', { keyCode: 9 });
+    }
+    throw new Error(`the Tab key does not reach ${what}`);
+  }
+
   enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
   escape() { return this.key('Escape', { keyCode: 27 }); }
 
@@ -133,14 +158,22 @@ class Page {
   }
 }
 
-/** One start of the app. errors: what its windows reported since they were last taken. */
+// What stands after --electron on the command line of run.js, for the apps of both sets.
+const at = process.argv.indexOf('--electron');
+const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
+
+/**
+ * One start of the app. errors: what its windows reported since they were last taken.
+ * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
+ * before the app; switches: the ones after it.
+ */
 class App {
-  constructor({ env, userData, logFile, switches = [] }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
     const args = [
-      repo, `--user-data-dir=${userData}`,
+      ...extraArgs, appDir, `--user-data-dir=${userData}`,
       '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
       // Chromium asks for updates and dictionaries on its own; a check needs no network.
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
@@ -151,7 +184,8 @@ class App {
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
-    this.child = spawn(require('electron'), args, { env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const electron = require(require.resolve('electron', { paths: [appDir] }));
+    this.child = spawn(electron, args, { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
     this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
     const log = fs.createWriteStream(logFile, { flags: 'a' });
@@ -161,6 +195,7 @@ class App {
         log.write(chunk);
         if (this.port) return;
         printed += chunk;
+        this.onPrinted?.(printed);
         const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
         if (found) this.port = Number(found[1]);
       });
@@ -192,6 +227,16 @@ class App {
     return this.pages;
   }
 
+  /** Ends the page of a window as a crash does, and connects to the one the app puts in its place. */
+  async crash(page) {
+    const target = (await this.targets()).find((t) => t.id === page.targetId);
+    page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
+    page.ws.terminate();
+    const next = await new Page(target, (text) => this.errors.push(text)).open();
+    this.pages[this.pages.indexOf(page)] = next;
+    return next;
+  }
+
   /** Closes a window as its close button does. The list says when it is gone: its connection can stay open. */
   async closeWindow(page) {
     page.send('Page.close').catch(() => {}); // the answer can be lost with the window
@@ -213,4 +258,4 @@ class App {
   }
 }
 
-module.exports = { App, waitFor, sleep };
+module.exports = { App, Page, waitFor, sleep };

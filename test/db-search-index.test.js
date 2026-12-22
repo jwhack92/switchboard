@@ -95,3 +95,19 @@ test('searchByType: every word, anywhere, in any order', () => {
       find(['ntex']), find([]), find(['he"x']), find(['xt', 'context plan'], true), db.searchByType('memory', ['context']).join('')];`);
   assert.deepEqual(out, ['ac', 'a', 'a', 'c', '', 'ac', '', '', 'a', 'm']);
 });
+
+test('searchByType: the full-text index is asked once for all rows, not once for each row of that type', () => {
+  // With search_map first, SQLite runs one MATCH per session: over a second for a common word in 1200 sessions.
+  const out = inDb(`
+    const row = (id, type, title, body) => ({ id, type, folder: null, title, body });
+    db.upsertSearchEntries([row('far', 'session', 'x', 'one boat among many other words of the harbor log'), row('near', 'session', 'boat', 'boat boat'),
+      row('none', 'session', 'x', 'nothing here'), row('note', 'memory', 'boat', 'boat')]);
+    const connection = Object.getPrototypeOf(raw), prepare = connection.prepare, asked = [];
+    connection.prepare = function (sql) { asked.push(sql); return prepare.call(this, sql); };
+    const hits = ['session', 'memory'].map((type) => db.searchByType(type, ['boat']).sort());
+    connection.prepare = prepare;
+    return { hits, plans: asked.map((sql) => raw.prepare('EXPLAIN QUERY PLAN ' + sql).all('session', '"boat"')[0].detail) };`);
+  assert.deepEqual(out.hits, [['far', 'near'], ['note']], 'every hit, of one type only');
+  assert.equal(out.plans.length, 2);
+  for (const plan of out.plans) assert.match(plan, /search_fts/);
+});

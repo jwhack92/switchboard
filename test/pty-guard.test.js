@@ -275,11 +275,11 @@ test('pty-guard: socket errors after a kill or exit are debug lines; a non-benig
   guard.watchPtyErrors(live, a.proc, (error) => { faults.push(error); });
   assert.equal(a.out.length, 1, 'one listener on the terminal');
   assert.equal(a.input.length, 1, 'and one on its input socket');
-  for (const code of ['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED']) a.out[0](err(code));
+  for (const code of ['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'EIO']) a.out[0](err(code));
   assert.deepEqual(faults, []);
-  assert.equal(level('debug').length, 4);
+  assert.equal(level('debug').length, 5);
   for (const line of level('debug')) assert.ok(line.startsWith('[pty-guard] '), line);
-  const real = err('EIO');
+  const real = err('EBADF');
   a.out[0](real);
   a.input[0](real);
   assert.deepEqual(faults, [real, real]);
@@ -293,7 +293,7 @@ test('pty-guard: socket errors after a kill or exit are debug lines; a non-benig
   ended.exited = true;
   b.input[0](real);
   assert.equal(faults.length, 2, 'after the exit too');
-  assert.equal(level('debug').length, 6);
+  assert.equal(level('debug').length, 7);
   // Nothing here may throw: no `on`, an `on` that throws, no agent, a throwing onFault.
   assert.doesNotThrow(() => guard.watchPtyErrors(printed(), {}, () => {}));
   assert.doesNotThrow(() => guard.watchPtyErrors(printed(), { on() { throw new Error('no'); }, _agent: { inSocket: { on() { throw new Error('no'); } } } }, () => {}));

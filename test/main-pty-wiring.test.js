@@ -2978,7 +2978,9 @@ test("main-pty-wiring: a pty error on a live terminal is reported as 'pty' under
   const { proc } = await start(h, env, a, 's1');
   proc.emitError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
   assert.equal(reports().length, 0, 'a broken pipe on a live terminal is not news');
-  const fault = Object.assign(new Error('read EIO'), { code: 'EIO' });
+  proc.emitError(Object.assign(new Error('read EIO'), { code: 'EIO' }));
+  assert.equal(reports().length, 0, 'nor is the end of its last program, which Linux reports before the exit');
+  const fault = Object.assign(new Error('read EBADF'), { code: 'EBADF' });
   proc.emitError(fault);
   rekeyByHand(h, 's1', 's1-new');
   proc.emitError(fault);
