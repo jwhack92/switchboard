@@ -124,6 +124,9 @@ function buildSlugGroup(slug, sessions) {
 }
 
 function renderProjects(projects, resort) {
+  FoldedRows.begin();
+  // A search or a filter leaves few rows, and all of them are wanted.
+  const mayFold = searchMatchIds === null && !showStarredOnly && !showRunningOnly && !showTodayOnly;
   const newSidebar = document.createElement('div');
 
   // Sort project groups using sortedOrder as source of truth
@@ -160,15 +163,11 @@ function renderProjects(projects, resort) {
     const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
-    // Sort
-    filtered = [...filtered].sort((a, b) => {
-      const aRunning = isSessionRunning(a.sessionId);
-      const bRunning = isSessionRunning(b.sessionId);
-      const aPri = (a.starred && aRunning ? 3 : aRunning ? 2 : a.starred ? 1 : 0);
-      const bPri = (b.starred && bRunning ? 3 : bRunning ? 2 : b.starred ? 1 : 0);
-      if (aPri !== bPri) return bPri - aPri;
-      return new Date(b.modified) - new Date(a.modified);
-    });
+    // Sort. What a session is sorted by is found once, not for every pair.
+    filtered = filtered.map((session) => {
+      const running = isSessionRunning(session.sessionId);
+      return { session, time: new Date(session.modified).getTime(), pri: (running ? 2 : 0) + (session.starred ? 1 : 0) };
+    }).sort((a, b) => (b.pri - a.pri) || (b.time - a.time)).map((entry) => entry.session);
 
     // Slug grouping
     const slugMap = new Map();
@@ -184,14 +183,18 @@ function renderProjects(projects, resort) {
     const allItems = [];
     for (const session of ungrouped) {
       const isRunning = isSessionRunning(session.sessionId);
-      allItems.push({ sortTime: new Date(session.modified).getTime(), pinned: !!session.starred, running: isRunning, element: buildSessionItem(session) });
+      allItems.push({ sortTime: new Date(session.modified).getTime(), pinned: !!session.starred, running: isRunning, id: 'si-' + session.sessionId, sessions: [session], build: () => buildSessionItem(session) });
     }
     for (const [slug, sessions] of slugMap) {
       const mostRecentTime = Math.max(...sessions.map(s => new Date(s.modified).getTime()));
       const hasRunning = sessions.some(s => isSessionRunning(s.sessionId));
       const hasPinned = sessions.some(s => s.starred);
-      const element = sessions.length === 1 ? buildSessionItem(sessions[0]) : buildSlugGroup(slug, sessions);
-      allItems.push({ sortTime: mostRecentTime, pinned: hasPinned, running: hasRunning, element });
+      const alone = sessions.length === 1;
+      allItems.push({
+        sortTime: mostRecentTime, pinned: hasPinned, running: hasRunning, sessions,
+        id: alone ? 'si-' + sessions[0].sessionId : slugId(slug),
+        build: () => (alone ? buildSessionItem(sessions[0]) : buildSlugGroup(slug, sessions)),
+      });
     }
 
     // Sort render items
@@ -206,8 +209,8 @@ function renderProjects(projects, resort) {
     } else {
       const orderIndex = new Map(prevEntry.itemIds.map((id, i) => [id, i]));
       allItems.sort((a, b) => {
-        const aPos = orderIndex.get(a.element.id);
-        const bPos = orderIndex.get(b.element.id);
+        const aPos = orderIndex.get(a.id);
+        const bPos = orderIndex.get(b.id);
         if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
         if (aPos === undefined && bPos !== undefined) return -1;
         if (aPos !== undefined && bPos === undefined) return 1;
@@ -236,16 +239,17 @@ function renderProjects(projects, resort) {
 
     return {
       filtered, visible, older,
-      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.element.id) },
+      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.id) },
     };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
-  function buildSessionsList(fId, visible, older) {
+  // closed: its header is folded, so nothing in it is on screen
+  function buildSessionsList(fId, visible, older, closed) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
-    for (const item of visible) sessionsList.appendChild(item.element);
+    FoldedRows.fill(sessionsList, visible, closed);
     if (older.length > 0) {
       const moreBtn = document.createElement('div');
       moreBtn.className = 'sessions-more-toggle';
@@ -258,7 +262,7 @@ function renderProjects(projects, resort) {
       archiveOlderBtn.className = 'sessions-older-archive-btn';
       archiveOlderBtn.title = 'Archive all older sessions';
       archiveOlderBtn.setAttribute('aria-label', 'Archive all older sessions');
-      archiveOlderBtn.innerHTML = ICONS.archive(14);
+      stampHtml(archiveOlderBtn, ICONS.archive(14));
 
       moreBtn.appendChild(moreLabel);
       moreBtn.appendChild(archiveOlderBtn);
@@ -266,17 +270,24 @@ function renderProjects(projects, resort) {
       olderList.className = 'sessions-older';
       olderList.id = 'older-list-' + fId;
       olderList.style.display = 'none';
-      for (const item of older) olderList.appendChild(item.element);
+      const drawnOlder = mayFold && document.getElementById(olderList.id);
+      FoldedRows.fill(olderList, older, closed || (mayFold && (!drawnOlder || drawnOlder.style.display === 'none')));
       // An older render item can be a slug group containing several sessions.
-      // Count the actual unarchived session rows so this label matches the
-      // archive confirmation and the work the archive button will perform.
-      const olderSessionCount = olderList.querySelectorAll('.session-item:not(.archived-item)').length;
-      moreLabel.textContent = `+ ${olderSessionCount} older`;
+      // Count the unarchived sessions so this label matches the archive
+      // confirmation and the work the archive button will perform.
+      FoldedRows.keepOlder(olderList.id, older);
+      moreLabel.textContent = `+ ${FoldedRows.olderOf(olderList.id).length} older`;
       sessionsList.appendChild(moreBtn);
       sessionsList.appendChild(olderList);
     }
     return sessionsList;
   }
+
+  // Whether a header will be folded: as it is on screen (onBeforeElUpdated below keeps that), else as it is built.
+  const willBeFolded = (header) => {
+    const drawn = mayFold && document.getElementById(header.id);
+    return mayFold && (drawn || header).classList.contains('collapsed');
+  };
 
   // Projects the filters leave something of. Only under one of these can a
   // worktree be nested; any other is drawn by itself (worktree-groups.js).
@@ -339,7 +350,7 @@ function renderProjects(projects, resort) {
     const scheduleBtn = document.createElement('button');
     scheduleBtn.className = 'project-schedule-btn';
     scheduleBtn.title = 'Create scheduled task';
-    scheduleBtn.innerHTML = ICONS.schedule(16);
+    stampHtml(scheduleBtn, ICONS.schedule(16));
     if (typeof decorateScheduleButton === 'function' && typeof schedulesForFolder === 'function') {
       decorateScheduleButton(scheduleBtn, schedulesForFolder(project.projectPath));
     }
@@ -348,22 +359,20 @@ function renderProjects(projects, resort) {
     const settingsBtn = document.createElement('button');
     settingsBtn.className = 'project-settings-btn';
     settingsBtn.title = 'Project settings';
-    settingsBtn.innerHTML = ICONS.gear(16);
+    stampHtml(settingsBtn, ICONS.gear(16));
     header.appendChild(settingsBtn);
 
     const archiveGroupBtn = document.createElement('button');
     archiveGroupBtn.className = 'project-archive-btn';
     archiveGroupBtn.title = 'Archive all sessions';
-    archiveGroupBtn.innerHTML = ICONS.archive(18);
+    stampHtml(archiveGroupBtn, ICONS.archive(18));
     header.appendChild(archiveGroupBtn);
 
     const newBtn = document.createElement('button');
     newBtn.className = 'project-new-btn';
-    newBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
+    stampHtml(newBtn, '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>');
     newBtn.title = 'New session';
     header.appendChild(newBtn);
-
-    const sessionsList = buildSessionsList(fId, visible, older);
 
     // Auto-collapse if most recent session is older than threshold, or project matched with no sessions
     if (project._projectMatchedOnly) {
@@ -377,6 +386,8 @@ function renderProjects(projects, resort) {
       }
     }
 
+    const isFolded = willBeFolded(header);
+    const sessionsList = buildSessionsList(fId, visible, older, isFolded);
     group.appendChild(header);
     group.appendChild(sessionsList);
 
@@ -405,17 +416,14 @@ function renderProjects(projects, resort) {
       const wtHideBtn = document.createElement('button');
       wtHideBtn.className = 'worktree-hide-btn';
       wtHideBtn.title = 'Hide worktree';
-      wtHideBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      stampHtml(wtHideBtn, '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>');
       wtHeader.appendChild(wtHideBtn);
 
       const wtNewBtn = document.createElement('button');
       wtNewBtn.className = 'project-new-btn worktree-new-btn';
-      wtNewBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
+      stampHtml(wtNewBtn, '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>');
       wtNewBtn.title = 'New session in worktree';
       wtHeader.appendChild(wtNewBtn);
-
-      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible, wtResult.older);
-      wtSessionsList.className = 'worktree-sessions';
 
       // Auto-collapse worktree if stale
       if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
@@ -424,6 +432,9 @@ function renderProjects(projects, resort) {
           wtHeader.classList.add('collapsed');
         }
       }
+
+      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible, wtResult.older, isFolded || willBeFolded(wtHeader));
+      wtSessionsList.className = 'worktree-sessions';
 
       wtGroup.appendChild(wtHeader);
       wtGroup.appendChild(wtSessionsList);
@@ -576,6 +587,7 @@ function rebindSidebarEvents(projects) {
     header.onclick = (e) => {
       if (e.target.closest('.project-new-btn') || e.target.closest('.project-archive-btn') || e.target.closest('.project-settings-btn') || e.target.closest('.project-schedule-btn') || e.target.closest('.project-task-btn')) return;
       header.classList.toggle('collapsed');
+      FoldedRows.drawOpened();
     };
   }
 
@@ -606,6 +618,7 @@ function rebindSidebarEvents(projects) {
     wtHeader.onclick = (e) => {
       if (e.target.closest('.worktree-new-btn') || e.target.closest('.worktree-hide-btn') || e.target.closest('.project-task-btn')) return;
       wtHeader.classList.toggle('collapsed');
+      FoldedRows.drawOpened();
     };
   });
 
@@ -644,7 +657,7 @@ function rebindSidebarEvents(projects) {
   sidebarContent.querySelectorAll('.sessions-more-toggle').forEach(moreBtn => {
     const olderList = moreBtn.nextElementSibling;
     if (!olderList || !olderList.classList.contains('sessions-older')) return;
-    const count = olderList.querySelectorAll('.session-item:not(.archived-item)').length;
+    const count = FoldedRows.olderOf(olderList.id).length;
     const moreLabel = moreBtn.querySelector('.sessions-more-label');
     moreBtn.onclick = (e) => {
       if (e.target.closest('.sessions-older-archive-btn')) return;
@@ -652,15 +665,14 @@ function rebindSidebarEvents(projects) {
       olderList.style.display = showing ? 'none' : '';
       moreBtn.classList.toggle('expanded', !showing);
       if (moreLabel) moreLabel.textContent = showing ? `+ ${count} older` : '- hide older';
+      FoldedRows.drawOpened();
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
     if (archiveOlderBtn) {
       archiveOlderBtn.onclick = async (e) => {
         e.stopPropagation();
-        const sessions = [...olderList.querySelectorAll('.session-item')]
-          .map(item => sessionMap.get(item.dataset.sessionId))
-          .filter(session => session && !session.archived);
+        const sessions = FoldedRows.olderOf(olderList.id);
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
         if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;

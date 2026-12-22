@@ -1257,6 +1257,7 @@ function showSession(sessionId) {
   const item = document.querySelector(`[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('active');
   setActiveSession(sessionId);
+  if (!item && typeof FoldedRows !== 'undefined') FoldedRows.drawNeeded();
   if (typeof ListPlace !== 'undefined') ListPlace.follow(sessionId);
   clearNotifications(sessionId);
 

@@ -97,9 +97,10 @@ function getExpandedSlugs() {
   try { return new Set(JSON.parse(sessionStorage.getItem('expandedSlugs') || '[]')); } catch { return new Set(); }
 }
 function saveExpandedSlugs() {
-  const expanded = [];
-  document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
-  sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
+  // A group in a closed part of the list is not drawn, and keeps its state (folded-rows.js).
+  const expanded = getExpandedSlugs();
+  document.querySelectorAll('.slug-group').forEach(g => { if (g.classList.contains('collapsed')) expanded.delete(g.id); else if (g.id) expanded.add(g.id); });
+  sessionStorage.setItem('expandedSlugs', JSON.stringify([...expanded]));
 }
 let showArchived = false;
 let showStarredOnly = false;
@@ -1472,6 +1473,7 @@ function updateRunningIndicators() {
   // One that is just starting or has got a new id is not in the set yet (session-marks.js).
   const isAlive = (id) => activePtyIds.has(id) || openSessions.get(id)?.closed === false;
   dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions, byHand: unreadByHand }, isAlive);
+  if (typeof FoldedRows !== 'undefined') FoldedRows.drawNeeded();
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);

@@ -17,10 +17,11 @@ const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
 const { checkAnswers } = require('./answers');
 const { checkScheduleRuns } = require('./schedules');
+const { writeFolded, checkFolded } = require('./folded');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
-  harbor: 'harbor', lighthouse: 'lighthouse', special: 'R & D, Inc (x)', spaced: 'my app', dashed: 'my-app', gone: 'gone',
+  harbor: 'harbor', lighthouse: 'lighthouse', special: 'R & D, Inc (x)', spaced: 'my app', dashed: 'my-app', gone: 'gone', quay: 'quay',
 };
 const PLAN = '# Paint the pier\r\n\r\nFirst the left side.\r\n';
 
@@ -53,6 +54,7 @@ function fill(run) {
   fs.mkdirSync(locks, { recursive: true });
   fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
+  writeFolded(run);
   fs.rmdirSync(run.gone); // its session cannot start
 }
 
@@ -1001,6 +1003,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the message history', shown('#jsonl-viewer'));
     await tab('sessions');
   });
+
+  await check('folded parts of the list get their rows when they are opened, and with a session in them that opens', () => checkFolded({ run, page, headerOf, picture }));
 
   await check('back and forward go through sessions and pages', async () => {
     const { id } = SESSIONS.special;

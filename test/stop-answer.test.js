@@ -364,6 +364,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       sessionMap,
       sidebarContent,
       activeSessionId: null,
+      FoldedRows: { olderOf: () => held.older.filter((s) => !s.archived), drawOpened() {} },
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',
       shortProjectPath: () => 'tools',

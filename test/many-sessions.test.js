@@ -93,6 +93,7 @@ function listPage() {
   const ctx = load(read('list-place.js'), { file: 'public/list-place.js', globals: {
     module, sidebarContent: list, activeSessionId: '1', CSS: { escape: (s) => s },
     showStarredOnly: false, showRunningOnly: true, showTodayOnly: false, showArchived: false,
+    FoldedRows: { drawOpened() {} },
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   } });
   return { ctx, list, header, place: ctx.module.exports };

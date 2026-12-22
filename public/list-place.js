@@ -78,6 +78,7 @@ const ListPlace = (() => {
     sessionStorage.removeItem(KEY); // or a crash would bring back what an earlier reload kept
     const states = new Map(folded);
     for (const header of headers()) if (states.has(header.id)) header.classList.toggle('collapsed', states.get(header.id));
+    FoldedRows.drawOpened();
     if (top) sidebarContent.scrollTop = top;
   }
 

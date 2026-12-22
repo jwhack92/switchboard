@@ -61,7 +61,7 @@ test('the project list: the worktrees of a hidden project do not come up as proj
 // --- renderProjects itself, on a page that only remembers its elements ---
 
 class El {
-  constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; }
+  constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; this.dataset = {}; }
   get classList() { return { add: (c) => { this.className += ' ' + c; }, contains: (c) => this.className.split(' ').includes(c) }; }
   appendChild(el) { this.children.push(el); return el; }
   setAttribute() {}
@@ -76,7 +76,9 @@ function render(projects, globals = {}) {
   const context = load(cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
     file: 'public/sidebar.js',
     globals: {
-      document: { createElement: () => new El(), activeElement: null },
+      document: { createElement: () => new El(), activeElement: null, getElementById: () => null },
+      stampHtml() {},
+      FoldedRows: { begin() {}, keepOlder() {}, olderOf: () => [], fill: (list, items) => items.forEach((item) => list.appendChild(item.build())) },
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
       visibleSessionCount: 10, sessionMaxAgeDays: 3, activeSessionId: null, activePtyIds: new Set(), sidebarContent: null,
       ICONS: { schedule: () => '', gear: () => '', archive: () => '' },
