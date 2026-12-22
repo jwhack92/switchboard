@@ -232,3 +232,17 @@ test('an agent whose file is gone is told as gone', async (t) => {
   assert.deepEqual(h.news, [{ agents: [], gone: ['agent-a1'], runs: null }]);
   assert.equal(h.agents.fileOf('agent-a1'), null);
 });
+
+test('what a second window finds when it opens the page is told to the first one too', async (t) => {
+  const h = boot(t);
+  h.agent('a1', { description: 'One' }, user(1, 'Go'));
+  h.agent('a2', null, user(1, 'Go'));
+  await h.open();
+  h.add('subagents/agent-a1.jsonl', lines(says(5, text('Yes'), { stop_reason: 'end_turn' })));
+  fs.unlinkSync(path.join(h.dir, 'subagents', 'agent-a2.jsonl'));
+  const second = await h.agents.open();
+  assert.deepEqual(second.agents.map((a) => [a.key, a.end]), [['agent-a1', 'answered']]);
+  assert.deepEqual(h.news, [{ agents: second.agents, gone: ['agent-a2'], runs: null }]);
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.equal(h.news.length, 1);
+});

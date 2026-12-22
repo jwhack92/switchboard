@@ -371,7 +371,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   let sentRuns = '';
   let othersRead = 0;
   let busy = Promise.resolve();
-  let closed = false;
+  let opened = false, closed = false;
 
   function readOne(place) {
     const { key } = place;
@@ -440,6 +440,14 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     };
   }
 
+  function runsNow() {
+    const runs = {};
+    for (const run of new Set([...known.values()].map(({ place }) => place.run).filter(Boolean))) {
+      runs[run] = { name: main.runs.get(run) || '', ended: !!journals.get(run)?.ended };
+    }
+    return runs;
+  }
+
   /** What is different from what was sent last. */
   function news() {
     const agents = [];
@@ -451,11 +459,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     }
     const gone = [...sent.keys()].filter((key) => !known.has(key));
     for (const key of gone) sent.delete(key);
-    const runs = {};
-    for (const run of new Set([...known.values()].map(({ place }) => place.run).filter(Boolean))) {
-      runs[run] = { name: main.runs.get(run) || '', ended: !!journals.get(run)?.ended };
-    }
-    const text = JSON.stringify(runs);
+    const runs = runsNow(), text = JSON.stringify(runs);
     const newRuns = text === sentRuns ? null : runs;
     sentRuns = text;
     return { agents, gone, runs: newRuns };
@@ -481,15 +485,15 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     for (const key of known.keys()) if (!there.has(key)) known.delete(key);
     const [whole] = await Promise.all([main.read(() => now() >= until), readSome(places).then(() => readRuns())]);
     if (whole) await readOthers(true);
-    sent.clear();
-    sentRuns = '';
-    const answer = news();
+    if (opened) tell(); else news(); // another window may show the page already
+    opened = true;
+    const answer = { agents: [...known.values()].map(({ read }) => factsOf(read)), runs: runsNow() };
     inTurn(async () => {
       if (!whole) { await main.read(() => closed); tell(); }
       await readOthers();
       tell();
     }).catch(() => {});
-    return { agents: answer.agents, runs: answer.runs || {} };
+    return answer;
   });
 
   /** names: files below dir that were written, or '' for the session's own transcript. */
