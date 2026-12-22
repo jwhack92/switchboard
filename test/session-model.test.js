@@ -87,7 +87,7 @@ function rig(t) {
   let asked = 0;
   const model = createSessionModel({
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
-    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => 'a',
+    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => session.id || 'a',
     usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
     choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {},
   });
@@ -97,7 +97,7 @@ function rig(t) {
 test('a window asks: the transcript first, else the start options', async (t) => {
   const h = rig(t);
   const startedWith = { model: 'opus', effort: 'max' };
-  assert.deepEqual(await h.call('session-model-use', 'a'), { model: '', set: '', effort: 'max', startedWith });
+  assert.deepEqual(await h.call('session-model-use', 'a'), { model: 'opus', set: '', effort: 'max', startedWith });
   h.write(answer(1, 'claude-opus-5-5'), said(2, 'Set effort level to low'));
   assert.deepEqual(await h.call('session-model-use', 'a'), { model: 'claude-opus-5-5', set: '', effort: 'low', startedWith });
   h.session.startedWith = { model: 'a b', effort: 'x' };
@@ -123,4 +123,45 @@ test('an answer in the transcript is one after the line was sent, and of its kin
   assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 10000), '');
   h.add(said(21, "Model 'x' not found"));
   assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 20500), "Model 'x' not found");
+});
+
+const shown = async (h) => { const { model, set, effort } = await h.call('session-model-use', 'a'); return [set || model, effort]; };
+
+test('resumed with a model of the start options: that one, not the one of the transcript', async (t) => {
+  const h = rig(t);
+  h.write(answer(-9, 'claude-sonnet-5'), said(-8, 'Set model to Haiku 5.5'));
+  assert.deepEqual(await shown(h), ['opus', 'max']);
+  h.add(answer(5, 'claude-opus-5-5'));
+  assert.deepEqual(await shown(h), ['claude-opus-5-5', 'max']);
+});
+
+test('resumed without one: as the transcript was left', async (t) => {
+  const h = rig(t);
+  h.session.startedWith = {};
+  h.write(answer(-9, 'claude-sonnet-5'));
+  assert.deepEqual(await shown(h), ['claude-sonnet-5', '']);
+});
+
+test('after /clear what was set before it still holds, whether it was read before or not', async (t) => {
+  for (const readBefore of [true, false]) {
+    const h = rig(t);
+    h.write(said(2, 'Set model to Haiku 5.5'), said(3, 'Set effort level to low'));
+    if (readBefore) await shown(h);
+    Object.assign(h.session, { id: 'b', priorIds: ['a'] });
+    assert.deepEqual(await shown(h), ['Haiku 5.5', 'low']);
+    fs.writeFileSync(path.join(h.dir, 'p', 'b.jsonl'), answer(9, 'claude-haiku-5-5') + '\n');
+    assert.deepEqual(await shown(h), ['claude-haiku-5-5', 'low']);
+  }
+});
+
+test('an answer on the screen counts before the transcript has it, until something newer is written', async (t) => {
+  const h = rig(t);
+  h.model.answered(h.session, 'model', 'Set model to Haiku 5.5', 1e12 + 5000);
+  assert.deepEqual(await shown(h), ['Haiku 5.5', '']);
+  h.model.answered(h.session, 'effort', 'Set effort level to low', 1e12 + 6000);
+  h.model.answered(h.session, 'model', "Model 'x' not found", 1e12 + 7000);
+  h.write(answer(1, 'claude-opus-5-5'));
+  assert.deepEqual(await shown(h), ['Haiku 5.5', 'low']);
+  h.add(said(8, 'Set model to Sonnet 5.6 with high effort'));
+  assert.deepEqual(await shown(h), ['Sonnet 5.6', 'high']);
 });

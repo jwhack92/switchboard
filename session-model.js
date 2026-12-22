@@ -6,7 +6,8 @@
 // From the end of its transcript: the model of the last answer, and the answers to
 // /model and /effort. An effort counts only when it was set after this program was
 // started, for the next start may not have it any more; before that it is the one of
-// the start options. When neither says it, nobody does, and it is left out.
+// the start options. So is the model: a session resumed with --model runs on that one,
+// and without it on the one it was left with. When nothing says it, it is left out.
 //
 // Read when a window asks, never by a clock.
 
@@ -101,7 +102,7 @@ async function readAnswerSince(file, what, sinceMs) {
  * choose(choice, ids): message-all.js.
  */
 function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModels, choose, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
-  const kept = new WeakMap(); // session record → { file, use }
+  const kept = new WeakMap(); // session record → { file, use: what readUse gave of it, model, effort: the newest this program said, left: the model from before it }
   let names = { list: [], atMs: -Infinity };
 
   const fileOf = (session) => path.join(projectsDir, session.projectFolder, `${idOf(session)}.jsonl`);
@@ -111,18 +112,52 @@ function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModel
     if (!session || session.exited || session.isPlainTerminal) return null;
     const started = (!session.attachedTo && session.startedWith) || {}; // one in the background was started elsewhere
     const startedWith = { model: isModelName(started.model) ? started.model : '', effort: lineOf({ what: 'effort', value: started.effort }) ? started.effort : '' };
+    const mine = knownOf(session);
     const file = fileOf(session);
-    const before = kept.get(session);
-    let found = null;
-    try {
-      found = await readUse(file, session._openedAt || 0, before?.file === file ? before.use : null);
-      kept.set(session, { file, use: found });
-    } catch (err) {
-      if (err.code !== 'ENOENT') log.warn('[session-model] transcript not read:', err.code || err.message);
+    if (mine.file !== file) {
+      // After /clear the program goes on with what was set in the transcripts before.
+      for (const id of session.priorIds || []) learn(mine, session, await readFrom(path.join(projectsDir, session.projectFolder, `${id}.jsonl`), session));
+      Object.assign(mine, { file, use: null });
     }
-    // Without a transcript nothing has been said yet, and it is as it was started.
-    const effort = !found || found.effort === '' ? startedWith.effort : found.effort || '';
-    return { model: found?.model || '', set: found?.set || '', effort, startedWith };
+    const found = await readFrom(file, session, mine.use);
+    if (found && mine.file === file) mine.use = found;
+    learn(mine, session, found);
+    // Until this program has said something: as it was started, else as the transcript was left.
+    const { model, set } = mine.model || (startedWith.model ? { model: startedWith.model, set: '' } : mine.left) || { model: '', set: '' };
+    const effort = mine.effort ? mine.effort.value : found?.effort === null ? '' : startedWith.effort;
+    return { model: model || '', set, effort, startedWith };
+  }
+
+  function knownOf(session) {
+    if (!kept.has(session)) kept.set(session, { file: null, use: null, model: null, effort: null, left: null });
+    return kept.get(session);
+  }
+
+  async function readFrom(file, session, known = null) {
+    try { return await readUse(file, session._openedAt || 0, known); } catch (err) {
+      if (err.code !== 'ENOENT') log.warn('[session-model] transcript not read:', err.code || err.message);
+      return null;
+    }
+  }
+
+  /** The newest word counts, be it from a transcript or from the screen (answered, below). */
+  function learn(mine, session, found) {
+    if (!found) return;
+    const { model, set, modelAt, effort, effortAt } = found;
+    if (model || set) {
+      if (modelAt < (session._openedAt || 0)) mine.left = { model, set };
+      else if (modelAt >= (mine.model?.atMs || 0)) mine.model = { model, set, atMs: modelAt };
+    }
+    if (effortAt && effortAt >= (mine.effort?.atMs || 0)) mine.effort = { value: effort || '', atMs: effortAt };
+  }
+
+  /** What Claude Code said to a line sent at atMs. The transcript has it later, and never before the first message. */
+  function answered(session, what, said, atMs) {
+    const { took, now: value } = readAnswer(what, said);
+    if (!took || !value) return;
+    const mine = knownOf(session);
+    if (what === 'model') mine.model = { model: mine.model?.model || '', set: value, atMs };
+    mine.effort = { value: what === 'model' ? effortWith(said) : value, atMs };
   }
 
   /** What the transcript says of a line that was sent, for a screen that did not show it. */
@@ -148,7 +183,7 @@ function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModel
   ipcMain.handle('session-model-names', modelNames);
   ipcMain.handle('session-model-choose', (_event, choice, ids) => choose(choice, ids));
 
-  return { use, answerTo, modelNames };
+  return { use, answerTo, answered, modelNames };
 }
 
 module.exports = { createSessionModel, readUse, readAnswerSince, MAX_BYTES };

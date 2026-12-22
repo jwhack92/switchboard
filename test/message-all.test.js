@@ -626,3 +626,13 @@ test('no Enter for a change once a turn has begun by itself', () => {
     assert.equal(r.writes.length, typed);
   }
 });
+
+test('what Claude Code said is passed on before the windows are told', () => {
+  const heard = [];
+  const r = rig({ onAnswer: (...answer) => heard.push(answer) });
+  r.all.choose(OPUS, ['a']);
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent', 'Set model to Opus 5.5');
+  assert.deepEqual(heard, [[r.a, 'model', 'Set model to Opus 5.5', r.t]]);
+});

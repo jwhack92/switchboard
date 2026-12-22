@@ -87,9 +87,10 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  *                     waits). From here, because a hidden window's own timers run late.
  * onEnter(session, id)   an Enter of ours reached the session
  * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
+ * onAnswer(session, what, said, sentAtMs)   what Claude Code said to such a change
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -293,9 +294,13 @@ function createMessageAll({
 
   /** Whether the change took effect, by what Claude Code said: on the screen, else in the transcript. Until then the copy has no result. */
   function tellAnswer(copy, what, onScreen) {
-    const take = (said) => { copy.result = { took: readAnswer(what, said).took, said: said.slice(0, 300) }; };
+    const { session, enteredAtMs } = copy;
+    const take = (said) => {
+      copy.result = { took: readAnswer(what, said).took, said: said.slice(0, 300) };
+      if (said) onAnswer(session, what, said, enteredAtMs);
+    };
     if (onScreen) { take(onScreen); return; }
-    answerTo(copy.session, what, copy.enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
+    answerTo(session, what, enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
   }
 
   /** The user, or a button of the app, typed into the session. */

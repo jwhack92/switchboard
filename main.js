@@ -543,6 +543,7 @@ const messageAll = require('./message-all').createMessageAll({
     scheduleRuns.typed(session, '\r');
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
+  onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
   log,
 });
 // The model and the effort of a session, shown and changed with a click.
