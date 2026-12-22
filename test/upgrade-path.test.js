@@ -51,12 +51,10 @@ const READ = `{
   out({
     user: Object.fromEntries(USER_TABLES.map((t) => [t, db.prepare('SELECT * FROM ' + t).all()])),
     cached: db.prepare('SELECT sessionId, projectPath, cwd FROM session_cache ORDER BY sessionId').all(),
-    folders: db.prepare('SELECT folder, indexMtimeMs FROM cache_meta').all(),
+    scanWanted: db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").pluck().get() === 'true',
   });
   db.close();
 }`;
-/** A session as this version reads it: with its own folder, and the head hash of this version. */
-const NEW_ROW = (id, cwd) => `db.upsertCachedSessions([{ sessionId: '${id}', folder: '-work-my-app', projectPath: '${cwd}', cwd: '${cwd}', summary: 'S', messageCount: 1, fileMtime: 'm', headHash: 'v2:1' }]);`;
 /** What b5bfedf does with a session that went on: its own statement, so the new column is not set. */
 const OLD_WRITES = (id) => `{
   const db = open();
@@ -78,28 +76,28 @@ function assertKept(user) {
   for (const table of USER_TABLES) {
     assert.ok(old.rows[table].length, `the stored copy has rows in ${table}`);
     const names = Object.keys(old.rows[table][0]);
-    const kept = user[table].map((row) => Object.fromEntries(names.map((name) => [name, row[name]])));
+    const kept = user[table].filter((row) => row.key !== 'sessionScanWanted').map((row) => Object.fromEntries(names.map((name) => [name, row[name]])));
     assert.deepEqual(kept, old.rows[table], table);
   }
 }
 
-test('upgrade: what the user made is there unchanged, saved once more before, and the session list is made anew', withDir(async (dir) => {
+test('upgrade: what the user made is there unchanged, saved once more before, and the sessions stay on screen until they are read again', withDir(async (dir) => {
   await inFolder(dir, `${MAKE_OLD} start().closeDb();`);
   const now = await inFolder(dir, READ);
   assertKept(now.user);
-  assert.deepEqual(now.cached, [], 'rows without the folder a session ran in are read again');
-  assert.deepEqual(now.folders, [{ folder: '-work-my-app', indexMtimeMs: 0 }]);
+  assert.equal(now.cached.length, 2);
+  assert.equal(now.scanWanted, true, 'rows without the folder a session ran in are read again');
   const backups = fs.readdirSync(path.join(dir, 'backups'));
   assert.equal(backups.length, 1);
   assertKept(JSON.parse(fs.readFileSync(path.join(dir, 'backups', backups[0]), 'utf8')).tables);
 }));
 
-test('upgrade: a kill in the middle of it leaves the old list, and the next start does all of it', withDir(async (dir) => {
+test('upgrade: a kill in the middle of it changes nothing, and the next start does all of it', withDir(async (dir) => {
   await inFolder(dir, `${MAKE_OLD}
-    const { exec } = Database.prototype;
-    Database.prototype.exec = function (sql) {
-      if (/UPDATE cache_meta/.test(sql)) process.exit(7);
-      return exec.call(this, sql);
+    const { prepare } = Database.prototype;
+    Database.prototype.prepare = function (sql) {
+      if (/^INSERT.*sessionScanWanted/.test(sql)) process.exit(7);
+      return prepare.call(this, sql);
     };
     start();`, 7);
   const cut = await inFolder(dir, `{ const db = open(); out(db.prepare('SELECT * FROM session_cache').all()); db.close(); }`);
@@ -107,7 +105,7 @@ test('upgrade: a kill in the middle of it leaves the old list, and the next star
   await inFolder(dir, 'start().closeDb();');
   const now = await inFolder(dir, READ);
   assertKept(now.user);
-  assert.deepEqual(now.cached, []);
+  assert.equal(now.scanWanted, true);
 }));
 
 test('going back: the old version can prepare every statement it starts with, and finds what it knew', withDir(async (dir) => {
@@ -123,42 +121,44 @@ test('going back: the old version can prepare every statement it starts with, an
   assert.deepEqual(global(user.settings), { ...global(old.rows.settings), terminalFontSize: 14 });
 }));
 
+/** The full scan that a start makes when one is wanted (main.js), on one transcript, and what the list has then. */
+const SCAN = `
+  const folder = path.join(DIR, 'projects', '-work-my-app');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 's1.jsonl'), JSON.stringify({ type: 'user', cwd: '/work/my-app', timestamp: '2026-12-01T08:00:00.000Z', message: { role: 'user', content: 'Go' } }) + '\\n');
+  const db = start(), cache = require(${JSON.stringify(path.join(APP_DIR, 'session-cache.js'))});
+  cache.init({
+    PROJECTS_DIR: path.join(DIR, 'projects'), activeSessions: new Map(), log: { info() {}, error() {} }, db,
+    broadcast(channel, text, type) {
+      if (channel !== 'status-update' || type !== 'done') return;
+      out(db.getAllCached().map((s) => [s.sessionId, s.projectPath, db.getMeta(s.sessionId).name]));
+      db.closeDb();
+      process.exit(0);
+    },
+  });
+  cache.populateCacheViaWorker();`;
+
 test('forward again: sessions the old version wrote are read again, or they would resume in the folder of another project', withDir(async (dir) => {
-  await inFolder(dir, `${MAKE_OLD} const db = start(); ${NEW_ROW('s1', '/work/my-app')} ${NEW_ROW('s2', '/work/my app')} db.closeDb();`);
+  const mine = ['s1', '/work/my-app', old.rows.session_meta[0].name];
+  await inFolder(dir, `${MAKE_OLD} start().closeDb();`);
+  assert.deepEqual(await inFolder(dir, SCAN), [mine], 'the first start');
   await inFolder(dir, 'start().closeDb();');
-  assert.equal((await inFolder(dir, READ)).cached.length, 2, 'without the old version in between the list stays');
+  assert.equal((await inFolder(dir, READ)).scanWanted, false, 'without the old version in between nothing is read again');
 
   await inFolder(dir, OLD_WRITES('s1'));
-  assert.deepEqual((await inFolder(dir, READ)).cached[0], { sessionId: 's1', projectPath: '/work/my app', cwd: '/work/my-app' }, 'the fault: it is the path of the other project');
+  assert.deepEqual((await inFolder(dir, READ)).cached, [{ sessionId: 's1', projectPath: '/work/my app', cwd: '/work/my-app' }], 'the fault: the path of the other project');
   await inFolder(dir, 'start().closeDb();');
-  const now = await inFolder(dir, READ);
-  assert.deepEqual(now.cached, []);
-  assert.equal(now.folders[0].indexMtimeMs, 0);
-  assertKept(now.user);
+  assert.equal((await inFolder(dir, READ)).scanWanted, true);
+  assert.deepEqual(await inFolder(dir, SCAN), [mine]);
+  assertKept((await inFolder(dir, READ)).user);
 }));
 
-test('the scan after an upgrade: the rows of the list are written all or none', withDir(async (dir) => {
-  const folder = path.join(dir, 'projects', '-work-my-app');
-  fs.mkdirSync(folder, { recursive: true });
-  const line = (more) => JSON.stringify({ cwd: '/work/my-app', timestamp: '2026-12-01T08:00:00.000Z', ...more }) + '\n';
-  fs.writeFileSync(path.join(folder, 's9.jsonl'), line({ type: 'user', message: { role: 'user', content: 'Go' } }) + line({ type: 'custom-title', customTitle: 'Typed' }));
-  const scan = (setName) => inFolder(dir, `
-    const db = start(), cache = require(${JSON.stringify(path.join(APP_DIR, 'session-cache.js'))});
-    console.error = () => {};
-    cache.init({
-      PROJECTS_DIR: path.join(DIR, 'projects'), activeSessions: new Map(), log: { info() {}, error() {} }, db: { ...db, setName: ${setName} },
-      broadcast(channel, text, type) {
-        if (channel !== 'status-update' || !['error', 'done'].includes(type)) return;
-        out({ type, sessions: db.getAllCached().map((s) => s.sessionId), indexed: db.getFolderMeta('-work-my-app')?.indexMtimeMs > 0 });
-        db.closeDb();
-        process.exit(0);
-      },
-    });
-    cache.populateCacheViaWorker();`);
-  await inFolder(dir, `${MAKE_OLD} start().closeDb();`);
-  // The titles come after the rows: an end there is an end in the middle.
-  assert.deepEqual(await scan(`() => { throw new Error('cut off'); }`), { type: 'error', sessions: [], indexed: false });
-  assert.deepEqual(await scan('db.setName'), { type: 'done', sessions: ['s9'], indexed: true });
+test('forward again: a row of the old version that the scan does not come to asks for one scan, not for one at every start', withDir(async (dir) => {
+  await inFolder(dir, `${MAKE_OLD} const db = start(); db.setSetting('sessionScanWanted', false); db.closeDb();`);
+  await inFolder(dir, OLD_WRITES('s3'));
+  await inFolder(dir, `const db = start(); out(db.getSetting('sessionScanWanted')); db.setSetting('sessionScanWanted', false); db.closeDb();`).then((wanted) => assert.equal(wanted, true));
+  await inFolder(dir, 'start().closeDb();');
+  assert.equal((await inFolder(dir, READ)).scanWanted, false);
 }));
 
 test('a table of a newer version: its rows are in the backup, and a recovery without the table says so', withDir(async (dir) => {

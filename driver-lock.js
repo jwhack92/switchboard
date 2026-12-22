@@ -9,6 +9,9 @@
 // schedules go on here after that one has closed.
 
 const RETRY_MS = 60 * 1000;
+/** A left lock whose file is held for a moment is tried again this soon, this often, before anybody is told. */
+const STALE_RETRY_MS = 1000;
+const STALE_TRIES = 10;
 /** Start times and the lock's own time may be this far apart. */
 const SLACK_MS = 60 * 1000;
 
@@ -29,6 +32,7 @@ function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefus
   let timer = null;
   let stopped = false;
   let refused = false;
+  let staleTries = 0;
   let checked = null; // the pid that was looked up and is a Switchboard
 
   async function isStale(lock) {
@@ -55,6 +59,7 @@ function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefus
     }
     if (stopped) return;
     if (lock.ok) { onLocked(); return; }
+    if (lock.stale && staleTries++ < STALE_TRIES) { timer = setTimer(attempt, STALE_RETRY_MS); return; }
     if (!refused) { refused = true; onRefused(lock); }
     timer = setTimer(attempt, RETRY_MS);
   }

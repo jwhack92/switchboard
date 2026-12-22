@@ -46,7 +46,7 @@ function readFolder(projectsDir, folder) {
   const projectPath = deriveProjectPath(folderPath);
   if (!projectPath) return null;
   // Before the transcripts, never after: see refreshFolder in session-cache.js.
-  const indexMtimeMs = getFolderIndexMtimeMs(folderPath);
+  let indexMtimeMs = getFolderIndexMtimeMs(folderPath);
   const pick = projectPathPicker(folder, projectPath);
   const sessions = [];
   const emptyPaths = new Set();
@@ -54,11 +54,14 @@ function readFolder(projectsDir, folder) {
   try {
     for (const file of fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl'))) {
       const filePath = path.join(folderPath, file);
-      const s = readSessionFile(filePath, folder, projectPath);
+      // Not read: the folder stays older than this transcript, so that the next check comes back to it.
+      const s = readSessionFile(filePath, folder, projectPath, null, () => {
+        try { indexMtimeMs = Math.min(indexMtimeMs, fs.statSync(filePath).mtimeMs - 1); } catch { indexMtimeMs = 0; }
+      });
       if (s) sessions.push({ ...s, projectPath: pick(s.cwd) });
       else emptyPaths.add(emptyProjectPath(filePath, folder, pick));
     }
-  } catch {}
+  } catch { indexMtimeMs = 0; } // not all of them: the folder is read again
   emptyPaths.delete(null);
 
   return { folder, projectPath, sessions, indexMtimeMs, emptyPaths: [...emptyPaths] };

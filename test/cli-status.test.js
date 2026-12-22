@@ -18,13 +18,13 @@ const until = async (fn, what) => {
 };
 const quiet = () => new Promise((r) => setTimeout(r, 250));
 
-function setup(t, { folder = true } = {}) {
+function setup(t, { folder = true, ...options } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
   const dir = path.join(root, 'sessions');
   if (folder) fs.mkdirSync(dir);
   const sessions = new Map(), said = [];
   const status = createCliStatus({
-    dir, sessions, log: LOG,
+    dir, sessions, log: LOG, ...options,
     idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
     onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
   });
@@ -82,6 +82,20 @@ test('a terminal that has ended is let go, though its file stays', async (t) => 
   s.status.titleSaid(again, 'busy'); await quiet();
   assert.equal(s.status.knows(again), false, 'the file of the one before');
   s.put(701, 'A', 'waiting'); await s.says('A waiting');
+});
+
+test('a file that is locked for a moment is read as soon as it is free: no other event comes for a question', async (t) => {
+  let locked = 0;
+  const readFile = (...args) => (locked-- > 0 ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' })) : fs.promises.readFile(...args));
+  const s = setup(t, { fs: { watch: fs.watch, promises: { readdir: fs.promises.readdir, readFile } } });
+  s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  await quiet();
+  // Every event of the one write (Linux and Windows report two or three) meets the lock.
+  locked = 3;
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' });
+  await s.says('A waiting permission prompt');
 });
 
 test('the folder is taken away and made again', async (t) => {
