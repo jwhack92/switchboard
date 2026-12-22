@@ -121,6 +121,12 @@ test('a folder that does not answer: few calls are held up, the answer comes any
   assert.ok(calls <= 2, `${calls} of the four threads that main shares`);
 });
 
+test('a line full of spaces takes no time', () => {
+  const from = performance.now();
+  assert.equal(readHead(`---\ndescription: a${' '.repeat(200_000)}b\n---\n`).fields.description.length, 200_002);
+  assert.ok(performance.now() - from < 1000);
+});
+
 test('the own commands of Claude Code are whole, and each is there once', () => {
   assert.ok(COMMANDS.length > 60);
   assert.equal(new Set(COMMANDS.map(([name]) => name)).size, COMMANDS.length);

@@ -38,7 +38,7 @@ const oneLine = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
 function unquoted(value) {
   const text = value.trim();
   if (/^"(?:[^"\\]|\\.)*"$/.test(text)) { try { return JSON.parse(text); } catch { return text.slice(1, -1); } }
-  return /^'.*'$/.test(text) ? text.slice(1, -1).replace(/''/g, "'") : text.replace(/\s+#.*$/, '');
+  return /^'.*'$/.test(text) ? text.slice(1, -1).replace(/''/g, "'") : text.replace(/\s#.*$/, '').trimEnd();
 }
 
 /** The fields at the top of a file as text, and the first line under them. Only what these files have: no lists, nothing nested. */
