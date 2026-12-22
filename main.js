@@ -461,6 +461,50 @@ function nextWindowBounds() {
   return { width: 1400, height: 900 };
 }
 
+// A window whose page crashed loads it again by itself. The sessions live in
+// this process and the window stays their owner, so the new page only has to
+// attach to them (restore-after-crash).
+const CRASH_LIMIT = 3;
+const CRASH_SPAN_MS = 2 * 60 * 1000;
+const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+
+function recoverFromCrashes(win) {
+  const id = win.id; // cannot be read any more once the window is destroyed
+  let crashes = [];  // when, within the last CRASH_SPAN_MS
+  let gaveUp = false;
+  let closing = false;
+  // Frozen: the app is quitting, or the computer is shutting down.
+  const isEnding = () => closing || win.isDestroyed() || sessionRestore.isFrozen();
+  const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
+    .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
+
+  win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    if (reason === 'clean-exit') return;
+    const now = Date.now();
+    crashes = [...crashes.filter((at) => now - at < CRASH_SPAN_MS), now];
+    // The message itself crashed: loading it again could go on for ever.
+    const leave = isEnding() || gaveUp;
+    gaveUp = gaveUp || crashes.length >= CRASH_LIMIT;
+    const next = leave ? 'left as it is' : gaveUp ? 'not reloaded, it crashes too often' : 'reloading';
+    log.error(`[window] the page of window ${id} crashed: reason=${reason} exitCode=${exitCode}, ${next}`);
+    if (leave) return;
+    crashedWindows.add(id);
+    // Not from inside the event: Electron is still clearing the old page away.
+    setImmediate(() => { if (!isEnding()) show(gaveUp ? 'window-down.html' : 'index.html'); });
+  });
+  // The Reload button of window-down.html.
+  win.webContents.ipc.on('reload-after-crash', () => {
+    if (!gaveUp) return;
+    gaveUp = false;
+    crashes = [];
+    show('index.html');
+  });
+  // It may only be busy, and a reload would lose what is typed in it.
+  win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
+  win.on('close', () => { closing = true; });
+  win.on('closed', () => crashedWindows.delete(id));
+}
+
 /**
  * Create an app window.
  *
@@ -513,6 +557,7 @@ function createWindow(opts = {}) {
   });
   // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
   mainFaults.noteWindow(win);
+  recoverFromCrashes(win);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -2987,6 +3032,19 @@ ipcMain.handle('restore-forget', (event) => {
 });
 
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
+
+// What a page that replaces a crashed one attaches to: the sessions this window
+// still shows. Null for every other page.
+ipcMain.handle('restore-after-crash', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (!crashedWindows.delete(windowId)) return null;
+  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+    const session = activeSessions.get(sessionId);
+    if (!session || session.exited) return [];
+    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
+  });
+  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+});
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);

@@ -232,6 +232,10 @@ contextBridge.exposeInMainWorld('api', {
   restoreTake: () => ipcRenderer.invoke('restore-take'),
   // Drops what did not reopen in this window.
   restoreForget: () => ipcRenderer.invoke('restore-forget'),
+  // After a crash of this window's page: { sessions, activeSessionId }, the running sessions it showed. Else null.
+  restoreAfterCrash: () => ipcRenderer.invoke('restore-after-crash'),
+  // The button of window-down.html.
+  reloadAfterCrash: () => ipcRenderer.send('reload-after-crash'),
   noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),
 
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),

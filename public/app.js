@@ -1771,22 +1771,36 @@ async function openSession(session, customOptions, { focus = true, projectPath =
 
 // --- The sessions of the last run ---
 
-/** Opens one of them behind whatever is on screen. Throws when it does not open. */
-async function openRestoredSession({ sessionId, projectPath }) {
+/**
+ * Opens one of them behind whatever is on screen. Throws when it does not open.
+ * running: it never stopped, only this window's page did (after a crash).
+ */
+async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
-  const options = { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+  // adopt: main attaches to a running session, and starts nothing if it has just ended.
+  const options = running ? { adopt: true }
+    : { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    sessionMap.set(sessionId, { sessionId, projectPath, modified: new Date().toISOString(), summary: '' });
+    sessionMap.set(sessionId, { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' });
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
   if (refused) throw new Error(refused.error);
+}
+
+/** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
+async function reattachAfterCrash(list) {
+  // The remembered id is not opened by itself, as after a reload: if that
+  // session ended while the page was down, it would be started again.
+  activeSessionId = null;
+  await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
+  if (!activeSessionId) setActiveSession(null);
 }
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */
@@ -2080,7 +2094,8 @@ const windowIdentityReady = (async () => {
 
 initSessionDrag();
 
-const initialViewReady = Promise.all([loadProjects(), windowIdentityReady]).then(() => {
+const crashedView = window.api.restoreAfterCrash().catch(() => null);
+const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentityReady]).then(([crashed]) => {
   let opening;
   updateRunningIndicators();
   // Restore grid view preference before opening sessions so they enter grid mode
@@ -2089,7 +2104,9 @@ const initialViewReady = Promise.all([loadProjects(), windowIdentityReady]).then
   }
   // Restore active session after reload — but never one another window is
   // currently displaying, or a reload here would silently steal it from there.
-  if (activeSessionId && !openSessions.has(activeSessionId)) {
+  if (crashed) {
+    opening = reattachAfterCrash(crashed);
+  } else if (activeSessionId && !openSessions.has(activeSessionId)) {
     if (isOwnedElsewhere(activeSessionId)) {
       setActiveSession(null);
     } else {
