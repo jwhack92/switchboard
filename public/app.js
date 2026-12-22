@@ -1570,6 +1570,9 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    if (focus) showSession(sessionId); // the reason is in its terminal
     return null;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1710,7 +1713,8 @@ function onTaskLogShown() {
 /**
  * focus: false opens it behind whatever is on screen. projectPath: start it
  * there and not in the session's own directory.
- * Resolves to main's refusal when the terminal could not be opened.
+ * When the terminal could not be opened, a click shows the reason in it, and
+ * focus: false resolves to main's refusal.
  */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath } = {}) {
   const { sessionId } = session;
@@ -1739,7 +1743,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
-    return result;
+    if (!focus) return result;
+    showSession(sessionId); // the reason is in its terminal
+    return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
