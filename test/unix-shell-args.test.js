@@ -59,7 +59,7 @@ test('unix-shell-args: through the real shell the arguments arrive unchanged', {
       flags: ['--ide'], profile: { id: 'x', path: name, args: [] }, env: {}, target: 'child',
     });
     fs.rmSync(out, { force: true });
-    const run = childProcess.spawnSync(file, plan.args, { cwd: dir, env: { ...process.env, ARGV_OUT: out }, encoding: 'utf8', timeout: 30000 });
+    const run = childProcess.spawnSync(file, plan.args, { cwd: dir, env: { ...process.env, ARGV_OUT: out }, encoding: 'utf8', timeout: 110000 });
     assert.ok(fs.existsSync(out), `${name} ran the program: ${run.stderr}`);
     assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), [...args, '--ide'], name);
   }

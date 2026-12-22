@@ -27,14 +27,11 @@ test('exec-off-main: an exit does not wait for a program that is still running',
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-exec-off-main-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const up = JSON.stringify(path.join(dir, 'up'));
-  const program = `require('fs').writeFileSync(${up}, String(process.pid)); setTimeout(() => {}, 15000)`;
-  const started = Date.now();
+  const program = `require('fs').writeFileSync(${up}, String(process.pid)); setTimeout(() => {}, 300000)`;
   // The exit is asked for once the program is running.
   const run = spawnSync(process.execPath, ['-e', `require(${file}).execOffMain(process.execPath, ['-e', ${JSON.stringify(program)}]).catch(() => {});
-    setInterval(() => { if (require('fs').existsSync(${up})) process.exit(0); }, 20)`], { timeout: 30000 });
-  const took = Date.now() - started;
+    setInterval(() => { if (require('fs').existsSync(${up})) process.exit(0); }, 20)`], { timeout: 120000 });
   assert.equal(run.status, 0, String(run.stderr));
-  // It is this test's program, and nobody waits for it.
-  try { process.kill(Number(fs.readFileSync(path.join(dir, 'up'), 'utf8'))); } catch { /* it has ended */ }
-  assert.ok(took < 12000, `${took} ms`);
+  // It is this test's program, and nobody has waited for it: it is still there to be ended.
+  assert.doesNotThrow(() => process.kill(Number(fs.readFileSync(path.join(dir, 'up'), 'utf8'))));
 });

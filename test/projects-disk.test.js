@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+require('../test-support/patient-git'); // before git.js
 const projects = require('../projects');
 
 const { initRepo, commitAll } = require('../test-support/git-repo');
@@ -68,12 +69,12 @@ test('a worktree deleted outside the app can be attached again, by its project a
   const spec = { name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] };
   const first = await make(spec);
   const checkout = first.folders[0].path;
-  fs.rmSync(checkout, { recursive: true });
+  fs.rmSync(checkout, { recursive: true, maxRetries: 10, retryDelay: 200 });
   assert.equal((await projects.detachFolder(first.id, checkout, { removeWorktree: true })).error, undefined);
   assert.equal((await projects.attachFolder(first.id, { path: repo, mode: 'worktree' })).error, undefined);
 
   projects.deleteProject(first.id);
-  fs.rmSync(first.root, { recursive: true });
+  fs.rmSync(first.root, { recursive: true, maxRetries: 10, retryDelay: 200 });
   const { errors, project } = await projects.createProject(spec);
   assert.deepEqual(errors, []);
   assert.equal(fs.existsSync(path.join(project.folders[0].path, '.git')), true);
@@ -110,36 +111,73 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
     const list = readdirSync(folder, ...rest);
     return path.basename(folder) === 'data' ? Array(5200).fill(list[0]) : list;
   });
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  fs.writeFileSync(path.join(root, 'notes.md'), 'new');
+  // Created later by the clock of the disk, which can stand still for some milliseconds.
+  const [one, notes] = [path.join(root, 'data', 'one.txt'), path.join(root, 'notes.md')];
+  const born = (file) => { const { birthtimeMs, mtimeMs } = fs.statSync(file); return birthtimeMs || mtimeMs; };
+  for (fs.writeFileSync(notes, 'new'); born(notes) <= born(one); fs.writeFileSync(notes, 'new')) {
+    fs.rmSync(notes);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   // The order a folder is listed in is the disk's: named so that it is after on most.
   assert.equal(projects.listRecentProjectFiles(id).files[0].relativePath, 'notes.md');
 });
 
 // --- The watch on plan-tracker.md and todos.md ---
 
-const heard = () => new Promise((resolve) => setTimeout(resolve, 700)); // the watch waits 300 ms
+/**
+ * Says when the watch has dealt with all that was done so far: it has reported
+ * a file made now, for events come in order, and what it waits 300 ms for is over.
+ */
+function listening(t) {
+  const { watch } = fs;
+  const { setTimeout: later, clearTimeout: clear } = globalThis;
+  const names = [];
+  const waiting = new Set();
+  let marks = 0;
+  t.mock.method(fs, 'watch', (folder, fn) => {
+    const watcher = watch(folder, (type, name) => { fn(type, name); names.push(String(name)); });
+    watcher.on('error', () => names.push('error'));
+    return watcher;
+  });
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+    const timer = later(() => { waiting.delete(timer); fn(...args); }, ms);
+    if (ms === 300) waiting.add(timer);
+    return timer;
+  });
+  t.mock.method(globalThis, 'clearTimeout', (timer) => { waiting.delete(timer); clear(timer); });
+  return {
+    names,
+    done: () => until(() => !waiting.size),
+    heard: async (folder) => {
+      const mark = `mark-${marks += 1}`;
+      fs.writeFileSync(path.join(folder, mark), '');
+      await until(() => names.includes(mark) && !waiting.size);
+      assert.ok(names.includes(mark), 'the watch reports what happens in the folder');
+    },
+  };
+}
 /** For what must come: it may take longer on a busy computer. */
 const until = async (check) => { for (const end = Date.now() + 15_000; !check() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 20)); };
 
 /** A project with todos, its watch, and one running session. */
 async function watched(t, todos) {
   const { db, make } = setUp(t);
+  const watch = listening(t);
   const project = await make({ name: 'Harbor' });
   const file = path.join(project.root, 'todos.md');
   fs.writeFileSync(file, todos);
   const sent = [];
   projects.initPlanWatch({ activeSessions: new Map([['s1', { projectId: project.id, _openedAt: 1 }]]), send: (...args) => sent.push(args) });
-  return { project, file, sent, links: () => db.links.map((l) => [l.itemText, l.sessionId]) };
+  return { project, file, sent, watch, links: () => db.links.map((l) => [l.itemText, l.sessionId]) };
 }
 
 test('a tick, an edit and a new todo of one window are told to the others, and are no session\'s work', async (t) => {
-  const { project, sent, links } = await watched(t, '- [ ] a\n');
+  const { project, sent, links, watch } = await watched(t, '- [ ] a\n');
   projects.setPlanItem(project.id, 'todos', 0, true, '- a');
   projects.editPlanItem(project.id, 'todos', 0, 'b', '- a');
   projects.appendPlanItem(project.id, 'todos', 'c');
   assert.deepEqual(sent, Array(3).fill(['project-plan-changed', project.id]));
-  await heard();
+  await watch.heard(project.root);
   assert.equal(sent.length, 3, 'once each');
   assert.deepEqual(links(), []);
 });
@@ -154,14 +192,17 @@ test('a session\'s tick is credited to it, also when the page writes right after
 });
 
 test('a project folder deleted and made again outside the app is watched again once a page reads it', async (t) => {
-  const { project, file, sent, links } = await watched(t, '- [ ] a\n');
-  fs.rmSync(project.root, { recursive: true });
-  await heard();
+  const { project, file, sent, links, watch } = await watched(t, '- [ ] a\n');
+  watch.names.length = 0;
+  fs.rmSync(project.root, { recursive: true, maxRetries: 10, retryDelay: 200 });
+  await until(() => watch.names.length);
+  await watch.done();
   assert.equal(projects.readProjectPlan(project.id).hasTodos, false);
-  fs.mkdirSync(project.root);
+  // On Windows the name is free a moment after the old watch has ended.
+  await until(() => { try { fs.mkdirSync(project.root); return true; } catch { return false; } });
   fs.writeFileSync(file, '- [ ] a\n');
   projects.readProjectSideFile(project.id, 'todos.md');
-  await heard();
+  await watch.heard(project.root);
   sent.length = 0;
   fs.writeFileSync(file, '- [x] a\n');
   await until(() => sent.length);

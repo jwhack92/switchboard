@@ -284,7 +284,7 @@ test('with a real folder watch, a new and a grown transcript are reported by id'
   const w = watchProjects({
     dir, log: { info() {}, warn() {}, error() {} }, report() {},
     hasProjectPath: () => true, noteTranscript() {},
-    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); wake(); return false; },
+    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); if (ids) wake(); return false; },
     notify() {}, reindexMemory() {}, recover: () => false,
   });
   t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
