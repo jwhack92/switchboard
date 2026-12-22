@@ -67,6 +67,7 @@ function createViewerNotice(actions) {
     el,
     kind: null,
     show(kind, more = '') {
+      if (kind !== this.kind) globalThis.logShown?.('notice in a file');
       this.kind = kind;
       detail = more;
       said = '';

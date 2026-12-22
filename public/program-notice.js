@@ -34,6 +34,7 @@
       if (before && before.isConnected) before.focus();
       window.api.dismissProgramNotice();
     }));
+    globalThis.logShown?.('notice of an update');
   }
 
   /** The line under the version in Settings. */

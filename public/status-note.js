@@ -21,6 +21,7 @@ function showStatusNote({ key = null, text, error = false, ms = 0, action = null
   statusNotes.push(note);
   armStatusNote(note);
   drawStatusNote();
+  globalThis.logShown?.(error ? 'status line, an error' : 'status line', shownPlace('status-note.js'));
 }
 
 function clearStatusNote(key) {

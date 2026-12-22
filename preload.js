@@ -186,6 +186,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('schedule-due', (_event, launch) => callback(launch));
   },
   reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
+  logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is

@@ -585,7 +585,7 @@ function alertDialog(message, { title, ok = 'OK' } = {}) {
 // first.
 function queueAppDialog(request) {
   return new Promise((resolve) => {
-    appDialogQueue.push({ ...request, resolve });
+    appDialogQueue.push({ ...request, resolve, place: globalThis.shownPlace?.('dialogs.js') });
     showNextAppDialog();
   });
 }
@@ -600,6 +600,7 @@ function showNextAppDialog() {
       request.resolve(result);
       showNextAppDialog();
     });
+    globalThis.logShown?.(request.cancel === null ? 'message' : request.danger ? 'question before something is stopped or lost' : 'question', request.place);
   } catch (err) {
     // A box that could not be built is a "no": nothing was confirmed. Without
     // this the flag would stay up and every later question would wait forever.

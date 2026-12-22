@@ -3285,6 +3285,7 @@ async function attachFolderAsk(project) {
 
 /** The repository question as a small dialog. Resolves 'in-place', 'worktree' or null. */
 function askRepoMode(folderPath, info) {
+  globalThis.logShown?.('question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3564,6 +3565,7 @@ async function detachFolderFlow(project, folder) {
 }
 
 async function deleteTrackFlow(project, track) {
+  globalThis.logShown?.('question before something is stopped or lost', shownPlace());
   const choice = await new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3682,6 +3684,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
     ? `Stop ${parts.join(' and ')} in ${project.name}?`
     : `Mark ${project.name} as done?`;
   const confirmLabel = markDone ? (stopping ? 'Stop and mark as done' : 'Mark as done') : 'Stop all';
+  globalThis.logShown?.(stopping ? 'question before something is stopped or lost' : 'question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
