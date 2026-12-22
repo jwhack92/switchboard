@@ -32,11 +32,12 @@ function folder(t) {
   return made;
 }
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
-/** Its config is a minute old: one that was written this moment is not relied on (git-place.js). */
+/** Its config is a minute old, and nothing of it was made this moment: that is not relied on (git-place.js). */
 function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
   const repo = repoWith(files, folder(t));
   const then = new Date(Date.now() - 60_000);
   fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   return repo;
 }
 

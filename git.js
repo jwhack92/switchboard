@@ -636,7 +636,7 @@ async function listChanges(root, checkout, ...names) {
 
 /** All changes with their stamps, and { oid, branch, … } of HEAD (git-status.js), in one look. */
 async function look(dir, place, checkout) {
-  const at = Date.now();
+  const at = performance.now(); // not the clock, which can be set back
   const answer = await readList(dir, checkout);
   const changes = changesOf({ ...answer, stdout: whole('status', answer) });
   await stampChanges(place.root, changes);
@@ -723,7 +723,7 @@ const looks = new Map(); // folder → { at, root, place, checkout, changes }
 /** { root, checkout, change } from the last list of this folder, or null when it may not be so any more. */
 async function seenBefore(dir, filePath) {
   const seen = looks.get(dir);
-  if (!seen || Date.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
+  if (!seen || performance.now() - seen.at >= SEEN_KEPT_MS || (await placeOf(dir)).root !== seen.root) return null;
   const { root, place, checkout, changes } = seen;
   const relative = safeRelative(root, filePath);
   const change = changes.find(item => item.path === relative);
