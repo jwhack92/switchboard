@@ -10,7 +10,7 @@
 // (`dueSince`) and the slot memo (`createFireGate`). Upstream asks "is it due
 // in the minute containing now" once a minute and keeps no memo at all.
 (function (root) {
-  const { clockTime, runTime } = typeof module !== 'undefined' && module.exports ? require('./schedule-run-text') : root.ScheduleRunText;
+  const { clockTime, runTime } = typeof require === 'function' ? require('./schedule-run-text') : root.ScheduleRunText;
   const MINUTE_MS = 60 * 1000;
   // How far `nextDueAt` looks before giving up: far enough for a cron that names
   // February 29. One with an impossible date never fires.

@@ -4,7 +4,7 @@
 // a past snoozedUntil no longer counts. This is what keeps it cheap. There is
 // no schedule to maintain, and with nothing snoozed there is no timer at all.
 (function (root) {
-  const { clockTime, runTime } = typeof module !== 'undefined' && module.exports ? require('./schedule-run-text') : root.ScheduleRunText;
+  const { clockTime, runTime } = typeof require === 'function' ? require('./schedule-run-text') : root.ScheduleRunText;
   const MINUTE_MS = 60 * 1000;
   const HOUR_MS = 60 * MINUTE_MS;
   const EVENING_HOUR = 18;
