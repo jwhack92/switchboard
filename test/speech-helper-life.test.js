@@ -77,3 +77,12 @@ test('letters cut in two by the pipe are put together again', async () => {
   for (const byte of bytes) child.out(Buffer.from([byte]));
   assert.equal((await answer).summary, 'Die Prüfung läuft – 完了');
 });
+
+test('an error message of the program is not a summary', async () => {
+  const h = boot();
+  const { answer, child } = await ask(h, 'text');
+  child.out(says('Not logged in · Please run /login') + json({ type: 'result', subtype: 'success', is_error: true }));
+  const res = await answer;
+  assert.equal(res.summary, undefined);
+  assert.equal(res.error, 'refused');
+});

@@ -275,7 +275,12 @@ class WarmSummarizer {
         this.pending = null;
         clearTimeout(p.timer);
         const summary = p.text.trim();
-        if (summary) { this.failures = 0; p.resolve({ summary }); }
+        // "Not logged in", "API Error: ...": the program's own words, not a summary.
+        if (event.is_error) {
+          this.failures++;
+          log.warn(`[speech] no summary: ${summary.slice(0, 200)}`);
+          p.resolve({ error: 'refused' });
+        } else if (summary) { this.failures = 0; p.resolve({ summary }); }
         else { this.failures++; p.resolve({ error: 'no-output' }); }
       }
     }
