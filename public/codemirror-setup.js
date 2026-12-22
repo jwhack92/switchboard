@@ -25,6 +25,7 @@ import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
 import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
+import { symbolsOf } from './symbols-setup.js';
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px' },
@@ -552,6 +553,7 @@ window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
 window.DiffColors = DiffColors;
 window.cmOpenSearch = openCMSearch;
+window.cmSymbols = (view) => symbolsOf(view.state);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
 

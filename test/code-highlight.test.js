@@ -138,7 +138,7 @@ test('a preview drawn again after a change on disk is drawn as a file too', () =
 // ── style.css ───────────────────────────────────────────────────────
 
 const colors = require('../test-support/colors');
-const css = (source('colors.css') + source('style.css') + source('viewer-notice.css') + source('viewer-more.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+const css = (source('colors.css') + source('style.css') + source('viewer-notice.css') + source('viewer-more.css') + source('symbol-picker.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]).join('\n');
 const hasRule = name => new RegExp(`\\.${name}(?![\\w-])`).test(selectors);
 

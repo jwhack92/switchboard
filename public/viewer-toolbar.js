@@ -200,6 +200,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.forward      - Make a forward button, hidden until wanted
  * @param {boolean} opts.folder       - Make a button for the file's folder
  * @param {boolean} opts.find         - Show a find button
+ * @param {boolean} opts.symbols      - Show a button for "go to symbol"
  * @param {boolean} opts.refresh      - Show a refresh button
  * @param {boolean} opts.more         - Show a "..." button for a menu
  *
@@ -218,6 +219,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .forwardBtn   - Forward button (or null)
  *   .folderBtn    - Folder button (or null)
  *   .findBtn      - Find button (or null)
+ *   .symbolBtn    - Go to symbol button (or null)
  *   .refreshBtn   - Refresh button (or null)
  *   .moreBtn      - Menu button (or null)
  *   .setNav({ back, forward, folder })
@@ -318,6 +320,7 @@ function createViewerToolbar(opts = {}) {
     return button;
   };
   const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find (Ctrl+F)', window.ICONS.find);
+  const symbolBtn = iconButton(opts.symbols, 'viewer-symbol-btn', `Go to symbol (${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+J)`, window.ICONS.symbol);
   const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh (F5)', window.ICONS.refresh);
 
   let wrapBtn = null;
@@ -385,6 +388,7 @@ function createViewerToolbar(opts = {}) {
     forwardBtn,
     folderBtn,
     findBtn,
+    symbolBtn,
     refreshBtn,
     moreBtn,
 
