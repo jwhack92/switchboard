@@ -1297,6 +1297,12 @@ const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   withoutWatches: (top, act) => withoutWatches(top, act), // made below
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
+  pulls: (folder, entries) => worktreePulls.of(folder, entries),
+});
+// Which pull request each of them has, from what is known already (worktree-pulls.js).
+const worktreePulls = require('./worktree-pulls').createWorktreePulls({
+  seen: () => pullChecks.seen(), made: () => pullsMade.branches(),
+  sessions: () => getAllCached().filter(({ pulls }) => pulls).map(({ projectPath, pulls }) => ({ folder: projectPath, urls: require('./public/pull-requests').linksOf(pulls).map(({ url }) => url) })),
 });
 
 // --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---

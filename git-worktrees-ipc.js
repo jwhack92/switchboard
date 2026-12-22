@@ -17,10 +17,12 @@ const { withoutFolders } = require('./log-detail');
  * elsewhereIds()    the sessions that run in another program
  * gone(path)        a worktree was removed
  * told(event, folder, { wide })   the other windows read it again (folder-told.js)
+ * pulls(folder, entries)          which pull request each worktree has (worktree-pulls.js)
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
  */
 function registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, schedules, withoutWatches, gone = () => {}, told = () => {},
+  pulls = async () => ({}),
   create = require('./git-worktrees').createGitWorktrees,
 }) {
   function uses() {
@@ -65,6 +67,8 @@ function registerGitWorktreesIpc({
       attached.set(target, attachedIn(target));
       try { return await worktrees.remove(folder, target, seen); } finally { attached.delete(target); }
     },
+    /** entries: those of the list, as the page has them. */
+    pulls: async (folder, _by, entries) => ({ pulls: await pulls(folder, (Array.isArray(entries) ? entries : []).filter((one) => typeof one?.path === 'string')) }),
     prune: (folder, _by, paths) => worktrees.prune(folder, paths),
     plan: (folder) => worktrees.plan(folder),
     add: (folder, _by, spec) => worktrees.add(folder, spec),
