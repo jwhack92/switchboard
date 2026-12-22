@@ -42,3 +42,24 @@ test('what was left out is said, with the reason, and is not counted as done', a
   assert.deepEqual(said.done, ['Staged: 1 file']);
   assert.deepEqual(said.alerts, [['Not staged: 2 files', 'b\nc\nEach was changed.']]);
 });
+
+test('a file that is staged and gone from the disk: its only copy goes after a question', async (t) => {
+  const kept = [change('m', 'MM'), change('d', 'D ', { status: 'deleted' }), change('e', ' D', { status: 'deleted' })];
+  for (const code of ['AD', 'MD', 'RD', 'CD', 'TD']) {
+    const one = change('gone', code);
+    const { stage, said } = page(t, [one, ...kept], { changes: [], left: [] });
+    said.yes = false;
+    await stage.toggle(one); // stages the deletion
+    await stage.buttons(one).unstage.onclick();
+    await new Promise(setImmediate);
+    assert.equal(said.asked.length, 0, 'the answer was no');
+    assert.equal(said.questions.length, 2);
+    assert.match(said.questions[0], /^gone\n/);
+    said.yes = true;
+    await stage.toggle(one);
+    assert.equal(said.asked.length, 1);
+  }
+  const { stage, said } = page(t, kept, { changes: [], left: [] });
+  for (const one of kept) await stage.toggle(one);
+  assert.deepEqual([said.questions.length, said.asked.length], [0, 3]);
+});

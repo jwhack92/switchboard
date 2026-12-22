@@ -15,12 +15,17 @@
 const gitCanStage = (change) => change.status !== 'conflicted' && change.worktreeStatus !== ' ' && !change.path.endsWith('/');
 const gitCanUnstage = (change) => change.status !== 'conflicted' && change.indexStatus !== ' ' && change.indexStatus !== '?';
 
+/** Staged, and not on the disk any more: the index has the only copy of what was staged, and both buttons take it away. */
+const gitOnlyInIndex = (change) => change.worktreeStatus === 'D' && !' ?D'.includes(change.indexStatus) && change.status !== 'conflicted';
+
+const gitNamesText = (paths) => paths.slice(0, 5).join('\n') + (paths.length > 5 ? `\nand ${paths.length - 5} more` : '');
+
 /** What was left out, for a dialog: the files of each reason. */
 function gitLeftText(left) {
   const reasons = new Map();
   for (const { path, why } of left) reasons.set(why, [...(reasons.get(why) || []), path]);
   return [...reasons].map(([why, paths]) => {
-    const names = paths.slice(0, 5).join('\n') + (paths.length > 5 ? `\nand ${paths.length - 5} more` : '');
+    const names = gitNamesText(paths);
     return paths.length === 1 ? `${names}\n${why[0].toUpperCase()}${why.slice(1)}.` : `${names}\nEach ${why}.`;
   }).join('\n\n');
 }
@@ -62,6 +67,13 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     busy = true;
     paintAll();
     let answer;
+    const only = changes.filter(gitOnlyInIndex).map(change => change.path);
+    if (only.length && !await confirmDialog(`${gitNamesText(only)}\n${only.length === 1 ? 'This file is' : 'These files are'} deleted on disk. What was staged of ${only.length === 1 ? 'it' : 'them'} is the only copy, and it goes when you go on.`,
+      { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {
+      busy = false;
+      paintAll();
+      return;
+    }
     try { answer = await ask(files, on); } catch (err) { answer = { error: err?.message }; }
     busy = false;
     const left = answer?.left || [];
