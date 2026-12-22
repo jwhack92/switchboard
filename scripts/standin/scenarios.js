@@ -140,6 +140,9 @@
     [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
+  /** Clicks an item of one of the two menus above the list. */
+  const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
+    [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -179,6 +182,19 @@
         { ...visible('.ctx-bar', { equals: 0 }), at: [185] },
         { ...visible('.ctx-bar', { min: 1 }), at: [340, 444] },
         px('#sidebar-countline', 'height', 22),
+        // Two lines above the list: the tabs, and the search with the two menus.
+        { check: 'metric', name: 'topBlockPx', max: 72 },
+        { check: 'px', selector: '#sidebar-tabs', prop: 'height', max: 30 },
+        { check: 'px', selector: '#search-input', prop: 'width', min: 80 },
+        after(say("['new-tmp-btn', 'new-menu-btn'].every((id) => document.getElementById(id).getBoundingClientRect().right <= document.getElementById('sidebar').getBoundingClientRect().right)"),
+          text('#said', 'true')),
+        // The checkboxes combine, so the menu stays open for the next one.
+        ...[visible('.ctx-menu', { equals: 1 }), count('#view-menu-btn.active', 1), count('#sidebar-content .session-item', 12)]
+          .map((check) => after(inMenu('view-menu-btn', 'Running'), check)),
+        after(inMenu('view-menu-btn', 'Running') + inMenu('view-menu-btn', 'Today') + inMenu('view-menu-btn', 'Pinned') + say("document.getElementById('view-menu-btn').title"),
+          text('#said', 'View: Pinned, Today')),
+        after("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG', key: 'G', ctrlKey: true, shiftKey: true }))", visible('#grid-viewer', { equals: 1 })),
+        after(inMenu('new-menu-btn', 'New session in a project…') + "document.querySelector('.ctx-menu .ctx-item').click();", visible('.new-session-popover .popover-option', { equals: 3 })),
         text('#sidebar-countline', TWELVE_COUNTED),
         // No session is pinned, so every row goes; the count does not.
         after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
@@ -263,8 +279,8 @@
           { check: 'metric', name: 'rowPx', max: 30 },
         ].map((check) => ({ ...check, before: [HOVER, CHANGES, { action: 'leave' }] })),
         // What was asked for from the sidebar itself does not wait.
-        { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: "document.getElementById('star-toggle').click()" }] },
-        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: "document.getElementById('resort-btn').click()" }] },
+        { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: inMenu('view-menu-btn', 'Pinned') }] },
+        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Re-sort now') }] },
         // A counted alarm whose row still waits can be gone to.
         { ...count('#si-new1.jumped', 1), before: [HOVER, CHANGES,
           { action: 'inject', code: "__standin.data.signals.new1.needsYou = true; refreshSessionSignals();" }, { action: 'wait', ms: 200 },
@@ -455,6 +471,11 @@
           count('.sidebar-tab.active[data-tab="sessions"]', 1),
           count(`${header(1)}.collapsed`, 1),
         ].map((check) => after('window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();', check)),
+        // The other ways to start something there.
+        ...["document.getElementById('new-tmp-btn').click();",
+          "document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: true, shiftKey: true }));",
+          inMenu('new-menu-btn', 'New terminal')].map((start) => after('window.api.openTerminal = async () => ({ ok: true }); ' + start,
+          visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }))),
         ...[count(SCRATCH_HEADER, 0), visible('.app-dialog', { equals: 1 })]
           .map((check) => after("window.api.ensureScratchFolder = async () => ({ ok: false, error: 'EEXIST: file already exists' }); void startScratchSession();", check)),
       ],

@@ -55,7 +55,7 @@ test('visibleHiddenSet never holds the scratch folder', () => {
 const SCRATCH = 'C:\\Users\\someone\\claude-tmp';
 
 async function page({ ensured = { ok: true, path: SCRATCH }, options = { chrome: true }, scratchPath = SCRATCH } = {}) {
-  const calls = { alerts: [], launches: [] };
+  const calls = { alerts: [], launches: [], terminals: [] };
   const ctx = load(cut('public/utils.js', 'function shortProjectPath(projectPath) {', '/**\n * Permission modes') + cut('public/scratch-session.js', '// The Scratch session'), {
     file: 'public/scratch-session.js',
     globals: {
@@ -63,6 +63,7 @@ async function page({ ensured = { ok: true, path: SCRATCH }, options = { chrome:
       projectRootLabel: (p) => (p.endsWith('site') ? 'Shop · site' : null),
       resolveDefaultSessionOptions: async (project) => { calls.optionsFor = project.projectPath; return { ...options }; },
       launchNewSession: async (...args) => { calls.launches.push(JSON.parse(JSON.stringify(args))); return 'new-id'; },
+      launchTerminalSession: async (project) => { calls.terminals.push(project.projectPath); },
       alertDialog: async (message, { title }) => { calls.alerts.push([title, message]); },
     },
   });
@@ -84,11 +85,19 @@ test('startScratchSession asks for no git worktree: the folder is no repository'
   assert.deepEqual(calls.launches[0][1], { permissionMode: 'plan' });
 });
 
+test('startScratchTerminal opens a terminal there', async () => {
+  const { ctx, calls } = await page();
+  await ctx.startScratchTerminal();
+  assert.deepEqual(calls.terminals, [SCRATCH]);
+});
+
 test('a folder that cannot be made: a box says why and nothing starts', async () => {
   const { ctx, calls } = await page({ ensured: { ok: false, error: 'EEXIST: a file is there' } });
   assert.equal(await ctx.startScratchSession(), null);
-  assert.deepEqual(calls.launches, []);
-  assert.deepEqual(calls.alerts, [['Scratch', 'The Scratch folder could not be created.\n\nEEXIST: a file is there']]);
+  await ctx.startScratchTerminal();
+  assert.deepEqual([...calls.launches, ...calls.terminals], []);
+  assert.equal(calls.alerts.length, 2);
+  assert.deepEqual(calls.alerts[0], ['Scratch', 'The Scratch folder could not be created.\n\nEEXIST: a file is there']);
 });
 
 test('the folder is called Scratch wherever a folder has a short name; the others keep theirs', async () => {

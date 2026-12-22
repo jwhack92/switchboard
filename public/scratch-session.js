@@ -3,7 +3,8 @@
 // (scratch-folder.js). In the lists it is a folder like any other, called
 // "Scratch".
 // Depends on: projectRootLabel (projects-view.js), shortProjectPath (utils.js),
-// resolveDefaultSessionOptions, alertDialog (dialogs.js), launchNewSession (app.js)
+// resolveDefaultSessionOptions, launchTerminalSession, alertDialog (dialogs.js),
+// launchNewSession (app.js)
 
 const SCRATCH_LABEL = 'Scratch';
 let scratchFolderKey = null;
@@ -25,17 +26,29 @@ function folderDisplayName(projectPath) {
   return (!isScratchFolder(projectPath) && projectRootLabel(projectPath)) || shortProjectPath(projectPath);
 }
 
-/** Starts a session there and shows it. Answers its id, or null when nothing was started. */
-async function startScratchSession() {
+/** The folder as a project to start something in, or null after a box that says why not. */
+async function openScratchFolder() {
   const made = await window.api.ensureScratchFolder();
   if (!made || !made.ok) {
     await alertDialog('The Scratch folder could not be created.\n\n' + ((made && made.error) || ''), { title: SCRATCH_LABEL });
     return null;
   }
-  const project = { projectPath: made.path };
+  return { projectPath: made.path };
+}
+
+/** Starts a session there and shows it. Answers its id, or null when nothing was started. */
+async function startScratchSession() {
+  const project = await openScratchFolder();
+  if (!project) return null;
   const options = await resolveDefaultSessionOptions(project);
   // A default meant for repositories; this folder is none, and git would refuse.
   delete options.worktree;
   delete options.worktreeName;
   return launchNewSession(project, options, { focus: true });
+}
+
+/** A terminal that belongs to no project opens there too. */
+async function startScratchTerminal() {
+  const project = await openScratchFolder();
+  if (project) await launchTerminalSession(project);
 }

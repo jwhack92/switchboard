@@ -58,6 +58,9 @@ Switchboard monitors all your sessions in the background and shows status indica
 |----------|--------|
 | `Cmd+Shift+P` / `Ctrl+Shift+P` | Go to a session: filter by name, folder or project |
 | `Cmd+Shift+J` / `Ctrl+Shift+J` | Go to the next session that needs you |
+| `Cmd+Shift+T` / `Ctrl+Shift+T` | New Scratch session: a session that belongs to no project |
+| `Cmd+Shift+G` / `Ctrl+Shift+G` | Session overview |
+| `Cmd+Shift+N` / `Ctrl+Shift+N` | New window |
 
 ## Processes
 

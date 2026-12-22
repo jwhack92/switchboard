@@ -304,10 +304,7 @@ body { display: flex; flex-direction: column; }
 }
 
 #sidebar-header {
-  padding: 16px 20px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  padding: 4px 12px 6px;
 }
 
 /* ---- Sidebar tabs ---- */
@@ -329,7 +326,7 @@ body { display: flex; flex-direction: column; }
      after them stay in view. */
   flex: 0 1 42px;
   min-width: 20px;
-  padding: 8px 0;
+  padding: 4px 0;
   cursor: pointer;
   transition: all 0.15s;
   font-family: inherit;
@@ -354,16 +351,28 @@ body { display: flex; flex-direction: column; }
   border-bottom-color: #8ccbff;
 }
 
+/* The search, the View menu and what can be started, on one line. */
+#sidebar-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 6px;
+}
+
 #session-filters {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   align-items: center;
 }
 
+/* Over the list, which is empty while it shows: the line above has no room for it. */
 #loading-status {
   font-size: 11px;
   color: #c1c1cd;
-  margin-left: auto;
+  position: absolute;
+  top: 100%;
+  right: 14px;
   white-space: nowrap;
 }
 
@@ -376,58 +385,42 @@ body { display: flex; flex-direction: column; }
   animation: loading-pulse 1.2s ease-in-out infinite;
 }
 
-#star-toggle, #archive-toggle, #running-toggle, #today-toggle {
+#session-filters button {
   background: transparent;
   border: 1px solid rgba(255,255,255,0.08);
   color: #bdbdc8;
-  font-size: 11px;
   padding: 0;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
-  font-family: inherit;
-  font-weight: 500;
-  line-height: 1;
-  width: 26px;
+  width: 24px;
   height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-#star-toggle:hover, #archive-toggle:hover, #running-toggle:hover, #today-toggle:hover {
+#session-filters button:hover {
   background: rgba(255,255,255,0.04);
   border-color: rgba(255,255,255,0.12);
   color: #c2c2c2;
 }
 
-#star-toggle.active {
-  background: rgba(245,190,60,0.1);
-  border-color: rgba(245,190,60,0.25);
-  color: #f8d174;
-}
-
-#archive-toggle.active {
+/* The list leaves something out or adds something. */
+#view-menu-btn.active {
   background: rgba(120,130,255,0.1);
   border-color: rgba(120,130,255,0.25);
   color: #8ccbff;
 }
 
-#running-toggle.active {
-  background: rgba(62,207,90,0.1);
-  border-color: rgba(62,207,90,0.25);
-  color: #8ce39d;
-}
-
-#today-toggle.active {
-  background: rgba(80,180,255,0.1);
-  border-color: rgba(80,180,255,0.25);
-  color: #9ad4ff;
-}
+/* "+" and its menu are one control. */
+#session-filters #new-tmp-btn { border-radius: 6px 0 0 6px; }
+#session-filters #new-menu-btn { width: 16px; margin-left: -5px; border-radius: 0 6px 6px 0; }
 
 /* ---- Search ---- */
 #search-bar {
-  padding: 0 16px 14px;
+  flex: 1;
+  min-width: 0;
   position: relative;
 }
 
@@ -436,7 +429,8 @@ body { display: flex; flex-direction: column; }
   background: rgba(255,255,255,0.04);
   border: 1px solid rgba(255,255,255,0.06);
   border-radius: 8px;
-  padding: 8px 44px 8px 12px;
+  height: 26px;
+  padding: 0 26px 0 8px;
   font-size: 13px;
   color: #d3d3de;
   outline: none;
@@ -446,9 +440,9 @@ body { display: flex; flex-direction: column; }
 
 #search-clear {
   position: absolute;
-  right: 40px;
+  right: 24px;
   top: 0;
-  height: calc(100% - 14px);
+  height: 100%;
   display: none;
   align-items: center;
   background: none;
@@ -468,6 +462,7 @@ body { display: flex; flex-direction: column; }
 #search-bar.has-query #search-clear {
   display: flex;
 }
+#search-bar.has-query #search-input { padding-right: 42px; }
 
 #search-input:focus {
   background: rgba(255,255,255,0.06);
@@ -481,9 +476,9 @@ body { display: flex; flex-direction: column; }
 
 #search-titles-toggle {
   position: absolute;
-  right: 22px;
+  right: 4px;
   top: 0;
-  height: calc(100% - 14px);
+  height: 100%;
   display: flex;
   align-items: center;
   background: none;
@@ -1128,6 +1123,7 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .pill-word { display: none; }
   #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: #b07a4a; }
   #sidebar-header { padding-left: 10px; padding-right: 10px; }
+  #sidebar-tools { padding-left: 8px; padding-right: 8px; }
   /* The name goes first. A mark that no longer fits beside it wraps out of
      sight, whole; the details card names them all. */
   #sidebar-content .session-row { gap: 4px; }
@@ -2948,46 +2944,6 @@ body { display: flex; flex-direction: column; }
   transform: rotate(-90deg);
 }
 
-/* ========== ADD PROJECT BUTTON ========== */
-#grid-toggle-btn,
-#resort-btn,
-#add-project-btn {
-  background: transparent;
-  border: 1px solid rgba(255,255,255,0.08);
-  color: #bdbdc8;
-  font-size: 11px;
-  padding: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-family: inherit;
-  font-weight: 500;
-  line-height: 1;
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#grid-toggle-btn { margin-left: auto; }
-#resort-btn { margin-left: 2px; }
-#add-project-btn { margin-left: 2px; }
-
-#grid-toggle-btn:hover,
-#resort-btn:hover,
-#add-project-btn:hover {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.12);
-  color: #c2c2c2;
-}
-
-#grid-toggle-btn.active {
-  background: rgba(128,136,255,0.1);
-  border-color: rgba(128,136,255,0.3);
-  color: #8ccbff;
-}
-
 /* ========== ADD PROJECT DIALOG ========== */
 .add-project-overlay {
   position: fixed;
@@ -4166,9 +4122,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   margin: 5px 4px;
   background: #3a3a3a;
 }
-
-/* ---- New window button (sidebar filter row) ---- */
-#new-window-btn { display: inline-flex; align-items: center; justify-content: center; }
 
 
 /* ========== READABILITY ==========

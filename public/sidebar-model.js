@@ -6,6 +6,7 @@
   const MIN = 60000;
   const HOUR = 60 * MIN;
   const DAY = 24 * HOUR;
+  const RECENT_CLOSED_MS = 7 * DAY;    // a folder with nothing open is still near at hand this long
 
   /** Short enough for a one-line row: 'now', '5m', '3h', '2d', '6w'. */
   function ageText(modifiedMs, nowMs) {
@@ -100,7 +101,7 @@
   };
 
   const api = {
-    ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

@@ -9,8 +9,6 @@ const plansContent = document.getElementById('plans-content');
 // further down shouts instead of letting the tab fail quietly.
 const projectsContent = document.getElementById('projects-content');
 const placeholder = document.getElementById('placeholder');
-const archiveToggle = document.getElementById('archive-toggle');
-const starToggle = document.getElementById('star-toggle');
 const searchInput = document.getElementById('search-input');
 const terminalHeader = document.getElementById('terminal-header');
 const terminalHeaderName = document.getElementById('terminal-header-name');
@@ -18,8 +16,6 @@ const terminalHeaderId = document.getElementById('terminal-header-id');
 const terminalHeaderStatus = document.getElementById('terminal-header-status');
 const terminalHeaderShell = document.getElementById('terminal-header-shell');
 const terminalStopBtn = document.getElementById('terminal-stop-btn');
-const runningToggle = document.getElementById('running-toggle');
-const todayToggle = document.getElementById('today-toggle');
 const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
@@ -44,8 +40,6 @@ const memoryPanel = new ViewerPanel(memoryViewer, {
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');
 const globalSettingsBtn = document.getElementById('global-settings-btn');
-const addProjectBtn = document.getElementById('add-project-btn');
-const resortBtn = document.getElementById('resort-btn');
 const jsonlViewer = document.getElementById('jsonl-viewer');
 const jsonlViewerTitle = document.getElementById('jsonl-viewer-title');
 const jsonlViewerSessionId = document.getElementById('jsonl-viewer-session-id');
@@ -94,6 +88,7 @@ function saveExpandedSlugs() {
   document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
   sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
 }
+// What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
@@ -971,52 +966,10 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
-// --- Archive toggle ---
-archiveToggle.innerHTML = ICONS.archive(18);
-archiveToggle.addEventListener('click', () => {
-  showArchived = !showArchived;
-  archiveToggle.classList.toggle('active', showArchived);
-  refreshSidebar({ resort: true });
-});
-
-// --- Star filter toggle ---
-starToggle.addEventListener('click', () => {
-  showStarredOnly = !showStarredOnly;
-  if (showStarredOnly) { showRunningOnly = false; runningToggle.classList.remove('active'); }
-  starToggle.classList.toggle('active', showStarredOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Running filter toggle ---
-runningToggle.addEventListener('click', () => {
-  showRunningOnly = !showRunningOnly;
-  if (showRunningOnly) { showStarredOnly = false; starToggle.classList.remove('active'); }
-  runningToggle.classList.toggle('active', showRunningOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Today filter toggle ---
-todayToggle.addEventListener('click', () => {
-  showTodayOnly = !showTodayOnly;
-  todayToggle.classList.toggle('active', showTodayOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Re-sort button ---
-resortBtn.addEventListener('click', () => {
-  if (window.SidebarMotion) window.SidebarMotion.letGo();    // the pointer is on the button
-  loadProjects({ resort: true });
-});
-
 // --- Global settings gear button ---
 globalSettingsBtn.innerHTML = ICONS.gear(18);
 globalSettingsBtn.addEventListener('click', () => {
   openSettingsViewer('global');
-});
-
-// --- Add project button ---
-addProjectBtn.addEventListener('click', () => {
-  showAddProjectDialog();
 });
 
 // --- Search (debounced, per-tab FTS) ---
@@ -1975,23 +1928,7 @@ initGridObservers();
   });
 }
 
-// --- Grid view toggle button (next to resort button in sidebar filters) ---
 {
-  const gridToggleBtn = document.createElement('button');
-  gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = 'Session overview';
-  gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
-  gridToggleBtn.addEventListener('click', toggleGridView);
-  // Insert next to the resort button
-  resortBtn.parentElement.insertBefore(gridToggleBtn, resortBtn);
-
-  const newWindowBtn = document.createElement('button');
-  newWindowBtn.id = 'new-window-btn';
-  newWindowBtn.title = 'New window (Ctrl/Cmd+Shift+N)';
-  newWindowBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>';
-  newWindowBtn.addEventListener('click', () => window.api.newWindow());
-  resortBtn.parentElement.insertBefore(newWindowBtn, gridToggleBtn);
-
   // Global keyboard shortcuts (covers non-terminal focus)
   // When a terminal is focused, xterm's customKeyEventHandler fires first and sets
   // e._handled to prevent the document listener from double-firing the same action.
@@ -1999,21 +1936,24 @@ initGridObservers();
     if (e._handled) return;
     // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
     if (handleQuickSwitchKey(e)) return;
+    // Cmd/Ctrl+Shift+T (view-menu.js)
+    if (window.ViewMenu?.handleScratchKey(e)) return;
+    // By code: with Shift held e.key is the capital letter.
     // Cmd/Ctrl+Shift+G → toggle grid view
     const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (e.key === 'g' && mod && e.shiftKey && !e.altKey) {
+    if (e.code === 'KeyG' && mod && e.shiftKey && !e.altKey) {
       e.preventDefault();
       toggleGridView();
       return;
     }
     // Cmd/Ctrl+Shift+N → new window
-    if (e.key === 'n' && mod && e.shiftKey && !e.altKey) {
+    if (e.code === 'KeyN' && mod && e.shiftKey && !e.altKey) {
       e.preventDefault();
       window.api.newWindow();
       return;
     }
     // Cmd/Ctrl+Shift+O → tear the active session off into its own window
-    if (e.key === 'o' && mod && e.shiftKey && !e.altKey) {
+    if (e.code === 'KeyO' && mod && e.shiftKey && !e.altKey) {
       e.preventDefault();
       if (activeSessionId && openSessions.has(activeSessionId)) {
         const serialized = serializeSession(activeSessionId);

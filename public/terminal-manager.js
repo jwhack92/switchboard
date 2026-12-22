@@ -75,8 +75,11 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+G → toggle grid view
-    if (e.key === 'g' && (isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey) {
+    // Cmd/Ctrl+Shift+T → new Scratch session
+    if (window.ViewMenu?.handleScratchKey(e)) return false;
+
+    // Cmd/Ctrl+Shift+G → toggle grid view. By code: with Shift held e.key is 'G'.
+    if (e.code === 'KeyG' && (isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey) {
       if (e.type === 'keydown') { e._handled = true; toggleGridView(); }
       return false;
     }
