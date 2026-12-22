@@ -421,8 +421,10 @@ test('the list keeps the keyboard while something opens behind it, but not from 
 test('a window that comes forward closes its own list', () => {
   const h = harness([session('a')]);
   h.press('KeyP');
+  h.window.SavedPrompts = { leaveSession: () => h.calls.push(['close the saved prompts of a session']) };
   h.showFromMain('a');
   assert.equal(h.input(), undefined);
+  assert.deepEqual(h.calls.filter(([what]) => what.startsWith('close')).length, 1);
 });
 
 test('whatever covers the terminals is put away first', async () => {

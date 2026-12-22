@@ -188,6 +188,7 @@ async function openSessionHere(session) {
 /** Main brought this window to the front for a session it shows. */
 function showFocusedSession(sessionId) {
   if (quickSwitcher) quickSwitcher.close();
+  window.SavedPrompts?.leaveSession(); // saved-prompts.js
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();
   const entry = openSessions.get(sessionId);

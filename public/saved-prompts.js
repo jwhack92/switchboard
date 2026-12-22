@@ -24,7 +24,7 @@
   // The app's question boxes, which can come up over ours.
   const BOXES = '.app-dialog-overlay';
 
-  let shown = null; // { close, refresh } of the list or the editor on screen
+  let shown = null; // { close, refresh, target } of the list or the editor on screen; target: the session a list types into
 
   const mac = () => window.api.platform === 'darwin';
   const call = async (...args) => {
@@ -142,7 +142,7 @@
    * check(): why it could not be used now, or ''. Asked when the list opens and
    * again before any question is asked.
    */
-  function openList({ title, place, hint, second = false, check = async () => '', use }) {
+  function openList({ title, place, hint, target = null, second = false, check = async () => '', use }) {
     if (shown) shown.close();
     let prompts = null;
     let rows = [];
@@ -299,7 +299,7 @@
       if (had && chosen() !== had) select(-1);
     }
 
-    shown = { close, refresh: load };
+    shown = { close, refresh: load, target };
     input.addEventListener('input', () => render());
     input.focus();
     load();
@@ -320,6 +320,7 @@
     openList({
       title: `Saved prompt for “${title}”`,
       place: placeOf(session),
+      target,
       hint: `Enter puts it at the prompt · ${mac() ? 'Cmd' : 'Ctrl'}+Enter sends it too · Esc closes`,
       second: true,
       check: () => typing.check(target),
@@ -335,6 +336,11 @@
         };
       },
     });
+  }
+
+  /** The user went to a session, by its notification: a list for another one is in the way there. */
+  function leaveSession() {
+    if (shown?.target) shown.close();
   }
 
   // --- As the first message of a new session ---
@@ -619,5 +625,5 @@
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
   document.getElementById('saved-prompts-btn')?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { openForSession, openEditor, startSession, addButton, addFirstMessage };
+  window.SavedPrompts = { openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage };
 })();
