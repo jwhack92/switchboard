@@ -826,11 +826,12 @@ function deleteCachedSession(sessionId) {
 
 // Its search entries go too: one that is left is still found, and takes one of
 // the places in the limited list of hits.
-function deleteCachedFolder(folder) {
+// All or nothing: without the first two nobody would look for what is left of the third.
+const deleteCachedFolder = writing((folder) => {
   stmts.cacheDeleteFolder.run(folder);
   stmts.metaDelete.run(folder);
   deleteSearchFolder(folder);
-}
+});
 
 const folderMetaOf = (row) => ({ ...row, emptyPaths: row.emptyPaths ? JSON.parse(row.emptyPaths) : [] });
 
