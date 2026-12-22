@@ -816,6 +816,15 @@ const onDisk = (fn) => (...args) => {
   try { return fn(...args); } finally { db.pragma('synchronous = NORMAL'); }
 };
 
+/**
+ * What is deleted is overwritten too: SQLite only marks the place as free, and the text stays in the
+ * file, for years perhaps. For notes: who takes a folder out does not expect its text to be kept.
+ */
+const wiping = (fn) => (...args) => {
+  db.pragma('secure_delete = ON');
+  try { return fn(...args); } finally { db.pragma('secure_delete = OFF'); }
+};
+
 function getMeta(sessionId) {
   return stmts.get.get(sessionId) || null;
 }
@@ -994,14 +1003,14 @@ const keepSearchEntries = writing((type, ids) => {
 
 /** The ids of the search rows of one type, and dropping some of them: for lists too long to compare in one go (knowledge-index.js). */
 const searchEntryIds = (type) => stmts.searchMapByType.all(type).map((row) => row.id);
-const deleteSearchEntries = writing((type, ids) => {
+const deleteSearchEntries = wiping(writing((type, ids) => {
   for (const id of ids) {
     const row = stmts.searchMapLookup.get(id, type);
     if (!row) continue;
     stmts.searchDeleteByRowid.run(row.rowid);
     stmts.searchMapDeleteByRowid.run(row.rowid);
   }
-});
+}));
 
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
 const syncSearchType = writing((type, entries) => {
@@ -1010,8 +1019,11 @@ const syncSearchType = writing((type, entries) => {
   upsertSearchEntriesBatch([...byId.values()]);
 });
 
+const upsertNotesBatch = wiping(upsertSearchEntriesBatch); // a changed note leaves its old text
+
 function upsertSearchEntries(entries) {
-  upsertSearchEntriesBatch(entries);
+  if (entries.some((e) => e.type === 'kb' || e.type === 'handoff')) upsertNotesBatch(entries);
+  else upsertSearchEntriesBatch(entries);
 }
 
 function updateSearchTitle(id, type, title) {
