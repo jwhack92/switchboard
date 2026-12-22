@@ -153,6 +153,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
+const { takeOscText } = require('./osc-text');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -2661,8 +2662,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // its OSC 9 texts. So a progress report is weighed against the last title
     // of its own chunk even when it was written ahead of that title, and a
     // busy event leaves before a notification written ahead of the title.
-    if (data.includes('\x1b]')) {
-      const oscMatches = data.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
+    const text = takeOscText(session, data);
+    if (text.includes('\x1b]')) {
+      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const m of oscMatches) {
         const code = m[1];
         const payload = m[2].slice(0, 120);
@@ -2715,7 +2718,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         }
       }
       // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
-      const osc9Matches = data.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const osc9 of osc9Matches) {
         const payload = osc9[1];
         // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
@@ -2761,7 +2764,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     // Standalone BEL (not part of an OSC sequence)
-    if (data.includes('\x07') && !data.includes('\x1b]')) {
+    if (data.includes('\x07') && !text.includes('\x1b]')) {
       log.info(`[BEL] session=${currentId}`);
     }
 
