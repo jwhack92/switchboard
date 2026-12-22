@@ -185,7 +185,7 @@ function createScheduleRuns({
     db.putScheduleRun({ ...run, state: 'working', sessionId, projectPath: session.projectPath || null, reason: null, endedAt: null });
     const track = { id: run.id, scheduleId, state: 'working', seen: 'resting', isNew: true, look: 0, timer: null };
     session._scheduleRun = track;
-    track.timer = setTimer(() => { track.timer = null; silent(session, track).catch(failed); }, SILENT_MS);
+    lookWhenSilent(session, track);
     onChange();
   }
 
@@ -246,6 +246,10 @@ function createScheduleRuns({
       log.warn(`[schedule] the end of ${id} could not be read: ${err.message}`);
       return { state: 'none', reply: '' };
     }
+  }
+
+  function lookWhenSilent(session, track) {
+    track.timer = setTimer(() => { track.timer = null; silent(session, track).catch(failed); }, SILENT_MS);
   }
 
   /** Its program is there and has said nothing: it may stand at a sign-in, or ask whether it may trust the folder. */
@@ -344,7 +348,11 @@ function createScheduleRuns({
     session._scheduleRun = { id, scheduleId, state, seen, isNew: !!isNew, look: 0, timer: null };
     // It was closed if the session came back late, after startup().
     if (db.getScheduleRun(id).state !== state) change(id, { state, reason: null, endedAt: null });
+    // The quit has broken off whatever was to be looked at later.
     if (seen === 'waiting') waits(session, session._scheduleRun);
+    else if (isOver(state)) return;
+    else if (isNew) lookWhenSilent(session, session._scheduleRun);
+    else if (seen === 'resting') settle(session, session._scheduleRun).catch(failed);
   }
 
   /** What the last run of the app left open. Before the first window can start a session. */
