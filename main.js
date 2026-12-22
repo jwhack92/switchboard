@@ -183,6 +183,7 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
+const { registerOpenOutside } = require('./open-outside');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -1425,6 +1426,8 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
     return { ok: false, error: err.message };
   }
 });
+
+registerOpenOutside(ipcMain, { shell });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change) });

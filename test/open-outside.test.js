@@ -1,0 +1,102 @@
+'use strict';
+// open-outside.js: what the system may be asked to open. A program or a script
+// must never be started, whatever its name, its link or its first bytes say.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createOpenOutside, SHOWN_TYPES } = require('../open-outside');
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-outside-')));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const file = (name, content = 'text\n') => { const p = path.join(dir, name); fs.writeFileSync(p, content); return p; };
+
+function make(more) {
+  const calls = [];
+  const shell = { openPath: async p => { calls.push(['open', p]); return ''; }, showItemInFolder: p => { calls.push(['show', p]); } };
+  return { calls, outside: createOpenOutside({ shell, ...more }) };
+}
+
+test('text, pictures, PDF and office documents are opened', async () => {
+  const { calls, outside } = make();
+  for (const name of ['a.txt', 'B.MD', 'c.PNG', 'd.pdf', 'e.docx', 'my report.xlsx', 'run.log']) {
+    const p = file(name);
+    assert.equal(await outside.canOpen(p), true, name);
+    assert.deepEqual(await outside.open(p), { ok: true }, name);
+    assert.deepEqual(calls.pop(), ['open', p]);
+  }
+});
+
+test('what can start something is not opened', async () => {
+  const { calls, outside } = make();
+  const names = ['a.exe', 'a.bat', 'a.cmd', 'a.com', 'a.ps1', 'a.vbs', 'a.js', 'a.mjs', 'a.ts', 'a.py', 'a.pyw', 'a.sh', 'a.command',
+    'a.desktop', 'a.lnk', 'a.url', 'a.webloc', 'a.jar', 'a.msi', 'a.scr', 'a.reg', 'a.hta', 'a.chm', 'a.app', 'a.html', 'a.htm', 'a.svg',
+    'a.xml', 'a.docm', 'a.xlsm', 'a.doc', 'a.xls', 'a.iso', 'a.zip', 'noextension', '.txt', 'a.txt.exe', 'a.txt.'];
+  for (const name of names) {
+    const answer = await outside.open(file(name));
+    assert.equal(answer.ok, false, name);
+    assert.match(answer.error, /Show in folder/);
+    assert.equal(await outside.canOpen(path.join(dir, name)), false, name);
+  }
+  assert.deepEqual(calls, []);
+  for (const type of ['.js', '.html', '.svg', '.exe', '.lnk']) assert.equal(SHOWN_TYPES.has(type), false);
+});
+
+test('a harmless name does not help a program', async () => {
+  const { calls, outside } = make();
+  for (const [name, content] of [['sh.txt', '#!/bin/sh\n'], ['win.pdf', 'MZ\x90'], ['elf.png', Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2])],
+    ['mac.log', Buffer.from([0xcf, 0xfa, 0xed, 0xfe])]]) {
+    assert.equal((await outside.open(file(name, content))).ok, false, name);
+  }
+  assert.equal((await outside.open(file('empty.txt', ''))).ok, true);
+  assert.equal(calls.length, 1);
+});
+
+test('the file behind a link counts, not the name of the link', { skip: process.platform === 'win32' && 'links need rights' }, async () => {
+  const { calls, outside } = make();
+  const bad = path.join(dir, 'readme-link.txt');
+  fs.symlinkSync(file('behind.sh'), bad);
+  const good = path.join(dir, 'odd.sh.link');
+  fs.symlinkSync(file('behind.txt'), good);
+  assert.equal((await outside.open(bad)).ok, false);
+  assert.equal((await outside.open(good)).ok, true);
+  assert.deepEqual(calls, [['open', path.join(dir, 'behind.txt')]], 'the real path is what is opened');
+  assert.deepEqual(await outside.reveal(bad), { ok: true });
+  assert.deepEqual(calls[1], ['show', bad]);
+});
+
+test('no folder, nothing missing, relative or on the network, and no page value that is no path', async () => {
+  const { calls, outside } = make();
+  fs.mkdirSync(path.join(dir, 'folder.txt'));
+  for (const value of [path.join(dir, 'folder.txt'), path.join(dir, 'missing.txt'), 'a.txt', '../a.txt', '//server/share/a.txt', '\\\\server\\a.txt',
+    'file:///a.txt', `${dir}/a.txt\0.exe`, '', null, undefined, 7, {}, ['/a.txt']]) {
+    assert.equal((await outside.open(value)).ok, false, String(value));
+  }
+  for (const value of ['a.txt', '//server/share/a.txt', null, path.join(dir, 'missing.txt')]) {
+    assert.equal((await outside.reveal(value)).ok, false, String(value));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('on Windows: no stream of a file, no device path, no link to a share', async () => {
+  const asked = [];
+  const fsp = {
+    realpath: async p => { asked.push(p); return p.endsWith('share.txt') ? '\\\\server\\share\\a.txt' : p; },
+    stat: async () => ({ isFile: () => true }),
+    open: async () => ({ read: async buffer => ({ buffer, bytesRead: 0 }), close: async () => {} }),
+  };
+  const { calls, outside } = make({ platform: 'win32', fsp });
+  assert.equal(await outside.canOpen('C:\\w\\a.txt'), true);
+  for (const p of ['C:\\w\\a.exe:b.txt', '\\\\?\\C:\\w\\a.txt', '\\\\.\\pipe\\a.txt', 'C:a.txt', 'C:\\w\\share.txt', 'C:\\w\\a.exe ', 'C:\\w\\a.txt.']) {
+    assert.equal((await outside.open(p)).ok, false, p);
+  }
+  assert.deepEqual(asked, ['C:\\w\\a.txt', 'C:\\w\\share.txt', 'C:\\w\\a.exe ', 'C:\\w\\a.txt.'], 'the others are not even looked at');
+  assert.deepEqual(calls, []);
+});
+
+test('an error of the system is the answer', async () => {
+  const outside = createOpenOutside({ shell: { openPath: async () => 'No application is set.' } });
+  assert.deepEqual(await outside.open(file('x.txt')), { ok: false, error: 'No application is set.' });
+});

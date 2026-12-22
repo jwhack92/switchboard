@@ -78,6 +78,8 @@ class ViewerPanel {
    * @param {Object}    opts.history      - { back, forward, folder, state } for an
    *                                        owner that keeps its own history; state()
    *                                        answers what toolbar.setNav() takes
+   * @param {Function}  opts.fileMenu     - (anchor, viewItems) => show the menu of the
+   *                                        file; with it there is a "..." button
    * @param {Function}  opts.onDirtyChange - (isDirty) => void
    * @param {Function}  opts.showPath     - (toolbar, filePath) draws the path its
    *                                        own way; without it the path is text
@@ -120,6 +122,7 @@ class ViewerPanel {
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
+      more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
 
@@ -236,6 +239,7 @@ class ViewerPanel {
     toolbar.forwardBtn?.addEventListener('click', () => opts.history.forward());
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
+    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
       toolbar.closeBtn.addEventListener('click', () => opts.onClose());
@@ -393,6 +397,20 @@ class ViewerPanel {
     } else if (this.editorView) {
       window.cmOpenSearch?.(this.editorView);
     }
+  }
+
+  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
+  viewItems() {
+    if (this._mediaMode || !this.editorView) return [];
+    const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
+    return [
+      { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
+      ...(this.previewMode ? [] : [
+        ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
+          onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
+        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
+      ]),
+    ];
   }
 
   _closeFind() {
@@ -827,6 +845,8 @@ class ViewerPanel {
       // A real file that simply cannot be shown. Deliberately not an error:
       // main.js distinguishes the two with err.code === 'PREVIEW_UNAVAILABLE'.
       placeholder.textContent = options.unavailable;
+      // Under it what can be done all the same.
+      if (window.FileMenu) placeholder.appendChild(window.FileMenu.outsideButtons(filePath));
       this.mediaEl.appendChild(placeholder);
       return;
     }

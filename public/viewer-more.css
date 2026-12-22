@@ -19,3 +19,9 @@
 
 /* Only the end of a long file: its first line is not line 1. */
 .viewer-panel-editor.only-tail .cm-lineNumbers { display: none !important; }
+
+/* What can be done with a file that has no preview. */
+.viewer-panel-unavailable { flex-direction: column; gap: 14px; }
+.viewer-outside { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.viewer-outside-btn { height: 28px; padding: 0 12px; border-color: rgba(255,255,255,0.35); }
+.viewer-outside-btn:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }

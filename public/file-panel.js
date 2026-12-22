@@ -116,6 +116,7 @@ function initFilePanel() {
       folder: openCurrentFolder,
       state: historyState,
     },
+    fileMenu: (anchor, before) => showPanelMenu(anchor, before),
     onDirtyChange: handleDirtyChange,
     showPath,
   });
@@ -238,11 +239,43 @@ function initFilePanel() {
 
 /** The toolbar of the two views that are not the ViewerPanel's. */
 function createPanelToolbar(extra) {
-  const toolbar = window.createViewerToolbar({ back: true, forward: true, close: true, ...extra });
+  const toolbar = window.createViewerToolbar({ back: true, forward: true, close: true, more: true, ...extra });
   toolbar.backBtn.addEventListener('click', () => navigate('back'));
   toolbar.forwardBtn.addEventListener('click', () => navigate('forward'));
   toolbar.closeBtn.addEventListener('click', handleClose);
+  toolbar.moreBtn.addEventListener('click', () => showPanelMenu(toolbar.moreBtn));
   return toolbar;
+}
+
+// ── Menus ───────────────────────────────────────────────────────────
+
+/** The menu of the "..." button, for the file or the folder on screen. */
+function showPanelMenu(anchor, before = []) {
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  if (tab) return showTabMenu(tab, { anchor }, before);
+}
+
+function showTabMenu(tab, position, before = [], after = []) {
+  const roots = sessionRoots(currentPanelSessionId);
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after });
+  const folder = tab.path ? below(tab.root, tab.path) : tab.root;
+  return showContextMenu([
+    { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.api.openPath(folder) },
+    { sep: true },
+    ...window.FileMenu.copyItems(folder, roots),
+    after.length ? { sep: true } : null, ...after,
+  ], position);
+}
+
+/** What only a tab of the strip has. */
+function closeItems(tab) {
+  const others = filePanelState.get(currentPanelSessionId).tabs.tabs
+    // Neither unsaved text nor an unanswered diff goes away in passing.
+    .filter(one => one !== tab && !one.dirty && !isUnanswered(one));
+  return [
+    { label: 'Close', icon: window.ICONS.close(14), onClick: () => closeTab(tab) },
+    { label: 'Close the others', disabled: !others.length, onClick: async () => { for (const one of others) await closeTab(one); } },
+  ];
 }
 
 // A link in a previewed file opens as a terminal link does, in a tab of its own.
@@ -803,13 +836,13 @@ function focusTerminal() {
   if (typeof openSessions !== 'undefined') openSessions.get(currentPanelSessionId)?.terminal?.focus();
 }
 
+const below = (folder, relativePath) => (folder.includes('\\')
+  ? `${folder}\\${relativePath.replace(/\//g, '\\')}` : `${folder}/${relativePath}`);
+
 // The first read goes through read-project-file, which keeps the path inside
 // the project; its tab is keyed by the absolute path like any other.
 function openProjectFile(sessionId, projectPath, relativePath) {
-  const absolute = projectPath.includes('\\')
-    ? `${projectPath}\\${relativePath.replace(/\//g, '\\')}`
-    : `${projectPath}/${relativePath}`;
-  return openFile(sessionId, absolute, { read: () => window.api.readProjectFile(projectPath, relativePath) });
+  return openFile(sessionId, below(projectPath, relativePath), { read: () => window.api.readProjectFile(projectPath, relativePath) });
 }
 
 // The CLI closed these itself, so there is nothing to answer.
@@ -1046,6 +1079,12 @@ function stripTab(tab, name, shared) {
     if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
     activateTab(tab);
+  });
+  const menu = position => showTabMenu(tab, position, [], closeItems(tab));
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // The menu key has no place of its own.
+    menu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { anchor: el });
   });
   // Middle click closes; its mousedown would start autoscrolling.
   el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
