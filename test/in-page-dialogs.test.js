@@ -318,6 +318,7 @@ const QUESTIONS = {
     "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
   ],
+  'tidy-sessions.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
   'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { confirm })) === true : false; } catch { return false; }"],
 };

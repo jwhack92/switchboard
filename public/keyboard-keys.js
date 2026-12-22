@@ -75,6 +75,9 @@
     ] },
     { place: 'Agents', keys: [
       { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents. `Enter` shows the conversation of one', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
+      { id: 'tidy-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Go to a row. With `Shift`: choose up to there', where: 'Tidy up sessions', from: ['tidy-sessions: ArrowUp ArrowDown Home End PageUp PageDown'] },
+      { id: 'tidy-choose', key: '`Space`', mac: 'same', what: 'Choose the session, or not', where: 'Tidy up sessions', from: ['tidy-sessions: Space'] },
+      { id: 'tidy-all', key: '`Ctrl+A`', mac: '', what: 'Choose all sessions that are shown, but none with a mark', where: 'Tidy up sessions', from: ['tidy-sessions: a'] },
     ] },
     { place: 'Files', keys: [
       { id: 'file-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Choose a file or folder. Typed letters go to a name', where: 'The Files panel next to a terminal', from: ['file-browser: ArrowUp ArrowDown Home End PageUp PageDown'] },

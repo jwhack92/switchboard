@@ -26,12 +26,12 @@ test('View menu: four checkboxes, how the list is put together, the grid and the
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Folder, last used', 'Ctrl+Shift+G', 'Ctrl+Shift+N', 'Ctrl+Shift+P', 'Ctrl+Shift+A', 'Ctrl+Shift+S']);
   assert.deepEqual(labels(behind(items, 'Group and order')), ['Group by', 'Folder', 'State', 'Nothing', 'Order', 'Last used', 'Name', 'By hand', '-', 'One row for work that goes on in a new session']);
   const more = behind(items, 'More');
-  assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', '-', 'Sort the list now', 'Fold all groups', 'Unfold all groups']);
+  assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', 'Tidy up sessions…', '-', 'Sort the list now', 'Fold all groups', 'Unfold all groups']);
   assert.deepEqual(more.filter((item) => item.hint).map((item) => item.hint), ['Alt+Left', 'Alt+Right']);
   for (const item of all(items)) item.onClick?.();
   assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'choose group folder', 'choose group state', 'choose group none',
     'choose order used', 'choose order name', 'choose order hand', 'oneRow', 'overview', 'newWindow', 'switcher', 'needsYou', 'away',
-    'back', 'forward', 'schedules', 'resort', 'fold true', 'fold false']);
+    'back', 'forward', 'schedules', 'tidy', 'resort', 'fold true', 'fold false']);
   const disabled = (groups) => behind(V.items(OFF, {}, { groups }), 'More').slice(-2).map((item) => item.disabled);
   assert.deepEqual([disabled({ open: true, folded: false }), disabled({ open: true, folded: true })], [[false, true], [false, false]]);
 });

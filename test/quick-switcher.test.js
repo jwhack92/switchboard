@@ -158,7 +158,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const query = document.querySelector;
   document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
-  ctx.window = { PlanUse: { isOpen: () => false, open: did('plan-use') }, WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
+  ctx.window = { PlanUse: { isOpen: () => false, open: did('plan-use') }, WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, TidySessions: { isOpen: () => false, open: did('tidy') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
       if (id in live) return live[id];
       if (!ctx.activePtyIds.has(id)) return null;
@@ -745,7 +745,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new');
   assert.deepEqual(h.names(), ['Move this session to a new window', 'New session with a first message', 'Add folder…', 'Open Help', 'New window'], 'the words of the label alone list no project');
   h.typeText('session');
-  assert.equal(h.names().length, 0, 'nearly every action has that word');
+  assert.deepEqual(h.names(), ['Tidy up sessions'], 'nearly every action has that word, and one is about all of them');
 });
 
 test('Enter starts a session as the button does; with Ctrl the options come first and Start launches them', async () => {
@@ -789,13 +789,13 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');

@@ -1,0 +1,66 @@
+/* The page "Tidy up sessions" (tidy-sessions.js). */
+.ts-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; color: var(--c-text-84b); font-size: 12px; color-scheme: var(--scheme); container-type: inline-size; }
+.ts-filters, .ts-foot, .ts-progress, .ts-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ts-filters .gg-find { flex: 1 1 170px; }
+.ts-view .gg-btn { margin-left: 0; white-space: nowrap; }
+.ts-view .gg-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* The columns of the heading and of every row. The height is ROW in tidy-sessions.js. */
+.ts-row { display: grid; grid-template-columns: 16px minmax(0, 2.4fr) minmax(0, 1fr) 96px 74px 66px; align-items: center; gap: 10px; box-sizing: border-box; padding: 0 10px; }
+.ts-list, .ts-head { overflow-y: scroll; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+.ts-head { flex: none; overflow-y: hidden; }
+.ts-list { position: relative; flex: 1; min-height: 96px; border: 1px solid rgb(var(--c-veil) / 0.08); border-width: 1px 0; overscroll-behavior: contain; outline: none; }
+.ts-list:focus-visible { border-color: var(--c-accent-82); }
+.ts-space { position: relative; }
+.ts-empty { padding: 14px 10px; color: var(--c-quiet-74); }
+.ts-empty:empty { display: none; }
+
+.ts-sort { min-width: 0; padding: 4px 0; border: 0; border-radius: 4px; background: none; color: var(--c-quiet-74); font: inherit; font-size: 11.5px; text-align: left; white-space: nowrap; cursor: pointer; }
+.ts-sort:hover, .ts-sort.is-up, .ts-sort.is-down { color: var(--c-text-91); }
+.ts-sort.is-up::after { content: ' \2191'; }
+.ts-sort.is-down::after { content: ' \2193'; }
+.ts-view button:focus-visible, .ts-view select:focus-visible, .ts-view input:focus-visible, .ts-left:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+
+.ts-item { position: absolute; left: 0; right: 0; height: 32px; cursor: default; user-select: none; }
+.ts-item + .ts-item { box-shadow: inset 0 1px rgb(var(--c-veil) / 0.05); }
+.ts-item:hover { background: rgb(var(--c-veil) / 0.05); }
+.ts-item.is-chosen { background: rgb(var(--c-accent-tint2) / 0.16); }
+.ts-list:focus-visible .ts-item.is-cursor { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 4px; }
+.ts-tick { width: 13px; height: 13px; box-sizing: border-box; border: 1px solid rgb(var(--c-veil) / 0.4); border-radius: 3px; }
+.is-chosen > .ts-tick { border-color: var(--c-accent-82); background: var(--c-accent-82); }
+.is-chosen > .ts-tick::after { content: ''; display: block; width: 3px; height: 7px; margin: 0 auto; border: solid var(--c-raised-19); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+.ts-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ts-title, .ts-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-title { flex: 0 1 auto; min-width: 60px; color: var(--c-text-91); }
+.ts-chip { flex: none; padding: 1px 6px; border-radius: 8px; background: rgb(var(--c-veil) / 0.07); color: var(--c-quiet-74); font-size: 10.5px; line-height: 14px; }
+.ts-chip.ts-mark { background: rgb(var(--c-waiting-tint5) / 0.16); color: var(--c-waiting-83); }
+.ts-folder { color: var(--c-quiet-74); }
+.ts-folder.is-gone { text-decoration: line-through; }
+.ts-used, .ts-messages, .ts-size { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ts-messages, .ts-size { text-align: right; }
+
+.ts-reading, .ts-result { color: var(--c-quiet-74); }
+.ts-reading:empty { display: none; }
+/* Empty it takes no room, but stays there: a line that is hidden until it has words is not read aloud. */
+.ts-result:not(:has(.ts-result-text:not(:empty))) { height: 0; margin-top: -8px; overflow: hidden; }
+.ts-result-text { color: var(--c-text-91); overflow-wrap: anywhere; }
+.ts-progress[hidden], .ts-left[hidden] { display: none; }
+.ts-progress progress { flex: 0 1 220px; min-width: 80px; accent-color: var(--c-accent-82); }
+.ts-left { flex: none; max-height: 130px; overflow-y: auto; padding: 6px 10px; border-radius: 6px; background: rgb(var(--c-well) / 0.18); overflow-wrap: anywhere; }
+.ts-left ul { margin: 2px 0 8px; padding-left: 18px; color: var(--c-quiet-74); }
+
+.ts-chosen { flex: 1 1 200px; min-width: 0; }
+.ts-view .ts-danger:not(:disabled) { border-color: rgb(var(--c-failed-tint2) / 0.55); color: var(--c-failed-77); }
+
+/* What is chosen over its buttons, so that none of them stands alone. */
+@container (max-width: 860px) { .ts-chosen { flex-basis: 100%; } }
+/* A small window, or a normal one at 200 percent: the folder is in the tooltip and in what is read aloud. */
+@container (max-width: 560px) {
+  .ts-row { grid-template-columns: 16px minmax(0, 1fr) 88px 66px 60px; gap: 8px; }
+  .ts-folder { display: none; }
+}
+@media (forced-colors: active) {
+  .ts-item.is-chosen { outline: 1px solid Highlight; outline-offset: -1px; }
+  .is-chosen > .ts-tick { background: Highlight; forced-color-adjust: none; }
+}

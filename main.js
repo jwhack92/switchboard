@@ -3743,16 +3743,23 @@ require('./session-start-options').registerStartOptions({ ipcMain, db: dbModule,
 
 // --- "Delete for good…" of an archived session ---
 // It waits at the gate of open-terminal: nothing starts a session whose files are on their way to the bin.
+const runsInTerminal = (id) => [...activeSessions].some(([key, session]) => !session.exited && (key === id || session.realSessionId === id));
 require('./session-delete').registerSessionDelete({
   ipcMain, log, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, trash: (file) => shell.trashItem(file), oneAtATime: oneLaunchPerSession,
   isArchived: (id) => !!getMeta(id)?.archived, elsewhere: (id) => sessionElsewhere.check(id),
-  runsHere: (id) => [...activeSessions].some(([key, session]) => !session.exited && (key === id || session.realSessionId === id)),
+  runsHere: runsInTerminal,
   deleted: (id, folders) => {
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
     // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
     sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
     notifyRendererProjectsChanged('sessions');
   },
+});
+
+// --- The page "Tidy up sessions" ---
+require('./tidy-sessions').registerTidySessions({
+  ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.takeBack(id), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.

@@ -89,6 +89,12 @@ contextBridge.exposeInMainWorld('api', {
   // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
   lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
   deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
+  // "Tidy up sessions" (tidy-sessions.js), while its page is open.
+  openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
+  measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
+  goneFolders: (folders) => ipcRenderer.invoke('tidy-sessions-folders', folders),
+  archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
+  closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),

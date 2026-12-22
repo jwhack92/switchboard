@@ -60,6 +60,14 @@ What you choose for a session in the start dialog, such as the permission mode, 
 
 **Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay.
 
+## Tidy up sessions
+
+**Tidy up sessions…** under **More** in the View menu above the session list, or in the quick switcher, lists all sessions that do not run, those in the archive, of hidden folders and of `claude -p` too, with their last use, messages and size on disk. Click a column to sort by it. The filters show only archived ones, those not used for 1 to 12 months, with fewer than 3 messages, whose folder is gone, or that a program started.
+
+Choose rows with a click, `Shift` and a click, or `Space` and the arrow keys; `Ctrl+A` chooses all that are shown. A session that is pinned, has a label, or that a project, a scheduled task or the history of another session points to has a mark. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
+
+**Archive** and **Take out of the archive** can be undone with one click. **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used in the meantime, or runs again, stays. A long run can be stopped, and at its end the page says what was not done, and why. Closing the page stops it too.
+
 ## Several windows
 
 `Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
@@ -188,6 +196,9 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `N`, `P` | same | Next, previous bookmark | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
 | `Up`, `Down`, `Home`, `End` | same | Go through the agents. `Enter` shows the conversation of one | List of agents |
+| `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Go to a row. With `Shift`: choose up to there | Tidy up sessions |
+| `Space` | same | Choose the session, or not | Tidy up sessions |
+| `Ctrl+A` | | Choose all sessions that are shown, but none with a mark | Tidy up sessions |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Choose a file or folder. Typed letters go to a name | The Files panel next to a terminal |
 | `Enter`, `Right` | same | Open it. `Right`: folders only | The Files panel next to a terminal |
 | `Left`, `Backspace` | same | Go to the folder above | The Files panel next to a terminal |

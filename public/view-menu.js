@@ -36,6 +36,7 @@
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
   const tick = (label, checked, onClick) => ({ label, icon: checked ? TICKED : UNTICKED, checked: !!checked, role: 'menuitemcheckbox', onClick });
+  const TIDY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8"/></svg>';
 
   /**
    * Never more than ten entries before "More", whatever there is: labels and scripted runs, which not everybody has, stand behind it.
@@ -79,6 +80,7 @@
         { label: 'Forward', hint: keys.forward, onClick: () => act.forward() },
         { sep: true },
         { label: 'Scheduled tasks', onClick: () => act.schedules() },
+        { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
         { sep: true },
         { label: 'Sort the list now', icon: RESORT_ICON, onClick: () => act.resort() },
         { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
@@ -184,6 +186,7 @@
         window.ListViews.forget();
         loadProjects({ resort: true });
       },
+      tidy: () => window.TidySessions.open(),
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
       away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });

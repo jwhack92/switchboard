@@ -119,4 +119,4 @@ function registerSessionDelete({ ipcMain, ...options }) {
   handle('session-delete', (id, usedMs) => sessionDelete.remove(id, usedMs));
 }
 
-module.exports = { createSessionDelete, registerSessionDelete, measure };
+module.exports = { createSessionDelete, registerSessionDelete, measure, pathsOf, ID, BESIDE };
