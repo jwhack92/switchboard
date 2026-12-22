@@ -414,7 +414,7 @@ test('at the beginning of a part stands which session it goes on from; Show puts
 
   // Its own beginning leads on to the first part, over one that is gone.
   await v.scroll(0);
-  assert.match(v.shown()[0], /^Goes on from \u201cLamp\u201d, day one \(what came between is gone\) Show$/);
+  assert.match(v.shown()[0], /^Goes on from \u201cLamp\u201d, day one \(a part in between is not listed\) Show$/);
   await v.press(lineOf(v)[0].children[1]);
   await v.scroll(0);
   assert.deepEqual(v.shown().slice(0, 5), ['x0', 'x1', 'x2', 'x3', 'x4']);
