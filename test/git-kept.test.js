@@ -190,3 +190,26 @@ test('with reftable HEAD is in the tables, and their list counts', async (t) => 
   assert.notEqual(await places.headStamp(place), before);
 });
 
+test('while a commit runs, staging, discarding and another commit are refused before any git and any wait', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  await git.placeOf(repo);
+  let free;
+  const before = stage.inTurn(() => new Promise((resolve) => { free = resolve; })); // something slow in another repository
+  stage.committing.add(repo);
+  t.after(() => { stage.committing.delete(repo); free(); });
+  started = [];
+  const refused = { message: /A commit is being made/ };
+  await assert.rejects(stage.setStaged(repo, ['b.md'], true), refused);
+  await assert.rejects(discard(repo, [], { trash: async () => {} }), refused);
+  await assert.rejects(commit(repo, { message: 'm', seen: [] }), refused);
+  assert.deepEqual(started, []);
+  // The row goes on after them, in the order of the clicks.
+  stage.committing.clear();
+  const order = [];
+  stage.committing.add('elsewhere');
+  t.after(() => stage.committing.delete('elsewhere'));
+  const rest = [stage.unlessCommitting(repo, async () => order.push('first')), stage.inTurn(async () => order.push('second'))];
+  free();
+  await Promise.all([before, ...rest]);
+  assert.deepEqual(order, ['first', 'second']);
+});

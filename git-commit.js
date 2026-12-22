@@ -30,7 +30,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
 const { indexStamp, headStamp } = require('./git-place');
-const { inTurn, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
+const { unlessCommitting, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 
 const COMMIT_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_MESSAGE = 1024 * 1024;
@@ -216,7 +216,7 @@ async function commit(dir, request, options) {
   const amend = request?.amend || null;
   const turn = { dir: path.resolve(dir), stopped: false };
   waiting.add(turn);
-  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
+  const ready = await unlessCommitting(dir, () => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
   const { root, staged, before, args } = ready;
   if (ready.stale) return { changes: ready.changes, made: null, stale: true };
   try {

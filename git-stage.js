@@ -185,6 +185,18 @@ function inTurn(act) {
   return result;
 }
 
-const setStaged = (dir, files, on, options) => inTurn(() => apply(dir, files, on, options));
+/**
+ * inTurn, but while a commit runs in this repository it is refused at once: not after what is before it in
+ * the row, and not after a look at the files, for which git needs its time beside the hooks.
+ */
+async function unlessCommitting(dir, act) {
+  const free = committing.size ? git.placeOf(dir).then(({ root }) => notWhileCommitting(root), () => {}) : Promise.resolve();
+  const turn = inTurn(() => free.then(act)); // its place in the row is the one of the click
+  turn.catch(() => {}); // it is awaited below
+  await free;
+  return turn;
+}
 
-module.exports = { setStaged, inTurn, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };
+const setStaged = (dir, files, on, options) => unlessCommitting(dir, () => apply(dir, files, on, options));
+
+module.exports = { setStaged, inTurn, unlessCommitting, committing, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME };

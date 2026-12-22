@@ -26,7 +26,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
 const { changedSince } = require('./git-stamps');
-const { inTurn, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
+const { unlessCommitting, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
 const { gitDiscardKind } = require('./public/git-discard');
 
 const TIMEOUT_MS = 10 * 60_000;
@@ -195,6 +195,6 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   return { changes: after, left, bin, state };
 }
 
-const discard = (dir, files, options) => inTurn(() => apply(dir, files, options));
+const discard = (dir, files, options) => unlessCommitting(dir, () => apply(dir, files, options));
 
 module.exports = { discard };
