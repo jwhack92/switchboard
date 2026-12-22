@@ -1459,6 +1459,7 @@ const projectLists = require('./project-lists').createProjectLists({
   indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
+  recheck: sessionCache.reconcileInBackground,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -3654,6 +3655,7 @@ app.on('before-quit', () => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionCache.close();
   searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
