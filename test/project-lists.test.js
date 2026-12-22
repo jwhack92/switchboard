@@ -33,70 +33,101 @@ function boot(over = {}) {
   return h;
 }
 
-test('windows that ask after the same change share one check and one build', () => {
+test('windows that ask after the same change share one check and one build', async () => {
   const h = boot();
-  const first = h.read();
+  const first = await h.read();
   assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
   assert.deepEqual(first, { projects: ['a'], allProjects: ['a', 'archived'], tree: { projects: ['a'] }, treeAll: { projects: ['a', 'archived'] } });
   h.ms = 300;
-  assert.equal(h.read(), first);
+  assert.equal(await h.read(), first);
   assert.deepEqual(h.calls, []);
 });
 
-test('after a change the lists are built again, and the folder is not checked again: the watcher did that', () => {
+test('after a change the lists are built again, and the folder is not checked again: the watcher did that', async () => {
   const h = boot();
-  h.read();
+  await h.read();
   h.stamp = 'b';
-  assert.deepEqual(h.read().projects, ['b']);
+  assert.deepEqual((await h.read()).projects, ['b']);
   assert.deepEqual(h.calls, ['lists', 'trees']);
 });
 
-test('an old answer is not used again, and the folder is checked every 30 s', () => {
+test('an old answer is not used again, and the folder is checked every 30 s', async () => {
   const h = boot();
-  h.read();
+  await h.read();
   h.ms = 2000;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['lists', 'trees']);
   h.ms = 30000;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
 });
 
-test('while the watcher does not run every read checks the folder, windows together once', () => {
+test('while the watcher does not run every read checks the folder, windows together once', async () => {
   const h = boot();
   h.watching = false;
-  h.read();
+  await h.read();
   h.ms = 500;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, []);
   h.ms = 2500;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
 });
 
-test('what a build or a check writes itself does not make the next read build again', () => {
+test('what a build or a check writes itself does not make the next read build again', async () => {
   const h = boot({ buildLists: () => { h.calls.push('lists'); h.stamp += '+'; return { projects: [], allProjects: [] }; } });
-  h.read();
-  h.read();
+  await h.read();
+  await h.read();
   assert.deepEqual(h.calls, []);
 });
 
-test('nothing indexed yet: the index is filled and the lists are empty', () => {
+test('nothing indexed yet: the index is filled and the lists are empty', async () => {
   const h = boot();
   h.indexed = false;
-  assert.deepEqual(h.read(), { projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
+  assert.deepEqual(await h.read(), { projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
   assert.deepEqual(h.calls, ['populate']);
 });
 
-test('a tree that fails leaves the lists, a list build that fails leaves the last answer', () => {
+test('a tree that fails leaves the lists, a list build that fails leaves the last answer', async () => {
   const h = boot();
   h.fail = 'trees';
-  const first = h.read();
+  const first = await h.read();
   assert.deepEqual([first.projects, first.tree, first.treeAll], [['a'], { projects: [] }, { projects: [] }]);
   h.fail = 'lists';
   h.stamp = 'b';
-  assert.equal(h.read(), first);
+  assert.equal(await h.read(), first);
   assert.equal(h.errors.length, 2);
+});
+
+test('windows that ask while the check runs wait for that one, and one that fails is made again', async () => {
+  let end = null;
+  const h = boot({ reconcile: () => { h.calls.push('reconcile'); return new Promise((resolve, reject) => { end = { resolve, reject }; }); } });
+  const all = [h.read(), h.read()];
+  end.resolve();
+  const [one, two] = await Promise.all(all);
+  assert.equal(one, two);
+  assert.deepEqual(h.calls, ['lists', 'trees'], 'one check and one build after the second had asked');
+
+  h.ms = 30000;
+  const failing = h.read();
+  end.reject(new Error('no disk'));
+  assert.equal(await failing, one, 'what the last one answered');
+  const again = h.read();
+  assert.deepEqual(h.calls, ['reconcile']);
+  end.resolve();
+  await again;
+});
+
+test('a check made at the start of the app or by the scan is not made again', async () => {
+  let checkedAt = -Infinity;
+  const h = boot({ checkedAt: () => checkedAt });
+  checkedAt = 0;
+  h.ms = 1000;
+  await h.read();
+  assert.deepEqual(h.calls, ['lists', 'trees']);
+  h.ms = 30000;
+  await h.read();
+  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
 });
 
 /** session-cache.js on given rows. counts: how often each table was read. */

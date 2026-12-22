@@ -18,10 +18,10 @@ const title = (customTitle) => line({ type: 'custom-title', customTitle });
 function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
+  const cache = new Map(), meta = new Map(), names = new Map(), search = new Map(), settings = new Map();
   const searchDeletes = [], nameWrites = [];
   let onBroadcast = () => {};
-  sessionCache.init({
+  const context = () => ({
     PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {} },
     broadcast: (channel) => onBroadcast(channel),
     db: {
@@ -36,13 +36,14 @@ function boot(t) {
       getFolderMeta: (folder) => meta.get(folder) || null,
       getAllFolderMeta: () => meta, getAllCached: () => [...cache.values()],
       getAllMeta: () => new Map([...names].map(([id, name]) => [id, { sessionId: id, name }])),
-      getSetting: () => ({}), getMeta: (id) => (names.has(id) ? { name: names.get(id) } : null),
+      getSetting: (key) => settings.get(key) || null, setSetting: (key, value) => settings.set(key, value), deleteSetting: (key) => settings.delete(key), getMeta: (id) => (names.has(id) ? { name: names.get(id) } : null),
       setName(id, name) { names.set(id, name); nameWrites.push(name); }, getWriteCount: () => performance.now(),
     },
   });
+  sessionCache.init(context());
   let tick = 0;
   return {
-    root, cache, meta, names, search, searchDeletes, nameWrites,
+    root, context, cache, meta, names, search, settings, searchDeletes, nameWrites,
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
       const file = path.join(root, folder, id + '.jsonl');
@@ -377,18 +378,18 @@ function bootLists(h) {
     () => ({ createProjectLists }), { error: (...a) => assert.fail(a.join(' ')) }, () => h.cache.size > 0, () => h.search.size > 0,
     () => { count.scans++; sessionCache.populateCacheViaWorker(); }, sessionCache.reconcileCacheFromFilesystem, { running: () => true },
     sessionCache, { buildProjectTrees: (all) => all.map(() => ({ projects: [] })) });
-  return { count, read: () => lists.read().projects.map((p) => p.projectPath) };
+  return { count, read: async () => (await lists.read()).projects.map((p) => p.projectPath) };
 }
 
 test('a computer without a session is scanned once, and a project added there is listed', { timeout: 10000 }, async (t) => {
   const h = boot(t);
   const lists = bootLists(h);
   const scanned = h.announced();
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   await scanned;
   h.append('-w-app', 'seed', seed('/w/app'));
   sessionCache.refreshFolder('-w-app');
-  assert.deepEqual(lists.read(), ['/w/app']);
+  assert.deepEqual(await lists.read(), ['/w/app']);
   assert.equal(lists.count.scans, 1);
 });
 
@@ -397,11 +398,93 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   fs.rmdirSync(h.root);
   const lists = bootLists(h);
   const scanned = h.announced();
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   await scanned;
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   assert.equal(lists.count.scans, 1);
   h.append('-w-app', 's1', user('/w/app'));
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
-  assert.deepEqual(lists.read(), ['/w/app']);
+  assert.deepEqual(await lists.read(), ['/w/app']);
+});
+
+// --- The scan and the check in worker threads (folder-scan.js) ---
+
+const waitFor = async (done, what) => {
+  for (let i = 0; i < 500; i++) {
+    if (done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail('waited 5 s for ' + what);
+};
+const tables = (h) => JSON.parse(JSON.stringify([h.cache, h.meta, h.search].map((map) => [...map].sort(([a], [b]) => (a < b ? -1 : 1)))));
+
+test('the scan in several threads keeps what reading one folder after the other keeps', async (t) => {
+  const fill = (h) => {
+    for (let i = 0; i < 90; i++) h.append(i % 3 ? 'big' : 'F' + (i % 9), 's' + i, user(i % 3 ? '/big' : '/f' + (i % 9)) + (i % 7 ? '' : title('T' + i)));
+    h.append('empty', 'seed', seed('/empty'));
+    fs.mkdirSync(path.join(h.root, 'memory-only'));
+    return h;
+  };
+  const one = fill(boot(t));
+  sessionCache.reconcileCacheFromFilesystem();
+  const { root } = one;
+  const before = tables(one);
+  for (const map of [one.cache, one.meta, one.search]) map.clear();
+  await one.fullScan();
+  await waitFor(() => !one.settings.size, 'the search entries');
+  assert.equal(one.root, root);
+  assert.equal(one.cache.size, 90);
+  const bare = (rows) => JSON.parse(JSON.stringify(rows), (key, value) => (key === 'bytesRead' ? undefined : value));
+  assert.deepEqual(bare(tables(one)), bare(before));
+  assert.equal(sessionCache.reconcileCacheFromFilesystem(), false, 'and nothing is left to read');
+});
+
+test('the windows get the list before the search entries are written, the newest sessions come first', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 30; i++) h.append('F', 's' + i, user('/p', { timestamp: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }));
+  await h.fullScan();
+  assert.deepEqual([h.listed(), h.cache.size], [['/p'], 30]);
+  assert.ok(h.search.size < 30, 'not all of them yet');
+  await waitFor(() => h.search.size === 30 && !h.settings.size, 'the search entries');
+  assert.deepEqual([...h.search.keys()].slice(0, 2), ['s29', 's28']);
+});
+
+test('a quit in the middle: the next start goes on with the search entries, or scans again', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 30; i++) h.append('F', 's' + i, user('/p'));
+  await h.fullScan();
+  sessionCache.close();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(h.search.size < 30, 'nothing is written after the close');
+  assert.equal(h.settings.size, 1);
+  await sessionCache.startIndexing({ empty: false });
+  await waitFor(() => !h.settings.size, 'the search entries');
+  assert.equal(h.search.size, 30);
+
+  const scan = sessionCache.startIndexing({ empty: true });
+  assert.equal(sessionCache.indexed(() => true), false, 'half a list is not shown');
+  sessionCache.close();
+  await scan;
+  h.cache.delete('s3');
+  const done = h.announced();
+  sessionCache.init(h.context());
+  sessionCache.startIndexing({ empty: false });
+  await done;
+  assert.equal(h.cache.size, 30, 'the scan was made again');
+});
+
+test('the check in a worker finds what the one on the main thread finds, and who asks meanwhile shares it', async (t) => {
+  const h = boot(t);
+  h.append('F', 's1', user('/p'));
+  h.append('G', 's2', user('/q'));
+  assert.equal(await sessionCache.checkFolders(), true);
+  assert.deepEqual([...h.cache.keys()].sort(), ['s1', 's2']);
+  assert.equal(await sessionCache.checkFolders(), false);
+  h.append('G', 's2', user('/q', { slug: 'new' }));
+  fs.rmSync(path.join(h.root, 'F'), { recursive: true });
+  const one = sessionCache.checkFolders();
+  assert.equal(sessionCache.checkFolders(), one);
+  assert.equal(await one, true);
+  assert.deepEqual([...h.cache.values()].map((s) => [s.sessionId, s.slug]), [['s2', 'new']]);
+  assert.ok(sessionCache.checkedAt() > 0);
 });

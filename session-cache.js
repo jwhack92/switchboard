@@ -1,12 +1,12 @@
 const path = require('path');
 const fs = require('fs');
-const { Worker } = require('worker_threads');
 const { getFolderIndexMtimeMs } = require('./folder-index-state');
 const { deriveProjectPath } = require('./derive-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
-const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
+const { projectPathPicker, emptyProjectPath } = require('./folder-projects');
+const { scanFolders, folderTimes } = require('./folder-scan');
 const { titleToStore } = require('./session-title');
 const { hiddenTest } = require('./public/worktree-groups');
 
@@ -18,7 +18,7 @@ const { hiddenTest } = require('./public/worktree-groups');
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries;
-let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount;
+let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, deleteSetting, getMeta, setName, getWriteCount;
 
 /**
  * folder → the newest time up to which every transcript in it is indexed, for folders checked whole
@@ -28,13 +28,21 @@ let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, ge
 const checkedTimes = new Map();
 /** Folders a reconcile changed. It has no broadcast of its own, so the next refreshFolder answers for it. */
 const unannounced = new Set();
+/** Folders that were reported while the scan of all of them ran. */
+const skipped = new Set();
 /** How many times the windows were told of a change. */
 let announced = 0;
+/** Another number after init() and close(): background work begun before then stops. */
+let run = 0;
 
 function init(ctx) {
   checkedTimes.clear();
   unannounced.clear();
-  scanned = false;
+  skipped.clear();
+  run++;
+  populatingCache = scanned = false;
+  checking = null;
+  checkedAt = -Infinity;
   PROJECTS_DIR = ctx.PROJECTS_DIR;
   activeSessions = ctx.activeSessions;
   // The project list and status line are rendered by every window, so these are
@@ -60,18 +68,17 @@ function init(ctx) {
   getAllMeta = ctx.db.getAllMeta;
   getAllCached = ctx.db.getAllCached;
   getSetting = ctx.db.getSetting;
+  setSetting = ctx.db.setSetting || (() => {});
+  deleteSetting = ctx.db.deleteSetting || (() => {});
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
 }
 
-// readSessionFile comes from the Claude harness, which owns the transcript
-// format. folder-projects.js, which the scan worker uses, takes it from the same place.
+/** At quit. Nothing is written after this: the database closes right behind it. */
+function close() { run++; }
 
-/** Read one folder from filesystem by scanning .jsonl files directly */
-function readFolderFromFilesystem(folder) {
-  return readFolder(PROJECTS_DIR, folder) || { projectPath: null, sessions: [] };
-}
+const breathe = () => new Promise(setImmediate);
 
 /**
  * The folder's name as it is on disk. add-project makes it out of a typed path,
@@ -106,8 +113,8 @@ const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b
 function refreshFolder(folder, changedIds = null) {
   // The scan worker is reading every folder. Until it is done the cache holds
   // no resume state, and all transcripts here would be read in full on the main
-  // thread. What changes now is newer than its result: the check after it finds it.
-  if (populatingCache) return false;
+  // thread. This folder is looked at right after it.
+  if (populatingCache) { skipped.add(folder); return false; }
   if (!getFolderMeta(folder)) folder = nameOnDisk(folder);
   const changed = refreshNow(folder, changedIds);
   return unannounced.delete(folder) || changed;
@@ -278,9 +285,18 @@ function refreshNow(folder, changedIds = null) {
  * folder cannot be read (a drive that is not there), nothing is forgotten.
  *
  * recheck: the watcher missed changes, so nothing learned from it counts.
+ * times: the times of the folders when they were looked at already (checkFolders).
  * Answers whether the project list may look different now.
  */
-function reconcileCacheFromFilesystem({ recheck = false } = {}) {
+function reconcileCacheFromFilesystem(options) {
+  const steps = reconcileSteps(options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same in steps: after each folder that was read. */
+function* reconcileSteps({ recheck = false, times = null } = {}) {
   if (populatingCache) return false; // see refreshFolder
   if (recheck) checkedTimes.clear();
   let changed = false;
@@ -300,10 +316,11 @@ function reconcileCacheFromFilesystem({ recheck = false } = {}) {
     for (const folder of folders) {
       try {
         const meta = metaMap.get(folder);
-        const newest = getFolderIndexMtimeMs(path.join(PROJECTS_DIR, folder));
+        const newest = times?.get(folder) ?? getFolderIndexMtimeMs(path.join(PROJECTS_DIR, folder));
         // No index time: the rows were removed (remove-project) or never made, whatever was checked before.
         if (!meta?.indexMtimeMs || newest > Math.max(meta.indexMtimeMs, checkedTimes.get(folder) || 0)) {
           refresh(folder);
+          yield;
         } else if (!checkedTimes.has(folder)) {
           checkedTimes.set(folder, newest);
         }
@@ -326,6 +343,33 @@ function reconcileCacheFromFilesystem({ recheck = false } = {}) {
   }
   if (failed) console.error(`Error reconciling cache: ${failed} folder(s) failed, the first with:`, firstError);
   return changed;
+}
+
+let checking = null;
+let checkedAt = -Infinity;
+
+/**
+ * The check above without holding the main thread: the files are looked at in a worker, and other
+ * work gets its turn after each folder that changed. Who asks while one runs shares it.
+ */
+function checkFolders() {
+  if (checking) return checking;
+  const mine = checking = (async () => {
+    const started = run;
+    let times = null;
+    try { times = await folderTimes(PROJECTS_DIR); } catch (err) { log.warn('[index] the folders are looked at on the main thread: ' + err.message); }
+    let changed = false;
+    if (run !== started) return changed;
+    const steps = reconcileSteps({ times });
+    for (let step = steps.next(); ; step = steps.next()) {
+      if (step.done) { changed = step.value; break; }
+      await breathe();
+      if (run !== started) return changed;
+    }
+    checkedAt = performance.now();
+    return changed;
+  })().finally(() => { if (checking === mine) checking = null; });
+  return mine;
 }
 
 const timeOf = (row) => new Date(row?.modified || 0).getTime() || 0;
@@ -473,101 +517,131 @@ function sendStatus(text, type) {
   broadcast('status-update', text, type || 'info');
 }
 
-// --- Worker-based cache population (non-blocking) ---
+// --- The first scan, and the search entries of what it found ---
+
 let populatingCache = false;
 /** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
 let scanned = false;
 
-function populateCacheViaWorker() {
+/** Setting: how far the index is when it is not complete. 'scan': rows are missing. 'search': only search entries are. */
+const UNFINISHED = 'indexUnfinished';
+const ROWS_AT_ONCE = 100;   // some 10 ms
+const ENTRIES_AT_ONCE = 5;  // an entry in the trigram index takes one or two
+
+/**
+ * At app start, before the first window: it runs in worker threads while that loads.
+ * empty: the database holds no index. Else what a quit or a crash interrupted is finished, and what
+ * changed while the app was closed is found.
+ */
+function startIndexing({ empty }) {
+  const left = getSetting(UNFINISHED);
+  if (empty || left === 'scan') return populateCacheViaWorker();
+  if (left === 'search') fillSearch();
+  return checkFolders();
+}
+
+async function storeFolder({ folder, projectPath, sessions, indexMtimeMs, emptyPaths }) {
+  // Asked before the cached rows go: they say which titles are new.
+  const typedTitles = new Map();
+  for (const s of sessions) {
+    if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
+  }
+  deleteCachedFolder(folder);
+  deleteSearchFolder(folder);
+  const started = run;
+  for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
+    if (i) await breathe();
+    if (run !== started) return;
+    upsertCachedSessions(sessions.slice(i, i + ROWS_AT_ONCE));
+  }
+  // Only JSONL custom-title (genuine user title) promotes to the DB name column.
+  // AI titles must not — see refreshFolder for the rationale.
+  for (const [id, typedTitle] of typedTitles) if (typedTitle) setName(id, typedTitle);
+  setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
+  checkedTimes.delete(folder);
+}
+
+/** Reads every transcript in worker threads. The windows are told as soon as the list is complete; the search entries follow. */
+async function populateCacheViaWorker() {
   if (populatingCache) return;
   populatingCache = true;
-  sendStatus('Scanning projects\u2026', 'active');
-
-  const worker = new Worker(path.join(__dirname, 'workers', 'scan-projects.js'), {
-    workerData: { projectsDir: PROJECTS_DIR },
-  });
-
-  worker.on('message', (msg) => {
-    // Progress updates from worker
-    if (msg.type === 'progress') {
-      sendStatus(msg.text, 'active');
-      return;
+  const started = run;
+  const stopped = () => run !== started;
+  let folders;
+  try {
+    setSetting(UNFINISHED, 'scan');
+    sendStatus('Scanning sessions\u2026', 'active');
+    let saidAt = 0;
+    folders = await scanFolders({
+      projectsDir: PROJECTS_DIR,
+      onProgress(done, all) {
+        if (stopped() || performance.now() - saidAt < 200) return;
+        saidAt = performance.now();
+        sendStatus(`Scanning sessions (${done}/${all})\u2026`, 'active');
+      },
+    });
+    if (stopped()) return;
+    // What changed during the scan, looked for while the rows are written.
+    const times = folderTimes(PROJECTS_DIR).catch(() => null);
+    for (const folder of folders) {
+      await storeFolder(folder);
+      if (stopped()) return;
+      await breathe();
     }
-
-    if (!msg.ok) {
-      console.error('Worker scan error:', msg.error);
-      sendStatus('Scan failed: ' + msg.error, 'error');
-      populatingCache = false;
-      return;
-    }
-
-    sendStatus(`Indexing ${msg.results.length} projects\u2026`, 'active');
-
-    // Write results to DB on main thread (fast)
-    let sessionCount = 0;
-    for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of msg.results) {
-      // Asked before the cached rows go: they say which titles are new.
-      const typedTitles = new Map();
-      for (const s of sessions) {
-        if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
-      }
-      deleteCachedFolder(folder);
-      deleteSearchFolder(folder);
-      if (sessions.length > 0) {
-        sessionCount += sessions.length;
-        upsertCachedSessions(sessions);
-        // Only JSONL custom-title (genuine user title) promotes to the DB name column.
-        // AI titles must not — see refreshFolder for the rationale.
-        for (const [id, typedTitle] of typedTitles) {
-          if (typedTitle) setName(id, typedTitle);
-        }
-        upsertSearchEntries(sessions.map(s => {
-          // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
-          const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
-          return {
-            id: s.sessionId, type: 'session', folder: s.folder,
-            title: (name ? name + ' ' : '') + s.summary,
-            body: s.textContent,
-          };
-        }));
-      }
-      setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
-      checkedTimes.delete(folder);
-    }
-
+    setSetting(UNFINISHED, 'search');
+    const known = await times;
+    if (stopped()) return;
     populatingCache = false;
     scanned = true;
-    reconcileCacheFromFilesystem(); // what changed during the scan
-    sendStatus(`Indexed ${sessionCount} sessions across ${msg.results.length} projects`, 'done');
-    // Clear status after a few seconds
-    setTimeout(() => sendStatus(''), 5000);
-    notifyRendererProjectsChanged();
-  });
-
-  worker.on('error', (err) => {
-    console.error('Worker error:', err);
-    sendStatus('Worker error: ' + err.message, 'error');
+    reconcileCacheFromFilesystem({ times: known });
+    for (const folder of skipped) refreshFolder(folder);
+    skipped.clear();
+    checkedAt = performance.now();
+  } catch (err) {
+    if (stopped()) return;
     populatingCache = false;
-  });
+    console.error('Worker scan error:', err);
+    sendStatus('Scan failed: ' + err.message, 'error');
+    return;
+  }
+  sendStatus('Preparing the search\u2026', 'active');
+  notifyRendererProjectsChanged();
+  if (!await fillSearch()) return;
+  const sessionCount = folders.reduce((sum, { sessions }) => sum + sessions.length, 0);
+  sendStatus(`Indexed ${sessionCount} sessions across ${folders.length} projects`, 'done');
+  // Clear status after a few seconds
+  setTimeout(() => sendStatus(''), 5000);
+}
 
-  // If the worker exits abnormally (SIGSEGV, OOM, uncaught exception) without
-  // sending a message, neither the 'message' nor 'error' handler will fire.
-  // Reset the flag here to prevent a permanent lockout where the session list
-  // stays empty because populateCacheViaWorker() returns immediately.
-  worker.on('exit', (code) => {
-    if (populatingCache) {
-      populatingCache = false;
-      if (code !== 0) {
-        sendStatus('Scan worker exited unexpectedly', 'error');
-      }
+/**
+ * Gives every session its search entry, the newest first, a few at a time. An entry that is right
+ * already costs next to nothing. Answers whether it came to its end.
+ */
+async function fillSearch() {
+  const started = run;
+  try {
+    const ids = getAllCached().sort((a, b) => timeOf(b) - timeOf(a)).map((row) => row.sessionId);
+    for (let i = 0; i < ids.length; i += ENTRIES_AT_ONCE) {
+      // Read now and not before: a session may have been written on, renamed or deleted since.
+      const rows = ids.slice(i, i + ENTRIES_AT_ONCE).map((id) => getCachedSession(id)).filter(Boolean);
+      upsertSearchEntries(rows.map((s) => {
+        // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
+        const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+        return { id: s.sessionId, type: 'session', folder: s.folder, title: (name ? name + ' ' : '') + s.summary, body: s.textContent };
+      }));
+      await breathe();
+      if (run !== started) return false;
     }
-  });
+    deleteSetting(UNFINISHED);
+    return true;
+  } catch (err) {
+    if (run === started) log.error('[index] the search entries could not all be written, the next start goes on', err);
+    return false;
+  }
 }
 
 module.exports = {
   init,
-  readSessionFile,
-  readFolderFromFilesystem,
   refreshFolder,
   reconcileCacheFromFilesystem,
   buildProjectLists,
@@ -576,5 +650,10 @@ module.exports = {
   notifyRendererProjectsChanged,
   sendStatus,
   populateCacheViaWorker,
-  hasScanned: () => scanned,
+  startIndexing,
+  checkFolders,
+  checkedAt: () => checkedAt,
+  /** Whether there is a whole list to show. known: the database holds one. */
+  indexed: (known) => !populatingCache && (scanned || known()),
+  close,
 };

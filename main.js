@@ -739,10 +739,10 @@ sessionCache.init({
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
     deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, deleteSetting, getMeta, setName, getWriteCount,
   },
 });
-const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
+const { refreshFolder, reconcileCacheFromFilesystem,
         notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
 
 // --- Projects (a piece of work with a folder on disk) ---
@@ -1389,9 +1389,10 @@ function releaseFileWatchers(windowId) {
 const projectLists = require('./project-lists').createProjectLists({
   log,
   // Without the first part a computer with no session yet would be scanned again and again.
-  indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
+  indexed: () => sessionCache.indexed(() => isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
-  reconcile: reconcileCacheFromFilesystem,
+  reconcile: sessionCache.checkFolders,
+  checkedAt: sessionCache.checkedAt,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -3262,12 +3263,16 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
+    // The watcher first: what changes after the index was checked is its to report.
+    startProjectsWatcher();
+    // empty: also when an update recreated the search table or emptied the cache.
+    sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() })
+      .catch(err => log.error('[index] the first check failed', err));
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
-    startProjectsWatcher();
 
     // Token store: opened 3 s later so it does not compete with the first
     // window's project lists and with every session resuming after a relaunch.
@@ -3458,11 +3463,6 @@ if (!gotSingleInstanceLock) {
     if (lock.ok) startScheduleTicker();
     else log.warn('[schedule] ticker not started - another instance holds the driver lock');
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
-    // The same for a cache that an update emptied, before the watcher has filled
-    // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
-
     // Check for updates after launch
     if (autoUpdater) {
       setTimeout(() => autoUpdater.checkForUpdates().catch(e => log.error('[updater] check failed:', e?.message || String(e))), 5000);
@@ -3506,6 +3506,7 @@ app.on('before-quit', () => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionCache.close();
   searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run

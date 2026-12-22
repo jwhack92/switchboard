@@ -7,8 +7,7 @@
 // Used by session-cache.js on the main thread and by workers/scan-projects.js.
 const fs = require('fs');
 const path = require('path');
-const { getFolderIndexMtimeMs } = require('./folder-index-state');
-const { deriveProjectPath, firstCwd } = require('./derive-project-path');
+const { firstCwd } = require('./derive-project-path');
 const { belongsToFolder } = require('./encode-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
@@ -35,33 +34,17 @@ function projectPathPicker(folder, folderPath, known = [], platform = process.pl
  * The project of a transcript that holds no conversation, or null: a project
  * that was added and not used yet has only its seed.
  */
-function emptyProjectPath(filePath, folder, pick) {
-  const cwd = firstCwd(filePath);
-  return belongsToFolder(cwd, folder) ? pick(cwd) : null;
-}
+const emptyProjectPath = (filePath, folder, pick) => projectOfEmpty(firstCwd(filePath), folder, pick);
+/** The same for one whose directory was read already. */
+const projectOfEmpty = (cwd, folder, pick) => (belongsToFolder(cwd, folder) ? pick(cwd) : null);
 
-/** Everything the cache keeps of one folder, read in full. Null when no transcript names a directory. */
-function readFolder(projectsDir, folder) {
-  const folderPath = path.join(projectsDir, folder);
-  const projectPath = deriveProjectPath(folderPath);
-  if (!projectPath) return null;
-  // Before the transcripts, never after: see refreshFolder in session-cache.js.
-  const indexMtimeMs = getFolderIndexMtimeMs(folderPath);
-  const pick = projectPathPicker(folder, projectPath);
-  const sessions = [];
-  const emptyPaths = new Set();
-
-  try {
-    for (const file of fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl'))) {
-      const filePath = path.join(folderPath, file);
-      const s = readSessionFile(filePath, folder, projectPath);
-      if (s) sessions.push({ ...s, projectPath: pick(s.cwd) });
-      else emptyPaths.add(emptyProjectPath(filePath, folder, pick));
-    }
-  } catch {}
-  emptyPaths.delete(null);
-
-  return { folder, projectPath, sessions, indexMtimeMs, emptyPaths: [...emptyPaths] };
+/** One transcript as folder-scan.js wants it: { session, emptyCwd, mtimeMs }. session: null when it holds no conversation. */
+function readTranscript(filePath, folder) {
+  // Before the read, never after: see refreshNow in session-cache.js.
+  let mtimeMs = 0;
+  try { mtimeMs = fs.statSync(filePath).mtimeMs; } catch {}
+  const session = readSessionFile(filePath, folder, null);
+  return { session, emptyCwd: session ? null : firstCwd(filePath), mtimeMs };
 }
 
 /** Whether a transcript in this folder started in the project `isThisProject` tells. */
@@ -72,4 +55,4 @@ function folderHasProject(folderPath, isThisProject) {
   } catch { return false; }
 }
 
-module.exports = { projectPathPicker, emptyProjectPath, readFolder, folderHasProject };
+module.exports = { projectPathPicker, emptyProjectPath, projectOfEmpty, readTranscript, folderHasProject };
