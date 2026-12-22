@@ -275,6 +275,13 @@ async function runChecks(run, out, results) {
     await page.waitFor('the reply to be read', `said.at(-1) === 'heard: rest'`);
     await page.eval(`document.querySelector(${JSON.stringify(button)}).focus()`);
     await picture();
+    // What the browser tells this window when another one has switched the voice.
+    const elsewhere = (on) => page.eval(`localStorage.setItem('speechEnabled', '${on}'); dispatchEvent(new StorageEvent('storage', { key: 'speechEnabled' })); 0`);
+    const text = `document.querySelector(${JSON.stringify(button)}).textContent`;
+    await elsewhere(false);
+    await page.waitFor('the button to show that the voice is off', `${text} === 'Voice off'`);
+    await elsewhere(true);
+    await page.waitFor('the button to show that the voice is on', `${text} === 'Voice on'`);
     await page.enter();
     await page.waitFor('the voice to be off, and the button to have the keyboard',
       `document.activeElement.matches(${JSON.stringify(button)}) && document.activeElement.getAttribute('aria-pressed') === 'false'`);
