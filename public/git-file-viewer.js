@@ -69,6 +69,7 @@ async function openGitFile(project, repo, path, line, compare = null) {
   Object.assign(viewer, { project, projectId: project.id, open: true, back: from });
   viewer.host.classList.toggle('git-edit', !!place.against);
   viewer.host.querySelector('.git-file-back span').textContent = place.against ? 'Done ' : 'Back to changes ';
+  viewer.host.querySelector('.git-file-back').setAttribute('aria-label', place.against ? 'Done, back to changes' : 'Back to changes');
   attachGitFile(project, view);
   const filePath = result.filePath || `${repo.root || repo.path}/${path}`;
   viewer.panel.open(`${gitRepoName(repo)} · ${pathBasename(path)}`, filePath, result.content ?? '', cannotShow
