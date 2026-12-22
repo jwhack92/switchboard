@@ -7,6 +7,8 @@
 // user is a message "[Request interrupted …", and an error or a usage limit is
 // an answer marked isApiErrorMessage.
 
+const fs = require('fs');
+const path = require('path');
 const { linesFromEnd } = require('./transcript-tail');
 
 const LINES_MOST = 400; // of agents, snapshots and the like behind the last message
@@ -64,4 +66,17 @@ async function lastTurnEnd(file) {
   return null;
 }
 
-module.exports = { lastTurnEnd };
+/**
+ * The transcript of a session. Claude Code takes it along when the session
+ * enters a worktree: then it is not in the folder the terminal was started in.
+ */
+async function transcriptOf(projectsDir, folder, id) {
+  const fileIn = (name) => path.join(projectsDir, name, `${id}.jsonl`);
+  const isThere = (name) => fs.promises.access(fileIn(name)).then(() => true, () => false);
+  if (await isThere(folder)) return fileIn(folder);
+  const folders = await fs.promises.readdir(projectsDir).catch(() => []);
+  const found = await Promise.all(folders.map(isThere));
+  return fileIn(folders[found.indexOf(true)] ?? folder);
+}
+
+module.exports = { lastTurnEnd, transcriptOf };

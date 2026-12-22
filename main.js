@@ -426,8 +426,11 @@ sessionAside = require('./session-aside').createSessionAside({
 nextMessages = require('./next-messages').createNextMessages({
   ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: resolveLiveSession,
   signalsOf: (id) => sessionSignals.entry(id),
-  turnEnd: async (id, session) => (session?.projectFolder
-    ? require('./next-messages-turn').lastTurnEnd(path.join(PROJECTS_DIR, session.projectFolder, `${session.realSessionId || id}.jsonl`)) : null),
+  turnEnd: async (id, session) => {
+    if (!session?.projectFolder) return null;
+    const { lastTurnEnd, transcriptOf } = require('./next-messages-turn');
+    return lastTurnEnd(await transcriptOf(PROJECTS_DIR, session.projectFolder, session.realSessionId || id));
+  },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
