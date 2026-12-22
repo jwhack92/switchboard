@@ -1,0 +1,8 @@
+/* The line over the session grid, with the buttons for all of its cards (grid-all.js). */
+#grid-viewer-header {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 16px;
+}
+#grid-read-btn { margin-left: auto; }

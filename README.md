@@ -104,6 +104,8 @@ Closing one of several windows does not end its sessions. The status bar of the 
 
 Every card holds the full terminal of its session, a status dot and the time of the last activity. Click a card header to focus it. Double-click it to go back to the single terminal of that session.
 
+**Mark all as read**, over the cards, takes the mark of a finished turn from all of them; **Undo** in the status bar brings it back. **Stop all that are shown…** stops the sessions in the grid after one question, which names them.
+
 The grid stays on when a window reloads, but not after a restart of the app.
 
 ## Status and notifications

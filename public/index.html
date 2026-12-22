@@ -111,6 +111,7 @@
   <link rel="stylesheet" href="run-command.css">
   <link rel="stylesheet" href="answer-outside.css">
   <link rel="stylesheet" href="grid-answers.css">
+  <link rel="stylesheet" href="grid-all.css">
   <link rel="stylesheet" href="schedules-page.css">
   <link rel="stylesheet" href="tidy-sessions.css">
   <link rel="stylesheet" href="cloud-sessions.css">
@@ -250,6 +251,8 @@
         <div id="grid-viewer-header">
           <span id="grid-viewer-title">Session grid</span>
           <span id="grid-viewer-count"></span>
+          <button id="grid-read-btn" class="ws-btn ws-btn--sm" type="button" title="Take the mark of a finished turn from every session in the grid">Mark all as read</button>
+          <button id="grid-stop-btn" class="ws-btn ws-btn--sm" type="button" title="Stop every session in the grid, after one question">Stop all that are shown…</button>
         </div>
         <div id="grid-empty" hidden></div>
       </div>
@@ -607,6 +610,7 @@
   <script defer src="answer-outside.js"></script>
   <script defer src="grid-answers.js"></script>
   <script defer src="command-find.js"></script>
+  <script defer src="grid-all.js"></script>
   <script defer src="run-command.js"></script>
   <script defer src="session-paste.js"></script>
   <script defer src="terminal-menu.js"></script>
