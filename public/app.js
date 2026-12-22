@@ -1772,8 +1772,9 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
 async function reattachAfterCrash(list) {
   // The remembered id is not opened by itself, as after a reload: if that
-  // session ended while the page was down, it would be started again.
-  activeSessionId = null;
+  // session ended while the page was down, it would be started again. One that is
+  // open by now was moved here meanwhile (adoptSession), and stays on screen.
+  if (!openSessions.has(activeSessionId)) activeSessionId = null;
   await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (!activeSessionId) setActiveSession(null);
