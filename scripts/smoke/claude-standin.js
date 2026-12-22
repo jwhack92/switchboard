@@ -19,7 +19,8 @@
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
-//           empty prompt makes the box one for the shell
+//           empty prompt makes the box one for the shell. "/remote-control" puts the sign
+//           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -159,6 +160,13 @@ function askPermission(kind, done) {
   };
 }
 
+/** The sign of Remote Control as Claude Code draws it under its box: a link to the session. */
+function remoteSign(how) {
+  if (how === 'off') return '';
+  if (how === 'failed') return '  \x1b[31m/rc failed\x1b[39m';
+  return `  \x1b]8;id=rc;https://claude.ai/code/session_smoke${process.pid}?m=0\x07\x1b[2m/rc active\x1b[22m\x1b]8;;\x07`;
+}
+
 /** The screen of the program with its input box. Returns what takes its input. */
 function drawBox() {
   const rule = '\u2500'.repeat(40);
@@ -167,6 +175,7 @@ function drawBox() {
   let menu = false;
   let shell = false;
   let answer = [];
+  let remote = '';
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
@@ -175,7 +184,7 @@ function drawBox() {
     }
     const rows = draft.split(/[\r\n]/);
     // The cursor stands behind the draft, however many rows the terminal makes of it.
-    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, '  status'].join('\r\n')}\x1b8`);
+    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, `  status${remote}`].join('\r\n')}\x1b8`);
   };
   process.stdout.write('\x1b[?2004h');
   draw();
@@ -189,6 +198,7 @@ function drawBox() {
         if (ch !== '\r') { draft += ch; continue; }
         if (draft === 'menu') menu = true;
         else if (draft === 'suggest') answer = suggestion();
+        else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
         shell = false;

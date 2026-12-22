@@ -86,6 +86,7 @@ function setActiveSession(id) {
   if (typeof viewHistory !== 'undefined') viewHistory.changed();
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
+  if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -1488,6 +1489,7 @@ function updateTerminalHeader() {
   terminalStopBtn.style.display = running ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
+  if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');

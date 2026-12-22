@@ -1,7 +1,7 @@
 'use strict';
 // What main knows about each session that every window has to show: needs you,
 // busy and busy-since, the kept exit, stop state, fault link, spawn time,
-// workflow counts and the hook's turn marker.
+// workflow counts, the hook's turn marker and the link to Remote Control.
 //
 // A live session's signals sit on its record (session.sig), so a re-key, which
 // moves the record to the new id, carries them. A kept exit has no record any
@@ -142,6 +142,7 @@ function createSessionSignals({
       priorIds: [...(session.priorIds || [])],
       workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
+      ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
     };
   }
 
@@ -276,6 +277,15 @@ function createSessionSignals({
     if (setNeedsYou(session, needsYou)) changed(sessionId);
   }
 
+  /** remote: { address, cols } while it is connected to Remote Control, with address null when nobody knows it. Or null (remote-link.js). */
+  function noteRemote(session, sessionId, remote) {
+    if (!readable(session)) return;
+    const sig = sigOf(session);
+    if (!!sig.remote === !!remote && sig.remote?.address === remote?.address) return;
+    sig.remote = remote;
+    changed(sessionId);
+  }
+
   /**
    * What the user typed. A key that answers ends needs-you at once, unless the
    * status file decides, which says at once what the key did; when it only
@@ -323,7 +333,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, changed, entry, snapshot,
   };
 }

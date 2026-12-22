@@ -135,7 +135,12 @@
    * screen: it is that of the terminal or the history the command stands in.
    * → { typed, why }
    */
-  async function typeCommand(target, command) {
+  const typeCommand = (target, command) => typeAtEmpty(target, command, '!');
+
+  /** The same for a command of Claude Code itself ("/name"): a message like any other, without the "!". */
+  const typeSlashCommand = (target, command) => typeAtEmpty(target, command, '');
+
+  async function typeAtEmpty(target, command, key) {
     const still = await settled(target);
     const why = still ? whyNot(target, { onScreen: false, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.';
     if (why) return { typed: false, why };
@@ -143,7 +148,7 @@
     if (boxOf(id) !== '') return { typed: false, why: 'There is text at the prompt already. Send it or delete it first.' };
     const text = window.PromptText.cleanPromptText(command);
     if (text !== command || !text.trim() || text.includes('\n')) return { typed: false, why: 'This is not one line of text.' };
-    window.api.sendInput(id, '!' + window.PromptText.bracketedPaste(text));
+    window.api.sendInput(id, key + window.PromptText.bracketedPaste(text));
     return { typed: true, why: '' };
   }
 
@@ -160,7 +165,7 @@
     return false;
   }
 
-  const api = { settled, targetOnScreen, whyNot, check, typeText, send, typeCommand, sendCommand };
+  const api = { settled, targetOnScreen, whyNot, check, typeText, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

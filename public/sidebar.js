@@ -963,6 +963,8 @@ function buildSessionItem(session) {
   }
   const elsewhereMark = buildElsewhereMark(session.sessionId);
   if (elsewhereMark) marksEl.append(elsewhereMark);
+  const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
+  if (remoteMark) marksEl.append(remoteMark);
 
   const summaryEl = document.createElement('div');
   summaryEl.className = 'session-summary';

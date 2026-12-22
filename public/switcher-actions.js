@@ -143,6 +143,7 @@ function switcherActions(here) {
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
+    for (const { id, name, also, run, blocked } of window.RemoteLink?.actionsFor(idNow()) || []) add(!blocked, id, name, run, { also, where: 'Remote Control' });
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;

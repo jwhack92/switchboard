@@ -1306,8 +1306,9 @@ ipcMain.handle('open-path', async (_event, target) => {
 });
 
 // --- IPC: get-project-lists ---
+const remoteLink = require('./remote-link');
 ipcMain.handle('open-external', (_event, url) => {
-  log.info('[open-external IPC]', url);
+  log.info('[open-external IPC]', remoteLink.forLog(url));
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
 
@@ -2341,6 +2342,7 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
+remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals });
 
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for
