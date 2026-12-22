@@ -1073,7 +1073,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
     const project = selectedProject();
-    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; }
+    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; globalThis.showWindowTitle?.(); }
     else if (reason === 'sessions' || editingInPage()) {
       applySessionStatus(project);
       refreshSideData(project);

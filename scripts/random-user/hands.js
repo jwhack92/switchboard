@@ -11,6 +11,7 @@ const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { sleep } = require('../smoke/app');
 const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
+const { createFeatures } = require('./features');
 
 const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
 const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
@@ -27,7 +28,7 @@ const PLACE = `(selector, block = 'nearest') => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
+function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
@@ -78,15 +79,19 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
 
   /** An entry of the menu that a button opens, by how it begins. The menu of a folder asks git first, but not for long. */
   async function choose(page, button, ...labels) {
-    if (!await click(page, button)) return false;
+    return await click(page, button) && pick(page, ...labels);
+  }
+
+  /** The entry of a menu that is open, or opens now. */
+  async function pick(page, ...labels) {
     for (let i = 0; i < 16; i++) {
       const found = await page.value(`(() => {
         document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
         const find = () => [...document.querySelectorAll('.ctx-item:not(.disabled)')].find((el) => ${JSON.stringify(labels)}.some((label) => el.querySelector('.ctx-label').textContent.startsWith(label)));
-        // Behind an entry of the menu: under "More", or how the list is put together.
-        for (const behind of ['More', 'Group and order']) {
+        // Behind an entry of the menu: how the list is put together, or under "More", where the labels are one step further.
+        for (const behind of ['Group and order', 'More', 'Labels']) {
           if (find()) break;
-          [...document.querySelectorAll('.ctx-menu:not(.ctx-submenu) .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
+          [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
         }
         const item = find();
         item?.setAttribute('data-random-user', '');
@@ -108,9 +113,22 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       layer: !!document.querySelector(KEY_LAYERS) };
   })()`);
 
+  /** The answer that a button for a question sends to its session, when the element is one. */
+  async function noteChoice(page, element) {
+    const found = await page.value(`(() => {
+      const button = ${element}?.closest('.ao-choice');
+      const name = button?.closest('.ao-card')?.querySelector('.ao-name')?.textContent;
+      const id = button?.closest('.grid-card')?.dataset.sessionId || messageRecipients().filter((one) => one.name === name).map((one) => one.id)[0];
+      return button && id ? { id, digit: button.dataset.n } : null;
+    })()`);
+    if (found) typing.maybe[found.id] = (typing.maybe[found.id] || '') + found.digit;
+    return !!found;
+  }
+
   async function press(page, name) {
     const { key, ...more } = parseKey(name);
     const { terminal, layer } = await keyboard(page);
+    if (/^(Enter|Space)$/.test(name)) await noteChoice(page, 'document.activeElement');
     // The terminal gets it, or the app takes it. No other session may hear of it.
     if (terminal && !layer) typing.anything.set(terminal, Date.now());
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
@@ -237,6 +255,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     async write(page, { s, at }) {
       const { id, project } = SESSIONS[s];
       const file = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[project]), `${id}.jsonl`);
+      if (!fs.existsSync(file)) return false; // deleted: nobody goes on with it
       fs.appendFileSync(file, JSON.stringify({ type: 'user', sessionId: id, cwd: run[project], timestamp: new Date().toISOString(), message: { role: 'user', content: `And number ${at}?` } }) + '\n');
       return true;
     },
@@ -373,7 +392,19 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
 
-  return { do: (page, step) => STEPS[step.kind](page, step), click, keyboard };
+  Object.assign(STEPS, createFeatures({ run, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN } }));
+
+  /** What lies over the page keeps the mouse from it: who wanted something behind it closes it and tries again. */
+  async function act(page, step) {
+    const acted = await STEPS[step.kind](page, step);
+    if (acted || !await page.value('!!document.querySelector(KEY_LAYERS)')) return acted;
+    if (await page.value('!!document.querySelector(".app-dialog, .quit-question")')) await sleep(DIALOG_GUARD_MS);
+    await page.escape();
+    await sleep(50);
+    return STEPS[step.kind](page, step);
+  }
+
+  return { do: act, click, keyboard };
 }
 
 module.exports = { createHands, MOST_OPEN };

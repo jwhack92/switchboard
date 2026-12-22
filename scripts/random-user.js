@@ -75,6 +75,7 @@ async function main() {
       clean += done;
       if (!has('pictures')) fs.rmSync(shoot, { recursive: true, force: true });
       console.log(`PASS ${name}: ${done} steps in ${seconds} s, ${[...passedOver.values()].reduce((a, b) => a + b, 0)} of them passed over`);
+      if (has('tell')) console.log(`     passed over: ${[...passedOver].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ${n}`).join(', ')}`);
       return;
     }
     failed++;

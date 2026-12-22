@@ -5,8 +5,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { makeSteps, shortest, parseKey, KEYS, KINDS } = require('../scripts/random-user/steps');
 const { judge, judgeTyped, typedIn } = require('../scripts/random-user/rules');
+const { takeMessages, judgePrograms, judgeStarts, createWatch } = require('../scripts/random-user/watch');
 
 test('a seed always gives the same steps, another one others, and more steps begin the same', () => {
   assert.deepEqual(makeSteps(7, 50), makeSteps(7, 50));
@@ -92,4 +96,63 @@ test('what is typed has to reach its session whole, and no other', () => {
 test('what a terminal answers by itself was not typed', () => {
   assert.equal(typedIn('\x1b[I\x1b[?1;2ca\x1b[24;80R\x1b]11;rgb:1a1a/1a1a/1a1a\x1b\\b\x1b[<0;10;5M\x1b[O'), 'ab');
   assert.equal(typedIn('\x1b[A\x1b'), '\x1b[A\x1b', 'keys were');
+});
+
+test('what all windows share has to be the same in both, as far as both show it', () => {
+  const shared = (more) => ({ colors: 'dark', keys: { grid: 'Ctrl+G' }, groups: [], begins: [], sessions: { b: { name: 'B', labels: '' } }, rows: {}, ...more });
+  const other = { window: 2, active: null, activeRows: [], open: [], header: null, placeholder: true, row: null };
+  const found = (one, two, more) => rules(good(shared(one)), good({ ...other, ...shared(two), ...more }));
+  assert.deepEqual(found({}, {}), []);
+  for (const differs of [{ colors: 'light' }, { keys: { grid: '' } }, { groups: ['Harbor: a'] }, { sessions: { b: { name: 'B', labels: 'paint' } } }, { sessions: {} }]) assert.deepEqual(found({}, differs), ['lists differ']);
+  assert.deepEqual(found({}, { sessions: {} }, { tab: 'plans' }), [], 'its lists are read again when they come on screen');
+  assert.deepEqual(found({ begins: ['b'] }, { sessions: {} }), [], 'nothing said yet: only its own window knows it');
+  const row = (group, older) => ({ rows: { b: { name: 'B', group, older } } });
+  assert.deepEqual(found(row('Harbor', false), row('', false)), ['lists differ']);
+  assert.deepEqual(found(row('Harbor', false), row('', true)), [], 'the Older fold has no groups');
+});
+
+test('a message comes once, whole, and only to those it was sent to', () => {
+  const messages = new Map([['go on', { to: ['a'], got: new Map() }]]);
+  const due = new Set();
+  const paste = '\x1b[200~go on\x1b[201~';
+  const take = (id, data) => { const { rest, found } = takeMessages(id, data, messages, due); return [rest, ...found.map(({ rule }) => rule)]; };
+  assert.deepEqual(take('a', paste), ['']);
+  assert.deepEqual(take('a', '\r'), [''], 'its Enter comes later');
+  assert.deepEqual(take('a', '\r'), ['\r'], 'and only once');
+  assert.deepEqual(take('a', `word\r${paste}\r`), ['word\r', 'message comes twice']);
+  assert.deepEqual(take('b', paste), ['', 'message to another session']);
+  assert.deepEqual(take('a', '\x1b[200~other\x1b[201~'), ['\x1b[200~other\x1b[201~'], 'some other paste');
+});
+
+test('a program that runs is known to every window, and a first message starts one', () => {
+  const look = (running, sessions, begins = []) => ({ window: 1, running, sessions, begins });
+  const found = (...looks) => judgePrograms([{ pid: 7, sessionId: 'a' }], looks).length;
+  assert.equal(found(look(['a'], { a: {} }), look(['a'], {})), 0);
+  assert.equal(found(look(['a'], {}, ['a'])), 0);
+  assert.equal(found(look(['a'], { a: {} }), look([], { a: {} })), 1);
+  assert.equal(found(look(['a'], {})), 1);
+  const starts = (prompts, now) => judgeStarts([{ text: 'mend', at: 0 }], prompts, now).map(({ rule }) => rule);
+  assert.deepEqual([starts([], 1000), starts(['mend'], 60000), starts([], 60000), starts(['mend', 'mend'], 1)], [[], [], ['first message is lost'], ['started twice']]);
+});
+
+test('a file is somewhere in the projects or in the bin, also under another name', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'random-watch-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = { root, home: path.join(root, 'home'), harbor: path.join(root, 'work', 'harbor'), project: path.join(root, 'home', 'project'), trash: path.join(root, 'trash'), runDir: path.join(root, 'programs') };
+  const transcripts = path.join(run.home, '.claude', 'projects', 'x');
+  for (const dir of [run.harbor, run.project, run.trash, run.runDir, transcripts]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(run.project, 'a.md'), 'one');
+  fs.writeFileSync(path.join(run.project, 'empty.md'), '');
+  fs.writeFileSync(path.join(transcripts, 's1.jsonl'), 'x');
+  const watch = createWatch({ run, folders: [run.project, run.harbor], sessions: [{ id: 's1' }], isStopped: () => false });
+  const found = () => watch.look([]).map(({ rule }) => rule);
+  assert.deepEqual(found(), []);
+  fs.renameSync(path.join(run.project, 'a.md'), path.join(run.harbor, 'b.md'));
+  fs.renameSync(path.join(run.project, 'empty.md'), path.join(run.trash, '0-empty.md'));
+  fs.renameSync(path.join(transcripts, 's1.jsonl'), path.join(run.trash, '1-s1.jsonl'));
+  assert.deepEqual(found(), []);
+  fs.unlinkSync(path.join(run.harbor, 'b.md'));
+  fs.unlinkSync(path.join(run.trash, '0-empty.md'));
+  fs.unlinkSync(path.join(run.trash, '1-s1.jsonl'));
+  assert.deepEqual(found(), ['file is lost', 'file is lost', 'session is lost']);
 });

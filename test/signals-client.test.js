@@ -19,7 +19,7 @@ const sig = (fields = {}) => ({
 });
 
 function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
-  const page = { redraws: [] };
+  const page = { redraws: [], polls: 0 };
   const api = {
     snapshot: null, asks: 0, listeners: {},
     getSessionSignals: async () => { api.asks += 1; return api.snapshot; },
@@ -39,6 +39,7 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     isSessionRunning: (id) => running.includes(id),
     activePtyIds: new Set(running),
     responseReadySessions: new Set(ready),
+    pollActiveSessions: () => { page.polls++; },
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
@@ -46,6 +47,18 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   const ctx = load(SOURCE, { file: FILE, globals });
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
+
+test('the first session that another window starts is asked for at once, for the next look is up to 30 s away', () => {
+  const first = boot();
+  first.api.listeners.signals('a', sig({ live: true }));
+  assert.equal(first.page.polls, 1);
+  first.api.listeners.signals('a', null);
+  first.api.listeners.signals('a', sig());
+  assert.equal(first.page.polls, 1, 'one that ended is nothing to ask for');
+  const later = boot({ running: ['b'] });
+  later.api.listeners.signals('a', sig({ live: true }));
+  assert.equal(later.page.polls, 0, 'while one runs it is asked every 3 s');
+});
 
 test('refreshSessionSignals replaces the map with main\'s snapshot and redraws only when a state changed', async () => {
   const { ctx, api, page, signals } = boot();
