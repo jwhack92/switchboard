@@ -6,7 +6,8 @@
 //  - READ ONLY, and it stays that way: every git child takes no lock
 //    (GIT_OPTIONAL_LOCKS=0 keeps "status" from rewriting the index, and "diff",
 //    which does not ask it, is told by diff.autoRefreshIndex), fetches nothing
-//    (GIT_NO_LAZY_FETCH), and runs no program a repository's config names
+//    (GIT_NO_LAZY_FETCH, and for a git before 2.45, which does not know it, no
+//    protocol is allowed), and runs no program a repository's config names
 //    (core.fsmonitor, diff.external, textconv).
 //  - What the page sends is checked before any git runs: a commit is a full
 //    hash, a ref is a full refs/... name, a path stays in the repository and
@@ -43,9 +44,13 @@ const GLOBAL_ARGS = [
   '--no-pager', '--literal-pathspecs',
   '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
 ];
-// LC_ALL: one message ("not a git repository") is recognised by its text.
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' };
+// LC_ALL: two messages ("not a git repository", and MISSING) are recognised by
+// their text.
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
 const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
+
+// What git says when a file's text was left out of a partial clone.
+const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
 
 // git's name for "no files at all", for SHA-1 and SHA-256 repositories.
 const EMPTY_TREE = {
@@ -343,8 +348,10 @@ function createGitGraphService({ git = require('./git') } = {}) {
 
   async function changes(root, from, to) {
     const revs = sides(from, to);
+    const raw = (...more) => read([...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
-      read([...DIFF_ARGS, '--raw', '-z', ...revs, '--'], root),
+      // To see a rename git compares texts, and in a partial clone some are missing.
+      raw().catch((err) => { if (MISSING.test(err.message)) return raw('--no-renames'); throw err; }),
       read([...DIFF_ARGS, '--numstat', '-z', ...revs, '--'], root).catch(() => null), // only the numbers
       to == null ? untracked(root) : [],
     ]);
@@ -387,7 +394,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const revs = sides(from, to);
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    let out = await read([...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB });
+    let out = await read([...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
+      throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
+    });
     if (to == null && !out.stdout) {
       // A file git does not know has no diff. It is read from disk only when
       // git itself lists it, so this cannot be used to read an ignored file.

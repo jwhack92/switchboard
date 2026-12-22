@@ -116,6 +116,7 @@ test('every git call is read only, takes no lock, runs no helper and is bounded'
   for (const { args, options } of calls) {
     assert.equal(options.env.GIT_OPTIONAL_LOCKS, '0');
     assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
+    assert.equal(options.env.GIT_ALLOW_PROTOCOL, 'none', 'git before 2.45 does not know the other one');
     assert.ok(options.timeout > 0 && options.timeout <= 20_000, args.join(' '));
     assert.ok(options.maxBytes > 0 && options.maxBytes <= 8 * 1024 * 1024, args.join(' '));
     assert.ok(args.includes('core.fsmonitor='), 'a repository may not name a program to run');
@@ -128,13 +129,18 @@ test('every git call is read only, takes no lock, runs no helper and is bounded'
   }
 });
 
-test('the repository is not written to', needsGit, async (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'other.txt', 'new\n');
-  const snapshot = () => fs.readdirSync(path.join(repo, '.git'), { recursive: true }).sort().map((name) => {
+/** Every file below .git, with its size and time. */
+function gitDirOf(repo) {
+  return fs.readdirSync(path.join(repo, '.git'), { recursive: true }).sort().map((name) => {
     const stat = fs.statSync(path.join(repo, '.git', name));
     return stat.isFile() ? `${name}:${stat.size}:${stat.mtimeMs}` : name;
   });
+}
+
+test('the repository is not written to', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'other.txt', 'new\n');
+  const snapshot = () => gitDirOf(repo);
   // The same text under another time: an ordinary "git status" rewrites the
   // index after noticing that nothing changed.
   const past = new Date(Date.now() - 100_000);
@@ -148,6 +154,34 @@ test('the repository is not written to', needsGit, async (t) => {
   assert.deepEqual(snapshot(), before);
   gitIn(repo, 'status');
   assert.notDeepEqual(snapshot(), before, 'the check itself sees a rewritten index');
+});
+
+test('a partial clone: nothing is fetched, and a commit shows its files without their text', needsGit, async (t) => {
+  const source = makeRepo(t);
+  gitIn(source, 'config', 'uploadpack.allowFilter', 'true');
+  gitIn(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const text = Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join('');
+  write(source, 'old.txt', text);
+  const first = commit(source, 'first');
+  gitIn(source, 'mv', 'old.txt', 'new.txt');
+  write(source, 'new.txt', text + 'more\n');
+  const second = commit(source, 'second');
+  gitIn(source, 'rm', '-q', 'new.txt');
+  commit(source, 'third');
+  const parent = tmp();
+  t.after(() => rm(parent));
+  gitIn(parent, 'clone', '-q', '--filter=blob:none', 'file://' + source.replace(/\\/g, '/').replace(/^(?=[^/])/, '/'), 'clone');
+  const clone = path.join(parent, 'clone');
+  const before = gitDirOf(clone);
+
+  const { service } = setup();
+  assert.equal((await service.log(clone)).commits.length, 4);
+  const detail = await service.commit(clone, second);
+  assert.equal(detail.commit.subject, 'second');
+  // Whether a file was renamed can only be told from its text.
+  assert.deepEqual(detail.files.map(f => [f.path, f.status]), [['new.txt', 'added'], ['old.txt', 'deleted']]);
+  await assert.rejects(service.fileDiff(clone, { from: first, to: second, path: 'new.txt' }), /not on this computer.*partial clone/);
+  assert.deepEqual(gitDirOf(clone), before);
 });
 
 // --- The list ---
