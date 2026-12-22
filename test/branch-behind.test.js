@@ -22,6 +22,7 @@ const { gitIn, configure, commitAll, hashOf, repoWith, worktreeWith } = require(
 
 const log = { info() {}, warn() {} };
 const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout) || [0, 0, 0];
+const oneGit = Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 41); // the field ahead-behind
 const needsGit = { skip: (Number(major) < 2 || (Number(major) === 2 && Number(minor) < 38)) && 'git merge-tree --write-tree came with 2.38' };
 const FILES = { 'a.txt': '1\n2\n3\n', 'b.txt': 'b\n' };
 
@@ -71,7 +72,8 @@ test('nothing is told before a fetch; Fetch gets it, says since when, and all br
   const seen = await main.behind(repo, { branches: [...names, 'main', 'gone', '--all'] });
   assert.deepEqual(seen.counts, { one: 2, 'größe/two': 2, three: 2, main: 2 });
   assert.ok(seen.at >= from - 2000 && seen.at <= Date.now() + 2000, 'the fetch in another worktree counts');
-  assert.ok(asked.length <= 3, `${asked.length} gits`);
+  if (oneGit) assert.ok(asked.length <= 3, `${asked.length} gits`);
+  else t.diagnostic(`this git counts one by one: ${asked.length} gits`);
   const own = await main.behind(at('one'));
   assert.deepEqual([own.branch, own.counts], ['one', { one: 2 }]);
 });
