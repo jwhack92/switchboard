@@ -109,7 +109,7 @@ const session = (id, more = {}) => ({ sessionId: id, summary: id, projectPath: '
  * `covered`: another view hides the active session. `openReply`: what opening answers.
  */
 function harness(sessions, { active = null, owned = {}, running = [], live = {}, focusReply = { ok: true }, projects = [], mac = false, tab = 'sessions', covered = false, openReply,
-  folders = [], open = [], view = 'session', handoff = null, typedName = null } = {}) {
+  folders = [], open = [], view = 'session', handoff = null, typedName = null, otherProgram = [], search = () => ({ ids: [] }) } = {}) {
   const document = fakePage();
   const calls = [];
   let onShow = null;
@@ -124,7 +124,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
-    isOwnedElsewhere: (id) => !!owned[id],
+    isOwnedElsewhere: (id) => !!owned[id], runsElsewhere: (id) => otherProgram.includes(id), copyText: did('copy'), resumeCommand: (s) => 'claude --resume ' + s.sessionId,
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
     openSession: async (s) => { calls.push(['open', s.sessionId]); return openReply; },
     setActiveSession: (id) => { calls.push(['active', id]); ctx.activeSessionId = id; },
@@ -156,9 +156,11 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
       return { sessionId: id, projectPath: 'C:\\work\\' + id, exited: false, ownerWindowId: owned[id] ? 2 : null };
     },
     onShowSession: (fn) => { onShow = fn; },
+    search: async (type, query, titleOnly) => { calls.push(['search', type, query, titleOnly]); return search(query); },
     focusSession: async (id) => { calls.push(['focus window of', id]); if (focusReply instanceof Error) throw focusReply; return focusReply; },
   } };
   vm.createContext(ctx);
+  ctx.SessionLookup = require('../public/session-lookup');
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {
@@ -714,7 +716,7 @@ test('an action runs the function of its button, for the session on screen', asy
   for (const [text, call] of [
     ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]],
     ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']],
-    ['new window', ['move']], ['rename', ['ask name', id]],
+    ['new window', ['move']], ['copy id', ['copy', id]], ['rename', ['ask name', id]],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
   assert.deepEqual(await pick(here({ typedName: 'Boats' }), 'rename'), [['ask name', id], ['save name', id, 'Boats']]);
   assert.deepEqual(await pick(here({ typedName: id }), 'rename'), [['ask name', id]], 'an unchanged name is not saved');
@@ -722,12 +724,12 @@ test('an action runs the function of its button, for the session on screen', asy
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'git', 'move', 'grid', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'copy-id', 'git', 'move', 'grid', 'settings', 'stats', 'processes', 'window']);
   assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['grid', 'settings', 'processes', 'window'], 'no session on screen');
   assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'grid', 'settings', 'stats', 'processes', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'git', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'copy-id', 'git', 'settings', 'stats', 'processes', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
@@ -753,6 +755,57 @@ test('what was picked rises in its group and never above another one', async () 
   h.sessionBusyState.set('fix the tools', false);
   h.typeText('o');
   assert.deepEqual(h.names().slice(0, 2), ['other', 'fix the tools']);
+});
+
+// --- By id, and by the number of a pull request ---
+
+const ID = 'a1b2c3d4-0000-4000-8000-000000000001', OLD = 'a1b2c3ff-0000-4000-8000-000000000002';
+const named = (id, summary, more) => ({ ...session(id), summary, projectPath: 'C:\\work\\harbor', ...more });
+const byId = (more) => harness([named(ID, 'Pier'), named(OLD, 'Old pier', { archived: 1 }), named('0f0f0f0f-0000-4000-8000-000000000003', 'Lamp')], more);
+const settled = () => new Promise((done) => setImmediate(done));
+
+test('the beginning of an id finds its session, an archived one too', () => {
+  const h = byId();
+  h.press('KeyP');
+  h.typeText('pier');
+  assert.deepEqual(h.names(), ['Pier']);
+  for (const text of [ID, `  ${ID.toUpperCase()}\n`, 'a1b2c3d']) { h.typeText(text); assert.deepEqual(h.names(), ['Pier'], text); }
+  h.typeText('a1b2c3');
+  assert.deepEqual(h.names().sort(), ['Old pier', 'Pier']);
+  assert.ok(h.states().some((s) => s.endsWith('archived')));
+  h.typeText('a1b2c');
+  assert.deepEqual(h.names(), [], 'five characters are a word');
+  assert.deepEqual(h.calls, []);
+});
+
+test('a pull request finds the sessions main names, and a late answer counts for nothing', async () => {
+  const h = byId({ search: (q) => ({ ids: q === '#12' ? [ID] : [OLD] }) });
+  h.press('KeyP');
+  h.typeText('#12');
+  h.typeText('#123');
+  await settled();
+  assert.deepEqual(h.names(), ['Old pier']);
+  assert.deepEqual(h.calls, [['search', 'session', '#12', false], ['search', 'session', '#123', false]]);
+  h.typeText('lamp');
+  assert.deepEqual(h.names(), ['Lamp']);
+  h.typeText('https://github.com/o/r/pull/7');
+  h.typeKey('Escape');
+  await settled();
+  assert.equal(h.names().length, 0, 'the list was closed before the answer');
+});
+
+test('the id and the resume command of the session on screen are copied; no command for an id a shell would read', async () => {
+  const keys = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7)).filter((k) => k.startsWith('copy'));
+  const h = byId({ active: ID });
+  assert.deepEqual(keys(h), ['copy-id', 'copy-resume']);
+  assert.deepEqual(await pick(h, 'copy resume'), [['copy', `claude --resume ${ID}`]]);
+  assert.deepEqual(keys(harness([session('a;b')], { active: 'a;b' })), ['copy-id']);
+});
+
+test('a session of another program is marked in the list', () => {
+  const h = byId({ otherProgram: [ID] });
+  h.press('KeyP');
+  assert.deepEqual(h.states(), ['then · other program', 'then']);
 });
 
 test('a long list of sessions leaves room for the rest', () => {
