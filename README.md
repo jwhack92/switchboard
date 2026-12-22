@@ -71,7 +71,7 @@ Grab the latest release for your platform:
 
 ## Prerequisites
 
-- **Node.js** 20+
+- **Node.js** 22.12+ (CI uses 24)
 - **npm** 10+
 - Platform build tools for native modules:
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
