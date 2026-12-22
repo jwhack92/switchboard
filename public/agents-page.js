@@ -95,6 +95,7 @@
 
   // --- The list ---
 
+  const NOT_FOUND = { all: 'No agent has', running: 'None of those that run has', failed: 'None of those that failed has' };
   const NOTHING = { all: 'This session has not started any agents.', running: 'No agent runs now.', failed: 'No agent failed.' };
 
   function makeRow(row) {
@@ -152,7 +153,7 @@
     }
     const seen = all.slice(0, most);
     const text = on.error ? `${on.agents.size ? 'This list is not kept up to date' : 'The agents cannot be listed'}: ${on.error}`
-      : shown ? '' : found && counts.all ? 'No agent has these words in its name or answer.' : NOTHING[filter];
+      : shown ? '' : found && counts.all ? `${NOT_FOUND[filter]} these words in its name or answer.` : NOTHING[filter];
     if (note.textContent !== text) note.textContent = text;
 
     const next = seen.map((row) => row.id).join('\n') + `\n${all.length - seen.length}`;
@@ -279,7 +280,7 @@
     });
   }
 
-  const NONE = { task: 'Its task is not in the transcript.', answer: 'It has not answered yet.' };
+  const NONE = { task: 'Its task is not in the transcript.', answer: 'It has given no answer.' };
 
   async function textOf(what) {
     const got = await window.api.agentsPageTexts(on.key).catch((err) => ({ error: err.message }));

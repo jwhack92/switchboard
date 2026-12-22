@@ -155,3 +155,20 @@ test('without an agent there is no conversation to search or export: the header 
   h.page.leave();
   assert.equal(bare(), false, 'the message history has its header');
 });
+
+test('what the page says is true of what is left out, and of an agent that will answer no more', async () => {
+  const h = boot([agent('a', { end: 'answered' }), agent('b')]);
+  await h.page.open('s');
+  const [, running] = h.list.querySelectorAll('.ag-filter'), search = h.list.querySelector('.ag-search');
+  running.fire('click');
+  search.value = 'word';
+  h.found = ['a'];
+  search.fire('input');
+  for (const { fn, ms } of h.timers.values()) if (ms < 1000) fn();
+  await h.settle();
+  assert.equal(h.list.querySelector('.ag-note').textContent, 'None of those that run has these words in its name or answer.');
+  h.said = '';
+  h.openAnswer();
+  await h.settle();
+  assert.equal(h.box.textContent, 'It has given no answer.');
+});
