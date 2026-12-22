@@ -193,6 +193,8 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Processes: memory and CPU', onPage(openProcessView), { also: 'show stop' });
+  add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
+  add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });

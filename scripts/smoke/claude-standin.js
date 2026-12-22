@@ -31,6 +31,9 @@
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
 //           one with "limit" in it ends at a usage limit. "unbox" ends the box
+// Started with --cloud and a text it prints the address of a cloud session, as the
+// documentation has it, and ends. With the ID of one it stays attached to it, but to one
+// with "Refused" in it not. With --teleport it is a session under an id of its own.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -71,12 +74,23 @@ if (args[0] === 'agents') {
 }
 const isStats = args.includes('/stats');
 // A fork has both, and is the second one.
-const startId = after('--session-id') || after('--resume') || after('attach');
+const startId = after('--session-id') || after('--resume') || after('attach') || (args[0] === '--teleport' ? randomUUID() : null);
 let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
+
+if (args[0] === '--cloud') {
+  const id = /^session_\w+$/.test(args[1]) ? args[1] : null;
+  if (!id) {
+    const made = `session_smoke${process.pid}`;
+    console.log(`Created cloud session: ${args[1].split('\n')[0]}\nView: https://claude.ai/code/${made}?from=cli&m=0\nResume with: claude --teleport ${made}`);
+    process.exit(0);
+  }
+  if (id.includes('Refused')) { console.log('Error: Attaching to an existing cloud session is not enabled for your account.'); process.exit(1); }
+  process.stdout.write('attached to the cloud session\r\n');
+}
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
@@ -106,6 +120,7 @@ if (isStats) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
+  if (args[0] === '--teleport') { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); }
   // A prompt it was started with is a turn, and the transcript begins with it.
   const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
   if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }

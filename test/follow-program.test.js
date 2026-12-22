@@ -214,17 +214,18 @@ test('/resume of a fork made earlier is no fork', async (t) => {
 
 test('a fork and an accepted plan are told as what they are, whether the status or the file is seen first', async (t) => {
   const plan = { planContent: '# Do it', slug: 'calm-river' };
-  const heads = {
+  const headsNow = () => ({ // a message from before the move would be a session that was there already
     fork: [user(C, LONG_AGO, { forkedFrom: { sessionId: A } })],
     'fork that only its first line names': [derived(C, A, 'fork'), user(C)],
     'plan-accept': [derived(C, A), user(C, Date.now(), plan)],
-  };
-  for (const [name, head] of Object.entries(heads)) {
+  });
+  for (const name of Object.keys(headsNow())) {
     for (const first of ['status', 'file']) {
       await t.test(`${name}, ${first} first`, async (t) => {
         const s = setup(t);
         const a = await s.running(A, 700);
         const sessionSince = Date.now();
+        const head = headsNow()[name];
         if (first === 'status') { s.moved(700, C); await s.waits(a, C); s.write(C, head); s.detect(); }
         else { s.write(C, head); s.detect(); s.moved(700, C, { sessionSince }); }
         await s.on(a, C);

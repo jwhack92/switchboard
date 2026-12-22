@@ -21,7 +21,7 @@ function boot() {
   const app = load(SOURCE, {
     file: 'public/dialogs.js',
     globals: {
-      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '' },
+      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' },
       ignoreHeldKey() {}, restoreFocusAfterAppDialog: (previous) => previous.focus(),
       closeContextMenu: () => calls.push('context'), closeTaskPopover: () => calls.push('tasks'), closeMoveMenu: () => calls.push('move'),
       launchTerminalSession: () => calls.push('terminal'),
@@ -42,7 +42,7 @@ test('the menu of a + button is gone through with the arrows, and one key moves 
   assert.equal(at(), 1);
   press('ArrowUp');
   press('ArrowUp');
-  assert.equal(at(), 3);
+  assert.equal(at(), 4);
   press('Enter');
   assert.deepEqual(calls, ['terminal']);
   assert.equal(menu(), null);

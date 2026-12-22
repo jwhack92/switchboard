@@ -112,9 +112,15 @@ function showNewSessionPopover(project, anchorEl) {
   termBtn.innerHTML = '<svg class="popover-option-icon terminal-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> Terminal';
   termBtn.onclick = () => { popover.remove(); launchTerminalSession(project); };
 
+  const cloudBtn = document.createElement('button');
+  cloudBtn.className = 'popover-option';
+  cloudBtn.innerHTML = '<span class="popover-option-icon">' + ICONS.cloud(16) + '</span> New cloud session…';
+  cloudBtn.onclick = () => { popover.remove(); window.CloudSessions.startNew(project.projectPath); };
+
   popover.appendChild(claudeBtn);
   popover.appendChild(claudeOptsBtn);
   popover.appendChild(promptBtn);
+  popover.appendChild(cloudBtn);
   popover.appendChild(termBtn);
 
   // Position relative to anchor, flip upward if it would overflow
@@ -143,13 +149,14 @@ function showNewSessionPopover(project, anchorEl) {
   setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
-async function launchTerminalSession(project) {
+/** cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
+async function launchTerminalSession(project, { cloud = null } = {}) {
   const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
   const projectPath = project.projectPath;
   const session = {
     sessionId,
-    summary: 'Terminal',
+    summary: cloud ? CloudLink.titleOf(cloud) : 'Terminal',
     firstPrompt: '',
     projectPath,
     name: null,
@@ -159,6 +166,7 @@ async function launchTerminalSession(project) {
     modified: new Date().toISOString(),
     created: new Date().toISOString(),
     type: 'terminal',
+    ...(cloud && { cloud }),
   };
 
   // Track as pending
@@ -180,7 +188,7 @@ async function launchTerminalSession(project) {
 
   const entry = createTerminalEntry(session);
 
-  const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
+  const result = await askForTerminal(sessionId, projectPath, true, cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' });
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;

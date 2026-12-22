@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { belongsToFolder } = require('../encode-project-path');
 const { ROW_TAG } = require('../session-row-version');
+const { idReported } = require('../public/cloud-link');
 
 const text = (value) => typeof value === 'string' && value !== '';
 
@@ -38,6 +39,13 @@ function plainPulls(kept, entry, own) {
   return known ? [...(kept || []).filter((url) => url !== prUrl), prUrl].slice(-20) : kept;
 }
 
+/** The cloud sessions reported so far, and that of this record, as the newest of 20: public/cloud-link.js reads the text. */
+function plainCloud(kept, entry, own) {
+  if (typeof entry.sessionId === 'string' && entry.sessionId !== own) return kept;
+  const id = idReported(entry);
+  return id ? [...(kept || []).filter((one) => one !== id), id].slice(-20) : kept;
+}
+
 /** The session this record says its own was forked from, or null. */
 function plainSource(entry, own) {
   let source = entry.forkedFrom === null || entry.forkedFrom === undefined ? null : entry.forkedFrom.sessionId;
@@ -53,7 +61,7 @@ function plainRow(file, folder) {
   const bytes = fs.readFileSync(file);
   const stat = fs.statSync(file);
   const own = path.basename(file, '.jsonl');
-  let pulls = null;
+  let pulls = null, cloud = null;
   const row = { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, first: null, last: null, cwd: null, scripted: null, forkedFrom: null };
   const lines = linesOf(bytes);
   for (const { line } of lines) {
@@ -69,6 +77,7 @@ function plainRow(file, folder) {
     if (row.cwd === null && text(entry.cwd) && belongsToFolder(entry.cwd, folder)) row.cwd = entry.cwd;
     if (text(entry.entrypoint)) row.scripted = row.scripted === 0 || entry.entrypoint.slice(0, 4) !== 'sdk-' ? 0 : 1;
     pulls = plainPulls(pulls, entry, own);
+    cloud = plainCloud(cloud, entry, own);
     row.forkedFrom = row.forkedFrom || plainSource(entry, own);
     if (row.slug === null && text(entry.slug)) row.slug = entry.slug;
     if (type === 'custom-title' && text(entry.customTitle)) row.customTitle = entry.customTitle;
@@ -92,7 +101,7 @@ function plainRow(file, folder) {
   const { first, last, ...rest } = row;
   const unfinished = lines.at(-1).end === null;
   return {
-    ...rest, pulls: pulls && JSON.stringify(pulls), sessionId: own, folder, projectPath: null, firstPrompt: row.summary,
+    ...rest, pulls: pulls && JSON.stringify(pulls), cloud: cloud && JSON.stringify(cloud), sessionId: own, folder, projectPath: null, firstPrompt: row.summary,
     created: first || stat.birthtime.toISOString(), modified: last || stat.mtime.toISOString(), fileMtime: stat.mtime.toISOString(),
     firstTimestamp: first, lastTimestamp: last,
     headHash: ROW_TAG + crypto.createHash('sha1').update(`${stat.dev}:${stat.ino}:`).update(bytes.subarray(0, 4096)).digest('hex'),

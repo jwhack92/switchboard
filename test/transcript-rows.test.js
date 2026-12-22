@@ -95,6 +95,18 @@ function maker(seed) {
   };
   const ids = () => text(one([OWN, OWN, OWN, idOf(1), idOf(2), 'no id']));
   const address = () => text(`https://${one(['github.com', 'github.com', 'git.example:8443', 'no host'])}/${one(['a', 'x-'.repeat(130), 'y'.repeat(200), 'z'.repeat(480), '..'])}/b/${one(['pull', 'pull', '-/merge_requests', 'issues'])}/${upTo(30)}`);
+  const cloudId = () => `session_${one(['abcdef', 'x'.repeat(90)])}${upTo(30)}`;
+  /** What a tool or a command answers that made a cloud session: as an address, as lines and as JSON, short and long. */
+  const cloudReport = () => {
+    const [id, words] = [cloudId(), 'w '.repeat(one([1, 100, 200, 4000, 12000]))];
+    const address = `https://claude.ai/code/${id}`;
+    return JSON.stringify(one([
+      { sessionUrl: address + one(['', '?from=cli', `?q=${'y'.repeat(300)}`]) },
+      { stdout: `Created cloud session: ${words}\nView: ${address}?from=cli&m=0\nResume with: claude --teleport ${id}` },
+      { stdout: JSON.stringify({ ok: true, session_id: id, url: address, title: words }) },
+      { stdout: `${words}${id}` },
+    ]));
+  };
   const sources = () => list(Array.from({ length: upTo(4) }, () => or(object(shuffled([['type', or(text(one(['claude_code_session', 'claude_code_session', 'other'])))], ['id', or(ids())]])))));
   const record = () => {
     const pairs = [['type', or(text(one(['user', 'user', 'user', 'assistant', 'assistant', 'assistant', 'message', 'system', 'custom-title', 'ai-title', 'pr-link', 'derived-from'])))]];
@@ -110,7 +122,7 @@ function maker(seed) {
     if (chance(0.3)) pairs.push(['slug', or(text(one(['calm-river', utf8('größe')])))]);
     if (chance(0.3)) pairs.push(['role', or(text(one(['user', 'assistant', 'system'])))]);
     if (chance(0.3)) pairs.push([one(['customTitle', 'aiTitle']), chance(0.3) ? long() : text(utf8('Ein Titel ü ') + upTo(9))]);
-    if (chance(0.5)) pairs.push(['toolUseResult', anything()]);
+    if (chance(0.5)) pairs.push(['toolUseResult', chance(0.3) ? cloudReport() : anything()]);
     if (chance(0.1)) pairs.push([body(300), anything()]);
     if (chance(0.15)) pairs.push([one(pairs)[0], or(text(one(['user', time(), HERE])))]);
     return object(chance(0.5) ? shuffled(pairs) : pairs);

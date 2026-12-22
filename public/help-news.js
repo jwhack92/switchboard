@@ -32,6 +32,7 @@ const HELP_NEWS = [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
     { id: 'tidy', group: 'sessions', text: 'Archive or delete many old sessions at a time, sorted by last use or size, with a filter for those of no use.', where: 'More in the View menu, Tidy up sessions', show: 'action:tidy' },
+    { id: 'cloud', group: 'sessions', text: 'Start a cloud session of Claude Code, and open, attach to or take over those you have.', where: 'New cloud session, beside the +. More in the View menu, Cloud sessions', show: 'action:cloud' },
     { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'New session with a first message, beside the +. Alt+Enter leaves the text unsent', key: 'start', show: 'action:start' },
     { id: 'message-all', group: 'sessions', text: 'Send one message to all running sessions, each when it can take it: not into an open question or a line half written.', where: 'Message all sessions, beside the +', key: 'message-all', show: 'action:message-all' },
     { id: 'one-row', group: 'sessions', text: 'See work that went on after /clear or a handoff as one row, with its earlier sessions to read.', where: 'The small number in the row, and All parts, under More in its menu' },
@@ -49,7 +50,7 @@ const HELP_NEWS = [
     { id: 'tasks', group: 'sessions', text: 'See how far a session is with its own list of tasks, and which one it works on.', where: 'The count in the terminal header, the card beside the row, and the cards of the grid' },
     { id: 'agents', group: 'sessions', text: 'See what each agent of a session does, also after its turn is over, which hang or failed, and what they answered.', where: 'Agents in the terminal header, and under More in the menu of a session', key: 'agents', show: 'action:agents' },
     { id: 'agents-behind', group: 'sessions', text: 'See when agents or shells go on after the turn of a session is over, and which.', where: 'The row of the session, and the card beside it' },
-    { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
+    { id: 'processes', group: 'safety', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
