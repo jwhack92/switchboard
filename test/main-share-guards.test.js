@@ -128,3 +128,24 @@ test('tasks of a worktree: the folder of its repository, whose tasks it has, mus
   assert.deepEqual(looked, [LOCAL]);
   assert.equal((await handlers.get('start-task')({}, LOCAL, 'build')).ok, true);
 });
+
+test('what a task runs is not read, and it is not trusted, while its share does not answer', async () => {
+  const handlers = new Map();
+  const called = [];
+  const note = (name) => (...args) => { called.push([name, ...args]); return { ok: true }; };
+  load(cut('main.js', 'const ifThere = (fn) =>', '// --- IPC: session signals'), {
+    file: 'main.js',
+    globals: {
+      ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {} },
+      folderAccess: { whatIsWrong: () => null, mustAnswer: async (p) => { if (p === SHARE) throw new Error('cannot be reached'); } },
+      projects: { worktreeParentFor: () => null },
+      taskManager: { startTask() {}, restartTask() {}, getTaskConfirmation: note('confirm'), trustTask: note('trust') },
+    },
+  });
+  for (const channel of ['get-task-confirmation', 'trust-task']) {
+    assert.deepEqual({ ...await handlers.get(channel)({}, SHARE, 'build', 'f') }, { ok: false, refused: 'cannot be reached', error: 'cannot be reached' });
+  }
+  assert.deepEqual(called, []);
+  await handlers.get('trust-task')({}, LOCAL, 'build', 'f');
+  assert.deepEqual(called, [['trust', LOCAL, 'build', 'f']]);
+});

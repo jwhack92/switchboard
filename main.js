@@ -2156,15 +2156,15 @@ const ifThere = (fn) => async (_event, projectPath, ...rest) => {
     await folderAccess.mustAnswer(projectPath, projects.worktreeParentFor(projectPath));
     refused = folderAccess.whatIsWrong(projectPath);
   } catch (err) { refused = err.message; }
-  return refused ? { refused } : fn(projectPath, ...rest);
+  return refused ? { ok: false, refused, error: refused } : fn(projectPath, ...rest);
 };
 ipcMain.handle('start-task', ifThere(taskManager.startTask));
 ipcMain.handle('restart-task', ifThere(taskManager.restartTask));
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.handle('get-task-confirmation', (_event, projectPath, label) => taskManager.getTaskConfirmation(projectPath, label));
-ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskManager.trustTask(projectPath, label, fingerprint));
+ipcMain.handle('get-task-confirmation', ifThere(taskManager.getTaskConfirmation));
+ipcMain.handle('trust-task', ifThere(taskManager.trustTask));
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
