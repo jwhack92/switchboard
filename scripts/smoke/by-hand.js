@@ -195,6 +195,25 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await page.escape();
   await focused('calm', 'one.md');
 
+  // The same with a copy that did not work: its box takes the keyboard, and gives it back.
+  hold(true);
+  try {
+    await dropOn(rowOf('calm', 'to'), { items: [], files: ['late.txt', 'nowhere.txt'].map((one) => path.join(outsideFolder, one)), dragOperationsMask: 1 });
+    await focus('calm', 'one.md');
+    await f2();
+    await name('hal');
+  } finally { hold(false); }
+  await box('“nowhere.txt” is not there any more.');
+  await answer();
+  await box('Already in “to”');
+  await sleep(700);
+  await page.escape();
+  await page.waitFor('the question to close', '!document.querySelector(".app-dialog")');
+  await field();
+  if (!is('calm', 'one.md')) throw new Error('a box that opened took half a name');
+  await page.escape();
+  await focused('calm', 'one.md');
+
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');
 }

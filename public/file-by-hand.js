@@ -199,8 +199,8 @@
       if (e.key === 'Enter') { e.preventDefault(); done(); }
       if (e.key === 'Escape') { e.preventDefault(); if (!working) leave(); }
     });
-    // Another window in front is no answer; a click elsewhere is.
-    input.addEventListener('blur', () => { if (document.hasFocus()) done({ left: true }); });
+    // Another window in front is no answer, nor a box that opened by itself and gives the keyboard back; a click elsewhere is.
+    input.addEventListener('blur', (e) => { if (document.hasFocus() && !e.relatedTarget?.closest('.app-dialog')) done({ left: true }); });
 
     input.focus({ preventScroll: true });
     // The ending mostly stays.
