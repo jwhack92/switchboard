@@ -15,7 +15,7 @@ function boot() {
   const h = { warned: [], clock: 1000, sent: [], typed: [], screens: { a: BOX, b: BOX }, onRead: null, timers: [], handlers: {}, owners: new Map([['a', 1], ['b', 2]]) };
   h.sessions = new Map(['a', 'b'].map((id) => [id, { rendererAttached: true, outputMark: 5, projectPath: `/work/${id}` }]));
   h.a = h.sessions.get('a');
-  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {} });
+  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {}, statusFile: { knows: () => !!h.knows, look() {} } });
   const later = (fn, ms) => { const timer = { fn, at: h.clock + ms }; h.timers.push(timer); return timer; };
   h.advance = async (ms) => {
     const end = h.clock + ms;
@@ -252,4 +252,22 @@ test('a question of an unknown form is one line in the log for each version and 
   ]);
   for (const args of [[2, 'a', 'top'], [1, 'a', 'rm tide.txt'], [1, 'a', null], [1, 'gone', 'top']]) tell(...args);
   assert.equal(h.warned.length, 3, 'another window, another word, a session that is gone');
+});
+
+test('two questions with the same words: an answer to the first, given late, does not go to the second', async () => {
+  // It is answered in the terminal, and the same is asked again: after some work, or at once in the same wait (its status file decides).
+  for (const again of [
+    (h) => { h.signals.noteAnswered(h.a, 'a'); h.clock += 10; h.ask('a'); },
+    (h) => { h.knows = true; h.signals.noteInput(h.a, 'a', '1'); },
+  ]) {
+    const h = boot();
+    h.ask('a');
+    const [{ asked }] = await h.list();
+    again(h);
+    h.a.outputMark += 1;
+    assert.deepEqual(await h.answer({ asked }), { ok: false, why: 'The question has changed.' });
+    const [now] = await h.list();
+    assert.deepEqual(await h.answer({ asked: now.asked }), { ok: true });
+    assert.deepEqual(h.typed, [['a', '1']]);
+  }
 });
