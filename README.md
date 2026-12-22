@@ -90,12 +90,19 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 **Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **End** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
 
+## Help
+
+**Help** in the status bar, `F1` outside a terminal, or **Open Help** in the quick switcher. It lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen.
+
 ## Keyboard
+
+<!-- The table is written by scripts/readme-keys.js from public/help-keys.js. -->
 
 On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means that the app has no such key there.
 
 | Key | Mac | What it does | Where |
 |-----|-----|--------------|-------|
+| `F1` | same | Open or close Help | Everywhere, but not over a dialog. In a terminal the key goes to the program |
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
@@ -106,7 +113,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
 | `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
 | `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
-| `Ctrl+mouse wheel` | | Font size of the terminals | Over a terminal |
+| `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
 | `Ctrl+Shift+D` | | Save a report on the terminal display and repaint it | Everywhere |
 | `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
 | `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere |
@@ -129,8 +136,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, Git history |
-| `Home`, `End` | same | First, last loaded commit | Git history |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, Git history, My messages, the menu of the + buttons |
+| `Home`, `End` | same | First, last row that is loaded | Git history, My messages |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; dialogs; name fields |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
@@ -138,7 +145,12 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, dragging a session |
+| `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, menus, pages |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Help, Processes, Git history, Changed files, dragging a session |
+| `Ctrl+A` | | Select all loaded messages | Message history |
+| `N`, `P` | same | Next, previous change | Changes in the Git tab of a project |
+| `O` | same | Open the file at the change | Changes in the Git tab of a project |
+| `R` | same | Mark the file as reviewed, or take the mark off | Changes in the Git tab of a project |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

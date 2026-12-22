@@ -149,7 +149,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const query = document.querySelector;
   document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
-  ctx.window = { addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
+  ctx.window = { Help: { isOpen: () => false, open: () => calls.push(['help']) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
       if (id in live) return live[id];
       if (!ctx.activePtyIds.has(id)) return null;
@@ -699,7 +699,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
-  assert.deepEqual(h.names(), ['Move this session to a new window', 'New window'], 'the words of the label alone list no project');
+  assert.deepEqual(h.names(), ['Move this session to a new window', 'New window', 'Open Help'], 'the words of the label alone list no project');
   h.typeText('session');
   assert.equal(h.names().length, 0, 'nearly every action has that word');
 });
@@ -718,7 +718,7 @@ test('an action runs the function of its button, for the session on screen', asy
   const id = 'fix the tools';
   for (const [text, call] of [
     ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['prompt', ['prompts']],
-    ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']],
+    ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']], ['shortcuts', ['help']],
     ['new window', ['move']], ['copy id', ['copy', id]], ['rename', ['ask name', id]],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
   assert.deepEqual(await pick(here({ typedName: 'Boats' }), 'rename'), [['ask name', id], ['save name', id, 'Boats']]);
@@ -745,12 +745,12 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['edit-prompts', 'grid', 'settings', 'processes', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window', 'help']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['edit-prompts', 'grid', 'settings', 'processes', 'window', 'help'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window', 'help']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'edit-prompts', 'settings', 'stats', 'processes', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'edit-prompts', 'settings', 'stats', 'processes', 'window', 'help']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
