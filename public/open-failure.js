@@ -15,15 +15,23 @@
 // gridViewActive, pollActiveSessions, refreshSidebar (app.js), showSession, flushTerminalBuffer (terminal-manager.js),
 // dropUnopened, openSession (app.js), settleElsewhere (session-elsewhere.js),
 // resolveDefaultSessionOptions, showResumeSessionDialog (dialogs.js), RelaunchOptions (relaunch-options.js),
-// showJsonlViewer (jsonl-viewer.js), setSessionMcpActive (file-panel.js)
+// showJsonlViewer (jsonl-viewer.js), setSessionMcpActive (file-panel.js), showStatusNote (status-note.js)
 
 /** The open-terminal call. A call that rejects is an answer too: { ok: false, error }. */
 async function askForTerminal(sessionId, projectPath, isNew, options) {
   try {
-    return await window.api.openTerminal(sessionId, projectPath, isNew, options);
+    const result = await window.api.openTerminal(sessionId, projectPath, isNew, options);
+    if (result?.noWorktree) noteNoWorktree(projectPath);
+    return result;
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
   }
+}
+
+/** The settings ask for a worktree, and main has left it out: the folder is in no git repository. */
+function noteNoWorktree(projectPath) {
+  const folder = projectPath.split(/[\\/]/).filter(Boolean).pop() || projectPath;
+  showStatusNote({ key: 'no-worktree', text: `No worktree, not a git repository: ${folder}`, ms: 12000 });
 }
 
 function openFailureReason(error) {

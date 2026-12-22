@@ -111,6 +111,16 @@ test('open failure: a session that does not open is shown with the reason, Retry
   assert.deepEqual([page.calls.dialogs, page.calls.messages], [['s1'], ['s1']]);
 });
 
+test('a session that main has started without the worktree of the settings: one line says so', async () => {
+  const page = boot({ answers: [{ ok: true, noWorktree: true }, { ok: true }] });
+  assert.equal((await page.ctx.askForTerminal('s1', 'C:\\work\\alpha\\', true, { worktree: true })).ok, true);
+  assert.equal(page.note().textContent, 'No worktree, not a git repository: alpha');
+  assert.ok(page.timers.at(-1).ms > 0, 'it goes away by itself');
+  const other = boot();
+  await other.ctx.askForTerminal('s1', '/work/alpha', true, null);
+  assert.equal(other.note(), null);
+});
+
 test('open failure: a call that rejects is shown like one that is refused', async () => {
   const page = boot({ answers: [() => { throw new Error("Error invoking remote method 'open-terminal': Error: no server"); }] });
   await page.ctx.openSession(S1);

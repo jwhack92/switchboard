@@ -27,6 +27,7 @@
       { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyB', 'start-box: KeyB'] },
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },
       { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyL', 'recent-files: KeyL'] },
+      { id: 'new-session', key: '`Ctrl+Shift+M`', mac: '', what: 'New session in the project or folder of the current one, with the usual settings', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyM'] },
       { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyN'] },
       { id: 'scratch', key: '`Ctrl+Shift+T`', mac: '', what: 'New Scratch session, one that belongs to no project', where: NOT_OVER_A_DIALOG, global: true, from: ['view-menu: KeyT'] },
       { id: 'tear-off', key: '`Ctrl+Shift+O`', mac: '', what: 'Move the current session to a new window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyO'] },

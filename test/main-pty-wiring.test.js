@@ -1334,6 +1334,7 @@ function spawnFakes() {
     resolveShell: () => ({ id: 'auto', path: 'fake-shell', args: [] }),
     isWslShell: () => false,
     sessionRelaunch: require('../session-relaunch'),
+    canHaveWorktree: () => true,
     windowsToWslPath: (p) => p,
     encodeProjectPath: (p) => String(p).replace(/[^A-Za-z0-9]/g, '-'),
     shellArgs: (shell, command, extra) => [...extra, ...(command ? ['-c', command] : [])],
@@ -1359,7 +1360,7 @@ async function start(h, env, win, id, { isNew = true, options } = {}) {
   const session = h.activeSessions.get(id);
   const proc = env.spawned[before];
   assert.equal(session.pty, proc);
-  return { session, proc };
+  return { session, proc, answer };
 }
 
 /**
@@ -3687,6 +3688,27 @@ test('main-pty-wiring: open-terminal notes a launch with --worktree on the recor
   // A fork has its own id from the start and does not wait for another.
   assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, undefined);
   assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, undefined);
+});
+
+test('main-pty-wiring: a new session in no repository starts without the worktree, and the answer says so', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  const launched = [];
+  env.globals.claudeHarness.buildLaunchArgs = (args) => { launched.push(args.options); return []; };
+  const canHaveWorktree = (...args) => { asked.push(args); return false; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, canHaveWorktree, worktreeTranscripts: () => { throw new Error('there is none'); } } });
+  const a = h.window();
+  const given = { worktree: true, worktreeName: 'w', chrome: true };
+  const { session, answer } = await start(h, env, a, 's1', { options: given });
+  assert.equal(answer.ok && answer.noWorktree, true);
+  assert.equal(session.worktreeLaunch, false);
+  assert.equal(launched[0].worktree, false);
+  assert.equal(launched[0].chrome, true);
+  assert.deepEqual(asked, [[PROJECT, require('path').dirname('C:\\nowhere\\projects')]]);
+  // Nobody asked for one, or it is a resume, which makes none.
+  assert.equal((await start(h, env, a, 's2')).answer.noWorktree, undefined);
+  assert.equal((await start(h, env, a, 's3', { isNew: false, options: given })).answer.noWorktree, undefined);
+  assert.equal(asked.length, 1);
 });
 
 test('main-pty-wiring: a session whose first start failed is started as a new one again, and only resumed once it has a transcript', async () => {
