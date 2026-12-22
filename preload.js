@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('api', {
   getActiveTerminals: () => ipcRenderer.invoke('get-active-terminals'),
   stopSession: (id, options) => ipcRenderer.invoke('stop-session', id, options),
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
+  getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
+  dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
@@ -173,6 +175,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy) => callback(sessionId, busy));
+  },
+  onSessionSignals: (callback) => {
+    ipcRenderer.on('session-signals', (_event, sessionId, entry) => callback(sessionId, entry));
   },
   onSessionForked: (callback) => {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));

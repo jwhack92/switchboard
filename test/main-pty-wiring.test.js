@@ -186,6 +186,18 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   // whole file, so a test finishes with one boot before it makes the next.
   const sessionTransitions = require('../session-transitions');
   sessionTransitions.init({ activeSessions });
+  // The session signals, as a recorder: the module has tests of its own
+  // (test/session-signals.test.js). A spawn and an exit also note whether the
+  // record was in the list at that moment.
+  const signalCalls = [];
+  const sessionSignals = {
+    calls: signalCalls,
+    noteSpawn(id) { signalCalls.push(['spawn', id, activeSessions.has(id)]); },
+    noteBusy() {},
+    noteNeedsYou() {},
+    noteInput(_session, id, data) { signalCalls.push(['input', id, data]); },
+    noteExit(_session, ids, how) { signalCalls.push(['exit', [...ids], { ...how }, [...ids].some((id) => activeSessions.has(id))]); },
+  };
   // Everything a block of main.js may name. A fix that makes the handlers
   // name something new (the crash guard's ptyGuard, say) adds it HERE, once.
   const shared = {
@@ -197,6 +209,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     panelPaths: { watchWindow: (win) => win },
     mainFaults,
     sessionTransitions,
+    sessionSignals,
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -3250,4 +3263,74 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
   assert.equal(count('planTerminal('), 1);
   assert.equal(count('shellArgs('), 0);
   assert.equal(count('quoteArgvForShell('), 0);
+});
+
+// --- The session signals ---
+
+test('main-pty-wiring: a spawn tells the session signals after the record is stored; an exit tells noteExit after both deletes, with both ids while the start id is still ours', async (t) => {
+  const crash = { exitCode: 1, signal: 0 };
+
+  await t.test('an exit under the start id', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    const calls = h.globals.sessionSignals.calls;
+    assert.deepEqual(calls, [['spawn', 's1', true]]);
+    proc.emitExit(crash);
+    assert.deepEqual(calls.slice(1), [['exit', ['s1'], { ...crash, stopRequested: false }, false]]);
+  });
+
+  await t.test('a new id the record has not moved to yet: both ids', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const { session, proc } = await start(h, env, a, 's1');
+    session.realSessionId = 's2';
+    proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(1), [['exit', ['s2', 's1'], { ...crash, stopRequested: false }, false]]);
+  });
+
+  await t.test('after a re-key: the id the record moved to, and the stop flag of a Stop under it', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open', 'stop'], globals: env.globals });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    rekeyByHand(h, 's1', 's2');
+    await h.invoke('stop-session', a, 's2');
+    proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(1), [['exit', ['s2'], { ...crash, stopRequested: true }, false]]);
+  });
+
+  await t.test('another terminal under the start id by then: only the live id', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const first = await start(h, env, a, 's1');
+    rekeyByHand(h, 's1', 's2');
+    await start(h, env, a, 's1');
+    first.proc.emitExit(crash);
+    assert.deepEqual(h.globals.sessionSignals.calls.slice(2), [['exit', ['s2'], { ...crash, stopRequested: false }, false]]);
+  });
+});
+
+test('main-pty-wiring: terminal-input tells the session signals each write of the owner or of an unowned session, under the live id; a dropped message tells nothing', () => {
+  const h = boot({ blocks: ['input'] });
+  const a = h.window();
+  const b = h.window();
+  h.session('s1', { owner: a });
+  const calls = h.globals.sessionSignals.calls;
+  h.emit('terminal-input', a, 's1', 'ls -la\r');
+  assert.deepEqual(calls, [['input', 's1', 'ls -la\r']]);
+
+  h.session('s-ended', { owner: a, exited: true });
+  h.emit('terminal-input', b, 's1', 'from a window that is not the owner\r');
+  h.emit('terminal-input', NO_WINDOW, 's1', 'from no window\r');
+  h.emit('terminal-input', a, 's-nobody', 'lost\r');
+  h.emit('terminal-input', a, 's-ended', 'too late\r');
+  assert.equal(calls.length, 1);
+
+  h.session('s-new', { owner: a, realSessionId: 's-new', priorIds: ['s-old'], rekeyedAtMs: Date.now() });
+  h.emit('terminal-input', a, 's-old', 'x');
+  assert.deepEqual(calls.slice(1), [['input', 's-new', 'x']]);
 });

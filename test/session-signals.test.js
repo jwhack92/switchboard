@@ -362,3 +362,14 @@ test('after a re-key the old id\'s marker is not shown; the next refresh reads t
   assert.deepEqual(h.read, ['n']);
   assert.deepEqual(h.s.entry('n').turn, { promptAtMs: null, stopAtMs: 5000, readAtMs: h.T });
 });
+
+// main.js cannot be loaded here, so what it hands the module is read as text.
+test('main.js gives the signals a turn-marker reader built from claudeCtxDir and CTX_ID_RE, inside a function so nothing is read while main.js loads', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const from = src.indexOf('createSessionSignals({');
+  assert.ok(from > 0, 'main.js makes the signals');
+  const call = src.slice(from, src.indexOf('});', from));
+  assert.match(call, /readTurnMarker: \(id\) => readTurnMarkerFile\(claudeCtxDir\(\), id, \{ idRe: CTX_ID_RE \}\)/);
+  assert.equal(src.split('readTurnMarkerFile(').length - 1, 1);                       // one call, the one above
+  assert.ok(src.indexOf("ipcMain.handle('read-ctx-state'") > 0);                      // the handler is still there
+});
