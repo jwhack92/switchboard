@@ -210,3 +210,16 @@ test('the quick switcher opened over the history has the keyboard, and neither f
   assert.equal(document.activeElement, input);
   assert.equal(press('Tab').defaultPrevented, false, 'Tab is the switcher\'s');
 });
+
+test('two that both hold the keyboard do not pass it to each other for ever: the upper one has it', () => {
+  const { app, dialog, document } = boot();
+  const lower = dialog('quick-switch-overlay', ['find']);
+  // As the quick switcher and the recent files do it.
+  document.addEventListener('focusin', (e) => { if (!lower.overlay.contains(e.target) && app.isTopLayer(lower.overlay)) lower.parts[0].focus(); }, true);
+  const upper = dialog('gg-overlay', ['help']);
+  app.holdDialogKeys(upper.overlay);
+  upper.parts[0].focus();
+  assert.equal(document.activeElement, upper.parts[0]);
+  lower.parts[0].focus();
+  assert.equal(document.activeElement, upper.parts[0]);
+});

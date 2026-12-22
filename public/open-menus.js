@@ -3,11 +3,13 @@
 // menu-keys.js.
 //
 // Depends on, when called: closeContextMenu (projects-view.js),
-// closeTaskPopover (task-runner.js), closeMoveMenu (session-drag.js)
+// closeTaskPopover (task-runner.js), closeMoveMenu (session-drag.js),
+// RecentFiles (recent-files.js)
 
 function closeOpenMenus() {
   document.querySelectorAll('.new-session-popover').forEach((el) => el.remove());
   closeContextMenu();
   closeTaskPopover();
   closeMoveMenu();
+  window.RecentFiles?.close();
 }

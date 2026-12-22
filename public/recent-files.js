@@ -150,7 +150,7 @@
     }
 
     function onFocusIn(e) {
-      if (!overlay.contains(e.target) && !isDialogOpen()) input.focus();
+      if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
     }
 
     function close({ focus = true } = {}) {
@@ -200,6 +200,7 @@
   }
 
   const api = { createStore, toggle,
+    close: () => list?.close(),
     note: (...args) => files().note(...args),
     rekey: (...args) => files().rekey(...args),
     rename: (...args) => files().rename(...args) };
