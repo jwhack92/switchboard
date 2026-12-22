@@ -118,7 +118,9 @@ db.exec(`
     firstTimestamp TEXT,
     lastTimestamp TEXT,
     cwd TEXT,
-    scripted INTEGER
+    scripted INTEGER,
+    pulls TEXT,
+    forkedFrom TEXT
   )
 `);
 
@@ -232,8 +234,10 @@ if (migrations.length > currentDbVersion) {
   // crash in between would keep those rows for good.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
   // scripted: 1 for a run of claude -p or the Agent SDK, 0 for another session,
-  // null when the transcript does not say. The same goes for it.
-  const added = ['cwd TEXT', 'scripted INTEGER'].filter((col) => !cols.has(col.split(' ')[0]));
+  // null when the transcript does not say. The same goes for it, and for pulls:
+  // the addresses of the pull requests it opened, as JSON (public/pull-requests.js),
+  // and for forkedFrom, the id of the session it was forked from.
+  const added = ['cwd TEXT', 'scripted INTEGER', 'pulls TEXT', 'forkedFrom TEXT'].filter((col) => !cols.has(col.split(' ')[0]));
   if (added.length) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
   const wantScan = "INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')";
   if (added.length) {
@@ -633,12 +637,12 @@ const stmts = {
   // text or the parser's resume state.
   cacheGetAll: db.prepare(`
     SELECT sessionId, folder, projectPath, summary, firstPrompt, created, modified,
-           messageCount, slug, aiTitle, fileMtime, scripted
+           messageCount, slug, aiTitle, fileMtime, scripted, pulls, forkedFrom
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd, scripted, pulls, forkedFrom)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -648,7 +652,7 @@ const stmts = {
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
       firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
-      cwd = excluded.cwd, scripted = excluded.scripted
+      cwd = excluded.cwd, scripted = excluded.scripted, pulls = excluded.pulls, forkedFrom = excluded.forkedFrom
   `),
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
@@ -825,7 +829,7 @@ const upsertCachedSessionsBatch = writing((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null, s.scripted ?? null, s.pulls || null, s.forkedFrom || null
     );
   }
 });
@@ -1308,6 +1312,8 @@ function moveSessionAssignment(fromId, toId) {
   return copied;
 }
 
+const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
+
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
 function getWriteCount() {
@@ -1334,7 +1340,7 @@ return {
   recordScheduleRun, rekeyScheduleSession, ...scheduleRuns,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
-  listSavedPrompts, putSavedPrompts, deleteSavedPrompt,
+  listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
   closeDb,
 };
 }

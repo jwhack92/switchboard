@@ -28,6 +28,7 @@ const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
+const smallGets = require('./small-gets');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -119,6 +120,7 @@ async function runChecks(run, out, results) {
     return other;
   };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
+  const openedOutside = () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url);
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
   // '' when it does not ask. With what every other place says of it: main has one word for all.
@@ -648,7 +650,7 @@ async function runChecks(run, out, results) {
     checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
 
   await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
-    page, run, session: SESSIONS.words, waitFor, picture, opened: () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url), log: path.join(out, 'app.log') }));
+    page, run, session: SESSIONS.words, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
@@ -752,6 +754,26 @@ async function runChecks(run, out, results) {
     page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
   }));
 
+  await check('a pull request a session opened is in its header, its card and its menu', () => smallGets.checkPulls({
+    page, run, session: SESSIONS.special, open, opened: openedOutside, waitFor, picture,
+  }));
+
+  await check('the search box is limited to one project, and to none again', async () => smallGets.checkSearchIn({
+    page, header: await headerOf(run.harbor), here: SESSIONS.ends, other: SESSIONS.dashed, picture,
+  }));
+
+  await check('all groups of the list and all folders of the tree fold and unfold at once', () => smallGets.checkFoldAll({
+    page, session: SESSIONS.ends, picture,
+  }));
+
+  await check('the text size of messages and files changes under the pointer, in every window', () => smallGets.checkReadingSize({
+    page, session: SESSIONS.read, file: path.join(run.lighthouse, 'lamp.js'), open, openSecond, closeWindow: (one) => app.closeWindow(one), picture,
+  }));
+
+  await check('skills are on the page of agent files, by their names', () => smallGets.checkSkills({ page, run, picture }));
+
+  await check('a fork says what it was forked from, and leads there', () => smallGets.checkOrigin({ page, run, source: SESSIONS.main, picture }));
+
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
     const button = '#status-bar-speech button';
@@ -796,6 +818,10 @@ async function runChecks(run, out, results) {
     await page.click(`${row(SESSIONS.gone)} .session-summary`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
   });
+
+  await check('a folder that was renamed is chosen, and what was kept for it goes along', () => smallGets.checkFolderMoved({
+    page, run, session: SESSIONS.gone, outsideDir, sleep, picture,
+  }));
 
   await check('a session behind another one is read and shown with all it has printed', async () => {
     const { id } = SESSIONS.read;
@@ -1376,4 +1402,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 240000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 300000 };

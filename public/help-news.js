@@ -9,7 +9,7 @@
 //          'action:<id>' of the quick switcher (switcher-actions.js), or
 //          'setting:<element>' of the global settings
 //
-// 15 to 35 entries to a batch, the useful ones first, and nothing that was only
+// At most 14 entries to a group of a batch, the useful ones first, and nothing that was only
 // repaired. test/help-news.test.js checks the form, and that every key and place
 // is there.
 
@@ -41,6 +41,7 @@ const HELP_NEWS = [
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
+    { id: 'reading-size', group: 'files', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text Size in Files and Messages', key: 'reading-size', show: 'setting:sv-reading-size' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },

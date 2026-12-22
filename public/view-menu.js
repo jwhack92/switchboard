@@ -21,13 +21,17 @@
   const WINDOW_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V9"/></svg>';
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
 
+  const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
+  const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
+
   const shortcut = (letter, mac) => `${mac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
 
   /**
    * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
+   * groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    */
-  function items(flags, act, { mac = false, scripted = null } = {}) {
+  function items(flags, act, { mac = false, scripted = null, groups = {} } = {}) {
     return [
       ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
@@ -36,6 +40,8 @@
       { label: 'Session grid', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
       { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
+      { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
+      { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, onClick: () => act.fold(false) },
     ];
   }
 
@@ -124,7 +130,8 @@
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         loadProjects({ resort: true });
       },
-    }, { mac: isMac, scripted: scriptedNow() }), { anchor: viewBtn });
+      fold: (fold) => window.FoldAll.setGroups(fold),
+    }, { mac: isMac, scripted: scriptedNow(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 

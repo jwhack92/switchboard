@@ -1,0 +1,145 @@
+'use strict';
+
+// A folder that was moved (folder-moved.js): what goes along in the real database,
+// which runs in Electron's Node (test-support/thread-host.js), what is refused, and
+// the button for it (public/folder-moved.js).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createThreadHost } = require('../test-support/thread-host');
+const { mover, registerFolderMoved } = require('../folder-moved');
+
+const APP_DIR = path.join(__dirname, '..');
+const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+const host = createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env });
+
+test('a path moves with its folder, a neighbour with a longer name does not', () => {
+  const posix = mover('/w/old', '/w/new', 'linux');
+  assert.deepEqual(['/w/old', '/w/old/', '/w/old/a/b', '/w/older', '/w', '/W/old', '', null].map(posix), ['/w/new', '/w/new', '/w/new/a/b', null, null, null, null, null]);
+  const win = mover('C:\\Work\\Old\\', 'D:\\New', 'win32');
+  assert.deepEqual(['c:/work/old', 'C:\\work\\OLD\\Sub', 'C:\\Work\\Older'].map(win), ['D:\\New', 'D:\\New\\Sub', null]);
+});
+
+const SEED = `
+  const at = '2026-01-01T00:00:00.000Z';
+  const project = (id, root) => db.insertProject({ id, name: id, slug: id, root, created: at, modified: at });
+  project('inner', '/w/old/inner'); project('p', '/w/old'); project('other', '/w/else');
+  db.updateProject('p', { defaultCwd: '/w/old/app' });
+  db.insertTrack({ id: 't', projectId: 'p', name: 't', cwd: '/w/old/app', created: at });
+  db.upsertProjectFolder({ projectId: 'other', path: '/w/old/app', mode: 'in-place' });
+  db.upsertProjectFolder({ projectId: 'p', path: '/w/old/a' }); db.upsertProjectFolder({ projectId: 'p', path: '/w/new/a' });
+  const file = '/w/old/.claude/commands/schedule-x.md';
+  const task = { name: 's', prompt: 'Run the scheduled task defined in ' + file + '. Read it.', every: 'daily', created: at };
+  db.importLegacySchedule({ id: 's', ...task, cwd: '/w/old', sourceFile: file, sessionConfig: { claude: { addDirs: '/w/old/lib, /w/x' } } });
+  db.insertSchedule({ id: 'far', ...task, prompt: 'x', cwd: '/w/older' });
+  db.putSavedPrompts([{ id: 'q', projectPath: '/w/old', name: 'n', text: 't', sortOrder: 0, created: at, modified: at }]);
+  db.upsertCachedSessions(['a:/w/old', 'b:/w/old/inner/x', 'c:/w/old', 'd:/w/far'].map((s) => s.split(':')).map(([sessionId, projectPath]) => ({ sessionId, folder: 'f', projectPath })));
+  db.setSessionAssignment('c', 'other', null);
+  db.setSetting('project:/w/old', { chrome: true, addDirs: '/w/old/lib' }); db.setSetting('project:/w/new', { chrome: false }); db.setSetting('project:/w/older', { chrome: true });
+  db.setSetting('global', { hiddenProjects: ['/w/old/sub', '/z'], projectBaseDir: '/w/old', look: 'dark' });
+  db.setSetting('sidebarProjectOrder', { v: 1, order: ['/z', '/w/old', '/w/new', '/w/older'] });
+  db.setSetting('taskTrust', { '/w/old': { build: 'x' } });
+`;
+const ALL = `(() => {
+  const projects = Object.fromEntries(db.listProjects().map((p) => [p.id, [p.root, p.defaultCwd]]));
+  return { projects, track: db.getTrack('t').cwd, folders: db.listAllProjectFolders().map((f) => f.projectId + ' ' + f.path).sort(),
+    schedule: (({ cwd, prompt, sourceFile, sessionConfig }) => ({ cwd, prompt, sourceFile, sessionConfig }))(db.getSchedule('s')), far: db.getSchedule('far').cwd,
+    imports: db.getImportedScheduleFiles().sort(), prompt: db.listSavedPrompts()[0].projectPath,
+    sessions: Object.fromEntries(db.getAllCached().map((s) => [s.sessionId, [s.projectPath, db.getMeta(s.sessionId)?.projectId || null]])),
+    settings: ['project:/w/old', 'project:/w/new', 'project:/w/older', 'global', 'sidebarProjectOrder', 'taskTrust'].map((key) => db.getSetting(key)) };
+})()`;
+
+async function inDb(body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-moved-'));
+  try {
+    const r = await host.run({ env: { ...env, SWITCHBOARD_DATA_DIR: dir }, code: `
+      const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
+      const dir = ${JSON.stringify(dir)};
+      ${SEED}
+      const out = (() => { ${body} })();
+      process.stdout.write('OUT' + JSON.stringify(out) + '\\n');
+      db.closeDb();` });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(/^OUT(.*)$/m.exec(r.stdout)[1]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}
+
+test('everything that is kept by path goes along, and the sessions stay', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
+  const { counted, same, moved, after } = await inDb(`
+    const before = ${ALL};
+    const counted = db.moveFolderData('/w/old', '/w/new', { countOnly: true });
+    const same = JSON.stringify(before) === JSON.stringify(${ALL});
+    return { counted, same, moved: db.moveFolderData('/w/old', '/w/new'), after: ${ALL} };`);
+  assert.equal(same, true, 'counting writes nothing');
+  assert.deepEqual(counted, { settings: 1, schedules: 1, prompts: 1, projects: 2, sessions: 2 });
+  assert.deepEqual(moved, counted);
+  const file = '/w/new/.claude/commands/schedule-x.md';
+  assert.deepEqual(after, {
+    projects: { inner: ['/w/new/inner', null], p: ['/w/new', '/w/new/app'], other: ['/w/else', null] },
+    track: '/w/new/app', folders: ['other /w/new/app', 'p /w/new/a'],
+    schedule: { cwd: '/w/new', prompt: `Run the scheduled task defined in ${file}. Read it.`, sourceFile: file, sessionConfig: { claude: { addDirs: '/w/new/lib, /w/x'.replace(', ', ', ') } } },
+    far: '/w/older', imports: [file, '/w/old/.claude/commands/schedule-x.md'], prompt: '/w/new',
+    sessions: { a: ['/w/old', 'p'], b: ['/w/old/inner/x', 'inner'], c: ['/w/old', 'other'], d: ['/w/far', null] },
+    settings: [null, { chrome: false, addDirs: '/w/new/lib' }, { chrome: true },
+      { hiddenProjects: ['/w/old/sub', '/w/new/sub', '/z'], projectBaseDir: '/w/new', look: 'dark' },
+      { v: 1, order: ['/z', '/w/new', '/w/old', '/w/older'] }, { '/w/old': { build: 'x' } }],
+  });
+});
+
+test('when one part cannot be written, nothing is', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
+  const { error, same } = await inDb(`
+    const Database = require('better-sqlite3');
+    const other = new Database(require('path').join(dir, 'switchboard.db'));
+    other.exec("CREATE TRIGGER stop BEFORE UPDATE ON settings BEGIN SELECT RAISE(ABORT, 'stopped here'); END; CREATE TRIGGER stop2 BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'stopped here'); END"); other.close();
+    const before = JSON.stringify(${ALL});
+    let error = null;
+    try { db.moveFolderData('/w/old', '/w/new'); } catch (err) { error = err.message; }
+    return { error, same: before === JSON.stringify(${ALL}) };`);
+  assert.deepEqual([error, same], ['stopped here', true]);
+});
+
+test('refused: a folder that is back, a file, a relative path, a drive that is not there, the folder of another project', async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-moved-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const gone = path.join(dir, 'gone'), here = path.join(dir, 'here'), file = path.join(dir, 'file');
+  fs.mkdirSync(here);
+  fs.writeFileSync(file, '');
+  const calls = [];
+  const handlers = {};
+  let projects = [];
+  registerFolderMoved({
+    ipcMain: { handle: (name, run) => { handlers[name] = run; } }, log: { info() {}, error() {} }, listProjects: () => projects,
+    moveFolderData: (from, to, { countOnly }) => { calls.push([from, to, countOnly]); return { settings: 0 }; }, done: async () => { calls.push('done'); },
+  });
+  const ask = async (from, to) => (await handlers['folder-moved'](null, from, to)).error;
+  assert.match(await ask(here, dir), /is there again/);
+  assert.match(await ask(gone, file), /no folder/);
+  assert.match(await ask(gone, null), /full path/);
+  assert.match(await ask('gone', here), /full path/);
+  assert.match(await ask(gone, path.parse(dir).root), /whole drive/);
+  projects = [{ name: 'Boats', root: here }, { name: 'Old', root: gone }];
+  assert.match(await ask(gone, here), /project Boats already/);
+  assert.deepEqual(calls, []);
+  projects = [];
+  assert.equal((await handlers['count-folder-moved'](null, gone, here)).ok, true);
+  assert.equal((await handlers['folder-moved'](null, gone, here)).to, here);
+  assert.deepEqual(calls, [[gone, here, true], [gone, here, false], 'done']);
+});
+
+test('the button: for a folder that is gone, not for a worktree that was removed', async () => {
+  global.WORKTREE_PATH = require('../public/worktree-groups').WORKTREE_PATH;
+  global.window = { api: { folderExists: async (p) => p === '/w/there' } };
+  const { offer, goneFolder, countText } = require('../public/folder-moved');
+  global.window.FolderMoved = null;
+  const labels = async (reason) => { const got = []; await offer(reason, (_c, label) => got.push(label)); return got; };
+  assert.deepEqual(await labels('The folder /w/old does not exist any more.'), ['Choose the folder…']);
+  assert.deepEqual(await labels('The folder /w/there/.claude/worktrees/fix does not exist any more.'), []);
+  assert.deepEqual(await labels('The terminal could not be started: no'), []);
+  assert.equal(await goneFolder('/w/old/.claude/worktrees/fix'), '/w/old', 'its project was moved');
+  assert.equal(countText({ settings: 1, schedules: 2, prompts: 0, projects: 1, sessions: 1 }),
+    'This goes along: its place in the list, its settings, 2 scheduled tasks and the folder of 1 project. The tasks that are on run in the new folder from now on. 1 session of the project stays in it.');
+  delete global.window;
+});

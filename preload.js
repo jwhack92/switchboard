@@ -60,7 +60,8 @@ contextBridge.exposeInMainWorld('api', {
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
-  search: (type, query, titleOnly) => ipcRenderer.invoke('search', type, query, titleOnly),
+  // only: the ids of the sessions that may be found, or null for all.
+  search: (type, query, titleOnly, only) => ipcRenderer.invoke('search', type, query, titleOnly, only),
   // Project-scoped search: which of THESE session ids match. Returns an
   // array of ids (empty on a malformed request), never an { error } object.
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
@@ -122,6 +123,9 @@ contextBridge.exposeInMainWorld('api', {
   notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
   notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
+  // A folder that was moved: folder-moved.js. The first only counts what there is to move.
+  countFolderMoved: (from, to) => ipcRenderer.invoke('count-folder-moved', from, to),
+  folderMoved: (from, to) => ipcRenderer.invoke('folder-moved', from, to),
   folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   createScheduleSession: (projectPath) => ipcRenderer.invoke('create-schedule-session', projectPath),

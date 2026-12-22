@@ -278,6 +278,7 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file's tab
     "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
+  'folder-moved.js': ["if (!await confirmDialog(…, { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;"],
   'git-file-viewer.js': [
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
   ],
@@ -370,7 +371,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
   // nor a session that could not be set aside.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

@@ -145,7 +145,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window. In the file panel: through its files | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
 | `F1` | same | Open or close Help | Everywhere, but not over a dialog. In a terminal the key goes to the program |
 | `Ctrl+Shift+H` | | Open Help at the keys; close it again | Everywhere, but not over a dialog |
-| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere else |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel` | `Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel` | Text size of files, previews and the message history | While the keyboard or the pointer is there |
 | `F11` | `Ctrl+Cmd+F` | Full screen | Outside a terminal; Mac: everywhere |
 | `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
 | `Ctrl+Q` (Linux only) | `Cmd+Q` | Quit | Outside a terminal; Mac: everywhere |
@@ -208,6 +209,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
+| `Backspace` | same | Search all sessions again, not one project | The empty search box over the Sessions list |
 | `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

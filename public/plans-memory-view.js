@@ -208,7 +208,8 @@ function buildMemoryItem(file) {
 
   const titleEl = document.createElement('div');
   titleEl.className = 'session-summary';
-  titleEl.textContent = file.filename;
+  // Every skill is a SKILL.md: it goes by the name of its folder.
+  titleEl.textContent = file.name || file.filename;
 
   const pathEl = document.createElement('div');
   pathEl.className = 'session-id';
@@ -223,7 +224,7 @@ function buildMemoryItem(file) {
   info.appendChild(metaEl);
   row.appendChild(info);
   // The name and not the row: a schedule's row holds a button of its own.
-  pressable(titleEl, { label: `${file.filename}, ${file.displayPath}` });
+  pressable(titleEl, { label: `${file.name || file.filename}, ${file.displayPath}` });
 
   // Play button for schedule files
   if (isSchedule) {
@@ -283,5 +284,5 @@ async function openMemory(file) {
   terminalArea.style.display = 'none';
   memoryViewer.style.display = 'flex';
 
-  memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
+  memoryPanel.open(file.name ? `${file.name}/${file.filename}` : file.filename, file.filePath, content, { notUtf8 });
 }

@@ -877,6 +877,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
   const items = SidebarMenu.headerItems(project, {
     tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
+    search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
   });

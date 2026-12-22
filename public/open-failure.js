@@ -198,5 +198,6 @@ function buildOpenFailurePanel(entry, reason) {
   if (isClaude && !pending) {
     button('', 'View messages', () => showJsonlViewer(session));
   }
+  window.FolderMoved?.offer(reason, button);
   return panel;
 }

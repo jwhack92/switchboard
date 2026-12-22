@@ -165,3 +165,18 @@ test('nothing is written after close, and a failing pass neither rejects refresh
   index.close();
   assert.deepEqual((await running).written, []);
 });
+
+test('a skill goes by the name of its folder, the ones of the user and of a project, and is found by it', async (t) => {
+  const { h, index } = setup(t);
+  h.write(['claude', 'skills', 'tides', 'SKILL.md'], 'when is high tide');
+  h.write(['claude', 'skills', 'tides', 'notes.md'], 'not the skill itself');
+  h.write(['claude', 'skills', 'empty', 'readme.txt'], 'no skill');
+  const own = h.write(['work', 'dev', 'app', '.claude', 'skills', 'paint', 'SKILL.md'], 'how to paint');
+  h.write(['claude', 'projects', 'P-app', 'home.md'], 'home');
+  const { global: { files }, projects } = await index.list();
+  assert.deepEqual(files.map((f) => [f.name, f.filename, f.displayPath]), [['tides', 'SKILL.md', '~/.claude/skills/tides/']]);
+  assert.deepEqual(projects[0].files.map((f) => [f.name, f.filename, f.displayPath, f.source]),
+    [[undefined, 'home.md', '~/.claude', 'claude-home'], ['paint', 'SKILL.md', 'dev/app/.claude/skills/paint/', 'project']]);
+  assert.ok(h.surfaced.includes(own), 'it may be read and saved');
+  assert.equal(h.rows.get(own).title, 'dev/app paint SKILL.md');
+});

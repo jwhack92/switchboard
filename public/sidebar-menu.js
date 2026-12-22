@@ -25,6 +25,7 @@
       archive: ICONS.archive(14),
       tasks: PICONS.play(12),
       schedule: ICONS.schedule(14),
+      search: PICONS.search(14),
       aside: PICONS.clock(14),
       settings: ICONS.gear(14),
     };
@@ -93,6 +94,7 @@
     return [
       { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
       { label: 'Create scheduled task…', icon: icon.schedule, onClick: act.schedule },
+      { label: 'Search in this project', icon: icon.search, onClick: act.search },
       { label: 'Project settings…', icon: icon.settings, onClick: act.settings },
       { sep: true },
       { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },

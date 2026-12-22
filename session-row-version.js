@@ -6,8 +6,8 @@
 // it, and may run on the same database in between (docs/upgrade.md): what it
 // wrote is then read again, or it would lack that part for good.
 
-/** 1: until b5bfedf. 2: rows carry the directory the session ran in (cwd). 3: and whether it is a scripted run. One digit: the tags are compared as text. */
-const ROW_VERSION = 3;
+/** 1: until b5bfedf. 2: rows carry the directory the session ran in (cwd). 3: and whether it is a scripted run. 4: and the pull requests it opened, and what it was forked from. One digit: the tags are compared as text. */
+const ROW_VERSION = 4;
 
 const ROW_TAG = `v${ROW_VERSION}:`;
 

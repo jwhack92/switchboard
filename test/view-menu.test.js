@@ -16,10 +16,12 @@ const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.pu
 test('View menu: four checkboxes, then Session grid Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
   const calls = [];
   const items = V.items(OFF, act(calls));
-  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', 'Re-sort now']);
+  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', 'Re-sort now', 'Fold all groups', 'Unfold all groups']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
   for (const item of items) item.onClick?.();
-  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'resort']);
+  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'resort', 'fold true', 'fold false']);
+  const disabled = (groups) => V.items(OFF, {}, { groups }).slice(-2).map((item) => item.disabled);
+  assert.deepEqual([disabled({ open: true, folded: false }), disabled({ open: true, folded: true })], [[false, true], [false, false]]);
 });
 
 test('View menu: scripted runs have a line only when there are any, or while they are shown', () => {

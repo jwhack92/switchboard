@@ -87,6 +87,7 @@ function setActiveSession(id) {
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -1145,6 +1146,7 @@ searchInput.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing) return;
   e.preventDefault();
   if (searchInput.value) { clearSearch(); return; }
+  if (activeTab === 'sessions' && window.SearchIn?.clear()) return;
   const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
   if (!entry) return;
   ignoreHeldKey();
@@ -1174,7 +1176,7 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly);
+    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1207,7 +1209,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
   searchReading = coverage === 'reading';
   // When title-only, also match project names
   searchMatchProjectPaths = null;
-  if (searchTitlesOnly && words.length) {
+  if (searchTitlesOnly && words.length && !window.SearchIn?.sessionIds()) {
     const named = cachedAllProjects.filter(p => {
       const name = shortProjectPath(p.projectPath).toLowerCase();
       return words.every(w => name.includes(w));
@@ -1459,6 +1461,7 @@ function updateTerminalHeader() {
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1791,6 +1794,7 @@ function syncTerminalHeaderName() {
   if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one
   // It names other sessions, which may be the renamed ones.
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
   const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
@@ -2126,6 +2130,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    window.SearchIn?.paint();
     if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';

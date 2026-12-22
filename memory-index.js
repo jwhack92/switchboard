@@ -54,6 +54,19 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
     return files;
   }
 
+  /** The skills in a folder: each is a folder with a SKILL.md, called by the name of its folder. A link to one counts. */
+  async function listSkills(dotClaude, shown) {
+    const files = [];
+    const dir = path.join(dotClaude, 'skills');
+    try {
+      for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+        if (!e.isDirectory() && !e.isSymbolicLink()) continue;
+        try { files.push({ ...await statMd(path.join(dir, e.name, 'SKILL.md')), name: e.name, displayPath: `${shown}skills/${e.name}/` }); } catch {}
+      }
+    } catch {}
+    return files.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   async function listProject(folder, projectPath) {
     // The same two-part short path as the Sessions tab, e.g. "dev/MyClaude".
     const shortName = isScratchPath(projectPath) ? SCRATCH_LABEL : projectPath ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : folderToShortPath(folder);
@@ -63,7 +76,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
       for (const f of found) {
         if (seen.has(f.filePath)) continue;
         seen.add(f.filePath);
-        files.push({ ...f, displayPath, source });
+        files.push({ displayPath, ...f, source });
       }
     };
     const home = path.join(projectsDir, folder);
@@ -76,12 +89,13 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
       const dotClaude = path.join(projectPath, '.claude');
       add(await listMd(dotClaude), shortName + '/.claude/', 'project');
       add(await listMd(path.join(dotClaude, 'commands')), shortName + '/.claude/commands/', 'project');
+      add(await listSkills(dotClaude, shortName + '/.claude/'), '', 'project');
     }
     return { folder, projectPath: projectPath || '', shortName, files };
   }
 
   async function listAll() {
-    const globalFiles = (await listMd(claudeDir)).map(f => ({ ...f, displayPath: '~/.claude' }));
+    const globalFiles = [...(await listMd(claudeDir)).map(f => ({ ...f, displayPath: '~/.claude' })), ...await listSkills(claudeDir, '~/.claude/')];
     const projects = [];
     const hidden = hiddenProjects();
     const known = folderMeta();
@@ -145,7 +159,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
 
     // One row per file. Of two places that list the same file the last names it.
     const titles = new Map();
-    const name = (file, label) => titles.set(file.filePath, { file, title: label + ' ' + file.filename });
+    const name = (file, label) => titles.set(file.filePath, { file, title: [label, file.name, file.filename].filter(Boolean).join(' ') });
     for (const f of globalFiles) name(f, 'Global');
     for (const p of projects) for (const f of p.files) name(f, p.shortName);
 

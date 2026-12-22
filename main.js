@@ -2127,9 +2127,9 @@ const conversationSearch = require('./conversation-search').createConversationSe
   searchStart: (words, options) => searchByType('session', words, options),
 });
 
-ipcMain.handle('search', (_event, type, query, titleOnly) => {
+ipcMain.handle('search', (_event, type, query, titleOnly, only) => {
   if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
-  if (type === 'session') return conversationSearch.search(query, !!titleOnly);
+  if (type === 'session') return conversationSearch.search(query, !!titleOnly, Array.isArray(only) ? only : null);
   const words = wordsOf(query);
   const ids = searchByType(type, words, { titleOnly: !!titleOnly });
   return { ids, shown: ids.length, words };
@@ -2272,6 +2272,7 @@ const SETTING_DEFAULTS = {
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
+  readingSize: 100,         // percent, of files and messages: public/reading-size.js
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
   // per-person, so it belongs in the user's hands rather than in a stylesheet.
@@ -2301,6 +2302,16 @@ function effectiveSettings(projectPath) {
   return resolveEffectiveSettings(SETTING_DEFAULTS, global, project);
 }
 ipcMain.handle('get-effective-settings', (_event, projectPath) => effectiveSettings(projectPath));
+
+require('./folder-moved').registerFolderMoved({
+  ipcMain, log, moveFolderData: require('./db').moveFolderData, listProjects: require('./db').listProjects,
+  async done() {
+    projects.refreshPlanWatchers();
+    await projects.syncAllProjectBriefs(); // they name the folders
+    registry.broadcast('project-order', projectOrder.get());
+    notifyRendererProjectsChanged();
+  },
+});
 
 // Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
 ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
