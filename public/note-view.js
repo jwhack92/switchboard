@@ -84,10 +84,13 @@ class NoteLinks {
     previewEl.addEventListener('auxclick', (e) => { if (this.linkAt(e)) e.preventDefault(); });
   }
 
+  /** The link that was clicked, or null for one that leads to the web. `other`: the address of one that leads to neither a note nor the web. */
   linkAt(e) {
     const anchor = e.target.closest?.('a[href]');
     const href = anchor && anchor.getAttribute('href');
-    if (!href || href[0] !== '#') return null;
+    if (!href || /^(?:https?|mailto):/i.test(href)) return null;
+    // Followed, it would be read against the app's own page: "index.html" loads the window anew.
+    if (href[0] !== '#') return { anchor, other: href };
     const link = window.NoteMarkup.parseHref(href);
     if (link) return { anchor, ...link };
     let heading = href.slice(1);
@@ -100,7 +103,8 @@ class NoteLinks {
     if (!link) return;
     e.preventDefault();
     this.say('');
-    const { anchor, key, heading } = link;
+    const { anchor, key, heading, other } = link;
+    if (other) { this.say(`“${other}” is not opened. Links from here lead to web pages and, by a relative path, to other notes.`); return; }
     if (!key) {
       if (!showHeading(this.previewEl, heading)) this.say(`This note has no heading “${heading}”.`);
       return;
@@ -273,6 +277,9 @@ class NotePanel extends window.ViewerPanel {
 /** Knowledge files and handoffs, in the place of the memory notes. Made when the first one is opened. */
 let noteReader = null;
 
+/** An image is shown as its description: its address would be read against the app's own folder. (The sanitizer wrote each tag and escaped the values.) */
+const renderReadOnly = (text) => renderMarkdownSafe(window.NoteMarkup.rewriteLinks(text)).replace(/(<img\b[^>]*?) src="[^"]*"/g, '$1');
+
 function createNoteReader(container) {
   const el = noteEl('div', 'note-reader');
   const toolbar = createViewerToolbar({ copyPath: true, copyContent: true });
@@ -283,7 +290,7 @@ function createNoteReader(container) {
   const words = noteEl('div', 'note-words');
   words.setAttribute('role', 'status');
   const previewEl = noteEl('div', 'markdown-preview');
-  let open = null; // { path, text } on screen
+  let open = null; // { path, text, isGone } on screen
   const links = new NoteLinks(previewEl, () => open);
   el.append(toolbar.el, words, previewEl, links.el);
   container.append(el);
@@ -302,7 +309,7 @@ function createNoteReader(container) {
 
   /** Reads the file and shows it, or says why not. A file that is on screen keeps its place. */
   async function load(path, title) {
-    const again = open?.path === path;
+    const again = open?.path === path && !open.isGone;
     if (!again) {
       open = { path, text: '' };
       previewEl.replaceChildren();
@@ -326,15 +333,26 @@ function createNoteReader(container) {
     if (!again || note.content !== open.text || !previewEl.firstChild) {
       const { scrollTop } = previewEl;
       open.text = note.content;
-      previewEl.innerHTML = renderMarkdownSafe(window.NoteMarkup.rewriteLinks(note.content));
+      previewEl.innerHTML = renderReadOnly(note.content);
       previewEl.scrollTop = again ? scrollTop : 0;
     }
     if (!note.content.trim()) say('This file is empty.');
     links.refresh();
   }
 
+  /** A memory note or a plan that was deleted. Its own editor would be empty, and a save there would make a new file. */
+  function showGone(path, title) {
+    open = { path, text: '', isGone: true };
+    previewEl.replaceChildren();
+    links.clear();
+    toolbar.setTitle(title);
+    toolbar.setPath(path);
+    say('This file is no longer there.');
+  }
+
   return {
-    el, previewEl, load,
+    el, previewEl, load, showGone,
+    isGone: () => !!open?.isGone,
     show() { container.classList.add('shows-reader'); },
     hide() { container.classList.remove('shows-reader'); },
     isShown: () => container.classList.contains('shows-reader'),
@@ -347,11 +365,14 @@ function createNoteReader(container) {
 
 const isOnScreen = (el) => el.style.display !== 'none' && el.offsetParent !== null;
 
+/** Whether the words that a memory note or a plan is gone stand in its place. */
+const isShownGone = (note) => !!noteReader?.isShown() && noteReader.isGone() && noteReader.path() === note.path;
+
 /** The note of the trail if it is on screen now: { note, previewEl, panel }, else null. */
 function noteOnScreen() {
   const note = noteTrail.current();
   if (!note) return null;
-  if (note.kind === 'plan') {
+  if (note.kind === 'plan' && !isShownGone(note)) {
     return isOnScreen(planViewer) && planPanel.filePath === note.panelPath ? { note, panel: planPanel, previewEl: planPanel.previewEl } : null;
   }
   if (!isOnScreen(memoryViewer)) return null;
@@ -416,24 +437,31 @@ function openNote(note, { heading = '', focus = false, step = null } = {}) {
   const own = ++noteOpenings;
   if (!step) noteTrail.visit(note, placeInNote());
   updateNoteNav();
+  const toReader = () => {
+    noteReader = noteReader || createNoteReader(memoryViewer);
+    showMemoryViewer(true);
+    markOpenNote();
+  };
   const run = async () => {
     if (own !== noteOpenings) return;
+    let isThere = true;
     if (note.kind === 'memory') {
-      noteReader?.hide();
-      await openMemory({ filePath: note.path, filename: note.path.split(/[\\/]/).pop() });
+      isThere = await openMemory({ filePath: note.path, filename: note.path.split(/[\\/]/).pop() });
     } else if (note.kind === 'plan') {
       // A plan opened from its own tab has no way back to a note.
       if (!planHasNav) addNoteNav(planPanel.toolbar, () => noteOnScreen()?.panel === planPanel);
       planHasNav = true;
       await openPlan({ filename: note.path.split(/[\\/]/).pop(), title: note.title });
       note.panelPath = planPanel.filePath;
+      isThere = !!planPanel.filePath;
     } else {
-      noteReader = noteReader || createNoteReader(memoryViewer);
-      showMemoryViewer();
-      noteReader.show();
-      markOpenNote();
+      toReader();
       await noteReader.load(note.path, note.title);
     }
+    if (!isThere) {
+      toReader();
+      noteReader.showGone(note.path, note.title);
+    } else if (note.kind === 'plan') noteReader?.hide();
     updateNoteNav();
     if (own !== noteOpenings) return;
     markOpenNote();
@@ -464,6 +492,8 @@ document.addEventListener('keydown', (e) => {
 
 /** Main says that notes have changed: what is open is read again, or its links are. */
 function refreshOpenNote() {
-  if (noteReader?.isShown()) noteReader.refresh();
+  if (noteReader?.isShown() && noteReader.isGone()) {
+    if (noteOnScreen()) openNote(noteTrail.current(), { step: {} }); // it may be back
+  } else if (noteReader?.isShown()) noteReader.refresh();
   else if (memoryPanel.filePath) memoryPanel.links.refresh();
 }

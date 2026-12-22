@@ -24,6 +24,7 @@ const PART = 64 * 1024;
 const OVERLAP = 200;
 const QUIET_MS = 2000;        // the watch, as for memory files (projects-watcher.js)
 const LONGEST_MS = 15000;
+const NAMES_FIRST = 50;       // files to read, from which on the page gets their names before their titles
 const RETRY_MS = 60000;       // a folder that is missing, or could not be watched
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
 
@@ -116,15 +117,17 @@ function createKnowledgeIndex({
     }
   }
 
-  /** Reads one file and puts it into the links and the search index. */
+  /** Reads one file and puts it into the links and the search index. False: nothing is different now. */
   async function take({ kind, file, where, group }, isOver) {
     const known = { kind, mtimeMs: file.mtimeMs, size: file.size, title: '', parts: 1, error: '', written: false };
     let content;
     try { content = (await readText(file.path)).content; } catch (err) {
-      if (isOver()) return;
+      if (isOver()) return false;
+      const error = err.code || err.message;
+      if (texts.get(file.path)?.error === error) return false;
       links.set(kind, file.path, { title: file.rel.split('/').pop(), where, group });
-      texts.set(file.path, { ...known, parts: 0, error: err.code || err.message, written: true });
-      return;
+      texts.set(file.path, { ...known, parts: 0, error, written: true });
+      return true;
     }
     const reader = readLinks(content);
     let step = reader.next();
@@ -132,14 +135,14 @@ function createKnowledgeIndex({
       await breathe();
       step = reader.next();
     }
-    if (isOver()) return;
+    if (isOver()) return false;
     known.title = noteTitle(content) || noteName(content);
     known.parts = Math.max(1, Math.ceil(content.length / PART));
     texts.set(file.path, known);
     links.set(kind, file.path, { text: content, found: step.value, title: titleOf(file), where, group });
     for (let i = 0; i < known.parts; i++) {
       await breathe();
-      if (isOver()) return;
+      if (isOver()) return false;
       try {
         writeRows([{
           id: partId(file.path, i), type: kind, folder: null, title: i ? '' : `${titleOf(file)} ${file.rel}`,
@@ -147,10 +150,11 @@ function createKnowledgeIndex({
         }]);
       } catch (err) {
         log.error('[knowledge] index failed:', err.message);
-        return; // not `written`, so the next pass reads it again
+        return true; // not `written`, so the next pass reads it again
       }
     }
     known.written = true;
+    return true;
   }
 
   async function dropRows(isOver) {
@@ -203,16 +207,17 @@ function createKnowledgeIndex({
 
     const left = wanted.filter(({ file, kind }) => {
       const known = texts.get(file.path);
-      return !known || !known.written || known.kind !== kind || known.mtimeMs !== file.mtimeMs || known.size !== file.size;
+      // One that failed is tried again: it may have been locked by another program, and looks the same after.
+      return !known || !known.written || known.error || known.kind !== kind || known.mtimeMs !== file.mtimeMs || known.size !== file.size;
     });
-    const isRead = left.length > 0;
-    // The names first: reading hundreds of files takes a while.
-    if (isNew && isRead) changed({ memory: false });
+    let isRead = false;
+    // The names first: reading hundreds of files takes a while. For a few it would only draw the list twice.
+    if (isNew && (reading || left.length >= NAMES_FIRST)) changed({ memory: false });
     const reader = async () => {
       while (left.length && !isOver()) {
         const next = left.shift();
         await breathe();
-        await take(next, isOver);
+        if (await take(next, isOver)) isRead = true;
       }
     };
     await Promise.all(Array.from({ length: READERS }, reader));
@@ -293,6 +298,12 @@ function createKnowledgeIndex({
     if (longest === null) longest = setTimeout(fire, LONGEST_MS);
   }
 
+  /** Something with a dot in its name was made, renamed or deleted. It matters when it is, or was, a folder. */
+  async function pokeForFolder(file) {
+    const wasFolder = [...shown.values()].some((found) => found.folders.includes(file));
+    if (wasFolder || await fs.promises.stat(file).then((stat) => stat.isDirectory(), () => false)) poke();
+  }
+
   function unwatch(dir) {
     const watcher = watchers.get(dir);
     watchers.delete(dir);
@@ -315,12 +326,16 @@ function createKnowledgeIndex({
       if (watchers.has(dir)) continue;
       const isHandoffs = dir.startsWith(handoffsDir);
       try {
-        const watcher = watch(dir, { recursive: isRecursive }, (_event, filename) => {
+        const watcher = watch(dir, { recursive: isRecursive }, (event, filename) => {
           // Anything else, such as the files of git, is no reason to look at everything again.
           const parts = filename ? String(filename).split(/[\\/]/) : [];
           const name = parts[parts.length - 1] || '';
           if (parts.slice(0, -1).some((part) => /^[._]/.test(part))) return;
           if (!name || isNote(name) || !name.includes('.') || (isHandoffs && name.endsWith('.json'))) poke();
+          else if (event === 'rename' && !/^[._]/.test(name)) {
+            // The watched folder itself is reported by its own name.
+            pokeForFolder(name === path.basename(dir) ? dir : path.join(dir, String(filename)));
+          }
         });
         watcher.on('error', () => { unwatch(dir); poke(); });
         watchers.set(dir, watcher);

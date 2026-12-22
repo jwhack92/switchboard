@@ -3,6 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { cut, load } = require('../test-support/source-cut');
 const { noteSections, hitIds, leftOutText } = require('../public/note-list');
 
 const file = (name, more) => ({ path: '/kb/' + name, rel: name, title: name, modified: '2026-01-01T00:00:00.000Z', ...more });
@@ -63,6 +64,29 @@ test('a search shows the hits of every source, open, with the name of the source
   assert.equal(noteSections({ memory, notes: all, openState: none, search: { query: 'ti', ids: new Set() } })[0].words, 'Nothing found for “ti”.', 'one or two letters are searched like any others');
   assert.match(search([], { failed: true })[0].words, /could not be searched/);
   assert.equal(search(['/m/n.md'])[0].words, '');
+});
+
+test('a search with very many hits starts with its large groups closed, and keeps what the user opens', () => {
+  const files = Array.from({ length: 400 }, (_, i) => file(`big/${i}.md`)).concat(file('small/a.md'));
+  const open = new Map();
+  const isOpen = () => {
+    const { groups: [kb0] } = noteSections({ memory, notes: notes([kb(files)]), openState: () => true, search: { query: 'x', ids: new Set(files.map((f) => f.path)), open } })[0];
+    return [kb0, ...kb0.groups].map((g) => g.isOpen);
+  };
+  assert.deepEqual(isOpen(), [false, false, true]);
+  open.set('kb:/kb', true).set('kb:/kb\u001fsmall', false);
+  assert.deepEqual(isOpen(), [true, false, false]);
+});
+
+test('the groups that another window opened are kept when this one opens another', () => {
+  const store = new Map();
+  const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const page = () => load(cut('public/plans-memory-view.js', 'const MEMORY_GROUPS_KEY', 'async function loadMemoryFiles'), { file: 'public/plans-memory-view.js', globals: { localStorage } });
+  const [one, two] = [page(), page()];
+  one.keepMemoryGroup('a', true);
+  two.keepMemoryGroup('b', false);
+  one.keepMemoryGroup('a', false);
+  assert.deepEqual(JSON.parse(store.get('memoryGroups')), [['b', false], ['a', false]]);
 });
 
 test('hits: a long note is several rows and one hit', () => {

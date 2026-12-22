@@ -56,6 +56,12 @@ test('refuses a .md the guard does not hold, reads nothing and warns once', () =
   assert.ok(log.warns[0].includes(path.resolve(input)), log.warns[0]);
 });
 
+test('a file that is gone is told from one that is empty or cannot be read', () => {
+  const read = (error) => readMemoryFile(path.join(os.tmpdir(), 'm.md'), { allows: () => true, readFile: reader(Object.assign(new Error('no'), { code: error })).readFile, log: logger() });
+  assert.deepEqual(read('ENOENT'), { content: '', missing: true });
+  assert.deepEqual(read('EACCES'), { content: '' });
+});
+
 test('refuses a path that does not end in .md, even when allowed', () => {
   const read = reader('text');
   const out = readMemoryFile('C:/x/notes.txt', { allows: () => true, readFile: read.readFile, log: logger() });
@@ -75,7 +81,7 @@ test('refuses a non-string without asking the guard', () => {
 test('a read that throws gives empty text', () => {
   const gone = Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
   const out = readMemoryFile(path.join(os.tmpdir(), 'gone.md'), { allows: () => true, readFile: reader(gone).readFile, log: logger() });
-  assert.deepEqual(out, { content: '' });
+  assert.deepEqual(out, { content: '', missing: true });
 });
 
 test('says when the file is not UTF-8, so that the viewer shows it read only', (t) => {

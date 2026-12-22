@@ -165,11 +165,12 @@
     let inList = false;
     let indentedCode = false;
     let rested = 0;
+    const begin = text[0] === '\uFEFF' ? 1 : 0; // the byte order mark is no part of the first line
     const flush = (to) => {
       if (block >= 0) scanBlock(text.slice(block, to), block, links);
       block = -1;
     };
-    for (let from = 0; from < text.length;) {
+    for (let from = begin; from < text.length;) {
       const lf = text.indexOf('\n', from);
       const next = lf < 0 ? text.length : lf + 1;
       const line = text.slice(from, next).trimEnd();
@@ -236,11 +237,11 @@
   // "<" is not in it: markdown-sanitize.js puts a mark in its place before the text is parsed.
   const escapeLabel = (text) => text.replace(/[!-/:;=>?@[-`{-~]/g, '\\$&');
 
-  /** The Markdown of a note with every link between notes turned into a #note: link. */
+  /** The Markdown of a note with every link between notes turned into a #note: link, and without its byte order mark. */
   function rewriteLinks(source) {
     const text = String(source ?? '');
     let out = '';
-    let at = 0;
+    let at = text[0] === '\uFEFF' ? 1 : 0; // with it, a heading in the first line would not be one
     for (const { key, heading, from, to, label } of findLinks(text)) {
       const href = linkHref(key, heading);
       out += text.slice(at, from) + (label === null ? href : `[${escapeLabel(label)}](${href})`);

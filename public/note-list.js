@@ -7,6 +7,7 @@
 
 (function (root) {
   const OPEN_UP_TO = 30;      // files; a larger group starts closed
+  const HITS_OPEN = 300;      // up to so many hits of a search are all shown; drawing thousands takes a second
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -50,7 +51,7 @@
    * memory      get-memories' answer, null while it is on its way, 'failed'
    * notes       get-notes' answer, the same
    * openState   (key) → whether the user opened (true) or closed (false) the group, or undefined
-   * search      { query, ids, failed } or null
+   * search      { query, ids, failed, open: a Map of the groups the user opened or closed in it } or null
    *
    * → [{ kind, title, source, words, offersSettings, groups }], a group being
    *   { key, label, tooltip, words, count, isOpen, files, groups }.
@@ -61,8 +62,9 @@
       const files = all.filter(isHit);
       const inner = more.groups || [];
       const count = files.length + inner.reduce((sum, g) => sum + g.count, 0);
-      const chosen = openState(key);
-      return { key, label, tooltip: '', words: '', ...more, files, groups: inner, count, isOpen: search ? true : chosen ?? count <= OPEN_UP_TO };
+      const chosen = search ? search.open?.get(key) : openState(key);
+      const isShort = count <= OPEN_UP_TO || (!!search && search.ids.size <= HITS_OPEN);
+      return { key, label, tooltip: '', words: '', ...more, files, groups: inner, count, isOpen: chosen ?? isShort };
     };
     const kept = (groups) => (search ? groups.filter((g) => g.count) : groups);
 

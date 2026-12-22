@@ -252,6 +252,62 @@ test('the watch: a note, a list of handoffs or a folder starts a pass; other fil
   assert.ok(!h.watched.has(h.at('kb')), 'a folder that was taken out is no longer watched');
 });
 
+test('the watch: a folder with a dot in its name counts too, also the watched one itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t, { platform: 'linux' });
+  h.folders = [h.at('v1.2')];
+  const a = h.write('v1.2/a.md');
+  await index.foldersChanged();
+  const event = async (dir, type, name) => {
+    h.watched.get(dir)(type, name);
+    for (let i = 0; i < 5; i++) await new Promise((r) => { fs.stat(a, r); }); // it may look at the disk first
+    await new Promise(setImmediate);
+    t.mock.timers.tick(2000);
+    await index.settled();
+    return index.list().folders[0].files.map((f) => f.rel);
+  };
+  h.write('v1.2/2024.01/b.md');
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', '2024.01'), ['a.md', '2024.01/b.md']);
+  fs.renameSync(h.at('v1.2/2024.01'), h.at('elsewhere'));
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', '2024.01'), ['a.md']);
+  h.write('v1.2/c.md');
+  h.write('v1.2/x.png');
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', 'x.png'), ['a.md'], 'a file that is no note starts no pass');
+  fs.renameSync(h.at('v1.2'), h.at('v1.3'));
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', 'v1.2'), []);
+  assert.equal(index.list().folders[0].state, 'missing');
+});
+
+test('a file that could not be read is tried again, and nobody is told while nothing is different', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '# Title');
+  let isLocked = true;
+  const real = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    if (isLocked) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return real.apply(fs.promises, args);
+  });
+  await h.pass();
+  assert.equal(index.list().folders[0].files[0].error, 'EBUSY');
+  await h.pass();
+  assert.deepEqual(h.told, []);
+  isLocked = false;
+  assert.deepEqual(await h.pass(), [a]);
+  const [file] = index.list().folders[0].files;
+  assert.deepEqual([file.title, file.error], ['Title', undefined]);
+  assert.ok(h.told.length > 0);
+});
+
+test('one changed file is told once, so the page draws its list once', async (t) => {
+  const { h } = setup(t);
+  for (let i = 0; i < 60; i++) h.write(`kb/${i}.md`);
+  await h.pass();
+  assert.equal(h.told.length, 2, 'of many files the names come first');
+  h.write('kb/3.md', '# Other title');
+  await h.pass();
+  assert.equal(h.told.length, 1);
+});
+
 test('nothing is written or told after close', async (t) => {
   const { h, index } = setup(t);
   h.write('kb/a.md');

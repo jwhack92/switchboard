@@ -55,7 +55,7 @@ function fill(run) {
     tide: write(memory('harbor', 'tide.md'), '---\nname: Tide table\n---\n# Tide\n\nHigh at noon. The book has [[index|the start page]], and `[[code]]` is only code.\n\nSee [[nothing here]].\n'),
     harborNotes: write(memory('harbor', 'keepers.md'), '# Keepers of the harbor\n\nTwo of them.\n'),
     lightNotes: write(memory('lighthouse', 'keepers.md'), '# Keepers of the light\n\nOne of them.\n'),
-    index: write(kb('index.md'), `# The harbor book\n\n1. [[Tide table]] from the memory\n2. [Red boats](boats/red%20boats.md#Colors)\n3. [[keepers]], there are two\n4. memory:lighthouse/keepers.md\n5. [[no such note]] and [out](../../outside.md)\n6. [the web](https://example.invalid/) and [bad](javascript:alert(1))\n7. [[${EVIL}]]\n8. [The plan](${path.relative(run.kb, path.join(claude, 'plans', 'pier.md')).replace(/\\/g, '/')})\n\n${'A line about the harbor.\n\n'.repeat(60)}\n[[red boats|At the very end]]\n`),
+    index: write(kb('index.md'), `# The harbor book\n\n1. [[Tide table]] from the memory\n2. [Red boats](boats/red%20boats.md#Colors)\n3. [[keepers]], there are two\n4. memory:lighthouse/keepers.md\n5. [[no such note]] and [out](../../outside.md)\n6. [the web](https://example.invalid/) and [bad](javascript:alert(1))\n7. [[${EVIL}]]\n8. [The plan](${path.relative(run.kb, path.join(claude, 'plans', 'pier.md')).replace(/\\/g, '/')})\n9. [a page](index.html), [a full path](/etc/hosts.md) and ![an image](../outside.png)\n\n${'A line about the harbor.\n\n'.repeat(60)}\n[[red boats|At the very end]]\n`),
     red: write(kb('boats', 'red boats.md'), `# Red boats\n\n${'They come in the morning.\n\n'.repeat(40)}## Colors\n\nRed, mostly. Back to [the book](../index.md).\n\n${'More.\n\n'.repeat(40)}`),
     plan: write(path.join(claude, 'plans', 'pier.md'), '# Build a pier\n\nStep one.\n'),
     handoff: write(path.join(claude, 'handoffs', 'second.md'), '# Paint the lighthouse, part two\n\nGo on with [[Tide table]].\n'),
@@ -216,6 +216,31 @@ async function runChecks(run, files, out) {
     await title('tide.md');
     if (!(await page.eval('memoryPanel.getContent()')).startsWith('typed---')) throw new Error('the typed text is gone');
     if (fs.readFileSync(files.tide, 'utf8').startsWith('typed')) throw new Error('it was saved without being asked');
+  });
+
+  await check('a link to neither a note nor the web leaves the page as it is', async () => {
+    await alt('ArrowLeft');
+    await title('The harbor book');
+    await page.eval('window.isSamePage = true');
+    for (const text of ['a page', 'a full path']) {
+      await page.eval(`(${linkOf(text)}).click()`);
+      await page.waitFor('the words', 'document.querySelector(".note-reader .note-foot-said").textContent.includes("is not opened")');
+      await sleep(300);
+      if (!await page.eval('window.isSamePage === true')) throw new Error('the window was loaded anew');
+    }
+    if (await page.eval(`!!document.querySelector('${reader} img[src]')`)) throw new Error('an image was asked for');
+  });
+
+  await check('back to a memory note that was deleted says so', async () => {
+    await page.eval(`openNote({ kind: 'memory', path: ${JSON.stringify(files.harborNotes)}, title: 'keepers.md' })`);
+    await title('keepers.md');
+    await page.eval(`openNote({ kind: 'kb', path: ${JSON.stringify(files.index)}, title: 'The harbor book' })`);
+    await title('The harbor book');
+    fs.unlinkSync(files.harborNotes);
+    await alt('ArrowLeft');
+    await page.waitFor('the words', 'document.querySelector(".note-reader .note-words").textContent === "This file is no longer there."');
+    await alt('ArrowRight');
+    await title('The harbor book');
   });
 
   if (files.evil) {

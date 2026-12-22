@@ -88,6 +88,13 @@ test('a long note is read in steps, with the same answer', () => {
   assert.equal(text.slice(step.value[9999].from, step.value[9999].to), '[[n9999]]');
 });
 
+test('a byte order mark is no part of the text', () => {
+  assert.equal(rewriteLinks('\uFEFF# Title\r\n[[b]]'), '# Title\r\n[b](#note:n%3Ab)');
+  assert.equal(rewriteLinks('\uFEFF[[b]]'), '[b](#note:n%3Ab)');
+  assert.deepEqual(findLinks('\uFEFF```\n[[code]]\n```\n'), []);
+  assert.equal(rewriteLinks('\uFEFF'), '');
+});
+
 test('the name, the title and the headings of a note', () => {
   assert.equal(noteName('---\nname: "My note"\ntype: x\n---\n# T'), 'My note');
   assert.equal(noteName('\ufeff---\r\ntype: x\r\nname: plain # not a comment\r\n---\r\n'), 'plain # not a comment');

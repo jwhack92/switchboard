@@ -113,17 +113,21 @@ const MOST_GROUPS_KEPT = 500;
 
 let shownNotes = null;                 // get-notes' answer; null: on its way; 'failed'
 let memoryState = null;                // null until the first get-memories; then 'ok' or 'failed'
-let memorySearch = null;               // { query, ids, failed } while the list is a search's
+let memorySearch = null;               // { query, ids, failed, open } while the list is a search's
 let memoryDeadLinks = new Map();       // path → how many links in it lead nowhere
 
-const memoryGroups = (() => {
+function readMemoryGroups() {
   try { return new Map(JSON.parse(localStorage.getItem(MEMORY_GROUPS_KEY))); } catch { return new Map(); }
-})();
+}
+const memoryGroups = readMemoryGroups();
 
 function keepMemoryGroup(key, isOpen) {
-  memoryGroups.delete(key);
   memoryGroups.set(key, isOpen);
-  localStorage.setItem(MEMORY_GROUPS_KEY, JSON.stringify([...memoryGroups].slice(-MOST_GROUPS_KEPT)));
+  // Added to what is there now: another window may have written since this one read it.
+  const kept = readMemoryGroups();
+  kept.delete(key);
+  kept.set(key, isOpen);
+  localStorage.setItem(MEMORY_GROUPS_KEY, JSON.stringify([...kept].slice(-MOST_GROUPS_KEPT)));
 }
 
 async function loadMemoryFiles() {
@@ -164,7 +168,7 @@ function renderMemories() {
 
 /** isCurrent(): the search box still asks for this (searchRun in app.js). */
 async function searchMemories(query, titlesOnly, isCurrent) {
-  const search = { query, ids: new Set() };
+  const search = { query, ids: new Set(), open: new Map() };
   try {
     const answers = await Promise.all(['memory', 'kb', 'handoff'].map((type) => window.api.search(type, query, titlesOnly)));
     search.ids = window.NoteList.hitIds(answers);
@@ -271,7 +275,8 @@ function buildMemoryGroup(group, section, words) {
     const isOpen = el.classList.contains('collapsed');
     show(isOpen);
     markOpenNote();
-    if (!memorySearch) keepMemoryGroup(group.key, isOpen);
+    if (memorySearch) memorySearch.open.set(group.key, isOpen);
+    else keepMemoryGroup(group.key, isOpen);
   });
   return el;
 }
@@ -427,17 +432,22 @@ function buildMemoryItem(file) {
 }
 
 // Through openNote() (note-view.js), which keeps the way back.
+// False: the file is gone, and there is no typed text of it to show either.
 async function openMemory(file) {
-  const { content, notUtf8 } = await window.api.readMemory(file.filePath);
+  const { content, notUtf8, missing } = await window.api.readMemory(file.filePath);
+  if (missing && !memoryPanel.holdsUnsaved(file.filePath)) return false;
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 
   showMemoryViewer();
   memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
+  return true;
 }
 
-/** The notes take the main area. */
-function showMemoryViewer() {
+/** The notes take the main area. inReader: in the read-only view (note-view.js), else in the editor. */
+function showMemoryViewer(inReader = false) {
+  if (inReader) noteReader.show();
+  else noteReader?.hide();
   hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
