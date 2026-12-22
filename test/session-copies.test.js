@@ -167,6 +167,48 @@ test('what Claude Code has cleaned out of the folder of a session stays in its n
   assert.equal(d.read(d.inCopy(ID, 'subagents', 'agent-1.jsonl')), 'agent\n');
 });
 
+test('a copy that lost a file is made again', async (t) => {
+  const d = disk(t);
+  const { stamp, bytes } = await d.do({ does: 'copy', stamp: null });
+  fs.rmSync(d.inCopy(ID), { recursive: true });
+  assert.equal((await d.do({ does: 'copy', stamp, bytes })).state, 'copied');
+  assert.equal(d.read(d.inCopy(ID, 'subagents', 'agent-1.jsonl')), 'agent\n');
+});
+
+test('the bytes are those of the copy, also when the transcript grew while it was made', async (t) => {
+  const d = disk(t);
+  const { copyFile } = fsp;
+  t.mock.method(fsp, 'copyFile', (from, ...rest) => { if (from === d.inProject(`${ID}.jsonl`)) fs.appendFileSync(from, 'more\n'); return copyFile(from, ...rest); });
+  const { bytes } = await d.do({ does: 'copy', stamp: null });
+  assert.equal(bytes, 15);
+});
+
+test('the transcript is on the disk before the old copy goes', async (t) => {
+  const d = disk(t);
+  const did = [], { open, rename } = fsp;
+  t.mock.method(fsp, 'open', async (file, ...rest) => {
+    const handle = await open(file, ...rest), { sync } = handle;
+    handle.sync = () => { did.push('sync'); return sync.call(handle); };
+    return handle;
+  });
+  t.mock.method(fsp, 'rename', (...args) => { did.push('rename'); return rename(...args); });
+  await d.do({ does: 'copy', stamp: null });
+  assert.deepEqual(did, ['sync', 'rename']);
+});
+
+test('a drop that is cut off leaves nothing that passes for a copy', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  const { rm } = fsp;
+  t.mock.method(fsp, 'rm', async (file, ...rest) => { // killed halfway: the first file is gone
+    if (!fs.existsSync(path.join(file, ID))) return rm(file, ...rest);
+    fs.rmSync(path.join(file, ID), { recursive: true });
+    throw new Error('killed');
+  });
+  await d.do({ does: 'drop' });
+  assert.equal(fs.existsSync(d.inCopy()), false);
+});
+
 test('a leftover that cannot be cleared away does not stop the copies', async (t) => {
   const d = disk(t);
   d.write(path.join(d.copiesDir, '.other.part', 'x'), 'held by another program');

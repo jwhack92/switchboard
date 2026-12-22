@@ -78,6 +78,16 @@ async function holds(transcript, copied) {
   } finally { await own.close(); }
 }
 
+/** On the disk, and not only on its way there: the old copy goes once the new one has its place. */
+async function flush(file) {
+  let handle;
+  try { handle = await fsp.open(file, 'r+'); } catch (err) {
+    if (err.code === 'EACCES' || err.code === 'EPERM') return; // it is read-only, as its original
+    throw err;
+  }
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
 /** A virus scanner can hold a new folder for a moment on Windows. */
 async function rename(from, to) {
   for (let i = 0; ; i++) {
@@ -108,12 +118,15 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     }
   }
 
+  const bytesOf = async (dir) => sizeOf(await filesUnder(dir));
+
   /**
    * stamp: of the copy there is, or null. room: how many bytes may be used, that copy left out.
+   * bytes: of that copy; one that has not as many is not whole.
    * Answers { state }: 'same', 'full' (no room), 'gone' (no transcript to copy), 'other' (the transcript
    * lacks what the copy has, which stays) or 'copied' with { stamp, bytes }.
    */
-  async function copy({ id, folder, stamp, room }) {
+  async function copy({ id, folder, stamp, room, bytes: known }) {
     const source = sourceOf(folder, id);
     const transcript = await plainFile(source + '.jsonl');
     if (!transcript || !transcript.size) return { state: 'gone' }; // an empty one must not replace a copy
@@ -122,7 +135,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     const now = crypto.createHash('sha1').update(JSON.stringify(all.map((file) => [file.rel, file.size, file.mtimeMs]))).digest('hex');
     const place = placeOf(id);
     const copied = path.join(place, `${id}.jsonl`);
-    if (now === stamp && await plainFile(copied)) return { state: 'same' };
+    if (now === stamp && await plainFile(copied) && (known === undefined || await bytesOf(place) === known)) return { state: 'same' };
     if (!await holds(source + '.jsonl', copied)) return { state: 'other' };
     const rels = new Set(files.map(({ rel }) => rel));
     const cleaned = (await filesUnder(path.join(place, id))).filter(({ rel }) => !rels.has(rel));
@@ -136,6 +149,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
         if (err.code === 'ENOENT') return { state: 'gone' };
         throw err;
       }
+      await flush(path.join(part, `${id}.jsonl`));
       const from = async (dir, rel) => {
         const to = path.join(part, id, rel);
         await fsp.mkdir(path.dirname(to), { recursive: true });
@@ -146,6 +160,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
       };
       for (const { rel } of files) if (!await from(source, rel)) await from(path.join(place, id), rel);
       for (const { rel } of cleaned) await from(path.join(place, id), rel);
+      const bytes = await bytesOf(part); // a transcript can have grown since it was looked at
       const had = await plainDir(place);
       if (had) { await fsp.rm(old, RETRY); await rename(place, old); }
       try { await rename(part, place); } catch (err) {
@@ -153,10 +168,10 @@ function createSessionCopies({ projectsDir, copiesDir }) {
         throw err;
       }
       await fsp.rm(old, RETRY).catch(() => {}); // tidy() takes it the next time
+      return { state: 'copied', stamp: now, bytes };
     } finally {
       await fsp.rm(part, RETRY).catch(() => {});
     }
-    return { state: 'copied', stamp: now, bytes: sizeOf(all) + sizeOf(cleaned) };
   }
 
   /** Deletes a copy. Without `sure` only while the original is there and has all of it. */
@@ -166,7 +181,11 @@ function createSessionCopies({ projectsDir, copiesDir }) {
       if (!(await plainFile(transcript))?.size || !await holds(transcript, path.join(placeOf(id), `${id}.jsonl`))) return { state: 'needed' };
     }
     if (!isId(id)) throw new Error('This is no session.');
-    await fsp.rm(placeOf(id), RETRY);
+    // Away in one step: what is left of a copy after a cut must not pass for one.
+    const part = path.join(copiesDir, `.${id}.part`);
+    await fsp.rm(part, RETRY);
+    if (await plainDir(placeOf(id))) await rename(placeOf(id), part);
+    await fsp.rm(part, RETRY).catch(() => {}); // tidy() takes it the next time
     return { state: 'dropped' };
   }
 
