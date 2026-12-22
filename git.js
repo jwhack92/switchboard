@@ -89,6 +89,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { isUtf8 } = require('buffer');
 const { findGit } = require('./git-program');
 const { runGit } = require('./git-child');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
@@ -626,6 +627,19 @@ function addToGitignore(dir, filePath) {
   return result;
 }
 
+/**
+ * Why git still lists a file that a line in .gitignore names: a rule after it,
+ * or one in a .gitignore further down, takes that back. '' when git has no answer.
+ */
+async function rulingLine(root, name) {
+  // Not through read(): this command does not take --literal-pathspecs. "./"
+  // keeps a name that starts with ":" from being more than a name.
+  const before = GLOBAL_ARGS.filter(arg => arg !== '--literal-pathspecs');
+  const { stdout } = await runBounded([...before, 'check-ignore', '-v', '-z', '--stdin'], root, { env: GIT_ENV, input: `./${name}\0`, allowExitCodes: [1] });
+  const [source, line, rule] = stdout.split('\0');
+  return rule ? ` because of the rule "${rule}" in ${source}, line ${line}` : '';
+}
+
 async function appendIgnoreLine(dir, filePath) {
   const root = await topOf(dir);
   const name = safeRelative(root, filePath);
@@ -634,19 +648,29 @@ async function appendIgnoreLine(dir, filePath) {
   const stat = await fsp.lstat(file).catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
   // A link could lead out of the repository, and git does not read one here.
   if (stat && !stat.isFile()) throw new Error('.gitignore is not a regular file');
-  // latin1 only to look: the file is appended to, so its own bytes stay.
-  const text = stat ? await fsp.readFile(file, 'latin1') : '';
-  const present = text.split(/\r?\n/).includes(Buffer.from(line).toString('latin1'));
+  // Deleted, or left out by a sparse checkout: a new file with one line would
+  // take the place of all its rules in the next commit.
+  if (!stat && await readAll(['ls-files', '--', '.gitignore'], root)) throw new Error('.gitignore belongs to this repository but is not on disk. Bring it back first, then add the file.');
+  const bytes = stat ? await fsp.readFile(file) : Buffer.alloc(0);
+  // UTF-16 without its mark is valid UTF-8, with a zero in every other place.
+  if (!isUtf8(bytes) || bytes.includes(0)) throw new Error('.gitignore is not UTF-8 text, so nothing was added to it');
+  const text = bytes.toString('utf8').replace(/^\ufeff/, '');
+  const present = text.split(/\r?\n/).includes(line);
   // The name as git lists it: a repository inside this one ends in "/".
-  const listed = (await listChanges(root, await checkoutArgs(root), name))
+  const checkout = await checkoutArgs(root);
+  const isListed = async () => (await listChanges(root, checkout, name))
     .some(change => change.status === 'untracked' && change.path === filePath);
+  const listed = await isListed();
   if (present && !listed) return { added: false };
   if (!listed) throw new Error('This is not an untracked file');
-  if (present) throw new Error(`.gitignore already has the line ${line}, but another rule keeps the file in the list`);
+  const why = () => rulingLine(root, name).catch(() => '');
+  if (present) throw new Error(`.gitignore already has the line ${line}, but the file is still listed${await why()}`);
 
   const eol = text[text.lastIndexOf('\n') - 1] === '\r' ? '\r\n' : '\n';
   const complete = !text || text.endsWith('\n');
   await fsp.appendFile(file, complete ? line + eol : eol + line);
+  // Where git cannot say it now, the line is still there.
+  if (await isListed().catch(() => false)) throw new Error(`The line ${line} is in .gitignore now, but the file is still listed${await why()}`);
   return { added: true };
 }
 

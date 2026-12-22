@@ -199,13 +199,55 @@ test('the line endings and the end of .gitignore stay as they are', needsGit, as
   }
 });
 
-test('bytes of .gitignore that are not UTF-8 are kept', needsGit, async (t) => {
+test('a .gitignore that is not UTF-8 text is refused and stays as it is', needsGit, async (t) => {
+  const utf16 = (text) => Buffer.from(text, 'utf16le');
+  for (const [kind, before] of Object.entries({
+    'UTF-16 with its mark': Buffer.concat([Buffer.from([0xff, 0xfe]), utf16('*.tmp\r\n')]),
+    'UTF-16 without': utf16('*.tmp\r\n'),
+    'an older 8-bit one': Buffer.from([0x67, 0xf6, 0xdf, 0x0a]),
+  })) {
+    const repo = makeRepo(t);
+    write(repo, '.gitignore', before);
+    write(repo, 'x.log', 'x\n');
+    await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore is not UTF-8 text/, kind);
+    assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), before, kind);
+  }
+  // A byte order mark is no reason: git reads such a file.
   const repo = makeRepo(t);
-  const before = Buffer.from([0x67, 0xf6, 0xdf, 0x0a]);
-  write(repo, '.gitignore', before);
+  write(repo, '.gitignore', '\ufeffgröße\r\n');
   write(repo, 'x.log', 'x\n');
-  await git.addToGitignore(repo, 'x.log');
-  assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), Buffer.concat([before, Buffer.from('/x.log\n')]));
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true });
+  assert.equal(ignoreFile(repo), '\ufeffgröße\r\n/x.log\r\n');
+});
+
+test('a .gitignore of the repository that is not on disk is not replaced by one line', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': '*.tmp\n' });
+  write(repo, 'x.log', 'x\n');
+  fs.rmSync(path.join(repo, '.gitignore'));
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  gitIn(repo, 'update-index', '--skip-worktree', '.gitignore'); // as a sparse checkout leaves it
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false);
+  gitIn(repo, 'update-index', '--no-skip-worktree', '.gitignore');
+  gitIn(repo, 'rm', '-q', '--cached', '.gitignore');
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true }, 'the user has taken it out of the repository');
+});
+
+test('a file that stays in the list is not called ignored: the rule that keeps it is named', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'sub/.gitignore': 'a\n!*.log\n' });
+  write(repo, 'sub/x.log', 'x\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), {
+    message: 'The line /sub/x.log is in .gitignore now, but the file is still listed because of the rule "!*.log" in sub/.gitignore, line 2',
+  });
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), /^Error: \.gitignore already has the line \/sub\/x\.log, but the file is still listed because of the rule "!\*\.log" in sub\/\.gitignore, line 2/);
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  // A later rule in the same file, and a name that git would take for a pattern with a meaning.
+  write(repo, '.gitignore', '/a\n![[]y].log\n');
+  write(repo, '[y].log', 'x\n');
+  assert.deepEqual(await git.addToGitignore(repo, '[y].log'), { added: true }, 'the new line is the last one');
+  fs.appendFileSync(path.join(repo, '.gitignore'), '![[]y].log\n');
+  await assert.rejects(git.addToGitignore(repo, '[y].log'), /already has the line .*because of the rule "!\[\[\]y\]\.log" in \.gitignore, line 4/);
 });
 
 test('a line is never added twice, not even by two clicks at once', needsGit, async (t) => {
