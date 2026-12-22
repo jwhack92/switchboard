@@ -269,9 +269,14 @@ async function gitCommonDir(dir) {
   return path.resolve(dir, out);
 }
 
+/** The branch, 'HEAD' when detached. Reads neither the index nor the files. */
+async function currentBranch(dir) {
+  return ask(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
+}
+
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
-  const branch = await ask(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
+  const branch = await currentBranch(dir);
   const { off, submodules } = await checkoutArgs(await topOf(dir));
   const porcelain = await readAll([...off, 'status', '--porcelain', ...submodules], dir);
   let ahead = null;
@@ -613,7 +618,7 @@ async function appendIgnoreLine(dir, filePath) {
 
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
-  worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, status,
+  worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
   parsePorcelain, snapshot, fileDiff, addToGitignore,
   safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS,
 };

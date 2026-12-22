@@ -1,6 +1,6 @@
 // A folder can arrive with a .git folder somebody else wrote: an archive, a
 // copy, a shared drive. Its config, hooks and files can name programs. Looking
-// at such a folder must not start them (git.js).
+// at such a folder must not start them (git.js, projects.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +10,10 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const git = require('../git');
+const projects = require('../projects');
+const { cut } = require('../test-support/source-cut');
+
+projects.init({ db: {}, log: { info() {}, warn() {}, error() {} } });
 
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
@@ -48,6 +52,38 @@ function makeRepo(t) {
     ran: (name) => fs.existsSync(marker(name)),
   };
 }
+
+test('looking at a folder before it is attached starts nothing its config names', needsGit, async (t) => {
+  const { repo, command, ran } = makeRepo(t);
+  gitIn(repo, 'config', 'core.fsmonitor', command('fsmonitor', 'false'));
+  gitIn(repo, 'config', 'filter.z.clean', command('filter', 'cat'));
+
+  assert.deepEqual(await projects.folderGitBranch(repo), { git: true, branch: 'main' });
+  gitIn(repo, 'update-ref', '--no-deref', 'HEAD', gitIn(repo, 'rev-parse', 'HEAD'));
+  assert.deepEqual(await projects.folderGitBranch(repo), { git: true, branch: 'HEAD' });
+  assert.equal(ran('fsmonitor'), false);
+  assert.equal(ran('filter'), false);
+
+  // The same repository does start them, so the two lines above say something.
+  gitIn(repo, 'status', '--porcelain');
+  assert.equal(ran('fsmonitor'), true);
+  assert.equal(ran('filter'), true);
+});
+
+test('a folder that is no repository, or has no commit yet, answers as before', needsGit, async (t) => {
+  const { base } = makeRepo(t);
+  const empty = path.join(base, 'empty');
+  fs.mkdirSync(empty);
+  assert.deepEqual(await projects.folderGitBranch(empty), { git: false });
+  assert.deepEqual(await projects.folderGitBranch(path.join(base, 'missing')), { git: false });
+  gitIn(empty, 'init', '-q');
+  assert.deepEqual(await projects.folderGitBranch(empty), { git: false });
+});
+
+test('the question for a picked folder goes through folderGitBranch', () => {
+  const block = cut('main.js', "ipcMain.handle('get-folder-git-status'", "ipcMain.handle('list-env-files'");
+  assert.match(block, /projects\.folderGitBranch\(/);
+});
 
 test('status, snapshot and fileDiff start no monitor, hook, filter, text converter or signature check', needsGit, async (t) => {
   const { repo, command, ran, marker } = makeRepo(t);
