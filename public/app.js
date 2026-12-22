@@ -1448,13 +1448,16 @@ function updateRunningIndicators() {
   }
 }
 
+/** Asked every 3 s in every window. A text that is written again is drawn again, so only another one is written. */
 function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
-  terminalHeaderStatus.className = didNotStop ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  const look = didNotStop ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  if (terminalHeaderStatus.className !== look) terminalHeaderStatus.className = look;
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  terminalHeaderStatus.textContent = didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  const status = didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  if (terminalHeaderStatus.textContent !== status) terminalHeaderStatus.textContent = status;
   terminalStopBtn.style.display = running ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
@@ -1467,7 +1470,7 @@ function updatePtyTitle() {
   if (!activeSessionId || !terminalHeaderPtyTitle) return;
   const entry = openSessions.get(activeSessionId);
   const title = entry?.ptyTitle || '';
-  terminalHeaderPtyTitle.textContent = title;
+  if (terminalHeaderPtyTitle.textContent !== title) terminalHeaderPtyTitle.textContent = title;
   terminalHeaderPtyTitle.style.display = title ? '' : 'none';
 }
 
@@ -2351,7 +2354,8 @@ function renderDefaultStatus() {
   parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
-  statusBarInfo.textContent = parts.join(' \u00b7 ');
+  const text = parts.join(' \u00b7 ');
+  if (statusBarInfo.textContent !== text) statusBarInfo.textContent = text; // the check of every 3 s ends here
 }
 
 window.api.onStatusUpdate((text, type) => {

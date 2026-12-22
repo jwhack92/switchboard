@@ -77,7 +77,8 @@ function showElsewhereNote(sessionId) {
     text = sessionsElsewhere[sessionId].background ? 'In the background' : activePtyIds.has(sessionId) ? 'Also runs elsewhere' : 'Runs elsewhere';
   }
   if (elsewhereNote.textContent !== text) elsewhereNote.textContent = text;
-  elsewhereNote.title = sessionId ? elsewhereTitle(sessionId) : '';
+  const title = sessionId ? elsewhereTitle(sessionId) : '';
+  if (elsewhereNote.title !== title) elsewhereNote.title = title;
 }
 
 function applySessionsElsewhere(list) {
