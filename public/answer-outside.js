@@ -170,7 +170,7 @@
     const place = item ? [item.project, item.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
     const at = row.since ? `Since ${ScheduleRunText.clockTime(new Date(row.since))}` : '';
     const elsewhere = row.windowId != null && row.windowId !== myWindowId ? 'Other window' : '';
-    return { name: item?.name || 'New session', where: [...place, at, elsewhere].filter(Boolean).join(' \u00b7 ') };
+    return { name: item?.name || 'New session', where: [...place, at, elsewhere].filter(Boolean).join(' \u00b7 '), tasks: window.TaskList?.lineOf(row.sessionId) || '' };
   }
 
   function draw(shown, rows) {
@@ -189,12 +189,12 @@
       shown.cards.delete(id);
     }
     for (const row of rows) {
-      const { name, where } = describe(row, items);
-      const looks = JSON.stringify([row, name, where]);
+      const { name, where, tasks } = describe(row, items);
+      const looks = JSON.stringify([row, name, where, tasks]);
       const card = shown.cards.get(row.sessionId);
       // The session has not drawn anything since the answer: "Sent" stays.
       if (card && (card.looks === looks || card.busy || (card.sentAt && (row.answered || card.sentKey === row.key || isJustSent(shown, card))))) continue;
-      const el = buildCard(shown, row, name, where);
+      const el = buildCard(shown, row, name, where, tasks);
       if (card) card.el.replaceWith(el);
       else shown.cardsEl.append(el);
       shown.cards.set(row.sessionId, { el, looks, sentAt: 0, sentKey: null, busy: false, movedAt: 0 });
@@ -222,16 +222,17 @@
     return true;
   }
 
-  function buildCard(shown, row, name, where) {
+  function buildCard(shown, row, name, where, tasks) {
     const el = make('div', 'ao-card');
     el.tabIndex = -1;
     el.setAttribute('role', 'listitem');
     // Read out when it gets the keyboard.
-    el.setAttribute('aria-label', [name, where, row.text].filter(Boolean).join('. '));
+    el.setAttribute('aria-label', [name, where, tasks, row.text].filter(Boolean).join('. '));
     const top = make('div', 'ao-top', el);
     const names = make('div', 'ao-names', top);
     make('div', 'ao-name', names, name);
     make('div', 'ao-where', names, where);
+    if (tasks) make('div', 'ao-where', names, tasks);
     const openButton = make('button', 'ao-btn ao-open', top, 'Open');
     openButton.setAttribute('aria-label', `Open ${name}`);
     openButton.addEventListener('click', () => {

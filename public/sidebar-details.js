@@ -43,7 +43,7 @@
   }
 
   /** [label, value] for each line that has something to say. */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], place = null, turn = null, nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], tasks = '', place = null, turn = null, nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -57,6 +57,7 @@
       ['Project', session.projectPath],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
+      ['Tasks', tasks],
       ['Agents', workLines(st, 'agent', nowMs).join('\n')],
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
@@ -121,6 +122,7 @@
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
+      tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
       // A narrow row has no room for all of them.
       marks: [

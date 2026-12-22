@@ -20,6 +20,7 @@ async function refreshSessionSignals() {
   checkOwnedScreens();
   tellWhoNeedsYou();
   redrawIfStateChanged();
+  window.TaskList?.signalled();
 }
 
 function applySessionSignal(sessionId, entry) {
@@ -28,6 +29,7 @@ function applySessionSignal(sessionId, entry) {
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
+  window.TaskList?.signalled(sessionId);          // and no row shows its tasks
 }
 
 function stateForId(sessionId, nowMs = Date.now()) {
