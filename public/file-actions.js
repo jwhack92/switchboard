@@ -149,8 +149,8 @@ function fileEntryMenuItems(root, entry, open) {
   }
   if (canManage) rows.push({ label: 'Reveal in ' + manager, icon: PICONS.open(14), onClick: run('reveal') });
   rows.push({ sep: true });
-  rows.push({ label: 'Copy path', onClick: () => window.api.writeClipboard(projectEntryPath(root, entry.relativePath)) });
-  rows.push({ label: 'Copy relative path', onClick: () => window.api.writeClipboard(entry.relativePath) });
+  rows.push({ label: 'Copy path', onClick: () => copyText(projectEntryPath(root, entry.relativePath)) });
+  rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });
   if (canManage) {
     rows.push({ sep: true });
     rows.push({ label: 'Rename…', icon: PICONS.pencil(14), onClick: run('rename') });

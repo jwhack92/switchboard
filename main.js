@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -12,6 +12,7 @@ const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
 const custody = require('./driver-custody');
 const registry = require('./window-registry');
+const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
 
@@ -1033,8 +1034,10 @@ ipcMain.handle('open-external', (_event, url) => {
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
 // is flaky-to-dead on Linux/Wayland (Ozone). The main-process clipboard has no such
 // strings attached, so all terminal copies go through here.
+// Since Electron 44 writeText returns a promise. It is returned, so the page
+// hears of a failed copy; dropped, the failure is an unhandled rejection here.
 ipcMain.handle('clipboard-write-text', (_event, text) => {
-  if (typeof text === 'string') clipboard.writeText(text);
+  if (typeof text === 'string') return clipboard.writeText(text);
 });
 
 // --- IPC: terminal display diagnostics ---

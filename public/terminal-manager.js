@@ -104,7 +104,7 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     if (!isMac && e.key === 'c' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       if (terminal.hasSelection()) {
         if (e.type === 'keydown') {
-          window.api.writeClipboard(terminal.getSelection());
+          copyText(terminal.getSelection());
         }
         return false;
       }
