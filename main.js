@@ -347,6 +347,33 @@ function flushWindowLayout() {
   if (layout.length) mergeSetting('global', { windowLayout: layout });
 }
 
+// The record of the open sessions, for the next start (session-restore.js).
+const { createRestoreController } = require('./session-restore');
+const sessionRestore = createRestoreController({
+  readSnapshot: () => getSetting('sessionRestore'),
+  writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
+  transcriptExists: (projectFolder, sessionId) => fs.existsSync(path.join(PROJECTS_DIR, projectFolder, sessionId + '.jsonl')),
+  collect: () => ({
+    // Ids count up, so this is the order the windows were made in. A minimized
+    // window is kept (its sessions are open), at the place it restores to.
+    windows: registry.allWindows().sort((a, b) => a.id - b.id)
+      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
+    sessions: [...activeSessions].map(([id, session]) => ({
+      id,
+      projectPath: session.projectPath,
+      projectFolder: session.projectFolder,
+      ownerWindowId: registry.ownerId(id),
+      isPlainTerminal: session.isPlainTerminal,
+      exited: session.exited,
+      stopRequested: session.stopRequested,
+    })),
+  }),
+  setTimeout, clearTimeout,
+  nowIso: () => new Date().toISOString(),
+  onError: (err) => log.error('[restore] the open sessions could not be saved:', err),
+});
+registry.onOwnersChanged(sessionRestore.schedule);
+
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
     const b = d.bounds;
@@ -532,7 +559,22 @@ function createWindow(opts = {}) {
 
   win.on('resize', saveWindowLayout);
   win.on('move', saveWindowLayout);
-  win.on('close', flushWindowLayout);
+  win.on('resize', sessionRestore.schedule);
+  win.on('move', sessionRestore.schedule);
+  win.on('close', () => {
+    // Closing the last window quits the app (window-all-closed). The record is
+    // made here, because 'closed' below takes this window's sessions from it.
+    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+      sessionRestore.flush();
+      sessionRestore.freeze();
+    }
+    flushWindowLayout();
+  });
+  // Windows is shutting down or logging off: no quit event follows.
+  win.on('session-end', () => {
+    sessionRestore.flush();
+    sessionRestore.freeze();
+  });
 
   win.on('closed', () => {
     // Sessions this window was showing keep running with no view; any window can
@@ -1977,6 +2019,8 @@ const SETTING_DEFAULTS = {
   projectBaseDir: '',
   mcpEmulation: false,
   shellProfile: 'auto',
+  // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
+  restoreOnStartup: 'ask',
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -2702,6 +2746,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
     session.exited = true;
+    sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
     shutdownMcpServer(mcpId);
@@ -3209,6 +3254,8 @@ if (!gotSingleInstanceLock) {
   // This process is a second app instance that lost the single-instance lock and quits at once. The mark keeps
   // the next start from taking its few lines in the fault file for the previous run.
   mainFaults.noteExitPath('second-instance');
+  // It has no sessions, and its quit must not write that over the record of the app that is running.
+  sessionRestore.freeze();
   app.quit();
 } else {
   // Focus the existing window when a second launch is attempted.
@@ -3444,6 +3491,9 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
+  // Before anything ends: the sessions open now are what the next start offers.
+  sessionRestore.flush();
+  sessionRestore.freeze();
   // Shut down all MCP servers
   shutdownAllMcp();
 

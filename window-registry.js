@@ -38,6 +38,20 @@ const appWindowIds = new Set();
 
 let log = console;
 
+// Told after every change of who shows what: the saved record of the open
+// sessions (session-restore.js) follows it.
+const ownerListeners = new Set();
+
+/** Calls listener after every ownership change and re-key. Returns the function that stops it. */
+function onOwnersChanged(listener) {
+  ownerListeners.add(listener);
+  return () => { ownerListeners.delete(listener); };
+}
+
+function ownersChanged() {
+  for (const listener of ownerListeners) listener();
+}
+
 function init(ctx = {}) {
   if (ctx.log) log = ctx.log;
 }
@@ -125,6 +139,7 @@ function ownerWindow(sessionId) {
 function setOwner(sessionId, windowId) {
   const previous = owners.get(sessionId);
   owners.set(sessionId, windowId);
+  if (previous !== windowId) ownersChanged();
   if (previous == null || previous === windowId) return null;
   log.info(`[windows] session ${sessionId} moved from window ${previous} to ${windowId}`);
   return previous;
@@ -140,6 +155,7 @@ function clearOwner(sessionId, onlyIfWindowId = null) {
   if (current == null) return false;
   if (onlyIfWindowId != null && current !== onlyIfWindowId) return false;
   owners.delete(sessionId);
+  ownersChanged();
   return true;
 }
 
@@ -150,9 +166,11 @@ function isOwner(sessionId, windowId) {
 /** Follow a session whose id changed (fork / plan-accept). */
 function rekeyOwner(oldId, newId) {
   if (oldId === newId) return;
-  if (!owners.has(oldId)) return;
-  owners.set(newId, owners.get(oldId));
-  owners.delete(oldId);
+  if (owners.has(oldId)) {
+    owners.set(newId, owners.get(oldId));
+    owners.delete(oldId);
+  }
+  ownersChanged(); // also when no window shows the session: its id is new all the same
 }
 
 function sessionsOwnedBy(windowId) {
@@ -175,6 +193,7 @@ function releaseWindow(windowId) {
   appWindowIds.delete(windowId);
   if (released.length) {
     log.info(`[windows] window ${windowId} closed, released ${released.length} session(s): ${released.join(', ')}`);
+    ownersChanged();
   }
   return released;
 }
@@ -214,7 +233,7 @@ module.exports = {
   allWindows, windowById, windowOf, windowIdOf, windowCount,
   broadcast, sendTo, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
-  sessionsOwnedBy, releaseWindow,
+  sessionsOwnedBy, releaseWindow, onOwnersChanged,
   describeWindows, windowAtPoint,
   _owners: owners,
 };

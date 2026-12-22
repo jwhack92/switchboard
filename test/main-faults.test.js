@@ -691,8 +691,8 @@ test('main-faults wiring (main.js): get-main-faults, dismiss-main-fault and open
 
 test('main-faults wiring (main.js): the app instance that loses the single-instance lock marks its run before it quits', () => {
   // Jason's answer CK-C. The branch cannot be cut and run (its else-branch is the whole start of the app), so its text is read:
-  // the mark is the last statement before app.quit(), with nothing but comment lines above it in the branch.
-  assert.match(SRC, /if \(!gotSingleInstanceLock\) \{\s+(?:\/\/[^\n]*\s+)*mainFaults\.noteExitPath\('second-instance'\);\s+app\.quit\(\);\s+\} else \{/);
+  // the mark comes first, with nothing but comment lines above it in the branch, and only the freeze of the session record is between it and app.quit().
+  assert.match(SRC, /if \(!gotSingleInstanceLock\) \{\s+(?:\/\/[^\n]*\s+)*mainFaults\.noteExitPath\('second-instance'\);\s+(?:\/\/[^\n]*\s+)*sessionRestore\.freeze\(\);\s+app\.quit\(\);\s+\} else \{/);
   assert.equal(count("mainFaults.noteExitPath('second-instance')"), 1, 'one writer of the mark: a run that holds it is left out as the previous run');
   // and the module writes it as a crumb of that name, which is what rule P looks for
   const h = make();

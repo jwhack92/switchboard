@@ -197,6 +197,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     panelPaths: { watchWindow: (win) => win },
     mainFaults,
     sessionTransitions,
+    // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
+    sessionRestore: { schedule() {}, flush() {}, freeze() {} },
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
