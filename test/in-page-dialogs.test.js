@@ -291,7 +291,6 @@ const QUESTIONS = {
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",               // the project itself
   ],
-  'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
   'settings-panel.js': ["if (!await confirmDialog(…, { confirm: 'Hide' })) return;"],
   'sidebar.js': [
@@ -347,8 +346,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
   // The History button and a schedule file's Run now have nothing after their
-  // message, and so have a New project dialog that was canceled while main was
-  // at it and a changed file that cannot be opened. "Add to .gitignore" reads the list again after it.
+  // message, nor has a changed file that cannot be opened, and so has a New
+  // project dialog that was canceled while main was at it. "Add to .gitignore"
+  // reads the list again after it.
   assert.deepEqual(files(uses.awaited), ['git-file-viewer.js', 'git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js')]);
 });
 

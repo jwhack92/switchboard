@@ -321,7 +321,12 @@ function renderProjectGitTab(project, body) {
     state.repositories = result.repositories || [];
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
     if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
+      // Asked at every change of a session, while somebody reads. The diffs hold
+      // their own place (git-changes-view.js).
+      const top = body.scrollTop;
+      const same = !!body.querySelector('.git-tab-shell');
       paintGitRepository(project, state, body);
+      if (same) body.scrollTop = top;
     }
   }).catch((err) => {
     if (request !== state.request) return;
