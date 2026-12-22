@@ -285,7 +285,18 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
-const dbModule = require('./db');
+//
+// A database that is in use, on a full disk or not writable is waited for: this
+// start then only says so, and the app starts anew when it is over.
+const dbTrouble = require('./db-trouble');
+const DB_DIR = process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
+const loadDb = () => require('./db');
+let dbModule;
+try { dbModule = loadDb(); } catch (err) {
+  if (!dbTrouble.waitForDatabase(err, { app, dialog, log, mainFaults, dbPath: path.join(DB_DIR, 'switchboard.db'), load: loadDb })) throw err;
+  return;
+}
+dbModule.onFault((meaning, err) => mainFaults.report('db-not-saved', dbTrouble.faultText(meaning, err, DB_DIR)));
 mainStall.nameMethods(dbModule, { upsertSearchEntries: 'search index write', keepSearchEntries: 'search index write', closeDb: 'close database' });
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
@@ -397,6 +408,13 @@ workflowScanner.start();
 // would race: every writer does read → mutate → write-whole-blob, so two windows
 // saving bounds at the same moment lose one of the updates.
 let layoutTimer = null;
+// From a timer and while a window closes, where nobody can catch it: db.js has
+// told the user already, and the next move or the quit writes it again.
+function storeWindowLayout(layout) {
+  if (!layout.length) return;
+  try { mergeSetting('global', { windowLayout: layout }); } catch {}
+}
+
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
@@ -407,7 +425,7 @@ function saveWindowLayout() {
         const b = w.getBounds();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       });
-    if (layout.length) mergeSetting('global', { windowLayout: layout });
+    storeWindowLayout(layout);
   }, 500);
 }
 
@@ -419,7 +437,7 @@ function flushWindowLayout() {
       const b = w.getBounds();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-  if (layout.length) mergeSetting('global', { windowLayout: layout });
+  storeWindowLayout(layout);
 }
 
 // The record of the open sessions, for the next start (session-restore.js).
@@ -775,8 +793,8 @@ sessionCache.init({
   log,
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
-    deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
@@ -3626,7 +3644,8 @@ if (!gotSingleInstanceLock) {
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+    // And for one whose rows have to be read again, or whose scan was cut off.
+    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {

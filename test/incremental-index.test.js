@@ -201,3 +201,20 @@ test('readHead returns at most the requested bytes and never throws', () => {
   assert.equal(readHead(path.join(dir, 'missing.jsonl'), 10), '',
     'a missing file yields empty, not an exception');
 });
+
+test('records of an unexpected shape are left out, and what is stored is only text', () => {
+  const dir = tmpdir();
+  const p = write(dir, 'odd', 'null\n42\n"text"\n[]\n{}\n'
+    + line({ type: 'ai-title', aiTitle: { a: 1 } }) + line({ type: 'custom-title', customTitle: ['a'] })
+    + line({ type: 'user', slug: { a: 1 }, timestamp: { a: 1 }, message: null })
+    + line({ type: 'user', timestamp: 5, message: { content: [{ type: 'text', text: 7 }] } })
+    + line({ type: 'user', message: { content: { a: 1 } } })
+    + userMsg('a real question', '2026-01-01T10:00:00.000Z'));
+  const s = readSessionFile(p, 'f', '/proj');
+  assert.equal(s?.summary, 'a real question');
+  assert.equal(s.created, '2026-01-01T10:00:00.000Z');
+  for (const field of ['slug', 'aiTitle', 'customTitle', 'cwd']) assert.equal(s[field], null, field);
+  for (const [field, value] of Object.entries(s)) {
+    assert.ok(value === null || ['string', 'number'].includes(typeof value), `${field} can be stored`);
+  }
+});

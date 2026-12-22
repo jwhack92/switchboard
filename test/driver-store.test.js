@@ -240,6 +240,25 @@ test('a lock file that a power cut left empty is broken, one being written is no
   } finally { cleanup(d); }
 });
 
+test('a cut-off lock from a clock that was ahead is broken too, and a full disk leaves none behind', () => {
+  const d = tmpdir();
+  const file = path.join(d, 'LOCK');
+  try {
+    fs.writeFileSync(file, '');
+    const ahead = new Date(Date.now() + 365 * 24 * 3600 * 1000);
+    fs.utimesSync(file, ahead, ahead);
+    assert.equal(store.acquireLock(() => true).ok, true);
+    assert.equal(store.releaseLock(), true);
+
+    const full = () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); };
+    store.init({ dir: d, log: {}, fs: { ...fs, writeFileSync: full } });
+    const refused = store.acquireLock(() => true);
+    assert.equal(refused.ok, false);
+    assert.match(refused.reason, /ENOSPC/);
+    assert.equal(fs.existsSync(file), false);
+  } finally { cleanup(d); }
+});
+
 test('releaseLock will not remove a lock owned by another process', () => {
   const d = tmpdir();
   try {

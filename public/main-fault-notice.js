@@ -50,6 +50,11 @@
       line: () => 'Quit and start Switchboard when it suits you: it then makes a new database and brings your names, settings, projects and schedules over. Until then changes to them may not be saved.',
       buttons: ['Show details', 'Open log folder', 'Dismiss'],
     },
+    'db-not-saved': {
+      heading: 'A change may not be saved',
+      line: (firstLine) => firstLine,
+      buttons: ['Open log folder', 'Dismiss'],
+    },
     'backup-failed': {
       heading: 'The daily backup did not work',
       line: (firstLine) => `Names, settings, projects and schedules were not backed up: ${firstLine}`,
