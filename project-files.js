@@ -99,7 +99,7 @@ function isViewableFile(filePath, stat) {
 function listProjectDirectory(projectPath, relativePath = '') {
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
   const directoryStat = fs.lstatSync(resolved);
-  if (!directoryStat.isDirectory()) throw new Error('Path is not a directory');
+  if (!directoryStat.isDirectory()) throw new Error('This is not a folder');
 
   return fs.readdirSync(resolved, { withFileTypes: true }).map(dirent => {
     const absolutePath = path.join(resolved, dirent.name);

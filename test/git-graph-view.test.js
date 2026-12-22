@@ -276,7 +276,7 @@ test('a folder without history says why, and can be tried again', async () => {
     const page = harness({ log: () => now });
     await page.open();
     assert.match(page.byClass('gg-message')[0].text(), words);
-    assert.match(page.byClass('gg-message')[0].text(), /\/work\/plain/);
+    assert.match(page.byClass('gg-message')[0].text(), state === 'no-git' ? /Install it/ : /\/work\/plain/);
     assert.equal(page.byClass('gg-split')[0].style.display, 'none');
     now = baseLog();
     page.byClass('gg-message')[0].all().find(el => el.tag === 'button').fire('click');

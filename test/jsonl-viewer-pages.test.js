@@ -183,7 +183,7 @@ test('pages with little to show are followed by more until the screen is full; o
   assert.equal(v.shown().length, 11);
   const empty = viewer([noise, noise]);
   await empty.show();
-  assert.equal(empty.body.textContent, 'No messages found in this session.');
+  assert.equal(empty.body.textContent, 'This session has no messages yet.');
 });
 
 test('a tool result whose call is on the page before moves under the call', async () => {
@@ -226,7 +226,7 @@ test('a page that cannot be read says why and leaves the messages', async () => 
   assert.equal(v.shown().length, 10);
   const none = viewer([new Error('file is gone')]);
   await none.show();
-  assert.equal(none.body.textContent, 'Error loading messages: file is gone');
+  assert.equal(none.body.textContent, 'The messages could not be read: file is gone');
 });
 
 test('the answer for a session that was left does not touch the one now shown', async () => {

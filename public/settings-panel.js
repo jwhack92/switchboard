@@ -208,7 +208,7 @@
               <span class="settings-label">Permission Mode</span>
               ${useGlobalCheckbox('permissionMode')}
             </div>
-            <div class="settings-description">Permission mode passed to the <code>claude</code> command</div>
+            <div class="settings-description">What Claude may do without asking you first</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-perm-mode" ${fieldDisabled('permissionMode')}>
@@ -227,7 +227,7 @@
               <span class="settings-label">Worktree</span>
               ${useGlobalCheckbox('worktree')}
             </div>
-            <div class="settings-description">Enable worktree for new sessions</div>
+            <div class="settings-description">Run each new session in an isolated git worktree</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-worktree" ${worktreeValue ? 'checked' : ''} ${fieldDisabled('worktree')}><span class="settings-toggle-slider"></span></label>
@@ -240,7 +240,7 @@
               <span class="settings-label">Worktree Name</span>
               ${useGlobalCheckbox('worktreeName')}
             </div>
-            <div class="settings-description">Custom name for worktree branches</div>
+            <div class="settings-description">Name for the worktree and its branch. Leave empty to let Claude choose one.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-worktree-name" placeholder="auto" value="${escapeHtml(worktreeNameValue)}" ${fieldDisabled('worktreeName')} style="width:140px">
@@ -253,7 +253,7 @@
               <span class="settings-label">Chrome</span>
               ${useGlobalCheckbox('chrome')}
             </div>
-            <div class="settings-description">Enable Chrome browser automation</div>
+            <div class="settings-description">Let Claude use the Chrome browser</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-chrome" ${chromeValue ? 'checked' : ''} ${fieldDisabled('chrome')}><span class="settings-toggle-slider"></span></label>
@@ -266,7 +266,7 @@
               <span class="settings-label">Additional Directories</span>
               ${useGlobalCheckbox('addDirs')}
             </div>
-            <div class="settings-description">Extra directories to include in Claude sessions</div>
+            <div class="settings-description">More folders that Claude may work in, separated by commas</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
@@ -283,7 +283,7 @@
               <span class="settings-label">Pre-launch Command</span>
               ${useGlobalCheckbox('preLaunchCmd')}
             </div>
-            <div class="settings-description">Prepended to the claude command (e.g. "aws-vault exec profile --"). On Windows it runs in Git Bash unless the project picks another shell.</div>
+            <div class="settings-description">Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
@@ -297,7 +297,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Handoff Limit (K tokens)</span>
-            <div class="settings-description">The ctx-handoff hook asks a session in this project for a handoff when its context passes this. 100 to 950; blank = the default (<span id="sv-ctx-limit-default">400</span>K).</div>
+            <div class="settings-description">A session in this project is asked for a handoff when its context passes this. 100 to 950. Leave empty for the default (<span id="sv-ctx-limit-default">400</span>K).</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-limit" min="100" max="950" step="1" placeholder="400">
@@ -306,8 +306,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Re-arm Step (K tokens)</span>
-            <div class="settings-description">After a handoff the hook asks again this far past it. 25 to 500; blank = the default (<span id="sv-ctx-rearm-default">150</span>K). Saved at once to the hook's limits.json, by its own button; running sessions take it at their next event.</div>
+            <span class="settings-label">Ask Again After (K tokens)</span>
+            <div class="settings-description">After a handoff the session is asked again this far past it. 25 to 500. Leave empty for the default (<span id="sv-ctx-rearm-default">150</span>K). Both have their own Save button. Running sessions use them from their next step on.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-rearm" min="25" max="500" step="1" placeholder="150">
@@ -330,13 +330,12 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">New project folder</span>
-            <div class="settings-description">Where "Add project" opens. You can create a new
-              folder from inside the picker. Leave empty to reopen wherever you last added
-              a project from.</div>
+            <div class="settings-description">Where "Add project folder" starts to look. Leave empty for the place
+              where you added the last one.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-project-base"
-                   placeholder="remember last used"
+                   placeholder="the last one used"
                    value="${escapeHtml(String(projectBaseValue || ''))}">
           </div>
         </div>
@@ -344,9 +343,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Text size</span>
-            <div class="settings-description">Scales the whole interface. Bigger text is
-              measurably easier to read, and the best size differs enough between people
-              that it is worth trying a step up from whatever looks normal.</div>
+            <div class="settings-description">Makes everything in the window larger or smaller.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-ui-scale">
@@ -361,7 +358,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Terminal Theme</span>
-            <div class="settings-description">Color theme for terminal sessions</div>
+            <div class="settings-description">Colors of the terminals</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-terminal-theme">
@@ -435,7 +432,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speak Replies</span>
-            <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarised to fit the window below.</div>
+            <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarized to fit the time below.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speak-replies">
@@ -458,7 +455,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Voice</span>
-            <div class="settings-description">${speechVoices.length ? 'Windows voices available to this build' : 'No voices detected — speech will be unavailable'}</div>
+            <div class="settings-description">${speechVoices.length ? 'The voices of this computer' : 'No voice was found on this computer, so nothing can be spoken'}</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speech-voice">
@@ -471,7 +468,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speech Rate</span>
-            <div class="settings-description">1 is normal. Higher is faster; 0.5 to 3 allowed.</div>
+            <div class="settings-description">1 is normal, 3 the fastest, 0.5 the slowest.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-rate" min="0.5" max="3" step="0.1" value="${speechRateValue}">
@@ -480,8 +477,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Spoken Window (seconds)</span>
-            <div class="settings-description">How long a spoken reply may run before it is summarised instead. A typical reply is about 90 seconds read in full.</div>
+            <span class="settings-label">Longest Spoken Reply (seconds)</span>
+            <div class="settings-description">A reply that takes longer is summarized. A typical reply is about 90 seconds read in full.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-window" min="5" max="300" value="${speechWindowValue}">
@@ -492,7 +489,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Max Visible Sessions</span>
-            <div class="settings-description">Show up to this many sessions before collapsing the rest behind "+N older"</div>
+            <div class="settings-description">How many sessions a folder shows. The rest is behind "+N older".</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">
@@ -502,7 +499,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Session Max Age (days)</span>
-            <div class="settings-description">Sessions older than this are hidden behind "+N older" even if under the count limit</div>
+            <div class="settings-description">Older sessions are behind "+N older", however few there are</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-max-age" min="1" max="365" value="${maxAgeValue}">
@@ -512,7 +509,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">IDE Emulation</span>
-            <div class="settings-description">Emulate an IDE so Claude can open files and diffs in a side panel. Disable to use your own IDE instead. Changes take effect for new sessions only.</div>
+            <div class="settings-description">Claude shows files and diffs in a panel beside the terminal. Turn it off to use your own editor. Only new sessions follow a change.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
@@ -521,6 +518,18 @@
       </div>` : ''}
 
       ${!isProject ? `<div class="settings-section">
+        <div class="settings-section-title">Help</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Keyboard Shortcuts</span>
+            <div class="settings-description">Every key of the app, by place, with a filter</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Updates</div>
         <div class="settings-field">
           <div class="settings-field-info">
@@ -673,7 +682,7 @@
           && settings.mcpEmulation !== mcpEmulationValue) {
         const notice = document.createElement('div');
         notice.className = 'settings-notice';
-        notice.textContent = 'IDE Emulation setting changed. New sessions will use the updated setting \u2014 running sessions are not affected.';
+        notice.textContent = 'IDE Emulation was changed. Only new sessions follow it.';
         const saveBtn = settingsViewerBody.querySelector('#sv-save-btn');
         saveBtn.parentElement.insertBefore(notice, saveBtn);
         setTimeout(() => notice.remove(), 8000);
@@ -717,8 +726,8 @@
       } else {
         window.api.readCtxLimits(projectPath).then(show, () => show(null));
         saveCtx.addEventListener('click', async () => {
-          const limit = parseLimitK(limitIn, 'The limit');
-          const rearm = parseLimitK(rearmIn, 'The re-arm step');
+          const limit = parseLimitK(limitIn, 'The handoff limit');
+          const rearm = parseLimitK(rearmIn, '“Ask Again After”');
           if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return; }
           let reply;
           try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
@@ -734,6 +743,8 @@
     settingsViewerBody.querySelector('#sv-cancel-btn').addEventListener('click', () => {
       closeSettingsViewer();
     });
+
+    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.KeyboardHelp.open());
 
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
@@ -752,7 +763,7 @@
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');
     if (removeBtn) {
       removeBtn.addEventListener('click', async () => {
-        if (!await confirmDialog(`Hide project "${shortName}" from Switchboard?\n\nThis hides the project from the sidebar. Your session files are not deleted.`, { confirm: 'Hide' })) return;
+        if (!await confirmDialog(`Hide "${shortName}" from the list?\n\nNothing is deleted. "Add project folder" shows it again.`, { confirm: 'Hide' })) return;
         await window.api.removeProject(projectPath);
         settingsViewer.style.display = 'none';
         document.getElementById('placeholder').style.display = 'flex';

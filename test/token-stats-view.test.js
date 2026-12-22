@@ -45,21 +45,21 @@ test('formatTokens: integer below 1,000, then one decimal with K / M / B, ".0" d
 
 test('tokOutcome: rejected, { error }, disabled and ok are four different things', () => {
   assert.deepEqual(tokOutcome({ status: 'rejected', reason: new Error("No handler registered for 'token-stats-summary'") }),
-    { kind: 'restart', text: 'Token analytics needs a Switchboard restart to start working.' });
-  assert.equal(TOK_NEEDS_RESTART, 'Token analytics needs a Switchboard restart to start working.');
+    { kind: 'restart', text: 'Restart Switchboard to see the tokens.' });
+  assert.equal(TOK_NEEDS_RESTART, 'Restart Switchboard to see the tokens.');
 
   const err = tokOutcome({ status: 'fulfilled', value: { error: 'bad request: from' } });
   assert.equal(err.kind, 'error');
-  assert.equal(err.text, 'Token analytics unavailable: bad request: from.');
+  assert.equal(err.text, 'The tokens cannot be shown: bad request: from.');
   // The store's own prefix and a trailing full stop are not repeated.
   assert.equal(tokOutcome({ status: 'fulfilled', value: { error: 'Token store unavailable: disk is full.' } }).text,
-    'Token analytics unavailable: disk is full.');
+    'The tokens cannot be shown: disk is full.');
   assert.equal(tokOutcome({ status: 'fulfilled', value: null }).kind, 'error');
 
   const off = tokOutcome({ status: 'fulfilled', value: { scan: { state: 'disabled', reason: 'disabled by token-usage.off' } } });
   assert.equal(off.kind, 'disabled');
   assert.equal(off.killSwitch, true);
-  assert.equal(off.text, 'Token analytics is off: disabled by token-usage.off.');
+  assert.equal(off.text, 'Token counting is off: disabled by token-usage.off.');
   // The same state when only the error string came back.
   const off2 = tokOutcome({ status: 'fulfilled', value: { error: 'Token store unavailable: disabled by token-usage.off' } });
   assert.equal(off2.kind, 'disabled');
@@ -385,7 +385,7 @@ test('default sub-tab is Activity: it refreshes stats and never touches #stats-t
   assert.equal(app.tokensBody.mutations, 0);
   assert.equal(app.tokensBody.style.display, 'none');
   assert.equal(app.activityBody.style.display, '');
-  assert.match(app.activityBody.textContent, /No stats data found/);
+  assert.match(app.activityBody.textContent, /No activity yet/);
   assert.equal(app.count('getTokenStatsSummary'), 0);
   assert.equal(app.subtabs[0].classList.contains('active'), true);
   assert.equal(app.subtabs[1].classList.contains('active'), false);
@@ -440,7 +440,7 @@ test('an Activity refresh still pending when Tokens is clicked lands in its own 
   const tokenText = app.tokensBody.textContent;
   release({ stats: null, usage: {}, statsError: 'late failure' });
   await flush();
-  assert.match(app.activityBody.textContent, /Stats refresh failed\. late failure/);
+  assert.match(app.activityBody.textContent, /could not be updated\. late failure/);
   assert.equal(app.tokensBody.mutations, tokenWrites);
   assert.equal(app.tokensBody.textContent, tokenText);
   assert.equal(app.activityBody.style.display, 'none');
@@ -527,7 +527,7 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.equal(/no longer on disk/.test(text), false);
 });
 
-test('empty: each section says so in its own words', async () => {
+test('empty: the first section says so, and the others are out of the way', async () => {
   const app = boot({ respond: (name) => {
     const d = okData();
     d.summary.totals = counters({ input: 0, output: 0, cache_write: 0, cache_read: 0, responses: 0, unfinalized: 0 });
@@ -539,17 +539,18 @@ test('empty: each section says so in its own words', async () => {
   } });
   await openTokens(app);
   const empties = byClass(app.tokensBody, 'plans-empty').map(e => e.textContent);
-  assert.deepEqual(empties, ['No token usage in this range.', 'No token usage in this range.', 'No token usage in this range.',
-    'No sessions in this range.', 'Select a session to see its context over time.']);
+  assert.match(empties[0], /^No tokens in this range/);
+  const hidden = (key) => !!byClass(app.tokensBody, 'token-section-' + key)[0].hidden;
+  assert.deepEqual(['headline', 'daily', 'models', 'sessions', 'context'].map(hidden), [false, true, true, true, true]);
   assert.deepEqual(app.errors, []);
 });
 
-test('{ error }: "Token analytics unavailable: <reason>." in the section that failed, the others still render', async () => {
+test('{ error }: "The tokens cannot be shown: <reason>." in the section that failed, the others still render', async () => {
   const app = boot({ respond: (name) => (name === 'getTokenStatsModels' ? { error: 'bad request: from' } : okData()[METHODS[name]]) });
   await openTokens(app);
   const notices = byClass(app.tokensBody, 'stats-refresh-error');
   assert.equal(notices.length, 1);
-  assert.equal(notices[0].textContent, 'Token analytics unavailable: bad request: from.');
+  assert.equal(notices[0].textContent, 'The tokens cannot be shown: bad request: from.');
   assert.equal(notices[0].attrs.role, 'status');
   assert.equal(byClass(app.tokensBody, 'token-headline').length, 1);
   assert.equal(byClass(app.tokensBody, 'token-sessions').length, 1);
@@ -557,7 +558,7 @@ test('{ error }: "Token analytics unavailable: <reason>." in the section that fa
   const all = boot({ respond: () => ({ error: 'boom' }) });
   await openTokens(all);
   assert.deepEqual(byClass(all.tokensBody, 'stats-refresh-error').map(n => n.textContent),
-    Array(4).fill('Token analytics unavailable: boom.'));
+    Array(4).fill('The tokens cannot be shown: boom.'));
 });
 
 test('a REJECTED invoke says a restart is needed; so does a preload without the method', async () => {
@@ -586,7 +587,7 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   await openTokens(app);
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
-  assert.match(app.tokensBody.textContent, /^Token analytics is off: disabled by token-usage\.off\.Enable$/);
+  assert.match(app.tokensBody.textContent, /^Token counting is off: disabled by token-usage\.off\.Enable$/);
 
   app.knobs.confirm = false;
   button(app.tokensBody, 'Enable').fire('click');
@@ -606,7 +607,7 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   const broken = boot({ respond: () => ({ error: 'Token store unavailable: database is corrupt', scan: { state: 'disabled', reason: 'database is corrupt' } }) });
   await openTokens(broken);
   assert.equal(broken.tokensBody.children.length, 1);
-  assert.equal(broken.tokensBody.textContent, 'Token analytics is off: database is corrupt.Try again');
+  assert.equal(broken.tokensBody.textContent, 'Token counting is off: database is corrupt.Try again');
   assert.equal(button(broken.tokensBody, 'Enable'), undefined);
 });
 
@@ -646,7 +647,7 @@ test('reasonCode "failure": Try again, no confirm, one enableTokenStats call, an
   await openTokens(app);
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: SQLITE_CANTOPEN: unable to open database file.Try again');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: SQLITE_CANTOPEN: unable to open database file.Try again');
   assert.equal(button(app.tokensBody, 'Enable'), undefined);
 
   app.knobs.confirm = false;               // a confirm, if one were asked, would say no
@@ -682,14 +683,14 @@ test('reasonCode "failure" and the store still will not open: the reload shows t
   assert.equal(app.count('enableTokenStats'), 1);
   assert.equal(app.count('getTokenStatsSummary'), 2);
   assert.equal(app.tokensBody.children.length, 1);
-  assert.match(app.tokensBody.textContent, /^Token analytics is off: disk is full\.Try again$/);
+  assert.match(app.tokensBody.textContent, /^Token counting is off: disk is full\.Try again$/);
   assert.equal(button(app.tokensBody, 'Try again').disabled, undefined);
 });
 
 test('reasonCode "kill-switch": Enable only, whatever the reason text says', async () => {
   const app = boot({ respond: () => offAnswer('switched off by the user', 'kill-switch') });
   await openTokens(app);
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: switched off by the user.Enable');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: switched off by the user.Enable');
   assert.equal(button(app.tokensBody, 'Try again'), undefined);
   assert.equal(byTag(app.tokensBody, 'button').length, 1);
 
@@ -731,7 +732,7 @@ test('Try again that fails: the notice keeps its reason, says what came back, an
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
   assert.equal(app.tokensBody.textContent,
-    'Token analytics is off: ' + reason + '.Try againTry again failed: permission <i>denied</i>.');
+    'Token counting is off: ' + reason + '.Try againTry again failed: permission <i>denied</i>.');
   assert.equal(button(app.tokensBody, 'Try again').disabled, undefined, 'the button is usable again');
 
   // a rejected invoke (no handler in this main process)
@@ -739,21 +740,21 @@ test('Try again that fails: the notice keeps its reason, says what came back, an
   button(app.tokensBody, 'Try again').fire('click');
   await flush();
   assert.equal(app.count('enableTokenStats'), 2);
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: ' + reason + '.Try again' + TOK_NEEDS_RESTART);
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: ' + reason + '.Try again' + TOK_NEEDS_RESTART);
   assert.equal(byClass(app.tokensBody, 'token-off-note').length, 1, 'one note, replaced, not stacked');
 
   // a preload without the method is the same thing
   delete app.api.enableTokenStats;
   button(app.tokensBody, 'Try again').fire('click');
   await flush();
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: ' + reason + '.Try again' + TOK_NEEDS_RESTART);
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: ' + reason + '.Try again' + TOK_NEEDS_RESTART);
 
   // { error } that carries the store's new state: that reason is shown.
   app.api.enableTokenStats = () => offAnswer('database disk image is malformed', 'failure');
   button(app.tokensBody, 'Try again').fire('click');
   await flush();
   assert.equal(app.tokensBody.textContent,
-    'Token analytics is off: database disk image is malformed.Try againTry again did not work.');
+    'Token counting is off: database disk image is malformed.Try againTry again did not work.');
   assert.ok(button(app.tokensBody, 'Try again'));
 
   // Untrusted reason strings: text, never markup; nothing thrown.
@@ -1234,7 +1235,7 @@ test('R-6: an Enable that fails leaves a notice with a usable button and says wh
   assert.equal(app.tokensBody.children.length, 1);
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
   assert.equal(app.tokensBody.textContent,
-    'Token analytics is off: unable to open <b>database</b> file.Try againEnable failed: unable to open <b>database</b> file.');
+    'Token counting is off: unable to open <b>database</b> file.Try againEnable failed: unable to open <b>database</b> file.');
   assert.equal(byClass(app.tokensBody, 'token-off-note').length, 1);
   assert.equal(byTag(app.tokensBody, 'b').length, 0, 'the reason is text');
   assert.equal(app.htmlWrites.length, 0);
@@ -1256,7 +1257,7 @@ test('R-6: an Enable that fails leaves a notice with a usable button and says wh
   await openTokens(old);
   button(old.tokensBody, 'Enable').fire('click');
   await flush();
-  assert.equal(old.tokensBody.textContent, 'Token analytics is off: disabled by token-usage.off.Enable' + TOK_NEEDS_RESTART);
+  assert.equal(old.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Enable' + TOK_NEEDS_RESTART);
   button(old.tokensBody, 'Enable').fire('click');
   await flush();
   assert.equal(old.count('enableTokenStats'), 2, 'the button still works');
@@ -1317,7 +1318,7 @@ test('R-9: a store that has not started shows a starting line and asks again eac
   const app = boot({ respond: (name) => (started ? okData()[METHODS[name]] : startingAnswer()) });
   await openTokens(app);
   assert.equal(app.tokensBody.children.length, 1);
-  assert.equal(app.tokensBody.textContent, 'Token analytics is starting…');
+  assert.equal(app.tokensBody.textContent, 'Token counting starts in a moment…');
   assert.equal(app.tokensBody.children[0].attrs.role, 'status');
   assert.equal(byTag(app.tokensBody, 'button').length, 0, 'no Try again for a store that is only starting');
   assert.equal(app.count('getTokenStatsSummary'), 1);
@@ -1358,7 +1359,7 @@ test('R-9: the tries are bounded, then the off notice with Try again; a change e
   await app.tick(60000);
   assert.equal(app.count('getTokenStatsSummary'), 11, 'one load and ten tries');
   assert.equal(app.clock.timers.length, 0, 'no timer left after the last try');
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: starting.Try again');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: starting.Try again');
 
   // Events for a hidden tab reload nothing.
   started = true;
@@ -1374,7 +1375,7 @@ test('R-9: the tries are bounded, then the off notice with Try again; a change e
   app.subtabs[1].fire('click');
   await flush();
   await app.tick(60000);
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: starting.Try again');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: starting.Try again');
   const before = app.count('getTokenStatsSummary');
   started = true;
   app.listeners[0]({ phase: 'backfill', done: 0, total: 10 });
@@ -1444,7 +1445,7 @@ test('R-9 / V2: with the off notice showing, a change event reloads a visible ta
   await app.tick(5000);
   app.listeners[0]({ phase: 'idle', done: 0, total: 0 });
   await flush();
-  assert.equal(app.tokensBody.textContent, 'Token analytics is off: disabled by token-usage.off.Enable');
+  assert.equal(app.tokensBody.textContent, 'Token counting is off: disabled by token-usage.off.Enable');
   assert.equal(app.clock.timers.length, 0);
 
   // While this window's own Enable is in flight its answer decides, not the event.
@@ -1578,7 +1579,7 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
   button(app.tokensBody, 'Rebuild').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
-  assert.match(app.confirms[0], /^Rebuild token analytics\?/);
+  assert.match(app.confirms[0], /^Count all tokens again\?/);
   assert.match(app.confirms[0], /The old store is kept beside the new one as token-usage\.db\.before-rebuild-<time>/);
   assert.match(app.confirms[0], /Transcripts are only read\./);
   assert.equal(/no longer on disk/.test(app.confirms[0]), false, 'nothing is missing, so nothing is said about it');

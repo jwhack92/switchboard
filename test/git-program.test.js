@@ -61,6 +61,7 @@ test('no git on PATH is the error it always was', (t) => {
   const PATH = tmp(t);
   assert.equal(inNode(t, 'await git.run(["status"], process.cwd());', { PATH }), 'failed ENOENT spawn git ENOENT');
   assert.equal(inNode(t, 'console.log(await git.version(), await git.isGitRepo(process.cwd()));', { PATH }), 'null false');
+  assert.equal(inNode(t, 'console.log((await git.snapshot(process.cwd())).missing);', { PATH }), 'no-git', 'not "no repository"');
 });
 
 test('a folder that is gone gives the same error, and git still works after it', needsGit, async (t) => {

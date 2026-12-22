@@ -89,7 +89,9 @@ for (const exitCode of [0, 1, 127]) {
     const p = ptyFixture(t);
     p.data(noSelected);
     p.exit(exitCode);
-    assert.match((await p.result).error, /exited/);
+    const { error, code } = await p.result;
+    assert.match(error, exitCode === 127 ? /was not found/ : /ended before/);
+    assert.equal(code, exitCode === 127 ? 'no-claude' : undefined);
     t.mock.timers.tick(20000);
     p.data(yesSelected);
     assert.deepEqual(p.writes, []);
@@ -101,13 +103,13 @@ test('reports a failed PTY write and stops the process', async t => {
   const p = ptyFixture(t, { writeError: true });
   p.data(noSelected);
   t.mock.timers.tick(1000);
-  assert.match((await p.result).error, /trust prompt/);
+  assert.match((await p.result).error, /whether to trust/);
   assert.equal(p.kills(), 1);
 });
 
 test('reports a failed spawn', async () => {
   const result = await runStatsCommand({ spawn() { throw new Error('ENOENT'); } });
-  assert.match(result.error, /Could not start/);
+  assert.match(result.error, /could not be started/);
 });
 
 function cacheFixture(t, date = '2026-08-20') {
@@ -124,8 +126,20 @@ function cacheFixture(t, date = '2026-08-20') {
 test('reports a completed command that leaves an old cache unchanged', async t => {
   const c = cacheFixture(t);
   const result = await refreshStatsCache(c.file, async () => ({ error: null }), c.now);
-  assert.match(result.statsError, /did not advance/);
+  assert.match(result.statsError, /nothing newer/);
   assert.equal(result.stats.lastComputedDate, '2026-08-20');
+});
+
+test('a Claude that nobody is signed in to is said at once, and why reaches the page', async t => {
+  const p = ptyFixture(t);
+  p.data('Welcome to Claude Code\r\n\r\nSelect\x1b[8Glogin method:\r\n > 1. Claude account');
+  const answer = await p.result;
+  assert.equal(answer.code, 'signed-out');
+  assert.deepEqual(p.writes, [], 'nothing is chosen there');
+  const c = cacheFixture(t);
+  const result = await refreshStatsCache(c.file, async () => answer, c.now);
+  assert.equal(result.statsCode, 'signed-out');
+  assert.match(result.statsError, /not signed in/);
 });
 
 test('accepts a cache date advancing even when the filesystem timestamp is unchanged', async t => {
@@ -159,7 +173,7 @@ test('keeps the last readable cache when the refreshed file is invalid', async t
     fs.writeFileSync(c.file, '{');
     return { error: null };
   }, c.now);
-  assert.match(result.statsError, /readable cache/);
+  assert.match(result.statsError, /can be read/);
   assert.equal(result.stats.lastComputedDate, '2026-08-20');
 });
 
@@ -459,6 +473,6 @@ test('stats-refresh: on Windows the Stats run starts claude.exe directly with "/
   const missing = bootOnWindows([]);
   const failed = await missing.refresh();
   assert.equal(missing.runs.length, 0, 'nothing is run');
-  assert.equal(failed.statsError, "claude was not found on PATH (searched the app's PATH; a PATH set only in a shell profile is not read)");
+  assert.equal(failed.statsError, "the program claude was not found. Install Claude Code, then restart Switchboard. (It is looked for in the PATH of the app, not in one that only a shell profile sets.)");
   assert.ok(missing.infos.includes('[launch] kind=stats how=none reason=not-found'), JSON.stringify(missing.infos));
 });

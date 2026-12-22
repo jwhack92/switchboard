@@ -164,7 +164,7 @@ function readProjectLimits(ctxDir, slug, fsMod = fs) {
 // must be a valid integer. → an error message, or '' when it is acceptable.
 function validationError(limit, rearm) {
   if (limit != null && !validLimit(limit)) return 'The limit must be a whole number of tokens from 100K to 950K.';
-  if (rearm != null && !validRearm(rearm)) return 'The re-arm step must be a whole number of tokens from 25K to 500K.';
+  if (rearm != null && !validRearm(rearm)) return '“Ask Again After” must be a whole number of tokens from 25K to 500K.';
   return '';
 }
 

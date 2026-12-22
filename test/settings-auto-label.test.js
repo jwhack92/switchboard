@@ -11,7 +11,7 @@ const vm = require('vm');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-panel.js'), 'utf8');
 
-const PRE_LAUNCH_TEXT = 'Prepended to the claude command (e.g. "aws-vault exec profile --"). On Windows it runs in Git Bash unless the project picks another shell.';
+const PRE_LAUNCH_TEXT = 'Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.';
 const SHELL_TEXT = 'Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.';
 
 async function renderPanel(profiles) {

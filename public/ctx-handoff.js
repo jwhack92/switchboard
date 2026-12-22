@@ -899,14 +899,14 @@ function pollDue(tick, ids) {
 function autoOnTitle(limits) {
   const l = limits || handoffLimits(null, null);
   const when = l.nextTrigger === l.limit
-    ? 'passes the trigger (' + fmtTokens(l.limit) + ', then ' + fmtTokens(l.rearm) + ' past each handoff)'
-    : 'passes its next trigger, ' + fmtTokens(l.nextTrigger) + ' (the trigger is ' + fmtTokens(l.limit) + ', then ' + fmtTokens(l.rearm)
+    ? 'passes the limit (' + fmtTokens(l.limit) + ', then ' + fmtTokens(l.rearm) + ' past each handoff)'
+    : 'passes ' + fmtTokens(l.nextTrigger) + ' (the limit is ' + fmtTokens(l.limit) + ', then ' + fmtTokens(l.rearm)
       + ' past each handoff; the meter is red from ' + fmtTokens(l.limit) + ')';
   return 'Automatic handoff prompts are on: the hook asks this session for a handoff when its context ' + when +
     '. Click to turn them off for this session. Hand off and Update still work.';
 }
 const AUTO_ON_TITLE = autoOnTitle(null);
-const AUTO_OFF_TITLE = 'Automatic handoff prompts are off for this session. Hand off and Update still work. Click to turn them back on: if the context is past the trigger, the session is asked for a handoff at its next turn end.';
+const AUTO_OFF_TITLE = 'Automatic handoff prompts are off for this session. Hand off and Update still work. Click to turn them back on: if the context is past the limit, the session is asked for a handoff at its next turn end.';
 const AUTO_ENV_TITLE = 'Automatic handoff prompts are off for every session Switchboard starts: CLAUDE_CTX_HANDOFF is set in its environment. This switch cannot turn them on. Hand off and Update still work.';
 // Why a click on the switch came to nothing: text in the header note, where
 // " (<code>)." follows when main gave a code, else ".".
@@ -1855,7 +1855,7 @@ function handoffRenderHeader() {
   } else if (info.status === 'due') {
     stateText = 'handoff due';
     stateClass += ' handoff-due';
-    stateTitle = 'This session has passed its handoff threshold and has not written one yet';
+    stateTitle = 'This session has passed its handoff limit and has not written one yet';
   } else if (info.status === 'written') {
     stateText = 'handoff ✓ ' + handoffClock(info.writtenAt);
     stateClass += ' handoff-written';

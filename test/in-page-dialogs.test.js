@@ -1428,7 +1428,7 @@ test('lifting the scheduler stop: scheduled tasks run again for "Resume" and for
     });
     await flow.ctx.clearStop();
     assert.deepEqual(flow.calls.asked, [{
-      message: 'Let scheduled tasks run again?\n\nCurrent stop reason:\na runaway nightly\n\n2 process(es) from the last stop were never confirmed dead.',
+      message: 'Let scheduled tasks run again?\n\nThey were stopped because:\na runaway nightly\n\n2 of the processes stopped last time may still be running.',
       options: { confirm: 'Resume' },
     }]);
     assert.deepEqual(flow.calls.api, answer ? [['clearDriverHalt']] : [], `answered ${answer}`);

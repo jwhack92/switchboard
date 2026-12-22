@@ -3388,7 +3388,7 @@ test('main-pty-wiring: on Windows a session starts claude.exe directly, a missin
   const { windowsCommandLine } = require('../launch-plan');
   const CLAUDE_EXE = 'C:\\bin\\claude.exe';
   const GIT_BASH = { root: 'C:\\Git', bash: 'C:\\Git\\bin\\bash.exe' };
-  const PATH_ERROR = "claude was not found on PATH (searched the app's PATH; a PATH set only in a shell profile is not read)";
+  const PATH_ERROR = "the program claude was not found. Install Claude Code, then restart Switchboard. (It is looked for in the PATH of the app, not in one that only a shell profile sets.)";
   // A Windows file system that holds only the files named.
   const windowsFs = (...files) => ({
     existsSync: (p) => files.includes(p),

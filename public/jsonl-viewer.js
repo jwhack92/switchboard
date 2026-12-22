@@ -701,7 +701,7 @@ function writeHistory(result, agents, read) {
   const body = jsonlViewerBody;
   body.onscroll = () => { if (historyPage) historyPage.readOn(); };
   if (result.error) {
-    body.innerHTML = '<div class="plans-empty">Error loading messages: ' + escapeHtml(result.error) + '</div>';
+    body.innerHTML = '<div class="plans-empty">The messages could not be read: ' + escapeHtml(result.error) + '</div>';
     return;
   }
   entryTimeFormats = {};
@@ -774,7 +774,7 @@ function writeHistory(result, agents, read) {
       page.el.prepend(firstDay);
       if (short) body.scrollTop = body.scrollHeight; // the newest message stays in view
     }
-    if (!page.count) page.el.innerHTML = '<div class="plans-empty">No messages found in this session.</div>';
+    if (!page.count) page.el.innerHTML = '<div class="plans-empty">This session has no messages yet.</div>';
     else if (toStart && page.el.isConnected) body.scrollTop = 0;
   });
 }

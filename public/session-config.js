@@ -15,12 +15,12 @@
   // to make utils.js alias SessionConfig.PERMISSION_MODES, which is a change to
   // a file this change does not own. See needsWiring.
   const PERMISSION_MODES = [
-    { value: null, label: 'Default', desc: 'Prompt for all actions' },
-    { value: 'auto', label: 'Auto', desc: 'Classifier allows routine work, stops for risky actions' },
-    { value: 'acceptEdits', label: 'Accept Edits', desc: 'Auto-accept file edits, prompt for others' },
-    { value: 'plan', label: 'Plan Mode', desc: 'Read-only exploration, no writes' },
-    { value: 'dontAsk', label: "Don't Ask", desc: 'Auto-deny tools not explicitly allowed' },
-    { value: 'bypassPermissions', label: 'Bypass', desc: 'Auto-accept all tool calls' },
+    { value: null, label: 'Default', desc: 'Asks before every action' },
+    { value: 'auto', label: 'Auto', desc: 'Does routine work, stops before risky actions' },
+    { value: 'acceptEdits', label: 'Accept Edits', desc: 'Changes files without asking, asks for the rest' },
+    { value: 'plan', label: 'Plan Mode', desc: 'Reads and plans, changes nothing' },
+    { value: 'dontAsk', label: "Don't Ask", desc: 'Refuses what is not allowed, never asks' },
+    { value: 'bypassPermissions', label: 'Bypass', desc: 'Does everything without asking' },
   ];
   // Effort levels. Not decorative: harnesses/claude.js holds EFFORT_LEVELS
   // (low, medium, high, xhigh, max, ultracode) and buildLaunchArgs emits
@@ -54,11 +54,11 @@
       { key: 'dangerouslySkipPermissions', type: 'boolean', default: false, hidden: true },
       { key: 'model', label: 'Model', type: 'text', default: '', more: true, placeholder: 'default', suggestions: ['fable', 'opus', 'sonnet'], description: "Blank uses Claude's default. An alias or a full model name" },
       { key: 'effort', label: 'Effort', type: 'select', default: '', more: true, choices: CLAUDE_EFFORTS, description: "Default uses Claude's own setting" },
-      { key: 'allowedTools', label: 'Allowed Tools', type: 'text', default: '', more: true, wide: true, description: 'Tools allowed without a permission prompt (comma-separated)' },
-      { key: 'appendSystemPrompt', label: 'Additional System Prompt', type: 'textarea', default: '', more: true, wide: true, description: "Instructions appended to Claude's system prompt" },
+      { key: 'allowedTools', label: 'Allowed Tools', type: 'text', default: '', more: true, wide: true, description: 'Tools Claude may use without asking, separated by commas' },
+      { key: 'appendSystemPrompt', label: 'Additional System Prompt', type: 'textarea', default: '', more: true, wide: true, description: "Instructions added to Claude's system prompt" },
       { key: 'worktree', label: 'Worktree', type: 'boolean', default: false, description: 'Run each new session in an isolated git worktree' },
       { key: 'worktreeName', label: 'Worktree Name', type: 'text', default: '', placeholder: 'name (optional)' },
-      { key: 'chrome', label: 'Chrome', type: 'boolean', default: false, description: 'Enable Chrome browser automation' },
+      { key: 'chrome', label: 'Chrome', type: 'boolean', default: false, description: 'Let Claude use the Chrome browser' },
       // Hidden, and default FALSE on purpose. Upstream defaults this true; this
       // fork's own default is false (main.js:1094, SETTING_DEFAULTS), while the
       // launch path treats a MISSING value as on (main.js:1394, `!== false`).
@@ -70,8 +70,8 @@
     ],
   };
   const COMMON_FIELDS = [
-    { key: 'preLaunchCmd', label: 'Pre-launch Command', type: 'text', default: '', more: true, wide: true, placeholder: 'e.g. aws-vault exec profile --', description: 'Prepended to the CLI command' },
-    { key: 'addDirs', label: 'Additional Directories', type: 'text', default: '', more: true, wide: true, placeholder: '/path/to/dir1, /path/to/dir2', description: 'Extra directories (comma-separated). Project attachments are included automatically.' },
+    { key: 'preLaunchCmd', label: 'Pre-launch Command', type: 'text', default: '', more: true, wide: true, placeholder: 'e.g. aws-vault exec profile --', description: 'Stands before the claude command' },
+    { key: 'addDirs', label: 'Additional Directories', type: 'text', default: '', more: true, wide: true, placeholder: '/path/to/dir1, /path/to/dir2', description: 'More folders that Claude may work in, separated by commas. Project attachments are included automatically.' },
   ];
   const DEFAULT_RUNTIME = 'claude';
   const own = (o, key) => Object.prototype.hasOwnProperty.call(o || {}, key);

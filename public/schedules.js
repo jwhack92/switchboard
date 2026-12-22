@@ -286,7 +286,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     </div>
     <div class="session-config-fields" id="sd-config-fields" hidden></div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here without firing</div></div>
+      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here, but it does not run</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" aria-label="On" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">

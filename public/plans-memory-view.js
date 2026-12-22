@@ -16,6 +16,7 @@ const memoryCollapsedState = new Map();
 async function loadPlans() {
   cachedPlans = await window.api.getPlans();
   renderPlans();
+  window.FirstStart?.show();
 }
 
 function renderPlans(plans) {
@@ -24,7 +25,7 @@ function renderPlans(plans) {
   if (plans.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'plans-empty';
-    empty.textContent = 'No plans found in ~/.claude/plans/';
+    empty.textContent = 'No plans yet. Claude writes them in plan mode.';
     plansContent.appendChild(empty);
     return;
   }
@@ -107,6 +108,7 @@ function hidePlanViewer() {
 async function loadMemories() {
   cachedMemoryData = await window.api.getMemories();
   renderMemories();
+  window.FirstStart?.show();
 }
 
 function renderMemories(filterIds) {
@@ -116,7 +118,7 @@ function renderMemories(filterIds) {
   if (allFiles.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'plans-empty';
-    empty.textContent = 'No memory files found.';
+    empty.textContent = 'No agent files yet. CLAUDE.md is one: Claude reads it in every session.';
     memoryContent.appendChild(empty);
     return;
   }

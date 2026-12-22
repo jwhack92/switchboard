@@ -17,7 +17,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 
 ## Sessions
 
-- **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude (Configure...)** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
+- **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
@@ -92,13 +92,14 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Keyboard
 
+`Ctrl+Shift+H` shows these keys in the app, with a filter. **Keyboard shortcuts** in **Global Settings** and in the quick switcher opens the same list.
+
 On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means that the app has no such key there.
 
 | Key | Mac | What it does | Where |
 |-----|-----|--------------|-------|
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
-| `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
@@ -106,39 +107,47 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
 | `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
 | `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
-| `Ctrl+mouse wheel` | | Font size of the terminals | Over a terminal |
-| `Ctrl+Shift+D` | | Save a report on the terminal display and repaint it | Everywhere |
-| `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
+| `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
+| `Ctrl+Shift+H` | | Show this list of keys; close it again | Everywhere, but not over a dialog |
 | `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere |
 | `F11` | `Ctrl+Cmd+F` | Full screen | Outside a terminal; Mac: everywhere |
-| `Ctrl+Shift+I` | `Option+Cmd+I` | Developer tools | Everywhere |
+| `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
 | `Ctrl+Q` (Linux only) | `Cmd+Q` | Quit | Outside a terminal; Mac: everywhere |
 | – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
-| `Ctrl+F` | | Find | Terminal, editors, diffs, message history |
-| `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
-| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
+| `Ctrl+Shift+D` | | Save a report on the terminal display and repaint it | Everywhere |
+| `Ctrl+Shift+I` | `Option+Cmd+I` | Developer tools | Everywhere |
 | `Shift+Enter` | same | New line | Terminal |
 | `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
 | `Ctrl+V` | | Paste text, a picture, or the paths of copied files | Terminal |
+| `Shift+PageUp`, `Shift+PageDown` | same | Scroll one page up, down | Terminal |
 | `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
-| `Ctrl+G` | | Go to line | Editors, inline diff |
+| `Ctrl+mouse wheel` | | Font size of the terminals | Over a terminal |
+| `Ctrl+F` | | Find | Terminal, editors, diffs, message history |
+| `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
+| `Ctrl+A` | | Select all loaded messages | Message history |
 | `Ctrl+S` | | Save | Editors, not diffs |
+| `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, Git history |
+| `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
+| `O` | same | Open the file at this change | Changes, on the Git tab of a project |
+| `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
+| `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; dialogs; name fields |
-| `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
+| `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, dragging a session |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, this list, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

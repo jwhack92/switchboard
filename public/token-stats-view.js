@@ -22,7 +22,7 @@
 //  - The pure helpers at the top touch no DOM, so the module loads under plain
 //    Node for the test (module.exports at the bottom).
 
-const TOK_NEEDS_RESTART = 'Token analytics needs a Switchboard restart to start working.';
+const TOK_NEEDS_RESTART = 'Restart Switchboard to see the tokens.';
 const TOK_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TOK_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // "All" needs an explicit start: a request with neither bound means "last 30
@@ -124,7 +124,7 @@ function tokRangeFor(key, now, customFrom, customTo) {
 function tokOutcome(settled) {
   if (!settled || settled.status !== 'fulfilled') return { kind: 'restart', text: TOK_NEEDS_RESTART };
   const v = settled.value;
-  if (!v || typeof v !== 'object') return { kind: 'error', text: 'Token analytics unavailable: no response.' };
+  if (!v || typeof v !== 'object') return { kind: 'error', text: 'The tokens cannot be shown: no answer.' };
   const clean = (s) => String(s).replace(/^Token store unavailable:\s*/i, '').replace(/[.\s]+$/, '');
   const scanOff = v.scan && v.scan.state === 'disabled';
   const errText = typeof v.error === 'string' && v.error ? v.error : '';
@@ -133,7 +133,7 @@ function tokOutcome(settled) {
   if (scanOff || /token-usage\.off/.test(errText)) {
     const reason = clean((v.scan && v.scan.reason) || errText || 'unknown reason');
     const action = tokOffAction(v.scan && v.scan.reasonCode, reason);
-    const out = { kind: 'disabled', reason, action, killSwitch: action === 'enable', text: 'Token analytics is off: ' + reason + '.' };
+    const out = { kind: 'disabled', reason, action, killSwitch: action === 'enable', text: 'Token counting is off: ' + reason + '.' };
     // Not switched off and not broken, only not there yet: main runs the
     // store's init a few seconds after launch, and until then it answers with
     // no reasonCode and one of these two reasons. The load treats it as
@@ -142,7 +142,7 @@ function tokOutcome(settled) {
     if (scanOff && (code === null || code === undefined) && /^(not initialised|starting)$/i.test(reason)) out.starting = true;
     return out;
   }
-  if (errText) return { kind: 'error', reason: clean(errText), text: 'Token analytics unavailable: ' + clean(errText) + '.' };
+  if (errText) return { kind: 'error', reason: clean(errText), text: 'The tokens cannot be shown: ' + clean(errText) + '.' };
   return { kind: 'ok', data: v };
 }
 
@@ -504,7 +504,7 @@ function tokBuildSkeleton(body) {
 
   ui.disable = tokEl('button', 'token-btn token-btn-quiet', 'Disable');
   ui.disable.type = 'button';
-  ui.disable.title = 'Turn token analytics off (no restart needed)';
+  ui.disable.title = 'Stop counting tokens. What was counted is kept.';
   ui.disable.addEventListener('click', tokDisable);
   bar.appendChild(ui.disable);
   body.appendChild(bar);
@@ -693,6 +693,9 @@ async function tokLoad(opts) {
   if (sessGen === tokSessGen) draw(() => tokRenderSessions(ui.sessions, out[3]));
   if (ctxGen === tokCtxGen) draw(() => tokRenderContext(ui.context, tokSelected ? out[4] : null));
   draw(() => tokRenderFooter(ui.footer, out[0]));
+  // Nothing counted: the first section says so for all of them.
+  const nothing = out[0].kind === 'ok' && !((out[0].data.totals || {}).responses > 0);
+  for (const key of ['daily', 'models', 'sessions', 'context', 'footer']) ui[key].hidden = nothing && !(key === 'context' && tokSelected);
 
   if (tokStale) { tokStale = false; loadTokenStats({ quiet: true }); }
 }
@@ -747,7 +750,7 @@ function tokRenderStarting(body) {
   tokOffNoteEl = null;
   tokClearTimers();
   tokHideTooltip();
-  tokSpinner(body, 'Token analytics is starting…');
+  tokSpinner(body, 'Token counting starts in a moment…');
   const line = body.firstChild;
   line.setAttribute('role', 'status');
   tokStartingEl = line;
@@ -844,19 +847,19 @@ async function tokRebuild() {
     ? '\n\nThe history of ' + tokNum(missing) + (missing === 1 ? ' transcript file that is' : ' transcript files that are') +
       ' no longer on disk will leave the views: a rebuild counts only the transcripts that are on disk now.'
     : '';
-  if (!await tokConfirm('Rebuild token analytics?\n\nA new token store is started and every transcript is scanned again. ' +
+  if (!await tokConfirm('Count all tokens again?\n\nEvery transcript is read again from the start. ' +
     'Transcripts are only read. Totals are partial until the scan finishes.\n\n' +
     'The old store is kept beside the new one as token-usage.db.before-rebuild-<time> (only the latest one is kept).' + gone, 'Rebuild')) return;
   return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Rebuild');
 }
 
 async function tokDisable() {
-  if (!await tokConfirm('Turn token analytics off?\n\nScanning stops and the Tokens tab shows nothing until it is enabled again. What has been counted is kept. No restart is needed.', 'Turn off')) return;
+  if (!await tokConfirm('Turn token counting off?\n\nThe Tokens page shows nothing until you turn it on again. What was counted is kept.', 'Turn off')) return;
   return tokAction('disableTokenStats', null, 'Disable');
 }
 
 async function tokEnable() {
-  if (!await tokConfirm('Turn token analytics on?\n\nSwitchboard starts reading transcripts again and catches up in the background.', 'Turn on')) return;
+  if (!await tokConfirm('Turn token counting on?\n\nSwitchboard reads the transcripts again, in the background.', 'Turn on')) return;
   return tokAction('enableTokenStats', null, 'Enable');
 }
 
@@ -919,7 +922,11 @@ function tokRenderHeadline(container, outcome) {
   const data = tokGuard(container, outcome);
   if (!data) return;
   const t = data.totals || {};
-  if (!(t.responses > 0)) { tokEmpty(container, 'No token usage in this range.'); return; }
+  if (!(t.responses > 0)) {
+    tokEmpty(container, tokRange === 'all' || (data.scan && !tokFileCount(data.scan)) ? 'No tokens are counted yet. They come from the transcripts of your sessions.'
+      : 'No tokens in this range. “All” shows everything that was counted.');
+    return;
+  }
   tokClear(container);
   const grid = tokEl('div', 'stats-summary token-headline');
   const k = data.byKind || {};

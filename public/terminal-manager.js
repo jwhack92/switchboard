@@ -1100,6 +1100,7 @@ function updateGridCount() {
   if (typeof gridViewerCount === 'undefined' || !gridViewerCount) return;
   const n = gridCards.size;
   gridViewerCount.textContent = n + ' session' + (n !== 1 ? 's' : '');
+  if (typeof window !== 'undefined') window.FirstStart?.gridCount(n);
 }
 
 // Drop this window's view of a session without touching the session itself.
