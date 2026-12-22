@@ -8,7 +8,7 @@
 // "Message all sessions" (message-all.js): only at an empty prompt, only when the turn has
 // ended. So what waits, and what became of it, stands in the list of message-all-delivery.js.
 // Read is only for the session on screen: when it comes there, when its turn has ended,
-// and after a change. Names are untrusted text: they go into the page as text only.
+// after a change, and when main says that its transcript has one made by hand. Names are untrusted text: they go into the page as text only.
 //
 // Reads when called: activeSessionId, activePtyIds, openSessions, sessionMap (app.js),
 // sessionSignals (signals-client.js), messageAllList (message-all-delivery.js),
@@ -221,6 +221,8 @@
     return { el, update };
   }
 
+  // /model was typed by hand: no turn begins or ends then.
+  window.api.onSessionModelChanged((id) => { if (id === shown.id) showInHeader(id, { again: true }); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) showInHeader(shown.id); });
 
   window.ModelChoice = { open, actionsFor, showInHeader, listChanged, buildPicker, menuItems };

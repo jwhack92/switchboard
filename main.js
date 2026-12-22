@@ -552,6 +552,7 @@ const sessionModel = require('./session-model').createSessionModel({
   idOf: (session) => sessionTransitions.keyOf(session),
   usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
   choose: (choice, ids) => messageAll.choose(choice, ids),
+  tell: (id) => registry.sendToOwner(id, 'session-model-changed', id),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -3682,6 +3683,7 @@ function startProjectsWatcher() {
       sessionKeep.noteTranscript(filename);
       sessionTasks.noteTranscript(filename);
       agentsPage.noteTranscript(filename);
+      sessionModel.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);

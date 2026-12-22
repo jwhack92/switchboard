@@ -84,14 +84,15 @@ function rig(t) {
   const handlers = {};
   const session = { projectFolder: 'p', _openedAt: 1e12, startedWith: { model: 'opus', effort: 'max' } };
   const chosen = [];
+  const told = [];
   let asked = 0;
   const model = createSessionModel({
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
     findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => session.id || 'a',
     usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
-    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {},
+    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {}, tell: (id) => told.push(id),
   });
-  return { ...p, session, model, chosen, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
+  return { ...p, session, model, chosen, told, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
 }
 
 test('a window asks: the transcript first, else the start options', async (t) => {
@@ -164,4 +165,23 @@ test('an answer on the screen counts before the transcript has it, until somethi
   assert.deepEqual(await shown(h), ['Haiku 5.5', 'low']);
   h.add(said(8, 'Set model to Sonnet 5.6 with high effort'));
   assert.deepEqual(await shown(h), ['Sonnet 5.6', 'high']);
+});
+
+test('/model typed by hand: the window is told, once, and only of what it shows', async (t) => {
+  const h = rig(t);
+  const file = path.join('p', 'a.jsonl');
+  h.write(answer(1, 'claude-opus-5-5'));
+  await h.model.noteTranscript(file);
+  assert.deepEqual(h.told, [], 'no window has asked');
+  await shown(h);
+  h.add(said(2, 'Set model to Haiku 5.5'));
+  h.session._cliBusy = true;
+  await h.model.noteTranscript(file);
+  assert.deepEqual(h.told, [], 'at work: it is read when the turn ends');
+  h.session._cliBusy = false;
+  await Promise.all([h.model.noteTranscript(file), h.model.noteTranscript(file)]);
+  await h.model.noteTranscript(file);
+  await h.model.noteTranscript(path.join('p', 'other.jsonl'));
+  await h.model.noteTranscript(null);
+  assert.deepEqual(h.told, ['a']);
 });
