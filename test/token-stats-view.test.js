@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
+const { cut } = require('../test-support/source-cut');
 
 // The Tokens sub-tab of the Stats view. Two halves, as test/ctx-handoff.test.js
 // does it: the pure helpers are required under plain Node (the module must load
@@ -351,6 +352,7 @@ function boot(opts = {}) {
   });
   const run = (js) => vm.runInContext(js, context);
   run('Date.now = __now;');
+  run(cut('public/utils.js', 'function makeEl('));
   run(STATS_SOURCE);
   if (!opts.noTokenView) run(VIEW_SOURCE);
   const count = (name) => calls.filter(c => c[0] === name).length;

@@ -1,4 +1,4 @@
-// schedule-runner.js — Scan schedule-*.md files, match cron, build commands
+// schedule-runner.js — Scan schedule-*.md files, build commands. When one is due: public/schedule-time.js
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -88,37 +88,6 @@ function parseFrontmatter(content) {
   return lost || typeof meta.cli === 'string' ? { ...parsed, unread: true } : parsed;
 }
 
-// Check if a cron field matches a value. Supports *, ranges (1-5), lists (1,3,5), and steps.
-function cronFieldMatches(field, value) {
-  if (field === '*') return true;
-  if (field.startsWith('*/')) {
-    const step = parseInt(field.slice(2), 10);
-    return value % step === 0;
-  }
-  if (field.includes(',')) {
-    return field.split(',').some(f => cronFieldMatches(f.trim(), value));
-  }
-  if (field.includes('-')) {
-    const [lo, hi] = field.split('-').map(Number);
-    return value >= lo && value <= hi;
-  }
-  return parseInt(field, 10) === value;
-}
-
-/** Check if a 5-field cron expression matches the current time. */
-function cronMatches(cronExpr, now) {
-  const parts = cronExpr.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
-  const [minute, hour, dom, month, dow] = parts;
-  return (
-    cronFieldMatches(minute, now.getMinutes()) &&
-    cronFieldMatches(hour, now.getHours()) &&
-    cronFieldMatches(dom, now.getDate()) &&
-    cronFieldMatches(month, now.getMonth() + 1) &&
-    cronFieldMatches(dow, now.getDay())
-  );
-}
-
 /**
  * Resolve a project folder name to its project path from the SQLite cache.
  * Returns a Map<folder, projectPath>, or an empty Map if the cache is
@@ -167,7 +136,7 @@ function scanSchedules(log) {
 
     // Prefer the cached folder→projectPath mapping; only read JSONLs for
     // folders genuinely missing from the cache. This avoids re-reading 4KB of
-    // every JSONL of every project on each 60s tick.
+    // every JSONL of every project at each start.
     const folderMeta = loadFolderMetaMap();
 
     for (const folder of folders) {
@@ -280,85 +249,4 @@ function buildScheduleCommand(sessionId, schedule) {
   return { claudeArgs: args };
 }
 
-/**
- * Identify the local wall-clock minute an instant falls in.
- *
- * cronMatches compares now.getHours()/getMinutes() (:69-70) against the
- * expression and keeps no memo of what already fired, which double-fires on a
- * DST fall-back: on 2026-11-01 in America/Los_Angeles, local 01:00-01:59
- * happens twice, 60 real minutes apart, so `cron: 30 1 * * *` matches both
- * 08:30Z and 09:30Z. Those are different instants but one wall-clock slot, and
- * a cron entry means "at this wall time on this date" — once.
- *
- * Keying on this also absorbs a tick that lands twice inside the same minute,
- * which timer drift and a resumed machine can both produce.
- */
-function localSlotKey(d) {
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}T${d.getHours()}:${d.getMinutes()}`;
-}
-
-/**
- * Start the cron loop. Checks every 60 seconds.
- * @param {object} log - Logger
- * @param {function} runCommand - Function to spawn a shell command: runCommand(cmd, cwd, name)
- * @returns {function} stop - Call to stop the scheduler
- */
-function startScheduler(log, runCommand) {
-  let running = true;
-  const runningTasks = new Set();
-  // One entry per task, overwritten, so this cannot grow. In-memory, so a
-  // restart inside the same minute could still double-fire; closing that needs
-  // the durable store and is out of scope here.
-  const lastFiredSlot = new Map();
-
-  function tick() {
-    if (!running) return;
-    const now = new Date();
-    const schedules = scanSchedules(log);
-
-    for (const schedule of schedules) {
-      if (!cronMatches(schedule.cron, now)) continue;
-      const taskKey = `${schedule.folder}:${schedule.slug}`;
-      if (runningTasks.has(taskKey)) {
-        log.info(`[schedule] Skipping ${schedule.name} — still running from previous trigger`);
-        continue;
-      }
-
-      const slot = localSlotKey(now);
-      if (lastFiredSlot.get(taskKey) === slot) {
-        log.info(`[schedule] Skipping ${schedule.name} — already fired for local slot ${slot}`);
-        continue;
-      }
-      lastFiredSlot.set(taskKey, slot);
-
-      log.info(`[schedule] Triggering: ${schedule.name} (${schedule.cron})`);
-      try {
-        const { sessionId } = createScheduleSession(schedule);
-        const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
-
-        runningTasks.add(taskKey);
-        runCommand(claudeArgs, schedule.projectPath, schedule.name, () => {
-          runningTasks.delete(taskKey);
-        });
-      } catch (err) {
-        log.error(`[schedule] Failed to run ${schedule.name}:`, err);
-      }
-    }
-  }
-
-  const msUntilNextMinute = (60 - new Date().getSeconds()) * 1000;
-  const initialTimer = setTimeout(() => {
-    tick();
-    const interval = setInterval(tick, 60 * 1000);
-    initialTimer._interval = interval;
-  }, msUntilNextMinute);
-
-  return function stop() {
-    running = false;
-    clearTimeout(initialTimer);
-    if (initialTimer._interval) clearInterval(initialTimer._interval);
-  };
-}
-
-module.exports = { parseFrontmatter, cronMatches, scanSchedules, startScheduler,
-  createScheduleSession, buildScheduleCommand, localSlotKey };
+module.exports = { parseFrontmatter, scanSchedules, createScheduleSession, buildScheduleCommand };

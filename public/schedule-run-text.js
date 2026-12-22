@@ -1,5 +1,5 @@
-// What the page of scheduled tasks says about a run, in words. No DOM, no clock of
-// its own. The fields of a run are in schedule-runs-db.js in the root.
+// A time as the app writes it (clockTime, runTime), and what the page of scheduled tasks says
+// about a run, in words. No DOM, no clock of its own. The fields of a run are in schedule-runs-db.js in the root.
 (function (root) {
   const DAY_MS = 24 * 60 * 60 * 1000;
   // "9:00 AM" as the rest of the app has it, and "09:00" where the day has 24 hours.

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveProjectEntry } = require('./project-files');
+const { openFolder } = require('./open-outside');
 
 // Resolve the parent, not the leaf: renaming/trashing a symlink must act on
 // the link itself. Parents still have to resolve inside the project.
@@ -26,14 +27,14 @@ function isOtherSpelling(filePath, newFilePath) {
 
 // withoutWatches(filePath, act) runs act() while nothing at or below filePath
 // is watched (file-watch.js `without`): Windows refuses it otherwise.
-async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, confirmTrash, withoutWatches = (_filePath, act) => act() }) {
+async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, platform, confirmTrash, withoutWatches = (_filePath, act) => act() }) {
   const { filePath, stat } = resolveManagedEntry(projectPath, relativePath);
   const result = { action, projectPath, relativePath, filePath };
   if (action === 'reveal') {
     shell.showItemInFolder(filePath);
   } else if (action === 'open-folder') {
     if (!stat.isDirectory()) throw new Error('Not a folder');
-    const error = await shell.openPath(filePath);
+    const error = await openFolder(filePath, { shell, platform });
     if (error) throw new Error(error);
   } else if (action === 'rename') {
     if (typeof newName !== 'string' || !newName.trim() || newName === '.' || newName === '..' || /[/\\\0]/.test(newName)) {

@@ -23,7 +23,6 @@ const {
   parseJsonc,
   quoteForDisplay,
   recordTaskTrust,
-  forgetTaskTrust,
   resolveEnvFile,
   resolveTaskGraph,
   taskRunFingerprint,
@@ -458,13 +457,6 @@ test('(c) a compound re-prompts when any command in its graph changes', () => {
 
 test('(c) trustKey separates two labels whose concatenation would collide', () => {
   assert.notEqual(trustKey('/a/b', 'c'), trustKey('/a', 'b/c'));
-});
-
-test('(c) forgetTaskTrust revokes without touching the rest of the store', () => {
-  const store = recordTaskTrust(recordTaskTrust({}, ROOT, 'a', 'f1'), ROOT, 'b', 'f2');
-  const next = forgetTaskTrust(store, ROOT, 'a');
-  assert.equal(isTaskTrusted(next, ROOT, 'a', 'f1'), false);
-  assert.equal(isTaskTrusted(next, ROOT, 'b', 'f2'), true);
 });
 
 test('(c) recordTaskTrust does not mutate the store it was given', () => {

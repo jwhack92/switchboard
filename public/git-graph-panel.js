@@ -28,17 +28,16 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
   let behind = activeSessionId; // the panel can be about another session than the one on screen
 
-  const overlay = gitGraphEl('div', 'gg-overlay');
-  const panel = gitGraphEl('div', 'gg-panel');
+  const overlay = makeEl('div', 'gg-overlay');
+  const panel = makeEl('div', 'gg-panel');
   panel.tabIndex = -1; // a click on its text keeps the keyboard in the panel
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', title);
-  const top = gitGraphEl('div', 'gg-panel-top');
-  const closeBtn = gitGraphEl('button', 'gg-btn', 'Close');
-  closeBtn.type = 'button';
+  const top = makeEl('div', 'gg-panel-top');
+  const closeBtn = makeEl('button', 'gg-btn', 'Close');
   closeBtn.title = 'Close (Escape)';
-  top.append(gitGraphEl('span', 'gg-panel-title', title), gitGraphEl('span', 'gg-panel-name', name), closeBtn);
-  const body = gitGraphEl('div', 'gg-panel-body');
+  top.append(makeEl('span', 'gg-panel-title', title), makeEl('span', 'gg-panel-name', name), closeBtn);
+  const body = makeEl('div', 'gg-panel-body');
   panel.append(top, body);
   overlay.append(panel);
 
@@ -103,11 +102,10 @@ function openSessionHistory(sessionId) {
 function addHistoryButton() {
   const controls = document.getElementById('terminal-header-controls');
   if (!controls) return;
-  const btn = gitGraphEl('button', 'fp-toolbar-btn header-icon-btn');
-  btn.append(gitGraphEl('span', 'header-btn-label', 'History')); // hidden in a narrow header
+  const btn = makeEl('button', 'fp-toolbar-btn header-icon-btn');
+  btn.append(makeEl('span', 'header-btn-label', 'History')); // hidden in a narrow header
   btn.setAttribute('aria-label', 'History');
   btn.id = 'terminal-history-btn';
-  btn.type = 'button';
   btn.title = 'Git history of this session\'s folder';
   btn.addEventListener('click', async () => {
     if (activeSessionId) openSessionHistory(activeSessionId);

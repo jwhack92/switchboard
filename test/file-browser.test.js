@@ -375,3 +375,8 @@ test('the open file is marked and a cut listing says so', async () => {
   assert.equal(marked[0].attributes['aria-current'], 'true');
   assert.equal(page.footEl.all('.file-browser-truncated')[0].textContent, 'Showing the first 2 of 2500 entries.');
 });
+
+test('a size in words, as the list, the notice of a long file and the pictures of a diff show it', () => {
+  const { formatBytes } = require('../public/file-browser');
+  assert.deepEqual([12, 1536, 20480, 3 * 1048576, null].map(formatBytes), ['12 B', '1.5 KB', '20 KB', '3.0 MB', '']);
+});

@@ -19,10 +19,9 @@
 //       The answer is remembered against a fingerprint of what runs, so the
 //       same label asks again once its command, cwd or env changes.
 //
-// FORK NOTES -- three globals upstream's copy calls unconditionally do not
+// FORK NOTES -- two things upstream's copy uses unconditionally do not
 // exist in this fork, so each is guarded rather than assumed:
 //   * hideViewerPanels()            -- absent here (no such function in public/).
-//   * pathBasename()                -- absent here; taskPathBasename is local.
 //   * #terminal-restart-task-btn    -- the harvest's own note said this was
 //     absent from index.html. It is NOT: index.html:106 carries it, hidden, and
 //     names updateTaskHeader/leaveTaskLogView as the pair that toggles it. The
@@ -50,14 +49,6 @@ const tasksByPath = new Map();
 
 function taskViewKey(projectPath, label) {
   return `${projectPath}\0${label}`;
-}
-
-// Local, not a global named pathBasename: this fork has no such helper, and
-// claiming that name would collide with anyone who later adds one.
-function taskPathBasename(value) {
-  if (!value) return '';
-  const parts = String(value).split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || String(value);
 }
 
 function findProject(projectPath) {
@@ -396,11 +387,11 @@ function renderTaskPopover(project, popover) {
     if ((task.groupLabel || source?.inherited) && taskPath !== lastGroup) {
       const group = document.createElement('div');
       group.className = 'task-popover-group';
-      group.textContent = task.groupLabel || taskPathBasename(taskPath);
+      group.textContent = task.groupLabel || pathBasename(taskPath);
       if (source?.inherited) {
         const inherited = document.createElement('div');
         inherited.className = 'task-popover-inherited';
-        inherited.textContent = `Inherited from ${taskPathBasename(source.parentPath)}`;
+        inherited.textContent = `Inherited from ${pathBasename(source.parentPath)}`;
         inherited.title = source.filePath;
         group.appendChild(inherited);
       }
@@ -881,9 +872,15 @@ registerTaskListener('onTaskOutput', (projectPath, label, data) => {
 
 registerTaskListener('onTaskStateChanged', run => applyTaskRun(run));
 
+/** What an open task menu was drawn from. How a task runs comes with onTaskStateChanged. */
+function taskListText({ tasks, error }) {
+  return JSON.stringify([error || null, (tasks || []).map(({ run, ...task }) => task)]);
+}
+
 registerTaskListener('onProjectTasksChanged', async projectPath => {
   let result;
   try { result = await window.api.listProjectTasks(projectPath); } catch { return; }
+  const before = tasksByPath.get(projectPath);
   tasksByPath.set(projectPath, { tasks: result.tasks || [], error: result.error || null, hasTaskFile: !!result.hasTaskFile });
   for (const projects of [cachedProjects, cachedAllProjects]) {
     const project = projects.find(item => item.projectPath === projectPath);
@@ -892,7 +889,8 @@ registerTaskListener('onProjectTasksChanged', async projectPath => {
     project.taskError = result.error || null;
     project.hasTaskFile = !!result.hasTaskFile;
   }
-  closeTaskPopover();
+  // One save of the file can be told of twice: the menu opened in between stays.
+  if (!before || taskListText(before) !== taskListText(result)) closeTaskPopover();
   refreshSidebar();
 });
 

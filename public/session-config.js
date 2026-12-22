@@ -163,7 +163,7 @@
     return normalizeOverrides(runtime, out);
   }
 
-  const api = { PERMISSION_MODES, CLAUDE_EFFORTS, FIELDS, COMMON_FIELDS, DEFAULT_RUNTIME,
+  const api = { PERMISSION_MODES, FIELDS,
     fieldsFor, fieldsBehindMore, normalizeOverrides, normalizeByCli, resolveOptions, own };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionConfig = api;

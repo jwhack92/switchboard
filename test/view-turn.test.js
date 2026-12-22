@@ -57,7 +57,7 @@ test('a key that goes to another session counts, one with nowhere to go does not
 
 test('a new session, a new terminal and a schedule made by hand stay behind what the user has gone to since', async () => {
   for (const [file, start, end, launch] of [
-    ['public/app.js', 'async function launchNewSession(', '// Legacy alias', (page) => page.launchNewSession({ projectPath: '/p' }, {})],
+    ['public/app.js', 'async function launchNewSession(', 'async function showTerminalHeader(', (page) => page.launchNewSession({ projectPath: '/p' }, {})],
     ['public/dialogs.js', 'async function launchTerminalSession(', '/**\n * Mount the shared session-config form', (page) => page.launchTerminalSession({ projectPath: '/p' })],
     ['public/dialogs.js', 'async function launchScheduleCreator(', 'function showNewSessionPopover(', (page) => page.launchScheduleCreator({ projectPath: '/p' })],
   ]) {

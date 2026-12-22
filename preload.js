@@ -79,8 +79,6 @@ contextBridge.exposeInMainWorld('api', {
   // Settings
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
-  deleteSetting: (key) => ipcRenderer.invoke('delete-setting', key),
-  getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
@@ -125,7 +123,6 @@ contextBridge.exposeInMainWorld('api', {
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
   folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
-  getScheduleCreatorCommand: () => ipcRenderer.invoke('get-schedule-creator-command'),
   createScheduleSession: (projectPath) => ipcRenderer.invoke('create-schedule-session', projectPath),
   runScheduleNow: (filePath) => ipcRenderer.invoke('run-schedule-now', filePath),
   getShellProfiles: () => ipcRenderer.invoke('get-shell-profiles'),
@@ -175,8 +172,6 @@ contextBridge.exposeInMainWorld('api', {
   setPlanItem: (id, kind, line, done, key) => ipcRenderer.invoke('set-plan-item', id, kind, line, done, key),
   appendPlanItem: (id, kind, text) => ipcRenderer.invoke('append-plan-item', id, kind, text),
   editPlanItem: (id, kind, line, text, key) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text, key),
-  adoptPlan: (id, filename, opts) => ipcRenderer.invoke('adopt-plan', id, filename, opts),
-  listTemplates: () => ipcRenderer.invoke('list-templates'),
   // A plan tracker or todos file changed on disk (main watches every project
   // root). Payload is the projectId.
   onProjectPlanChanged: (callback) => {
@@ -249,9 +244,6 @@ contextBridge.exposeInMainWorld('api', {
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).
     ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
-  },
-  onSessionDetected: (callback) => {
-    ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
     // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
@@ -421,7 +413,6 @@ contextBridge.exposeInMainWorld('api', {
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),
-  updaterDownload: () => ipcRenderer.invoke('updater-download'),
   updaterInstall: () => ipcRenderer.invoke('updater-install'),
   onUpdaterEvent: (callback) => {
     ipcRenderer.on('updater-event', (_event, type, data) => callback(type, data));
@@ -513,8 +504,6 @@ contextBridge.exposeInMainWorld('api', {
   restartTask: (projectPath, label, options) => ipcRenderer.invoke('restart-task', projectPath, label, options),
   stopTask: (projectPath, label) => ipcRenderer.invoke('stop-task', projectPath, label),
   stopAllTasks: (projectPath) => ipcRenderer.invoke('stop-all-tasks', projectPath),
-  getTaskConfirmation: (projectPath, label) => ipcRenderer.invoke('get-task-confirmation', projectPath, label),
-  trustTask: (projectPath, label, fingerprint) => ipcRenderer.invoke('trust-task', projectPath, label, fingerprint),
   sendTaskInput: (projectPath, label, data) => ipcRenderer.send('task-input', projectPath, label, data),
   resizeTask: (projectPath, label, cols, rows) => ipcRenderer.send('task-resize', projectPath, label, cols, rows),
   onTaskOutput: (callback) => {

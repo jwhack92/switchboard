@@ -147,4 +147,4 @@ function createFindInFiles({
   };
 }
 
-module.exports = { createFindInFiles, cleanRequest, GRACE_MS, LATE_MS, IDLE_MS };
+module.exports = { createFindInFiles, cleanRequest, LATE_MS };

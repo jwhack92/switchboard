@@ -8,11 +8,6 @@
 /** As in project-files.js, which has the last word. */
 const gitIsPicture = (path) => /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(path);
 
-function gitPictureBytes(bytes) {
-  if (bytes < 1024) return `${bytes} bytes`;
-  return bytes < 1048576 ? `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
-}
-
 function gitPictureSide(path, label, side) {
   const figure = document.createElement('figure');
   figure.className = 'git-picture';
@@ -32,7 +27,7 @@ function gitPictureSide(path, label, side) {
     figure.append(say(side.error));
     return figure;
   }
-  const bytes = gitPictureBytes(side.bytes);
+  const bytes = FileBrowser.formatBytes(side.bytes);
   size.textContent = bytes;
   const img = document.createElement('img');
   img.alt = `${label}: ${path}`;
@@ -71,4 +66,4 @@ async function readGitPictures(path, ask) {
 /** How much of the memory for diffs they take. */
 const gitPicturesLength = (answer) => (answer?.before?.base64?.length || 0) + (answer?.after?.base64?.length || 0);
 
-if (typeof module !== 'undefined') module.exports = { gitIsPicture, gitPictureBytes, gitPicturesEl, readGitPictures, gitPicturesLength };
+if (typeof module !== 'undefined') module.exports = { gitIsPicture, gitPicturesEl, readGitPictures, gitPicturesLength };

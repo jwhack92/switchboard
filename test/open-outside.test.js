@@ -7,7 +7,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createOpenOutside, SHOWN_TYPES } = require('../open-outside');
+const { createOpenOutside, openFolder, SHOWN_TYPES } = require('../open-outside');
+const { manageProjectEntry } = require('../file-management');
+const { cut, load } = require('../test-support/source-cut');
 
 const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-outside-')));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -99,4 +101,39 @@ test('on Windows: no stream of a file, no device path, no link to a share', asyn
 test('an error of the system is the answer', async () => {
   const outside = createOpenOutside({ shell: { openPath: async () => 'No application is set.' } });
   assert.deepEqual(await outside.open(file('x.txt')), { ok: false, error: 'No application is set.' });
+});
+
+test('macOS: a folder that is a program to the system is shown, not opened', async () => {
+  const calls = [];
+  const shell = { openPath: async p => { calls.push(['open', p]); return ''; }, showItemInFolder: p => { calls.push(['show', p]); } };
+  const folder = (...parts) => { const p = path.join(dir, ...parts); fs.mkdirSync(p, { recursive: true }); return p; };
+  const bundle = folder('Named otherwise', 'Contents');
+  fs.writeFileSync(path.join(bundle, 'Info.plist'), '<plist/>');
+  const programs = [folder('Tool.app'), folder('Tool.APP'), folder('Setup.pkg'), folder('Do it.workflow'), folder('Look.prefPane'), path.dirname(bundle)];
+  const plain = [folder('src'), folder('site.com'), folder('app'), folder('contents of it'), folder('my.app.files')];
+  for (const p of [...programs, ...plain]) assert.equal(await openFolder(p, { shell, platform: 'darwin' }), '');
+  assert.deepEqual(calls, [...programs.map(p => ['show', p]), ...plain.map(p => ['open', p])]);
+  calls.length = 0;
+  // By the folder a link leads to. A junction needs no rights on Windows.
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(programs[0], link, 'junction');
+  await openFolder(link, { shell, platform: 'darwin' });
+  for (const platform of ['win32', 'linux']) await openFolder(programs[0], { shell, platform });
+  assert.deepEqual(calls, [['show', link], ['open', programs[0]], ['open', programs[0]]]);
+  calls.length = 0;
+  await manageProjectEntry(dir, 'Tool.app', 'open-folder', undefined, { shell, platform: 'darwin' });
+  await manageProjectEntry(dir, 'src', 'open-folder', undefined, { shell, platform: 'darwin' });
+  assert.deepEqual(calls, [['show', programs[0]], ['open', plain[0]]]);
+});
+
+test('main opens a folder for the page through the same rule, and nothing that is not a folder', async () => {
+  const handlers = {};
+  const asked = [];
+  load(cut('main.js', "ipcMain.handle('open-path'", '// --- IPC: get-project-lists ---'), {
+    file: 'main.js',
+    globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
+  });
+  assert.equal((await handlers['open-path'](null, dir)).ok, true);
+  assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'Not a folder');
+  assert.deepEqual(asked, [dir]);
 });

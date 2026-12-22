@@ -48,12 +48,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   let view = null;  // what is in it
   const isOpen = () => !!panel && historyPanel === panel;
 
-  const el = (tag, className, text = '') => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  };
+  const el = makeEl; // utils.js
 
   // --- The dot ---
 
@@ -155,7 +150,6 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       if (place.needs) side.append(el('span', 'help-needs', place.needs));
       else {
         const go = el('button', 'help-show', 'Show me');
-        go.type = 'button';
         go.setAttribute('aria-label', `Show me: ${entry.text}`);
         go.addEventListener('click', () => goToPlace(place));
         side.append(go);
@@ -224,7 +218,6 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       box.append(heading);
       page.append(box);
       const jump = el('button', 'help-jump', title);
-      jump.type = 'button';
       jump.addEventListener('click', () => goTo(id, { focus: true }));
       bar.append(jump);
       return box;

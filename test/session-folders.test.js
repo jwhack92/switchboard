@@ -461,3 +461,19 @@ test('the other worktrees come from the files git keeps, the last used first', a
   assert.deepEqual(await from(side), [{ path: main, label: 'Main worktree' }, { path: old, label: 'Worktree old' }]);
   assert.equal(await from(dir('trees', 'no-repository')), undefined);
 });
+
+test('on win32 a worktree whose repository is not on this computer has no others, and that place is not asked', async () => {
+  const asked = [];
+  const answer = (file, value) => { asked.push(file); return value(file); };
+  const from = (link) => make({
+    platform: 'win32',
+    fsp: {
+      stat: async file => answer(file, () => { if (file !== 'C:\\work\\app\\.git') throw new Error('ENOENT'); return { isFile: () => true, mtimeMs: 0 }; }),
+      readFile: async file => answer(file, () => (file === 'C:\\work\\app\\.git' ? `gitdir: ${link}\n` : 'D:/side/.git\n')),
+      readdir: async file => answer(file, () => ['side']),
+    },
+  }).forContext({ cwd: 'C:\\work\\app' }).then(({ worktrees }) => worktrees);
+  assert.deepEqual(paths(await from('C:/work/main/.git/worktrees/app')), ['C:\\work\\main', 'D:\\side']);
+  for (const link of ['//srv/share/.git/worktrees/app', '\\\\srv\\share\\.git\\worktrees\\app']) assert.equal(await from(link), undefined, link);
+  assert.ok(asked.every(file => /^[CD]:\\/.test(file)), asked.join());
+});

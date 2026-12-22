@@ -210,4 +210,4 @@ function isDragging() {
   return !!drag;
 }
 
-module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, cancelFrom, isDragging, newWindowBoundsAt };
+module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, cancelFrom, isDragging };

@@ -713,7 +713,7 @@
     recordOutput, recordInput, recordKey, note,
     forgetSession, rekeySession,
     inspect, viewportRows,
-    capture, repair, reportAndRepair, forceRedraw,
+    capture, repair,
     focusMark,
   };
 })();

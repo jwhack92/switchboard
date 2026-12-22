@@ -47,6 +47,9 @@ async function handlePreviewAssetRequest(request) {
     'Access-Control-Allow-Methods': 'GET, HEAD',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    // The page is a document of its own, so the rule in index.html does not
+    // count for it: nothing is loaded from the network here either.
+    'Content-Security-Policy': `default-src 'self' ${PREVIEW_SCHEME}: data: blob:; style-src 'self' ${PREVIEW_SCHEME}: 'unsafe-inline'; form-action 'none'; base-uri 'none'`,
   };
   const fail = status => new Response(null, { status, headers });
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405);
@@ -74,4 +77,4 @@ async function handlePreviewAssetRequest(request) {
   }
 }
 
-module.exports = { PREVIEW_SCHEME, PREVIEW_SCHEMES, MAX_ASSET_BYTES, createPreviewAssetUrl, handlePreviewAssetRequest };
+module.exports = { PREVIEW_SCHEME, PREVIEW_SCHEMES, createPreviewAssetUrl, handlePreviewAssetRequest };

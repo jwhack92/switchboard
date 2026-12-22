@@ -44,7 +44,7 @@
     return look;
   }
 
-  const api = { diffText, watchDiffDraft, DRAFT_WAIT_MS };
+  const api = { diffText, watchDiffDraft };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DiffDraft = api;
 })(typeof window !== 'undefined' ? window : globalThis);

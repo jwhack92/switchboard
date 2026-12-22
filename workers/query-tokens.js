@@ -207,4 +207,4 @@ if (!isMainThread && parentPort) {
   responder.hello();
 }
 
-module.exports = { createResponder, QUERY_NAMES, SIG_CLOSING, SIG_CLOSED };
+module.exports = { QUERY_NAMES, SIG_CLOSING, SIG_CLOSED };

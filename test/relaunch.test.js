@@ -34,7 +34,7 @@ function page({ settings = {}, answers = [] } = {}) {
   };
   const openSessions = new Map();
   p.ctx = load(
-    OPEN_FAILURE + cut('public/app.js', 'async function launchNewSession(', '// Legacy alias')
+    OPEN_FAILURE + cut('public/app.js', 'async function launchNewSession(', 'async function showTerminalHeader(')
       + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---')
       + cut('public/app.js', 'window.api.onProcessExited(', '// ── Session tear-off (see session-drag.js for the gesture)'),
     { file: 'public/app.js', globals: {
@@ -231,4 +231,18 @@ test('the worktrees are found from a folder in the repository and from another w
     d.tree('tree-' + i);
     assert.equal(d.args('s' + i, { worktree: true, relaunch: true }, { projectPath })[1], 'tree-' + i);
   }
+});
+
+test('a repository that is not on this computer is not asked for its worktrees', { skip: process.platform !== 'win32' && 'network paths of Windows' }, (t) => {
+  const d = disk(t);
+  const linked = d.tree('old-owl');
+  const asked = [];
+  // Nothing goes out: only the folders of this test are read.
+  const { readdirSync } = fs;
+  t.mock.method(fs, 'readdirSync', (dir, ...more) => { asked.push(dir); return readdirSync(dir.startsWith('\\\\') ? d.projectsDir : dir, ...more); });
+  for (const link of ['//srv.invalid/share/.git/worktrees/x', '\\\\srv.invalid\\share\\.git\\worktrees\\x']) {
+    fs.writeFileSync(path.join(linked, '.git'), `gitdir: ${link}\n`);
+    noteWorktrees(link, linked);
+  }
+  assert.deepEqual(asked, Array(2).fill(path.join(linked, '.claude', 'worktrees')));
 });

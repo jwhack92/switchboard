@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execOffMain } = require('./exec-off-main');
+const { writeWhole } = require('./write-whole');
 
 /** Beside switchboard.db (db.js), so an isolated copy of the app keeps its own. */
 function localeFile(env = process.env) {
@@ -48,9 +49,7 @@ async function refreshLocale(exe, { fs: fsLike = fs, file = localeFile(), exec =
   const locale = String(await exec(exe, ['-uU'])).trim();
   if (!locale) throw new Error('locale.exe gave no name');
   if (readLocale(exe, { fs: fsLike, file }) !== locale) {
-    const tmp = file + '.' + process.pid + '.tmp';
-    fsLike.writeFileSync(tmp, JSON.stringify({ ...stamp, locale }));
-    fsLike.renameSync(tmp, file);
+    writeWhole(file, JSON.stringify({ ...stamp, locale }), fsLike);
   }
   return locale;
 }

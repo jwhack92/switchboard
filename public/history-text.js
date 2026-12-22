@@ -218,7 +218,7 @@ function historyPlainText(root, clip = (node) => node.data, has = () => true) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    HISTORY_FOLD_LINES, historyCodeText, historySize, historyIsLong, historyWithoutTags, historyTagText, historyBlocks, historyRole,
+    historyCodeText, historySize, historyIsLong, historyWithoutTags, historyBlocks, historyRole,
     historyMarkdownOf, historyTyped, historyStepText, historyDay, historyPlainText,
   };
 }

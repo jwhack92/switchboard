@@ -125,11 +125,12 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     assert.equal(s.done(), 0, 'the run is still going');
   });
 
-  await t.test('on Windows with only claude.cmd, a pwsh profile and no Git Bash: cpSpawn still gets an array', () => {
+  await t.test('on Windows with only claude.cmd, a pwsh profile and no Git Bash: cmd gets the line, and cpSpawn still an array', () => {
     const s = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_CMD), gitBash: null }, profile: { id: 'pwsh', path: 'C:\\pwsh\\pwsh.exe', args: [] } });
     s.run();
     assert.equal(s.spawns.length, 1);
-    assert.equal(s.spawns[0].file, 'C:\\pwsh\\pwsh.exe');
+    assert.equal(s.spawns[0].file, 'cmd.exe');
+    assert.equal(s.spawns[0].options.windowsVerbatimArguments, true);
     assert.ok(Array.isArray(s.spawns[0].args), 'an array, so .join and child_process both hold');
   });
 
@@ -137,7 +138,7 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     const profile = { id: 'cmd', path: 'C:\\Windows\\System32\\cmd.exe', args: [] };
     const s = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_CMD), gitBash: null }, profile });
     s.run(['-p', 'two words']);
-    assert.deepEqual([...s.spawns[0].args], ['/s /c "claude ^"-p^" ^"two words^""']);
+    assert.deepEqual([...s.spawns[0].args], [`/s /c "${CLAUDE_CMD} ^"-p^" ^"two words^""`]);
     assert.equal(s.spawns[0].options.windowsVerbatimArguments, true);
     const direct = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null }, profile });
     direct.run();

@@ -31,7 +31,7 @@
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
       { sep: true },
-      { label: 'Session overview', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
+      { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
       { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
     ];

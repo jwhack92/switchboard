@@ -425,13 +425,6 @@ module.exports = {
   lastKnown,
   isActionable,
   // exported for tests and for callers that want the pieces
-  readBuckets,
-  readBilling,
-  buildVerdict,
   parseInstant,
   fingerprint,
-  USAGE_URL,
-  DEFAULT_TTL_MS,
-  DEFAULT_MAX_AGE_MS,
-  BENIGN_DISABLED_REASONS,
 };

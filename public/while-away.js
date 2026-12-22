@@ -184,13 +184,7 @@
 
   // --- The panel ---
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (tag === 'button') node.type = 'button';
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  }
+  const el = makeEl; // utils.js
 
   function timeOf(ms) {
     const isToday = new Date(ms).toDateString() === new Date().toDateString();

@@ -393,7 +393,7 @@ test('index.html loads continue-name.js before ctx-handoff.js', () => {
 
 // --- launchNewSession (public/app.js) ---
 
-const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSession(', '// Legacy alias', 'app.js');
+const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSession(', 'async function showTerminalHeader(', 'app.js');
 
 /**
  * launchNewSession in a context of its own.

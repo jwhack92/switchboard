@@ -201,6 +201,4 @@ module.exports = {
   weightsFor,
   weightedTokens,
   estimateUsd,
-  DEFAULT_RATIOS,
-  UNAVAILABLE_VERSION,
 };

@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 
 const ctxLimits = require('../ctx-limits');
+const { RENAME_TRIES } = require('../write-whole');
 const { handoffLimits, autoOnTitle, AUTO_ON_TITLE, autoHandoffModel, chipLevel, meterModel, chipState, parseLimitK } = require('../public/ctx-handoff');
 const { readHandoffTrigger } = require('../token-usage-queries');
 const { encodeProjectPath } = require('../encode-project-path');
@@ -121,7 +122,7 @@ test('ctx-limits: the write goes to a temp file in the same folder, renamed over
     const r = ctxLimits.writeProjectLimits(t.dir, PO, 600000, null, broken);
     assert.equal(r.ok, false);
     assert.match(r.error, /EBUSY/);
-    assert.equal(tries, ctxLimits.RENAME_RETRIES);
+    assert.equal(tries, RENAME_TRIES);
     assert.equal(fs.readFileSync(t.file, 'utf8'), before);
     assert.deepEqual(fs.readdirSync(t.dir), ['limits.json']);
 

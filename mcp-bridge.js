@@ -526,32 +526,6 @@ function setMcpWindow(sessionId, win) {
   return true;
 }
 
-/**
- * Clean up stale lock files from previous Switchboard runs.
- */
-function cleanStaleLockFiles(log) {
-  try {
-    ensureIdeDir();
-    const files = fs.readdirSync(IDE_DIR);
-    for (const file of files) {
-      if (!file.endsWith('.lock')) continue;
-      const lockPath = path.join(IDE_DIR, file);
-      try {
-        const data = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-        if (data.ideName === 'Switchboard' && data.pid === process.pid) {
-          // Our PID but we didn't start it — stale from crash
-          fs.unlinkSync(lockPath);
-          if (log) log.info(`[mcp] Cleaned stale lock file: ${file}`);
-        }
-      } catch {
-        // Not our lock file or can't parse — skip
-      }
-    }
-  } catch {
-    // IDE dir may not exist yet
-  }
-}
-
 module.exports = {
   startMcpServer,
   shutdownMcpServer,
@@ -561,5 +535,4 @@ module.exports = {
   moveDiffFiles,
   rekeyMcpServer,
   setMcpWindow,
-  cleanStaleLockFiles,
 };

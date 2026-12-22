@@ -17,7 +17,11 @@
 const USER_SCOPES = new Set(['system', 'global', 'command']);
 // Git LFS runs programs of its own, its "extensions", and takes them from the
 // same config.
-const KEYS = '^(filter\\..*\\.(clean|process|required)|lfs\\.extension\\..*\\.clean)$';
+//
+// git is asked by the beginning only: with a UTF-8 locale the "." of its pattern
+// does not match a byte that is not UTF-8 (glibc), so it left out such a name.
+const KEYS_BEGIN = '^(filter|lfs\\.extension)\\.';
+const KEYS = /^(filter\.[^]*\.(clean|process|required)|lfs\.extension\.[^]*\.clean)$/;
 const MAX_BYTES = 64 * 1024;
 
 /** The NUL-ended entries of "git config -z": key and value, with the scope before them if it was asked for. */
@@ -26,6 +30,7 @@ function parseEntries(output, withScope) {
   const entries = [];
   for (let i = withScope ? 1 : 0; i < parts.length - 1; i += withScope ? 2 : 1) {
     const [key, ...value] = parts[i].split('\n');
+    if (!KEYS.test(key)) continue;
     // A key without "=" stands for true.
     entries.push({ user: withScope && USER_SCOPES.has(parts[i - 1]), key, value: value.length ? value.join('\n') : 'true' });
   }
@@ -41,7 +46,7 @@ function parseEntries(output, withScope) {
 async function readEntries(read, root) {
   const ask = async (before, ...options) => {
     // Exit code 1: there is none.
-    const { stdout, truncated } = await read([...before, 'config', ...options, '-z', '--get-regexp', KEYS], root, { maxBytes: MAX_BYTES, allowExitCodes: [1] });
+    const { stdout, truncated } = await read([...before, 'config', ...options, '-z', '--get-regexp', KEYS_BEGIN], root, { maxBytes: MAX_BYTES, allowExitCodes: [1] });
     if (truncated) throw new Error('this repository has too many filters, so the files on disk are not read');
     return stdout;
   };
@@ -107,8 +112,9 @@ function planFilters(repositories) {
     const found = repositories.map(filters => filters.get(name)).filter(Boolean);
     const own = found.flatMap(filter => filter.own);
     if (!own.length) continue; // nobody but the user names it
-    // "-c" ends a name at the first "=".
-    if (name.includes('=')) throw new Error('a filter of this repository cannot be switched off, so the files on disk are not read');
+    // "-c" ends a name at the first "=". U+FFFD stands for bytes that are not
+    // UTF-8: the filter has another name than the one read here.
+    if (/[=\ufffd]/.test(name)) throw new Error('a filter of this repository cannot be switched off, so the files on disk are not read');
     // The user's config can hold something for some folders only.
     const asText = ({ user }) => user && JSON.stringify(OPTIONS.map(option => user[option]));
     const values = found.every(filter => asText(filter) === asText(found[0])) ? usersValues(found[0].user, own) : null;
@@ -135,4 +141,4 @@ async function filtersOf(read, root, files, names) {
   return names.filter(name => used.has(name));
 }
 
-module.exports = { readFilters, filtersFrom, parseEntries, planFilters, filterArgs, filtersOf };
+module.exports = { readFilters, filtersFrom, planFilters, filterArgs, filtersOf };

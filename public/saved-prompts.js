@@ -15,7 +15,7 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js).
+// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js).
 
 (function () {
   'use strict';
@@ -98,7 +98,7 @@
       : has(p.sessions) || (p.tracks || []).some((t) => has(t.sessions))));
     return { folder, name: project?.name || '' };
   }
-  const folderName = (folder) => T.promptProjectOf(folder).split(/[\\/]/).filter(Boolean).pop() || folder;
+  const folderName = (folder) => pathBasename(T.promptProjectOf(folder)) || folder;
 
   /** The text with everything filled in that has a value: { text, left }. */
   async function fill(prompt, place, answers) {

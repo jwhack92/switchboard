@@ -30,4 +30,4 @@ function createAppLook({ nativeTheme, settings, windows }) {
   };
 }
 
-module.exports = { createAppLook, LOOKS, GROUND };
+module.exports = { createAppLook, GROUND };
