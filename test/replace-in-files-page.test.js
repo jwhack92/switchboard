@@ -265,3 +265,7 @@ test('Stop reaches an Undo that runs', async () => {
   give({ files: [], stopped: true, undo: 7 });
   await tick();
 });
+
+test('after an Undo a file that is left alone changed since the replace, not since the search', () => {
+  assert.match(outcome({ files: [{ path: 'a', state: 'changed' }] }, { back: true }).text, /a \(changed since the replace\)/);
+});

@@ -55,9 +55,10 @@
     const changed = done.reduce((sum, file) => sum + file.count, 0);
     const why = new Map();
     for (const { path, state } of files) if (REASONS[state]) why.set(state, [...(why.get(state) || []), path]);
+    const reason = (state) => (back && state === 'changed' ? 'changed since the replace' : REASONS[state]);
     const leftAlone = (most) => [...why].map(([state, paths]) => {
       const names = paths.slice(0, most).join(', ') + (paths.length > most ? ` and ${count(paths.length - most, 'more', 'more')}` : '');
-      return `${names} (${REASONS[state]})`;
+      return `${names} (${reason(state)})`;
     }).join('; ');
     const say = (most) => [
       changed ? `${back ? 'Took back' : 'Replaced'} ${matchesIn(changed, done.length)}.` : `Nothing was ${back ? 'taken back' : 'replaced'}.`,

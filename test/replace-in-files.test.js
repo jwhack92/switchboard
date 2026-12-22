@@ -347,3 +347,16 @@ test('Stop while the windows are still asked: no file is written', async () => {
   const { files: none, stopped, left } = await answer;
   assert.deepEqual([none, stopped, left, read(root, 'a.txt')], [[], true, 1, 'old']);
 });
+
+test('an Undo that could not begin can be tried again', async () => {
+  const root = tree('later', { 'a.txt': 'old' });
+  const win = createWindow();
+  const app = main([win], { windowMs: 20 });
+  const { undo } = await app.replace(root, 'old', 'new', (await list(root, 'old')).files);
+  win.webContents.deaf = true;
+  const failed = await app.undo(undo);
+  assert.match(failed.error, /does not answer/);
+  assert.equal(failed.undo, undo);
+  win.webContents.deaf = false;
+  assert.deepEqual([states(await app.undo(undo)), read(root, 'a.txt')], [{ 'a.txt': 'done' }, 'old']);
+});

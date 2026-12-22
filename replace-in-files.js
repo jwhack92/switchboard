@@ -181,7 +181,9 @@ function createReplaceInFiles({
 
   async function undo(page, id) {
     const entry = undos.get(page)?.find((one) => one.id === id);
-    if (!entry || entry.busy) return { error: 'This cannot be taken back any more.', files: [] };
+    if (!entry) return { error: 'This cannot be taken back any more.', files: [] };
+    // The other list of this folder in the same window does it.
+    if (entry.busy) return { error: 'This is being taken back already.', files: [], undo: id };
     entry.busy = true;
     try {
       const { files, stopped, error } = await job(page, `undo ${id}`, { type: 'undo', root: entry.root, files: entry.files });
@@ -191,6 +193,9 @@ function createReplaceInFiles({
       const kept = undos.get(page);
       if (!entry.files.length && kept) kept.splice(kept.indexOf(entry), 1);
       return { files: files.map(({ type: _type, ...file }) => file), left: 0, stopped, error, undo: entry.files.length ? id : null };
+    } catch (err) {
+      log.warn('[replace-in-files]', err.message);
+      return { error: err.message, files: [], undo: id }; // nothing was begun: it can be tried again
     } finally { entry.busy = false; }
   }
 
