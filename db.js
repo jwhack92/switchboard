@@ -252,8 +252,9 @@ if (migrations.length > currentDbVersion) {
   // does not come to is no reason for a scan at every start. The index holds only
   // such rows; an older version keeps it up to date too.
   db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_before_v${ROW_VERSION} ON session_cache(headHash) WHERE ${WRITTEN_BY_OLDER}`);
-  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
-  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${WRITTEN_BY_OLDER} LIMIT 1`).get()) {
+  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value;
+  const wholeScanWanted = scanWanted === 'true' || scanWanted === '"list"'; // see session-cache.js
+  if (!wholeScanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${WRITTEN_BY_OLDER} LIMIT 1`).get()) {
     db.transaction(() => {
       db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${WRITTEN_BY_OLDER}`);
       db.prepare(wantScan).run();

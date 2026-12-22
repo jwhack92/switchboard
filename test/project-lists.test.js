@@ -15,7 +15,7 @@ const sessionCache = require('../session-cache');
 const projects = require('../projects');
 
 function boot(over = {}) {
-  const h = { ms: 0, stamp: 'a', watching: true, indexed: true, calls: [], errors: [], fail: null };
+  const h = { ms: 0, checkedAt: -Infinity, stamp: 'a', watching: true, indexed: true, calls: [], errors: [], fail: null };
   const note = (name, answer) => (...args) => {
     h.calls.push(name);
     if (h.fail === name) throw new Error(name);
@@ -23,7 +23,8 @@ function boot(over = {}) {
   };
   const lists = createProjectLists({
     now: () => h.ms, indexed: () => h.indexed, watching: () => h.watching, stamp: () => h.stamp,
-    populate: note('populate'), reconcile: note('reconcile'), recheck: note('recheck'),
+    checkedAt: () => h.checkedAt, populate: note('populate'),
+    reconcile: note('reconcile', async () => { h.checkedAt = h.ms; }), recheck: note('recheck', () => { h.checkedAt = h.ms; }),
     buildLists: note('lists', () => ({ projects: [h.stamp], allProjects: [h.stamp, 'archived'] })),
     buildTrees: note('trees', (all) => all.map((list) => ({ projects: list }))),
     log: { error: (...args) => h.errors.push(args) },
@@ -33,70 +34,86 @@ function boot(over = {}) {
   return h;
 }
 
-test('windows that ask after the same change share one check and one build', () => {
+test('windows that ask after the same change share one check and one build', async () => {
   const h = boot();
-  const first = h.read();
+  const first = await h.read();
   assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
   assert.deepEqual(first, { projects: ['a'], allProjects: ['a', 'archived'], tree: { projects: ['a'] }, treeAll: { projects: ['a', 'archived'] } });
   h.ms = 300;
-  assert.equal(h.read(), first);
+  assert.equal(await h.read(), first);
   assert.deepEqual(h.calls, []);
 });
 
-test('after a change the lists are built again, and the folder is not checked again: the watcher did that', () => {
+test('after a change the lists are built again, and the folder is not checked again: the watcher did that', async () => {
   const h = boot();
-  h.read();
+  await h.read();
   h.stamp = 'b';
-  assert.deepEqual(h.read().projects, ['b']);
+  assert.deepEqual((await h.read()).projects, ['b']);
   assert.deepEqual(h.calls, ['lists', 'trees']);
 });
 
-test('an old answer is not used again, and the folder is checked every 30 s', () => {
+test('an old answer is not used again, and the folder is checked every 30 s', async () => {
   const h = boot();
-  h.read();
+  await h.read();
   h.ms = 2000;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['lists', 'trees']);
   h.ms = 30000;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['recheck', 'lists', 'trees'], 'in the background: this answer does not wait for it');
 });
 
-test('while the watcher does not run every read checks the folder, windows together once', () => {
+test('while the watcher does not run every read checks the folder, windows together once', async () => {
   const h = boot();
   h.watching = false;
-  h.read();
+  await h.read();
   h.ms = 500;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, []);
   h.ms = 2500;
-  h.read();
+  await h.read();
   assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
 });
 
-test('what a build or a check writes itself does not make the next read build again', () => {
+test('what a build or a check writes itself does not make the next read build again', async () => {
   const h = boot({ buildLists: () => { h.calls.push('lists'); h.stamp += '+'; return { projects: [], allProjects: [] }; } });
-  h.read();
-  h.read();
+  await h.read();
+  await h.read();
   assert.deepEqual(h.calls, []);
 });
 
-test('nothing indexed yet: the index is filled and the lists are empty', () => {
+test('nothing indexed yet: the index is filled and the lists are empty', async () => {
   const h = boot();
   h.indexed = false;
-  assert.deepEqual(h.read(), { projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
+  assert.deepEqual(await h.read(), { projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
   assert.deepEqual(h.calls, ['populate']);
 });
 
-test('a tree that fails leaves the lists, a list build that fails leaves the last answer', () => {
+test('a tree that fails leaves the lists, a list build that fails leaves the last answer', async () => {
   const h = boot();
   h.fail = 'trees';
-  const first = h.read();
+  const first = await h.read();
   assert.deepEqual([first.projects, first.tree, first.treeAll], [['a'], { projects: [] }, { projects: [] }]);
   h.fail = 'lists';
   h.stamp = 'b';
-  assert.equal(h.read(), first);
+  assert.equal(await h.read(), first);
   assert.equal(h.errors.length, 2);
+});
+
+test('a check made at the start of the app or by the scan is not made again', async () => {
+  const h = boot();
+  h.checkedAt = 0;
+  h.ms = 1000;
+  await h.read();
+  assert.deepEqual(h.calls, ['lists', 'trees']);
+});
+
+test('a first check that fails leaves the last answer, and the next read checks again', async () => {
+  const h = boot({ reconcile: async () => { h.calls.push('reconcile'); throw new Error('no disk'); } });
+  assert.deepEqual((await h.read()).projects, []);
+  assert.equal(h.errors.length, 1);
+  await h.read();
+  assert.deepEqual(h.calls, ['reconcile']);
 });
 
 /** session-cache.js on given rows. counts: how often each table was read. */
@@ -220,8 +237,8 @@ test('a project on a share that does not answer is listed, and main does not loo
 test('while a share is asked again, a project there keeps its added files; and its plan is watched once it answers', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-asked-again-'));
   t.after(() => { projects.stopPlanWatchers(); fs.rmSync(root, { recursive: true, force: true }); });
-  fs.mkdirSync(path.join(root, projects.ADDED_FILES_DIR));
-  fs.writeFileSync(path.join(root, projects.ADDED_FILES_DIR, 'note.txt'), 'x');
+  fs.mkdirSync(path.join(root, 'added-files'));
+  fs.writeFileSync(path.join(root, 'added-files', 'note.txt'), 'x');
   const access = require('../folder-access');
   let may = false;
   const answered = [];
@@ -243,7 +260,7 @@ test('while a share is asked again, a project there keeps its added files; and i
   may = false;
   assert.deepEqual(added(), ['note.txt']);
   may = true;
-  fs.rmSync(path.join(root, projects.ADDED_FILES_DIR, 'note.txt'));
+  fs.rmSync(path.join(root, 'added-files', 'note.txt'));
   assert.deepEqual(added(), []);
 });
 

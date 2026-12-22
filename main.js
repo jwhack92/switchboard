@@ -1030,7 +1030,7 @@ sessionCache.init({
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
-const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
+const { refreshFolder, reconcileCacheFromFilesystem,
         notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer((_root, { known }) => notifyRendererProjectsChanged(known ? 'sessions' : 'project'));
 
@@ -1823,10 +1823,11 @@ require('./shown-log').registerShownLog({ ipcMain, log, registry });
 const projectLists = require('./project-lists').createProjectLists({
   log,
   // Without the first part a computer with no session yet would be scanned again and again.
-  indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
+  indexed: () => sessionCache.indexed(() => isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
-  reconcile: reconcileCacheFromFilesystem,
+  reconcile: sessionCache.checkFolders,
   recheck: sessionCache.reconcileInBackground,
+  checkedAt: sessionCache.checkedAt,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -3998,6 +3999,10 @@ if (!gotSingleInstanceLock) {
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     if (!app.isPackaged) require('./page-bundles').buildStaleBundles({ root: __dirname, log });
     buildMenu();
+    // The watcher first: what changes after the index was checked is its to report.
+    startProjectsWatcher();
+    // empty: also when an update recreated the search table.
+    sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() });
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
@@ -4005,7 +4010,6 @@ if (!gotSingleInstanceLock) {
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     fromAnywhere.start();
-    startProjectsWatcher();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
     require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
 
@@ -4221,11 +4225,6 @@ if (!gotSingleInstanceLock) {
     });
     scheduleTickerStop ||= waiting.stop; // until the ticker has its own
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
-    // The same for a cache that an update emptied, before the watcher has filled
-    // in one folder: from then on every transcript is read on the main thread.
-    // And for one whose rows have to be read again, or whose scan was cut off.
-    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
     sessionKeep.start(); // not in a second start of the app, which quits: it would clear away what this one is copying
 
     // Check for updates after launch

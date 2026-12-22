@@ -9,17 +9,21 @@ const os = require('os');
 const path = require('path');
 
 const sessionCache = require('../session-cache');
-const { readFolder } = require('../folder-projects');
+const { listFolder, sharedScan, readShared, folderResult } = require('../folder-projects');
 const { heldTimers } = require('../test-support/git-repo');
-
-// The line that says "done" is taken away after five seconds. No test is about that, and
-// the file's process would stay for it.
-const { setTimeout: realTimeout } = globalThis;
-globalThis.setTimeout = (fn, ms, ...args) => { const timer = realTimeout(fn, ms, ...args); return ms === 5000 ? timer.unref() : timer; };
 
 const line = (o) => JSON.stringify(o) + '\n';
 const user = (cwd, extra = {}) => line({ type: 'user', cwd, message: { role: 'user', content: 'hello' }, ...extra });
 const title = (customTitle) => line({ type: 'custom-title', customTitle });
+/** Work that takes a while on the main thread, so that the slices of a scan end after it. */
+const busy = (ms = 10) => { for (const end = performance.now() + ms; performance.now() < end;); };
+const waitFor = async (done, what) => {
+  for (let i = 0; i < 3000; i++) {
+    if (done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail('waited 30 s for ' + what);
+};
 
 /** session-cache.js on a temporary projects folder and a small working copy of the tables it uses. */
 function boot(t, more = {}) {
@@ -27,16 +31,16 @@ function boot(t, more = {}) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map(), settings = new Map([['global', {}]]);
   const searchDeletes = [], nameWrites = [], statuses = [];
-  let onBroadcast = () => {}, onSearchRows = () => {};
-  sessionCache.init({
-    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {} },
+  let onBroadcast = () => {}, onSearchRows = () => {}, onRows = () => {};
+  const start = () => sessionCache.init({
+    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {}, error() {} },
     broadcast: (channel, text) => { if (channel === 'status-update' && text) statuses.push(text); onBroadcast(channel); },
     ...more,
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); for (const [id, e] of search) if (e.folder === folder) search.delete(id); },
       getCachedByFolder: (folder) => [...cache.values()].filter((s) => s.folder === folder),
       getCachedSession: (id) => cache.get(id) || null,
-      upsertCachedSessions(list) { for (const s of list) cache.set(s.sessionId, s); },
+      upsertCachedSessions(list) { onRows(list); for (const s of list) cache.set(s.sessionId, s); },
       deleteCachedSession: (id) => cache.delete(id),
       deleteSearchFolder() {}, deleteSearchSession: (id) => searchDeletes.push(id),
       upsertSearchEntries(list) { onSearchRows(); for (const e of list) search.set(e.id, e); },
@@ -49,8 +53,11 @@ function boot(t, more = {}) {
       setName(id, name) { names.set(id, name); nameWrites.push(name); }, getWriteCount: () => performance.now(),
     },
   });
+  start();
   let tick = 0;
   return {
+    /** The next start of the app, on the same tables. */
+    restart: start,
     root, cache, meta, names, search, searchDeletes, nameWrites, settings, statuses,
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
@@ -63,6 +70,8 @@ function boot(t, more = {}) {
     refresh: (folder) => sessionCache.refreshFolder(folder),
     listed: () => sessionCache.buildProjectsFromCache(false).map((p) => p.projectPath),
     slowSearch(fn) { onSearchRows = fn; },
+    slowRows(fn) { onRows = fn; },
+    wanted: () => settings.get('sessionScanWanted'),
     onlyIfTold(fn) { onBroadcast = (channel) => { if (channel === 'projects-changed') fn(); }; },
     /** The next time the windows are told of a change. */
     announced: () => new Promise((resolve) => {
@@ -73,10 +82,14 @@ function boot(t, more = {}) {
       const { push } = statuses;
       statuses.push = (text) => { if (what.test(text)) resolve(); return push.call(statuses, text); };
     }),
-    fullScan() {
-      const done = this.announced();
+    /** To its very end: the list, what changed meanwhile, the search. */
+    async fullScan() {
+      const listed = this.announced();
       sessionCache.populateCacheViaWorker();
-      return done;
+      await listed;
+      this.listed(); // as the window that was told does
+      await sessionCache.checkFolders();
+      await waitFor(() => this.wanted() === false, 'the search entries');
     },
   };
 }
@@ -291,7 +304,9 @@ test('the full scan says of a folder with a locked transcript that it is not ind
   h.append('F', 's1', user('/p'));
   h.append('F', 's2', user('/p'));
   const free = lock(t, 's2');
-  const { sessions, indexMtimeMs } = readFolder(h.root, 'F');
+  const folder = listFolder(h.root, 'F');
+  const shared = { projectsDir: h.root, files: folder.files.map((file) => ({ folder: 'F', file })), ...sharedScan(folder.files.length) };
+  const { sessions, indexMtimeMs } = folderResult(folder, [...shared.times], [...readShared(shared)].map(([, transcript]) => transcript));
   free();
   assert.deepEqual(sessions.map((s) => s.sessionId), ['s1']);
   assert.ok(indexMtimeMs < fs.statSync(path.join(h.root, 'F', 's2.jsonl')).mtimeMs);
@@ -442,18 +457,18 @@ function bootLists(h) {
     () => ({ createProjectLists }), { error: (...a) => assert.fail(a.join(' ')) }, () => h.cache.size > 0, () => h.search.size > 0,
     () => { count.scans++; sessionCache.populateCacheViaWorker(); }, sessionCache.reconcileCacheFromFilesystem, { running: () => true },
     sessionCache, { buildProjectTrees: (all) => all.map(() => ({ projects: [] })) });
-  return { count, read: () => lists.read().projects.map((p) => p.projectPath) };
+  return { count, read: async () => (await lists.read()).projects.map((p) => p.projectPath) };
 }
 
 test('a computer without a session is scanned once, and a project added there is listed', { timeout: 10000 }, async (t) => {
   const h = boot(t);
   const lists = bootLists(h);
   const scanned = h.announced();
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   await scanned;
   h.append('-w-app', 'seed', seed('/w/app'));
   sessionCache.refreshFolder('-w-app');
-  assert.deepEqual(lists.read(), ['/w/app']);
+  assert.deepEqual(await lists.read(), ['/w/app']);
   assert.equal(lists.count.scans, 1);
 });
 
@@ -462,13 +477,13 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   fs.rmdirSync(h.root);
   const lists = bootLists(h);
   const scanned = h.announced();
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   await scanned;
-  assert.deepEqual(lists.read(), []);
+  assert.deepEqual(await lists.read(), []);
   assert.equal(lists.count.scans, 1);
   h.append('-w-app', 's1', user('/w/app'));
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
-  assert.deepEqual(lists.read(), ['/w/app']);
+  assert.deepEqual(await lists.read(), ['/w/app']);
 });
 
 test('the drive goes away while a folder is being read: its sessions are not taken for deleted', (t) => {
@@ -501,22 +516,30 @@ test('the check in the background finds a change nobody reported and tells the w
   await sessionCache.reconcileInBackground();
 });
 
-test('while the result of a full scan is written there is no half list, and a quit then leaves none', async (t) => {
+test('no half of a first list is shown, not while it is written and not after a quit then', async (t) => {
   const h = boot(t);
-  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) h.append('F', id, user('/p') + title('Name ' + id));
+  for (let i = 0; i < 90; i++) h.append('F', 's' + i, user('/p') + title('Name ' + i));
   let first;
   const written = new Promise((resolve) => { first = resolve; });
-  h.slowSearch(() => { first(); for (const end = performance.now() + 10; performance.now() < end;); });
+  h.slowRows(() => { first(); busy(); });
   h.onlyIfTold(() => assert.fail('told of a list that is not there'));
   sessionCache.populateCacheViaWorker();
   await written;
-  assert.ok(h.search.size > 0);
-  assert.deepEqual([h.cache.size, h.meta.size, h.names.size], [0, 0, 0], 'the rows come last');
-  assert.equal(sessionCache.hasScanned(), false);
+  await new Promise(setImmediate);
+  assert.ok(h.cache.size > 0 && h.cache.size < 90, String(h.cache.size));
+  assert.equal(sessionCache.indexed(() => true), false);
   assert.equal(sessionCache.refreshFolder('F'), false, 'the scan is not over');
   sessionCache.close();
   await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.deepEqual([h.cache.size, h.meta.size, h.names.size, h.search.size], [0, 0, 0, 5], 'nothing is written after the close');
+  assert.ok(h.cache.size < 90 && h.search.size === 0, 'nothing is written after the close');
+
+  h.restart();
+  const listed = h.announced();
+  sessionCache.startIndexing({ empty: false });
+  assert.equal(sessionCache.indexed(() => true), false);
+  await listed;
+  assert.equal(h.cache.size, 90);
+  assert.equal(sessionCache.indexed(() => false), true);
 });
 
 test('the copies are told when a full scan has filled the list', async (t) => {
@@ -531,44 +554,127 @@ test('a full scan written in slices gives every session its row, its search row 
   const h = boot(t);
   const ids = Array.from({ length: 23 }, (_, i) => 's' + i);
   for (const id of ids) h.append(id < 's15' ? 'F' : 'G', id, user('/p') + (id === 's7' ? title('Typed') : ''));
-  h.slowSearch(() => { for (const end = performance.now() + 10; performance.now() < end;); });
+  h.slowSearch(busy);
   await h.fullScan();
   assert.deepEqual([...h.cache.keys()].sort(), [...ids].sort());
   assert.deepEqual([...h.search.keys()].sort(), [...ids].sort());
   assert.equal(h.names.get('s7'), 'Typed');
   assert.equal(h.search.get('s7').title, 'Typed hello');
-  assert.equal(sessionCache.hasScanned(), true);
 });
 
-test('rows that are on screen stay as they are until a full scan is written, and nobody waits meanwhile', async (t) => {
+test('several threads keep what reading one folder after the other keeps', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 90; i++) h.append(i % 3 ? 'big' : 'F' + (i % 9), 's' + i, user(i % 3 ? '/big' : '/f' + (i % 9)) + (i % 7 ? '' : title('T' + i)));
+  h.append('empty', 'seed', line({ type: 'project-seed', cwd: '/empty' }));
+  fs.mkdirSync(path.join(h.root, 'memory-only'));
+  const tables = () => JSON.parse(JSON.stringify([h.cache, h.meta, h.search].map((map) => [...map].sort(([a], [b]) => (a < b ? -1 : 1)))));
+  sessionCache.reconcileCacheFromFilesystem();
+  const before = tables();
+  for (const map of [h.cache, h.meta, h.search]) map.clear();
+  await h.fullScan();
+  assert.equal(h.cache.size, 90);
+  assert.deepEqual(tables(), before);
+  assert.equal(sessionCache.reconcileCacheFromFilesystem(), false, 'and nothing is left to read');
+});
+
+test('the windows get the list before the search entries are written, and those of the newest sessions come first', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 30; i++) h.append('F', 's' + i, user('/p', { timestamp: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }));
+  h.slowSearch(busy);
+  const listed = h.announced();
+  sessionCache.populateCacheViaWorker();
+  await listed;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.search.size, 0, 'they wait for a window to have the list: its page would load slowly');
+  assert.deepEqual([h.listed(), h.cache.size], [['/p'], 30]);
+  await waitFor(() => h.wanted() === false, 'the search entries');
+  assert.equal(h.search.size, 30);
+  assert.deepEqual([...h.search.keys()].slice(0, 2), ['s29', 's28']);
+  const said = h.statuses.slice(h.statuses.findIndex((text) => /^Preparing the search \(0\/30\)/.test(text)));
+  assert.match(said.at(-1), /^Indexed 30 sessions across 1 projects$/);
+});
+
+test('rows that are on screen stay there while a full scan runs and is written, and nobody waits meanwhile', async (t) => {
   const h = bootChecked(t);
   h.search.set('gone', { id: 'gone' });
   const before = [...h.cache.keys()];
   let turns = 0;
-  h.slowSearch(() => {
-    for (const end = performance.now() + 10; performance.now() < end;);
-    assert.deepEqual([...h.cache.keys()], before);
+  const look = () => {
+    busy();
+    assert.ok(before.every((id) => h.cache.has(id)));
+    assert.equal(sessionCache.indexed(() => true), true);
     setImmediate(() => { turns++; });
-  });
-  for (let i = 0; i < 32; i++) h.append('F', 'more' + i, user('/p'));
+  };
+  h.slowRows(look);
+  h.slowSearch(look);
+  for (let i = 0; i < 90; i++) h.append('F', 'more' + i, user('/p'));
   await h.fullScan();
-  assert.equal(h.cache.size, before.length + 32);
-  assert.ok(turns > 3, `other work came ${turns} times`);
+  assert.equal(h.cache.size, before.length + 90);
+  assert.ok(turns > 10, `other work came ${turns} times`);
   assert.deepEqual([...h.search.keys()].sort(), [...h.cache.keys()].sort(), 'the search has them all, and forgets a session that is not there');
 });
 
-test('a full scan that is cut off is wanted again at the next start', async (t) => {
+test('what a quit cuts off goes on at the next start: the scan over old rows, or only the search entries', async (t) => {
   const h = bootChecked(t);
-  const written = new Promise((resolve) => h.slowSearch(resolve));
-  sessionCache.populateCacheViaWorker();
-  await written;
-  sessionCache.close();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(h.settings.get('sessionScanWanted'), true);
-  const again = boot(t);
-  again.append('F', 's', user('/p'));
-  await again.fullScan();
-  assert.equal(again.settings.get('sessionScanWanted'), false);
+  for (let i = 0; i < 30; i++) h.append('F', 'more' + i, user('/p'));
+  const cutOff = async (what) => {
+    const begun = new Promise((resolve) => what(() => { resolve(); busy(); }));
+    h.onlyIfTold(() => h.listed());
+    sessionCache.populateCacheViaWorker();
+    await begun;
+    sessionCache.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    what(() => {});
+    h.restart();
+  };
+  await cutOff(h.slowRows);
+  assert.equal(h.wanted(), true);
+  assert.equal(sessionCache.indexed(() => true), true, 'old rows are shown');
+
+  await cutOff(h.slowSearch);
+  assert.equal(h.wanted(), 'search');
+  assert.equal(h.cache.size, 32);
+  assert.ok(h.search.size < 32);
+  h.search.clear();
+  assert.equal(sessionCache.indexed(() => false), true, 'the list is whole, also when no session is in the search yet');
+  h.statuses.length = 0;
+  sessionCache.startIndexing({ empty: false });
+  h.listed();
+  await waitFor(() => h.wanted() === false, 'the search entries');
+  assert.equal(h.search.size, 32);
+  assert.match(h.statuses[0], /^Preparing the search \(0\/32\)/);
+  assert.equal(h.statuses.at(-1), 'The search is ready');
+});
+
+test('what is written on during the scan is found, also when a later change in the folder was read by it', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 300; i++) h.append('F', 's' + String(i).padStart(3, '0'), user('/p').repeat(20));
+  // The first files are read, the last ones are not.
+  const begun = h.onStatus(/\(\d+\/300\)/).then(() => {
+    h.append('F', 's000', user('/p'));
+    h.append('F', 'new', user('/p'));
+    h.append('F', 's299', user('/p'));
+  });
+  await h.fullScan();
+  await begun;
+  assert.deepEqual(['s000', 'new', 's299'].map((id) => h.cache.get(id)?.messageCount), [21, 1, 21]);
+});
+
+test('a check at the start is shared by all who ask meanwhile', async (t) => {
+  const h = boot(t);
+  h.append('F', 's1', user('/p'));
+  assert.equal(sessionCache.checkedAt(), -Infinity);
+  const one = sessionCache.checkFolders();
+  assert.equal(sessionCache.checkFolders(), one);
+  assert.equal(await one, true);
+  assert.ok(sessionCache.checkedAt() > 0);
+  assert.equal(await sessionCache.checkFolders(), false);
+});
+
+test('at a start the watch comes first, then the check, then the window', () => {
+  const start = require('../test-support/source-cut').cut('main.js', '    log.info(`[startup] Switchboard', '    // Token store: opened 3 s later');
+  const at = ['startProjectsWatcher();', 'sessionCache.startIndexing(', 'createWindow('].map((step) => start.indexOf(step));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
 });
 
 test('a scan that hangs, dies or throws is said and made again, and the list is filled then', async (t) => {
@@ -600,7 +706,54 @@ test('a scan that hangs, dies or throws is said and made again, and the list is 
     await listed;
     assert.deepEqual(h.listed(), ['/p'], what);
     assert.equal(h.statuses.filter((s) => /could not be read/.test(s)).length, 1, what);
+    await sessionCache.checkFolders(); // what follows the list ends here and not in the next run
+    await waitFor(() => h.wanted() === false, 'the search entries');
   }
+});
+
+test('when the first scan keeps failing, the list is whole once a session was written, and is not lost to the next scan', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const AGAIN_MS = 60_003;
+  const minuteIsOver = heldTimers(t, AGAIN_MS);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const worker = path.join(dir, 'scan.js');
+  fs.writeFileSync(worker, 'process.exit(1)');
+  const h = boot(t, { scanWorker: worker, scanAgainMs: AGAIN_MS });
+  const lists = bootLists(h);
+  const scans = () => h.statuses.filter((text) => /^Scanning sessions/.test(text)).length;
+  const older = ['/o0', '/o1', '/o2', '/o3', '/o4'];
+  for (const cwd of older) h.append(cwd.slice(1), 'in-' + cwd.slice(1), user(cwd));
+
+  const failed = h.onStatus(/could not be read/);
+  assert.deepEqual(await lists.read(), []);
+  await failed;
+
+  h.append('N', 'n0', user('/new'));
+  h.refresh('N');
+  let early;
+  h.slowRows(() => { early ??= [minuteIsOver(), scans()]; }); // the next scan is due while the folders are being read
+  assert.deepEqual((await lists.read()).sort(), ['/new', ...older]);
+  assert.deepEqual([early, h.search.size], [[1, 1], 6], 'it waits for them');
+  h.slowRows(() => {});
+  await waitFor(() => scans() === 2, 'the scan that was due');
+  assert.equal((await lists.read()).length, 6, 'the list stays while it runs');
+  await waitFor(() => h.statuses.some((text) => /Trying again in 2 minutes/.test(text)), 'its end');
+
+  for (let i = 1; i < 6; i++) {
+    h.append('N', 'n' + i, user('/new'));
+    h.refresh('N');
+    assert.equal((await lists.read()).length, 6);
+  }
+  assert.equal(h.cache.size, 11);
+  assert.equal(scans(), 2, 'a change begins no scan before its time');
+
+  sessionCache.close();
+  h.restart();
+  const failedAgain = h.onStatus(/could not be read/);
+  sessionCache.startIndexing({ empty: false });
+  assert.equal((await lists.read()).length, 6, 'nor is it empty at the next start');
+  await failedAgain;
 });
 
 test('a scan whose result cannot be stored is made again, each time later, and never after the close', async (t) => {
@@ -609,15 +762,35 @@ test('a scan whose result cannot be stored is made again, each time later, and n
   t.after(() => clearInterval(awake));
   const h = boot(t, { scanAgainMs: 20 });
   h.append('F', 's1', user('/p'));
-  h.slowSearch(() => { throw new Error('database or disk is full'); });
-  const twice = h.onStatus(/disk is full\)\. Trying again in 2 minutes\./);
+  h.slowRows(() => { throw new Error('database or disk is full'); });
+  h.onlyIfTold(() => assert.fail('told of a list that is not there'));
+  const twice = h.onStatus(/projects could not be read .*disk is full\)\. Trying again in 2 minutes\./);
   sessionCache.populateCacheViaWorker();
   await twice;
-  assert.equal(sessionCache.hasScanned(), false);
+  assert.equal(sessionCache.indexed(() => true), false);
   sessionCache.close();
   const { length } = h.statuses;
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(h.statuses.length, length);
+});
+
+test('search entries that cannot be written are said and written later, without another scan', async (t) => {
+  const awake = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(awake));
+  const h = boot(t, { scanAgainMs: 20 });
+  for (let i = 0; i < 12; i++) h.append('F', 's' + i, user('/p'));
+  let writes = 0;
+  h.slowSearch(() => { if (++writes === 2) throw new Error('disk is full'); });
+  const said = h.onStatus(/search could not be prepared \(disk is full\)\. Trying again in a minute\./);
+  const listed = h.announced();
+  sessionCache.populateCacheViaWorker();
+  await listed;
+  h.listed();
+  await said;
+  assert.equal(h.wanted(), 'search', 'a start before then goes on with it');
+  await waitFor(() => h.wanted() === false, 'the search entries');
+  assert.equal(h.search.size, 12);
+  assert.equal(h.statuses.filter((text) => /^Scanning sessions\u2026$/.test(text)).length, 1);
 });
 
 test('a full scan that ends during the quit writes nothing, also over rows that are on screen', async (t) => {

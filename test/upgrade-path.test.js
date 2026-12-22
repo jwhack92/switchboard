@@ -132,6 +132,7 @@ const SCAN = `
   cache.init({
     PROJECTS_DIR: path.join(DIR, 'projects'), activeSessions: new Map(), log: { info() {}, error() {} }, db,
     broadcast(channel, text, type) {
+      if (channel === 'projects-changed') cache.buildProjectLists(); // as a window does
       if (channel !== 'status-update' || type !== 'done') return;
       out(db.getAllCached().map((s) => [s.sessionId, s.projectPath, db.getMeta(s.sessionId).name]));
       db.closeDb();
