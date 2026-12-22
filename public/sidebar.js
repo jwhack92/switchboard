@@ -1234,13 +1234,7 @@ function startRename(summaryEl, session) {
       drawList();
       return;
     }
-    let title;
-    try { title = await saveSessionName(session, input.value); } catch (err) {
-      // The list waits as long as the box is there.
-      input.replaceWith(summaryEl);
-      drawList();
-      throw err; // said by unheard-failure.js
-    }
+    const title = await saveSessionName(session, input.value); // the old one when that failed
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';

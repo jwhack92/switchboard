@@ -450,6 +450,7 @@ sessionAside = require('./session-aside').createSessionAside({
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
   isArchived: (id) => !!getMeta(id)?.archived,
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
+  comesBack: (id) => sessionRestore.isFrozen() || sessionRestore.waits(id), // at a quit it only seems to have ended
   changed: (id) => sessionSignals.changed(id),
 });
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
@@ -1200,7 +1201,8 @@ require('./session-branch').registerSessionBranch({
 });
 
 // --- The labels of a session ---
-require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
+require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions'),
+  partsBehind: (id) => (isOneRow() ? sessionLinks.partsBehind(id) : []) });
 
 // --- Bookmarks in the message history ---
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
@@ -1452,7 +1454,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
-  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
+  if (archiveSessions) for (const sid of affected) sessionAside.archived(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1472,6 +1474,7 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
   for (const id of result.trackId ? result.sessionIds : []) {
     const session = activeSessions.get(id);
     if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
+    if (!getMeta(id)?.archived) sessionAside.unarchived(id);
   }
   return result;
 }));
@@ -1934,7 +1937,7 @@ const ONE_ROW = 'oneRowForWork';
 const isOneRow = () => getSetting(ONE_ROW) !== false;
 const sessionLinks = require('./session-links').createSessionLinks({
   projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
-  db: dbModule, sessions: getAllCached, log,
+  db: dbModule, sessions: getAllCached, gone: sessionKeep.goneRows, log,
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),

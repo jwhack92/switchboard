@@ -3,7 +3,8 @@
 // A set of its own with `--all`: what a real day brings together. An attempt that is
 // cleared, handed off and archived; a session at a usage limit with next messages whose
 // work goes on in a new one; one that is taken over from the cloud with a pin and a place
-// in a set; a scheduled run in a worktree that is to go; a file with text that is not
+// in a set; a scheduled run in a worktree that is to go; a terminal with a name over a
+// restart; a file with text that is not
 // saved while a branch is merged into its folder. Alone: npm run smoke -- --seams
 //
 // The rules of each part are in its own test.
@@ -11,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { App, waitFor } = require('./app');
+const { App, waitFor, sleep } = require('./app');
 const { row, shown, openOlder, newWindow, programs, isAlive, hasKeyboard, says, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
@@ -104,6 +105,9 @@ async function runChecks(run, out, results) {
     await picture();
     await page.fill('#search-input', 'label:net', 'the search field');
     await page.waitFor('it to be found by its label', shown(row({ id: next })), 15000);
+    // Taken off the row, it is off the part before it too, which had it first.
+    await page.eval(`window.api.setSessionLabels(${js(next)}, [], ['net'])`);
+    await both('the label to be off all parts', `[${js(cleared)}, ${js(next)}].every((id) => sessionMap.get(id)?.labels?.length === 0)`);
     await page.click('#search-clear', 'Clear');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 300 }); // the list waits while the pointer is over it
 
@@ -182,6 +186,28 @@ async function runChecks(run, out, results) {
     fs.rmSync(held);
     await waitFor('the run to end', () => !isAlive(program.pid), 15000);
     await waitFor('it to be free', async () => (await ask()).stays?.length === 0, 15000);
+  });
+
+  await check('a terminal with a name comes back after a restart in its project, and set aside still', async () => {
+    await page.eval(`launchTerminalSession({ projectPath: ${js(run.harbor)} })`, 20000);
+    const id = await page.waitFor('the terminal', `sessionMap.get(activeSessionId)?.type === 'terminal' && activeSessionId`, 15000);
+    const done = await page.eval(`(async () => {
+      await window.api.renameSession(${js(id)}, 'Tide watch');
+      const filed = await window.api.setSessionAssignment(${js(id)}, ${js(run.project)}, null);
+      const aside = await window.api.setSessionAside(${js(id)}, { untilMs: Date.now() + 3600000 });
+      return [filed.error, aside.error].filter(Boolean).join();
+    })()`);
+    if (done) throw new Error(done);
+    await sleep(700); // the record of the open sessions is written 0.5 s after a change
+    for (const window of [second, page]) await app.closeWindow(window);
+    await waitFor('the process of the app to end', () => app.exit, 20000);
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    [page] = await app.windows(1);
+    await page.waitFor('the offer', shown('.restore-bar-btn--primary'), 15000);
+    await sleep(3000); // the look at what is set aside comes by meanwhile, and the terminal is not there yet
+    await page.click('.restore-bar-btn--primary', 'Reopen');
+    await page.waitFor('it to be back', `${of(id, 'name')} === 'Tide watch' && ${of(id, 'projectId')} === ${js(run.project)} && stateForId(${js(id)}).state === 'aside'`, 15000);
+    await picture();
   });
 
   await check('a merge into a folder leaves text that is typed there and not saved, and says so', async () => {
