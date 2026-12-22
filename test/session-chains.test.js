@@ -60,6 +60,16 @@ test('a part that has to stay keeps its row; with the newest archived and out of
   assert.deepEqual(ids(foldParts([folder('/p', a, b)], chains, never).projects[0].sessions), ['b']);
 });
 
+test('a part that is not archived is never behind a row that is: with the archived ones shown, the list has all it had without them', () => {
+  const [a, b, c] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b', { archived: 1 })];
+  const folded = foldParts([folder('/p', a, b, c)], chainsOf([a, b, c]), never);
+  assert.deepEqual(ids(folded.projects[0].sessions), ['b', 'c']);
+  assert.deepEqual([...folded.rowOf], [['a', 'b']]);
+  // An archived one goes behind the newest, archived or not.
+  a.archived = 1;
+  assert.deepEqual([...foldParts([folder('/p', a, b, c)], chainsOf([a, b, c]), never).rowOf], [['a', 'c']]);
+});
+
 test('the name of the work is the newest one the user gave, not one the app counted up', () => {
   const named = (...names) => names.map((name, i) => part('s' + i, i + 1, null, { name, aiTitle: i === 1 ? 'Auto' : null }));
   assert.equal(workName(named('Lamp', 'Lamp 2', 'Lamp 3')), 'Lamp');

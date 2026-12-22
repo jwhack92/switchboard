@@ -60,10 +60,15 @@
     for (const project of projects) for (const { sessionId } of project.sessions) if (chains.has(sessionId)) listed.add(sessionId);
     for (const parts of new Set([...listed].map((id) => chains.get(id)))) {
       const here = parts.filter((part) => listed.has(part.sessionId));
-      const newest = here.pop();
-      const folded = here.filter((part) => !keepsRow(part, newest));
-      for (const part of folded) rowOf.set(part.sessionId, newest.sessionId);
-      if (folded.length) behind.set(newest.sessionId, folded);
+      const newest = here.at(-1);
+      const current = here.findLast((part) => !part.archived);
+      for (const part of here) {
+        const row = part.archived ? newest : current; // what is not archived is not looked for behind what is
+        if (part === row || keepsRow(part, row)) continue;
+        rowOf.set(part.sessionId, row.sessionId);
+        if (!behind.has(row.sessionId)) behind.set(row.sessionId, []);
+        behind.get(row.sessionId).push(part);
+      }
     }
     return {
       rowOf, behind,
