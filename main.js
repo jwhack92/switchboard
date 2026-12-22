@@ -986,10 +986,10 @@ const sessionKeep = require('./session-keep').createSessionKeep({
   indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
 });
 sessionKeep.registerIpc(ipcMain);
-app.whenReady().then(sessionKeep.start);
 app.on('will-quit', sessionKeep.close);
 sessionCache.init({
   keptRows: sessionKeep.goneRows,
+  onScanned: sessionKeep.start,
   PROJECTS_DIR,
   activeSessions,
   broadcast: registry.broadcast,
@@ -1086,7 +1086,7 @@ require('./session-branch').registerSessionBranch({
 require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
 
 // --- Bookmarks in the message history ---
-require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule });
+require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
 
 // --- The worktrees of a repository (git-worktrees.js) ---
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
@@ -2791,8 +2791,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
-    if (source?.labels) dbModule.copyLabels(sessionOptions.forkFrom, sessionId);
   }
+  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.filed && getMeta(sessionOptions.forkFrom)?.labels) dbModule.copyLabels(sessionOptions.forkFrom, sessionId); // also when the project is chosen
   if (!isPlainTerminal) {
     const launchProjectId = sessionOptions?.projectId || getMeta(sessionId)?.projectId || null;
     if (launchProjectId) {
@@ -4107,6 +4107,7 @@ if (!gotSingleInstanceLock) {
     // in one folder: from then on every transcript is read on the main thread.
     // And for one whose rows have to be read again, or whose scan was cut off.
     if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
+    sessionKeep.start(); // not in a second start of the app, which quits: it would clear away what this one is copying
 
     // Check for updates after launch
     if (autoUpdater) {

@@ -3783,6 +3783,19 @@ test('main-pty-wiring: a fork is filed under the project of its source once, and
   assert.deepEqual(contexts, ['q'], 'the folders come from the project it is in now');
 });
 
+test('main-pty-wiring: a fork has the labels of its source, also when it is started in a project; not again once it ran', async () => {
+  const env = spawnFakes(), copied = [];
+  const h = boot({ blocks: ['resolve', 'open'], globals: {
+    ...env.globals, getMeta: (id) => (id === 'source' ? { labels: '["x"]' } : null), dbModule: { copyLabels: (...ids) => copied.push(ids) },
+    projects: { launchContext: () => null, recordLaunchAssignment: () => null },
+  } });
+  const a = h.window();
+  await start(h, env, a, 'plain', { options: { forkFrom: 'source' } });
+  await start(h, env, a, 'inProject', { options: { forkFrom: 'source', projectId: 'p' } });
+  await start(h, env, a, 'again', { isNew: false, options: { forkFrom: 'source', projectId: 'p', filed: true, relaunch: true } });
+  assert.deepEqual(copied, [['source', 'plain'], ['source', 'inProject']]);
+});
+
 // --- The session signals ---
 
 test('main-pty-wiring: a spawn tells the session signals after the record is stored; an exit tells noteExit after both deletes, with both ids while the start id is still ours', async (t) => {

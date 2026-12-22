@@ -39,7 +39,8 @@ function createBookmarksTable(db) {
 const oneLine = (value, most) => Array.from(String(value ?? '').slice(0, most * 4).replace(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, most).join('');
 const isId = (value) => typeof value === 'string' && value !== '' && value.length <= ID_MOST;
 
-function registerBookmarks({ ipcMain, db, log }) {
+/** changed(): another window can show the same messages. */
+function registerBookmarks({ ipcMain, db, log, changed = () => {} }) {
   const safely = (fn) => (_event, ...args) => {
     try { return { ok: true, ...fn(...args) }; } catch (err) {
       log.error('[bookmarks]', err);
@@ -53,8 +54,9 @@ function registerBookmarks({ ipcMain, db, log }) {
       messageId: mark.messageId, sessionId: mark.sessionId, note: oneLine(mark.note, NOTE_MOST), text: oneLine(mark.text, TEXT_MOST),
       at: Number.isFinite(Date.parse(mark.at)) ? mark.at : null,
     });
+    changed();
   }));
-  ipcMain.handle('delete-bookmark', safely((messageId) => { if (isId(messageId)) db.deleteBookmark(messageId); }));
+  ipcMain.handle('delete-bookmark', safely((messageId) => { if (isId(messageId)) { db.deleteBookmark(messageId); changed(); } }));
 }
 
 module.exports = { createBookmarksTable, registerBookmarks, NOTE_MOST };

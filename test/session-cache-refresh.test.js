@@ -490,6 +490,14 @@ test('while the result of a full scan is written there is no half list, and a qu
   assert.deepEqual([h.cache.size, h.meta.size, h.names.size, h.search.size], [0, 0, 0, 5], 'nothing is written after the close');
 });
 
+test('the copies are told when a full scan has filled the list', async (t) => {
+  let there = null;
+  const h = boot(t, { onScanned: () => { there = h.cache.size; } });
+  h.append('F', 'a', user('/p'));
+  await h.fullScan();
+  assert.equal(there, 1);
+});
+
 test('a full scan written in slices gives every session its row, its search row and its typed name', async (t) => {
   const h = boot(t);
   const ids = Array.from({ length: 23 }, (_, i) => 's' + i);

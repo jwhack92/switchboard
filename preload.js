@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('api', {
   getBookmarks: () => ipcRenderer.invoke('get-bookmarks'),
   putBookmark: (mark) => ipcRenderer.invoke('put-bookmark', mark),
   deleteBookmark: (messageId) => ipcRenderer.invoke('delete-bookmark', messageId),
+  onBookmarksChanged: (cb) => ipcRenderer.on('bookmarks-changed', () => cb()),
   sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
   sessionKeepOverview: () => ipcRenderer.invoke('session-keep-overview'),
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),

@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { App, waitFor } = require('./app');
-const { row, rowMenu, shown, choose, openOlder, viewMessages, createChecks } = require('./checks');
+const { row, rowMenu, shown, choose, openOlder, viewMessages, newWindow, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -146,6 +146,29 @@ async function runChecks(run, out, results) {
     await page.waitFor('the row again', shown(row(rope)), 15000);
     await viewMessages(page, rope);
     await page.waitFor('the one that is left, after a reload', `[...document.querySelectorAll('.jsonl-marked .jsonl-text')].map((el) => el.textContent.trim()).join() === 'Answer 20.'`);
+  });
+
+  await check('a second window that shows the same messages has the bookmarks and labels of the first', async () => {
+    const { rope } = SESSIONS;
+    await newWindow(page);
+    const second = (await app.windows(2)).find((one) => one !== page);
+    await openOlder(second);
+    await viewMessages(second, rope);
+    const notes = (own) => own.eval(`[...document.querySelectorAll('.jsonl-note input')].map((el) => el.value).join('|')`);
+    const has = (text) => `[...document.querySelectorAll('.jsonl-note input')].map((el) => el.value).join('|') === ${JSON.stringify(text)}`;
+    await second.waitFor('the bookmark that is there', has(await notes(page)));
+    await page.click('.jsonl-marked .jsonl-note input', 'the note in the first window');
+    await page.typeLine('<b>tight</b>');
+    await second.waitFor('the note in the second window, as text', has('<b>tight</b>'));
+    await second.click('#history-marks-btn', 'Bookmarks');
+    await second.waitFor('it in the list', `document.querySelector('.history-marks-list strong')?.textContent === '<b>tight</b>'`);
+    await page.click('.jsonl-marked > .jsonl-mark', 'the bookmark in the first window');
+    await second.waitFor('no bookmark in the second window', `!document.querySelector('.jsonl-marked, .history-marks-list button') && document.getElementById('history-marks-btn').textContent === 'Bookmarks'`);
+    await page.eval(`window.api.setSessionLabels(${JSON.stringify(rope.id)}, ['<i>x</i>'])`);
+    await second.waitFor('the label in the second window, as text', `document.getElementById('jsonl-viewer-labels').textContent === '<i>x</i>'`);
+    await second.screenshot(path.join(out, 'marks-second-window.png'));
+    await second.eval('window.close()').catch(() => {});
+    await app.windows(1);
   });
 
   await check('a pinned session is copied, read when Claude Code has deleted it, and put back', async () => {

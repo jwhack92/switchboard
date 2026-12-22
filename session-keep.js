@@ -77,7 +77,7 @@ function whenText(leftMs, days) {
 }
 
 /**
- * db              the calls of createKeepTable, getCachedSession, getMeta
+ * db              the calls of createKeepTable, getCachedSession, getCachedFolder, getMeta
  * claudeDir       Claude Code's own folder; dir: where the copies are
  * limitGb()       how much they may use
  * changed()       the lists look different now
@@ -97,11 +97,13 @@ function createSessionKeep({
   let closed = false;
 
   const usedBytes = () => [...kept.values()].reduce((sum, one) => sum + one.bytes, 0);
-  const isGone = (id) => kept.has(id) && !db.getCachedSession(id);
+  const isGone = (id) => kept.has(id) && !db.getCachedFolder(id); // not its row: that has all the text for the search, and every list asks
 
-  const send = (jobs, told) => run({
-    projectsDir, copiesDir: dir, jobs, limits: { usedBytes: usedBytes(), limitBytes: limitGb() * GB },
+  const send = (jobs, told, more = {}) => run({
+    projectsDir, copiesDir: dir, jobs, limits: { usedBytes: usedBytes(), limitBytes: limitGb() * GB, ...more },
   }, told);
+
+  const rowOf = (row) => Object.fromEntries(ROW.map((key) => [key, row[key] ?? null]));
 
   /** One use of the worker after the other. */
   function inTurn(work) {
@@ -116,8 +118,9 @@ function createSessionKeep({
     for (const id of ids === 'all' ? new Set([...wanted, ...kept.keys()]) : ids) {
       const row = isId(id) && db.getCachedSession(id), has = kept.get(id);
       if (!row) continue; // gone, or never written: what there is stays
-      if (!wanted.has(id)) { if (has) drops.push({ does: 'drop', id, folder: row.folder, bytes: has.bytes }); }
-      else if (limitGb() > 0) copies.push({ does: 'copy', id, folder: row.folder, stamp: has?.folder === row.folder ? has.stamp : null, bytes: has?.bytes || 0, at: row.fileMtime || '' });
+      // Only where the user took the pin or the choice away: a database that was repaired can have lost it.
+      if (!wanted.has(id)) { if (has && db.getMeta(id)) drops.push({ does: 'drop', id, folder: row.folder, bytes: has.bytes }); }
+      else if (limitGb() > 0) copies.push({ does: 'copy', id, folder: row.folder, stamp: has?.folder === row.folder ? has.stamp : null, bytes: has?.bytes || 0, about: rowOf(row), at: row.fileMtime || '' });
     }
     // The oldest first: it goes first too.
     return [...drops, ...copies.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))];
@@ -131,18 +134,26 @@ function createSessionKeep({
 
   function note(answer) {
     const { id, state } = answer;
+    if (state === 'found') {
+      const one = { sessionId: id, folder: answer.about.folder, stamp: '', bytes: answer.bytes, copiedAt: answer.copiedAt, row: JSON.stringify({ ...rowOf(answer.about), sessionId: id }) };
+      db.putKept(one);
+      kept.set(id, one);
+      log.info(`[keep] session=${id} a copy the database did not know`);
+      return;
+    }
     if (state === 'dropped') { kept.delete(id); db.deleteKept(id); }
     if (state === 'copied') {
       const row = db.getCachedSession(id) || JSON.parse(kept.get(id)?.row || 'null');
       if (!row) return; // left the list meanwhile: the next start copies it again if it is wanted
       const one = {
         sessionId: id, folder: row.folder, stamp: answer.stamp, bytes: answer.bytes, copiedAt: now(),
-        row: JSON.stringify(Object.fromEntries(ROW.map((key) => [key, row[key] ?? null]))),
+        row: JSON.stringify(rowOf(row)),
       };
       db.putKept(one);
       kept.set(id, one);
     }
-    if (state === 'full') without.set(id, 'full');
+    if (state === 'full' || state === 'missing') without.set(id, state);
+    else if (state === 'other') without.set(id, 'Claude Code has another or a shorter conversation under this id now, and the copy of the earlier one stays');
     else if (state === 'failed') { without.set(id, answer.error); log.warn(`[keep] session=${id} ${answer.error}`); }
     else without.delete(id);
   }
@@ -153,25 +164,53 @@ function createSessionKeep({
     if (again) { again = again === 'all' || ids === 'all' ? 'all' : new Set([...again, ...ids]); return working; }
     again = ids === 'all' ? 'all' : new Set(ids);
     return inTurn(async () => {
-      const jobs = jobsFor(again);
+      // With those that went without a copy: there can be room now, or the disk is there again.
+      const jobs = jobsFor(again === 'all' ? again : new Set([...again, ...without.keys()]));
       again = null;
       if (closed || !jobs.length) return;
-      const from = now(), states = {};
-      await send(jobs, (answer) => { took(answer); states[answer.state] = (states[answer.state] || 0) + 1; });
+      const from = now(), states = {}, open = new Set(jobs.map(({ id }) => id));
+      let error = 'the copying ended early';
+      try {
+        await send(jobs, (answer) => { open.delete(answer.id); took(answer); states[answer.state] = (states[answer.state] || 0) + 1; });
+      } catch (err) {
+        error = err.message;
+        throw err;
+      } finally {
+        for (const id of open) took({ id, state: 'failed', error });
+      }
       const said = Object.entries(states).filter(([state]) => state !== 'same').map(([state, n]) => `${state}=${n}`);
       if (said.length) log.info(`[keep] ${said.join(' ')} after ${now() - from} ms`);
       if (states.copied || states.dropped) changed();
     }).catch((err) => { log.error('[keep] the copies could not be made:', err); });
   }
 
+  /** The start of the app, or the list is there for the first time. */
+  async function start() {
+    if (closed) return;
+    // Copies that only the disk knows: the app ended before one was noted, or the database is one from before.
+    if (await fsp.stat(dir).catch(() => null)) {
+      const size = kept.size;
+      await inTurn(() => (closed ? null : send([], took, { known: [...kept.keys()] }))).catch((err) => log.error('[keep] the copies could not be looked at:', err));
+      if (kept.size !== size) changed();
+    }
+    await look('all');
+  }
+
   // --- After a change ---
+
+  /** When a changed one is copied. A clock that was set back must not put that off: what is ahead of it was now. */
+  function dueAt(change) {
+    change.firstMs = Math.min(change.firstMs, now());
+    change.lastMs = Math.min(change.lastMs, now());
+    return Math.min(change.lastMs + QUIET_MS, change.firstMs + LONGEST_MS);
+  }
 
   function arm() {
     if (timer || closed || !changes.size) return;
-    const dueMs = Math.min(...[...changes.values()].map(({ firstMs, lastMs }) => Math.min(lastMs + QUIET_MS, firstMs + LONGEST_MS)));
+    const dueMs = Math.min(...[...changes.values()].map(dueAt));
     timer = setTimer(() => {
       timer = null;
-      const due = [...changes].filter(([, { firstMs, lastMs }]) => now() >= Math.min(lastMs + QUIET_MS, firstMs + LONGEST_MS)).map(([id]) => id);
+      const due = [...changes].filter(([, change]) => now() >= dueAt(change)).map(([id]) => id);
       for (const id of due) changes.delete(id);
       if (due.length) look(due);
       arm();
@@ -198,7 +237,7 @@ function createSessionKeep({
   async function info(id) {
     if (!isId(id)) return null;
     const row = db.getCachedSession(id), has = kept.get(id);
-    const answer = { deletes: '', copiedAt: has?.copiedAt || null, onlyCopy: !row && !!has, why: wanted.has(id) ? without.get(id) || (limitGb() > 0 ? '' : 'off') : '' };
+    const answer = { deletes: '', copiedAt: has?.copiedAt || null, onlyCopy: !row && !!has, why: wanted.has(id) || without.get(id) === 'missing' ? without.get(id) || (limitGb() > 0 ? '' : 'off') : '' };
     if (!row) return answer;
     try {
       const { mtimeMs } = await fsp.stat(path.join(projectsDir, row.folder, `${id}.jsonl`));
@@ -212,7 +251,8 @@ function createSessionKeep({
 
   async function overview() {
     const { days, from, file, paused } = await retention({ claudeDir });
-    return { days, from, file, paused, count: kept.size, bytes: usedBytes(), full: [...without.values()].filter((why) => why === 'full').length };
+    const whys = [...without].filter(([id, why]) => wanted.has(id) || why === 'missing').map(([, why]) => why);
+    return { days, from, file, paused, count: kept.size, bytes: usedBytes(), full: whys.filter((why) => why === 'full').length, failed: whys.filter((why) => why !== 'full').length };
   }
 
   function choose(id, on) {
@@ -269,7 +309,7 @@ function createSessionKeep({
 
   return {
     registerIpc, noteTranscript, choiceChanged, info, overview, choose, putBack, deleteCopy,
-    start: () => look('all'),
+    start,
     settingsSaved(patch) { if ('keepCopiesGb' in patch) look('all'); },
     /** The rows of the sessions of which only the copy is left. */
     goneRows: () => [...kept.keys()].filter(isGone).map((id) => ({ ...JSON.parse(kept.get(id).row), onlyCopy: true })),
