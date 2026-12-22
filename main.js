@@ -106,7 +106,7 @@ if (launchFacts) {
 // (pty-guard.js). Nothing else in this file calls a session's pty. Required
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
-const { closePty } = require('./pty-close');
+const { closePty, releasePty } = require('./pty-close');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -125,7 +125,7 @@ const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslS
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, log });
+const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -2141,6 +2141,7 @@ function effectiveShellProfileId(projectPath) {
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
   pty,
+  endQuiet: process.platform === 'win32' ? require('./end-tree').endTree : null,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.
@@ -2209,10 +2210,13 @@ ipcMain.handle('get-stop-states', () => {
 });
 
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
-ipcMain.handle('get-session-owners', () => {
+// A page asks this once, when it loads, and it has forgotten which of its sessions work.
+ipcMain.handle('get-session-owners', (event) => {
   const out = {};
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) out[sessionId] = registry.ownerId(sessionId);
+    if (session.exited) continue;
+    out[sessionId] = registry.ownerId(sessionId);
+    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
   }
   return out;
 });
@@ -2436,6 +2440,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+    // The busy state is sent only when it changes, so the new window is told of a turn that
+    // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
+    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
     return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
   }
 
@@ -2776,6 +2783,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
+            session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
             sessionWaiting.working(session);
@@ -2816,6 +2824,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
               session._cliBusy = true;
+              session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
               sessionWaiting.working(session);
@@ -3142,6 +3151,8 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  // A question that is open while the id changes stays marked, under the new id.
+  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),

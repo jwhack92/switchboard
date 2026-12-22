@@ -12,7 +12,7 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 
 test('main.js requires ./pty-close for closePty', () => {
-  assert.match(src, /const \{ closePty \} = require\('\.\/pty-close'\);/);
+  assert.match(src, /const \{ closePty, releasePty \} = require\('\.\/pty-close'\);/);
 });
 
 test('the createPtyGuard call passes killPty, and it is closePty', () => {

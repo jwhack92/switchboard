@@ -234,6 +234,14 @@ function buildMemoryItem(file) {
       playBtn.title = 'Running...';
       const result = await window.api.runScheduleNow(file.filePath);
       playBtn.classList.remove('running');
+      if (result && !result.ok) {
+        // Nothing was started, so the button must not say Launched.
+        playBtn.innerHTML = playIcon;
+        playBtn.title = 'Run now';
+        console.error('Schedule run failed:', result.error);
+        await alertDialog(result.error);
+        return;
+      }
       playBtn.classList.add('done');
       playBtn.innerHTML = checkIcon;
       playBtn.title = 'Launched!';
@@ -242,9 +250,6 @@ function buildMemoryItem(file) {
         playBtn.innerHTML = playIcon;
         playBtn.title = 'Run now';
       }, 2000);
-      if (result && !result.ok) {
-        console.error('Schedule run failed:', result.error);
-      }
     });
     row.appendChild(playBtn);
   }

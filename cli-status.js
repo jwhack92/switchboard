@@ -178,6 +178,7 @@ function createStatusEffects({ waiting, send, flash }) {
     if (!!record._cliBusy === busy) return;
     record._cliBusy = busy;
     record._oscIdle = !busy;
+    if (busy) record._busySince = Date.now(); // for a window that gets the session later
     send(id, 'cli-busy-state', id, busy);
   }
   return function statusChanged(id, record, status, waitingFor) {

@@ -52,6 +52,8 @@ function createSessionWaiting({ activeSessions, broadcast }) {
       end(session);
     },
     ended: end,
+    /** The session has a new id (session-transitions.js). The windows know the list by the old one. */
+    rekeyed(session) { if (session._waiting) broadcast('waiting-sessions', ids()); },
   };
 }
 

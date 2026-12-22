@@ -176,7 +176,7 @@ test('without a quit nothing is ended: app.exit alone, as the reloader calls it,
 
 test('main.js starts every terminal through the keeper and calls it at the end of a quit', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: require\('node-pty'\), closePty, log \}\);$/m);
+  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: require\('node-pty'\), closePty, releasePty, log \}\);$/m);
   assert.equal(src.match(/require\('node-pty'\)/g).length, 1);
   const tasks = src.slice(src.indexOf('createTaskManager({'));
   assert.match(tasks.slice(0, tasks.indexOf('\n});')), /^ {2}pty,$/m);
@@ -184,4 +184,16 @@ test('main.js starts every terminal through the keeper and calls it at the end o
   const body = quit.slice(0, quit.indexOf('\n});'));
   assert.ok(body.indexOf('pty.closeAll()') > body.indexOf("ptyGuard.kill(session, '[quit]'"), 'after the sessions, whose stop is logged');
   assert.match(src, /^app\.on\('quit', \(\) => pty\.endLeft\(\)\);$/m);
+});
+
+test('a terminal is let go when its program has ended, however it ended', () => {
+  const freed = [];
+  const ends = [];
+  const pty = { spawn: () => { const t = { pid: 5, kill() {}, onExit(fn) { ends.push(fn); } }; return t; } };
+  const keeper = createPtyKeeper({ pty, closePty: (p) => p.kill(), releasePty: (t) => freed.push(t), log: {} });
+  const byItself = keeper.spawn('a'), closed = keeper.spawn('b');
+  closed.kill();
+  assert.deepEqual(freed, []);
+  for (const end of ends) end({ exitCode: 0 });
+  assert.deepEqual(freed, [byItself, closed]);
 });
