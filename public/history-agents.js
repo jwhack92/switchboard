@@ -115,7 +115,8 @@ const historyAgents = (() => {
   }
 
   async function open(agent) {
-    const mine = ++opening, id = sessionId;
+    const mine = ++opening;
+    const { sessionId: id, list: others } = agent.of || { sessionId, list }; // of: of an earlier part (jsonl-viewer.js)
     const read = (before) => window.api.readSessionAgent(id, agent.key, before);
     let result;
     try { result = await read(); } catch (err) { result = { error: err.message }; }
@@ -131,7 +132,7 @@ const historyAgents = (() => {
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
     showBack();
-    writeHistory(result, list, read);
+    writeHistory(result, others, read);
   }
 
   function goBack() {

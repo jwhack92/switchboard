@@ -781,7 +781,7 @@ async function showJsonlViewer(session, at = null) {
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
-  writeHistory(result, agents, read);
+  writeHistory(result, agents, read, session);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
   if (at && historyPage) historyFind.openAt(at);
   else HistoryLeft.goBack(session.sessionId);
@@ -793,8 +793,9 @@ let historyPage = null; // the page that is shown (history-page.js), or null
 /**
  * result: { entries, start } or { error }, the last page of a session or of one of its agents.
  * read(before) gives the page in front of the byte `before`; start 0 means there is none.
+ * part: the session, whose earlier parts can be put above it (history-parts.js).
  */
-function writeHistory(result, agents, read) {
+function writeHistory(result, agents, read, part = null) {
   historyPage = null;
   const body = jsonlViewerBody;
   body.onscroll = () => { if (historyPage) historyPage.readOn(); HistoryLeft.scrolled(); };
@@ -825,11 +826,12 @@ function writeHistory(result, agents, read) {
   }
 
   const { total, more } = take(result);
-  const reader = createHistoryReader();
+  let reader = createHistoryReader();
   let toStart = false;
-  const row = more ? buildJsonlEarlierRow(() => { toStart = true; page.readOn(); }) : null;
+  const earlierRow = (isMore) => (isMore ? buildJsonlEarlierRow(() => { toStart = true; page.readOn(); }) : null);
+  let row = earlierRow(more);
   const page = historyPage = createHistoryPage({
-    total, head: row,
+    total, more, head: row,
     render: (i) => entries[i] && reader.take(entries[i], renderJsonlEntry(entries[i], results, agentsOf), results),
     dress: dressHistorySlice,
     isTall: () => !page.el.isConnected || page.el.offsetHeight > 2 * body.clientHeight,
@@ -841,7 +843,7 @@ function writeHistory(result, agents, read) {
       body.scrollTop = 1;
       return null;
     },
-    earlier: more ? async () => {
+    earlier: async () => {
       try {
         const part = await read(start);
         if (part.error) throw new Error(part.error);
@@ -850,16 +852,44 @@ function writeHistory(result, agents, read) {
         page.failed = err.message;
         return take({ entries: [] });
       }
-    } : null,
+    },
     near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
     all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page),
     written: () => historyJump.written(page),
   });
+  page.parts = [];   // the earlier sessions above this one, the first one first
+
+  /** Puts the messages of an earlier part above all others. Answers what went wrong, or nothing. */
+  async function showPart(session) {
+    const readPart = (end) => window.api.readSessionJsonl(session.sessionId, end);
+    let got, itsAgents;
+    try {
+      [got, itsAgents] = await Promise.all([readPart(), window.api.listSessionAgents(session.sessionId).catch(() => [])]);
+    } catch (err) { got = { error: err.message }; }
+    if (got.error) return got.error;
+    if (!page.el.isConnected) return undefined; // the reader went elsewhere
+    const of = { sessionId: session.sessionId, list: itsAgents };
+    agents = itsAgents.map((agent) => ({ ...agent, of }));
+    read = readPart;
+    part = session;
+    loose.clear();
+    facts.clear();
+    reader = createHistoryReader();
+    toStart = false;
+    page.parts.unshift(session.sessionId);
+    const taken = take(got);
+    row = earlierRow(taken.more);
+    page.goOn(taken, row);
+    page.whenDone(atBeginning);
+    historyFind.again();
+    return undefined;
+  }
+
   body.replaceChildren(page.el);
   page.start();
   // Scroll to the bottom so the most recent messages are visible
   body.scrollTop = body.scrollHeight;
-  page.whenDone(() => {
+  const atBeginning = () => {
     if (page.failed) {
       row.querySelector('.jsonl-earlier-text').textContent = 'Earlier messages could not be loaded: ' + page.failed;
       row.querySelector('.jsonl-earlier-start').remove();
@@ -874,8 +904,15 @@ function writeHistory(result, agents, read) {
       if (short) body.scrollTop = body.scrollHeight; // the newest message stays in view
     }
     if (!page.count) page.el.innerHTML = '<div class="plans-empty">This session has no messages yet.</div>';
-    else if (toStart && page.el.isConnected) body.scrollTop = 0;
-  });
+    const before = historyParts.before(part);
+    if (before) {
+      const short = body.scrollHeight <= body.clientHeight;
+      page.el.prepend(historyParts.line(before, () => showPart(before.session)));
+      if (short) body.scrollTop = body.scrollHeight;
+    }
+    if (toStart && page.count && page.el.isConnected) body.scrollTop = 0;
+  };
+  page.whenDone(atBeginning);
 }
 
 /** The row at the top of the view while there are earlier messages. */
