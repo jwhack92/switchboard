@@ -16,7 +16,7 @@ const { createWorkPage } = require('../work-page');
 const { createSessionFiles } = require('../session-files');
 const { createFilesOfSessions } = require('../workers/session-files');
 const T = require('../public/work-text');
-const { gitIn, repoWith } = require('../test-support/git-repo');
+const { gitIn, gitWith, repoWith } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 const MIN = 60000;
@@ -304,6 +304,66 @@ test('3,000 changed files are all there, with their lines', needsGit, async (t) 
   await h.work.facts(A);
   const { files, problems } = await h.work.repository(A, repo);
   assert.deepEqual([files.length, files.every((file) => file.added === 1 && file.removed === 0), problems], [3000, true, []]);
+});
+
+// --- Calm answers that would be wrong ---
+
+/** What one session finds in a repository, after `during` was done in it. origin/main is where the first commit is. */
+async function found(t, during, { remote = true, says: said = () => '' } = {}) {
+  const h = boot(t);
+  const repo = makeRepo(h.root, 'repo');
+  commit(repo, 'Base', NOW - 300 * MIN);
+  if (remote) {
+    gitIn(repo, 'remote', 'add', 'origin', path.join(h.root, 'nowhere'));
+    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  }
+  h.sessions = { [A]: { cwd: repo } };
+  const made = await during(repo, h);
+  h.write(A, typed(NOW - 51 * MIN, 'Go') + said(made, repo) + says(NOW - 35 * MIN, 'So far.') + says(NOW - 10 * MIN, 'Done.'));
+  const facts = await h.work.facts(A);
+  const answers = T.withoutTwice(await Promise.all(facts.repos.map((root) => h.work.repository(A, root))));
+  return { h, repo, facts, answers, answer: answers[0], subjects: answers[0].commits.map((one) => [one.subject, one.pushed]), only: T.onlyHere(facts, answers) };
+}
+const OLD = NOW - 900 * MIN;
+
+test('a commit with an old date hides none before it, and makes none look pushed', needsGit, async (t) => {
+  const branch = await found(t, (repo) => {
+    commit(repo, 'Mine', NOW - 30 * MIN);
+    gitIn(repo, 'checkout', '-q', '-b', 'side');
+    commit(repo, 'Old date', OLD);
+    gitIn(repo, 'checkout', '-q', 'main');
+  });
+  assert.deepEqual([branch.subjects, branch.only.state], [[['Mine', false]], 'only']);
+  const tip = await found(t, (repo) => { commit(repo, 'Mine', NOW - 30 * MIN); commit(repo, 'Old date', OLD); });
+  assert.deepEqual([tip.subjects, tip.only.state], [[['Mine', false]], 'only']);
+});
+
+test('more commits than are looked at: that is said', needsGit, async (t) => {
+  const { only, answer } = await found(t, (repo) => {
+    commit(repo, 'Mine', NOW - 50 * MIN);
+    const from = gitIn(repo, 'rev-parse', 'HEAD');
+    const who = (i) => `O <o@example.com> ${NOW / 1000 - 40 * 60 + (i >> 1)} +0000`;
+    gitWith(Array.from({ length: 2100 }, (_, i) => `commit refs/heads/main\nauthor ${who(i)}\ncommitter ${who(i)}\ndata 1\nx\n${i ? '' : `from ${from}\n`}\n`).join(''), repo, 'fast-import', '--quiet');
+  });
+  assert.equal(only.state, 'unknown');
+  assert.match(answer.problems.join(), /newest 2,000 commits/);
+});
+
+test('a subject with a control character, and a branch without a commit yet: the commits are all there', needsGit, async (t) => {
+  const { subjects, answer } = await found(t, (repo) => {
+    commit(repo, 'One\x01two', NOW - 32 * MIN);
+    commit(repo, 'Three', NOW - 31 * MIN);
+    gitIn(repo, 'checkout', '-q', '--orphan', 'pages');
+  });
+  assert.deepEqual([subjects, answer.problems], [[['Three', false], ['One\x01two', false]], []]);
+});
+
+test('a commit that another worktree has on no branch', needsGit, async (t) => {
+  const tree = await found(t, (repo, h) => {
+    gitIn(repo, 'worktree', 'add', '-q', '--detach', path.join(h.root, 'tree'));
+    commit(path.join(h.root, 'tree'), 'In the tree', NOW - 35 * MIN);
+  });
+  assert.deepEqual([tree.subjects, tree.only.state, T.commitNotes(tree.answer.commits[0], tree.answer)], [[['In the tree', false]], 'only', ['on no branch', 'not pushed']]);
 });
 
 // --- The page: when it asks, and the order in which it fills ---

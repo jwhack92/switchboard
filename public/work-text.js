@@ -75,7 +75,7 @@
   /** What is said about a commit beside its subject. nameOf(session id). */
   function commitNotes(commit, answer, nameOf) {
     return [
-      commit.branch && `on ${commit.branch}`,
+      commit.branch ? `on ${commit.branch}` : !commit.onHead && 'on no branch',
       !commit.pushed && (answer.remote ? 'not pushed' : ''),
       commit.maybe?.length && `maybe of ${commit.maybe.map((id) => `\u201c${nameOf(id)}\u201d`).join(' or ')}`,
     ].filter(Boolean);
