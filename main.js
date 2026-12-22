@@ -452,7 +452,7 @@ function nextWindowBounds() {
     return bounds;
   }
 
-  // No saved slot for this index: cascade off the focused window so a new
+  // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
   if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
@@ -3274,7 +3274,7 @@ function scheduleHostWindow() {
     // A crashed renderer leaves the BrowserWindow alive with a dead
     // webContents; anything sent at it is dropped in silence. A window that
     // shows the crash message, or whose page is not back yet, starts nothing.
-    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isCrashed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
@@ -3535,6 +3535,16 @@ if (!gotSingleInstanceLock) {
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
+
+      // Not started (no such program, no such folder): there is no process to
+      // take custody of, and an 'error' event nobody hears would end the app.
+      if (child.pid === undefined) {
+        child.once('error', (err) => {
+          log.error(`[schedule] ${name} could not start:`, err.message);
+          if (onDone) onDone();
+        });
+        return;
+      }
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what

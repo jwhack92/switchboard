@@ -17,10 +17,14 @@ function checkedClipboard(clipboard, { platform = process.platform, wait = (ms) 
     await clipboard.writeText(text);
     return platform !== 'win32' || sameText(await clipboard.readText(), text);
   }
+  let writes = 0;
   return {
     async writeText(text) {
+      const write = ++writes;
       if (await arrives(text)) return;
       await wait(RETRY_MS);
+      // A newer copy has started: a second try would put this older text over it.
+      if (write !== writes) return;
       if (!await arrives(text)) throw new Error('The clipboard was not written: another program is using it.');
     },
   };

@@ -1008,6 +1008,7 @@ addProjectBtn.addEventListener('click', () => {
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
+let searchRun = 0; // goes up when the box changes or is emptied: an answer to an earlier run is not applied
 const searchClear = document.getElementById('search-clear');
 const searchTitlesToggle = document.getElementById('search-titles-toggle');
 let searchTitlesOnly = false;
@@ -1033,6 +1034,7 @@ searchTitlesToggle.addEventListener('click', async () => {
 });
 
 function clearSearch() {
+  searchRun++;
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
@@ -1058,6 +1060,7 @@ searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
 
+  const run = ++searchRun;
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(async () => {
     searchDebounceTimer = null;
@@ -1071,6 +1074,7 @@ searchInput.addEventListener('input', () => {
     try {
       if (activeTab === 'sessions' || activeTab === 'projects') {
         const results = await window.api.search('session', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         searchMatchIds = new Set(results.map(r => r.id));
         // When title-only, also match project names
         searchMatchProjectPaths = null;
@@ -1087,14 +1091,17 @@ searchInput.addEventListener('input', () => {
         refreshSidebar({ resort: true });
       } else if (activeTab === 'plans') {
         const results = await window.api.search('plan', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderPlans(cachedPlans.filter(p => matchIds.has(p.filename)));
       } else if (activeTab === 'memory') {
         const results = await window.api.search('memory', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderMemories(matchIds);
       }
     } catch {
+      if (run !== searchRun) return;
       if (activeTab === 'sessions' || activeTab === 'projects') {
         searchMatchIds = null;
         searchMatchProjectPaths = null;
@@ -1845,8 +1852,12 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // Clear search on tab switch
     searchInput.value = '';
     searchBar.classList.remove('has-query');
+    searchRun++;
+    const wasFiltered = searchMatchIds !== null;
     searchMatchIds = null;
     searchMatchProjectPaths = null;
+    // The Sessions tab is not drawn again when it is shown.
+    if (wasFiltered) refreshSidebar({ resort: true });
 
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';

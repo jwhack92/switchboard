@@ -11,7 +11,7 @@ const path = require('path');
 //
 // A fake child stands in for the CLI, so nothing spawns and nothing is billed.
 
-function loadModule({ halted = false } = {}) {
+function loadModule({ halted = false, startFails = false } = {}) {
   const modPath = require.resolve('../speech-ipc');
   const cpPath = require.resolve('child_process');
   const electronPath = require.resolve('electron');
@@ -19,6 +19,7 @@ function loadModule({ halted = false } = {}) {
   const spawned = [];
   const custodyCalls = { register: [], unregister: [], killTree: [] };
   const events = [];
+  const errors = [];
 
   class FakeChild extends EventEmitter {
     constructor(pid) {
@@ -49,7 +50,7 @@ function loadModule({ halted = false } = {}) {
     exports: {
       ...require('child_process'),
       spawn: (bin, args) => {
-        const c = new FakeChild(nextPid++);
+        const c = new FakeChild(startFails ? undefined : nextPid++);
         spawned.push({ bin, args, child: c });
         return c;
       },
@@ -65,7 +66,7 @@ function loadModule({ halted = false } = {}) {
 
   let isHalted = halted;
   mod.init({
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
     cleanEnv: {},
     PROJECTS_DIR: path.join(__dirname, 'nowhere'),
     getCachedFolder: () => 'folder',
@@ -74,7 +75,10 @@ function loadModule({ halted = false } = {}) {
       appendEvent: (t, d) => events.push({ type: t, data: d }),
     },
     custody: {
-      register: (r) => custodyCalls.register.push(r.pid),
+      register: (r) => {
+        if (!Number.isInteger(r.pid)) throw new Error('custody.register needs a numeric pid'); // as driver-custody.js does
+        custodyCalls.register.push(r.pid);
+      },
       unregister: (pid) => custodyCalls.unregister.push(pid),
       killTree: (pid) => custodyCalls.killTree.push(pid),
     },
@@ -84,7 +88,7 @@ function loadModule({ halted = false } = {}) {
   if (realElectron) require.cache[electronPath] = realElectron; else delete require.cache[electronPath];
 
   return {
-    mod, spawned, custodyCalls, events,
+    mod, spawned, custodyCalls, events, errors,
     setHalted: (v) => { isHalted = v; },
     last: () => spawned[spawned.length - 1].child,
   };
@@ -162,6 +166,16 @@ test('a child that dies mid-request fails that request and the next one restarts
   h.last().reply('recovered');
   assert.equal((await p2).summary, 'recovered');
   assert.equal(h.spawned.length, 2);
+});
+
+test('a claude that cannot be started: the caller is answered and the error event is heard', async () => {
+  const h = loadModule({ startFails: true });
+  const r = await h.mod.summarize('text', 40);
+  assert.equal(r.error, 'spawn-failed');
+  assert.doesNotThrow(() => h.last().emit('error', new Error('spawn claude ENOENT')));
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /could not start: spawn claude ENOENT/);
+  assert.deepEqual(h.custodyCalls.killTree, []);
 });
 
 test('HALT engaged before a summary refuses and spawns nothing', async () => {

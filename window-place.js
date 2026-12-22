@@ -22,25 +22,30 @@ function boundsAtDrop(point, workArea) {
 }
 
 const STEP = 40;
-const SAME = 10;
+const SAME = 20;
 
 /** Would a window at this place cover one of the open ones? */
 function isTaken(place, open) {
-  return open.some((b) => Math.abs(b.x - place.x) < SAME && Math.abs(b.y - place.y) < SAME);
+  return open.some((b) => Math.abs(b.x - place.x) <= SAME && Math.abs(b.y - place.y) <= SAME);
 }
 
-/** The next free place down and right of `anchor`, in its size. `open`: the bounds of every open window. */
+/** The next free place down and right of `anchor`, in its size where that fits. `open`: the bounds of every open window. */
 function cascade(anchor, workArea, open) {
-  const size = { width: anchor.width, height: anchor.height };
+  // Made smaller rather than moved back: moved, it could cover the anchor again.
+  const at = (x, y) => ({
+    x, y,
+    width: Math.min(anchor.width, workArea.x + workArea.width - x),
+    height: Math.min(anchor.height, workArea.y + workArea.height - y),
+  });
   const right = Math.max(workArea.x, workArea.x + workArea.width - 900);
   const low = Math.max(workArea.y, workArea.y + workArea.height - 600);
   for (let n = 1; n <= open.length + 1; n++) {
-    const place = { x: Math.min(anchor.x + STEP * n, right), y: Math.min(anchor.y + STEP * n, low), ...size };
+    const place = at(Math.max(workArea.x, Math.min(anchor.x + STEP * n, right)), Math.max(workArea.y, Math.min(anchor.y + STEP * n, low)));
     if (!isTaken(place, open)) return place;
   }
   // In the lower right corner every step ends in the same place.
   for (let n = 1; ; n++) {
-    const place = { x: workArea.x + STEP * n, y: workArea.y + STEP * n, ...size };
+    const place = at(workArea.x + STEP * n, workArea.y + STEP * n);
     if (!isTaken(place, open)) return place;
   }
 }

@@ -1,0 +1,120 @@
+'use strict';
+// The search box of public/app.js: an answer that comes after the search was
+// cleared or changed is not applied, and an empty box means the whole list.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load } = require('../test-support/source-cut');
+
+const APP = 'public/app.js';
+const PAGE = cut(APP, '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---')
+  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers');
+
+const settle = () => new Promise(setImmediate);
+
+function element() {
+  const listeners = {};
+  return {
+    value: '', style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener: (name, fn) => { listeners[name] = fn; },
+    focus() {},
+    fire: (name) => listeners[name] && listeners[name](),
+  };
+}
+
+function boot() {
+  const byId = {};
+  const get = (id) => (byId[id] ||= element());
+  const tabs = ['sessions', 'projects', 'plans', 'stats', 'memory'].map((tab) => Object.assign(element(), { dataset: { tab } }));
+  const requests = [];
+  const shown = {};   // what each list was last drawn with; null = everything
+  let timer = null;
+  const nothing = () => {};
+  const globals = {
+    document: { getElementById: get, querySelectorAll: () => tabs },
+    window: { api: {
+      getSetting: async () => null, setSetting: async () => {},
+      search: (type, query) => new Promise((resolve, reject) => {
+        requests.push({ type, query, answer: (...ids) => resolve(ids.map((id) => ({ id }))), fail: () => reject(new Error('no')) });
+      }),
+    } },
+    setTimeout: (fn) => { timer = fn; return 1; },
+    clearTimeout: () => { timer = null; },
+    searchInput: get('search-input'), searchBar: element(),
+    searchMatchIds: null, searchMatchProjectPaths: null, activeTab: 'sessions',
+    cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
+    refreshSidebar: () => { shown.sessions = context.searchMatchIds && [...context.searchMatchIds]; },
+    renderPlans: (plans) => { shown.plans = plans.map((p) => p.filename); },
+    loadPlans: () => { shown.plans = ['p1', 'p2']; },
+    renderMemories: (ids) => { shown.memory = ids ? [...ids] : null; },
+    loadMemories: () => { shown.memory = null; },
+    loadStats: nothing, hideAllViewers: nothing, loadProjects: async () => {},
+    gridViewActive: false, activeSessionId: null, openSessions: new Map(), projectsChangedWhileAway: false,
+  };
+  for (const name of ['sidebarContent', 'projectsContent', 'plansContent', 'statsContent', 'memoryContent', 'sessionFilters',
+    'placeholder', 'terminalHeader', 'terminalArea', 'gridViewer', 'planViewer', 'memoryViewer', 'settingsViewer', 'statsViewer']) globals[name] = element();
+  const context = load(PAGE, { file: APP, globals });
+  return {
+    context, requests, shown,
+    /** Types the text and lets the 200 ms pass. */
+    type(text, { wait = true } = {}) {
+      globals.searchInput.value = text;
+      globals.searchInput.fire('input');
+      if (wait) { const run = timer; timer = null; run(); }
+    },
+    clear: () => get('search-clear').fire('click'),
+    tab: (name) => tabs.find((t) => t.dataset.tab === name).fire('click'),
+  };
+}
+
+test('an answer that comes after the box was emptied is not applied', async () => {
+  for (const empty of [(h) => h.clear(), (h) => h.type(''), (h) => h.type('', { wait: false })]) {
+    const h = boot();
+    h.type('abc');
+    empty(h);
+    h.requests[0].answer('s1');
+    await settle();
+    assert.equal(h.context.searchMatchIds, null);
+    assert.ok(!h.shown.sessions);
+  }
+});
+
+test('the answer of an older query does not replace a newer one, and neither does its failure', async () => {
+  for (const late of [(r) => r.answer('old'), (r) => r.fail()]) {
+    const h = boot();
+    h.type('a');
+    h.type('ab');
+    h.requests[1].answer('new');
+    await settle();
+    late(h.requests[0]);
+    await settle();
+    assert.deepEqual(h.shown.sessions, ['new']);
+  }
+});
+
+test('an answer that comes after a tab switch filters neither tab', async () => {
+  const h = boot();
+  h.type('abc');
+  h.tab('plans');
+  h.requests[0].answer('s1');
+  await settle();
+  assert.equal(h.context.searchMatchIds, null);
+  h.type('abc');
+  h.tab('memory');
+  h.tab('plans');
+  h.requests[1].answer('p1');
+  await settle();
+  assert.deepEqual(h.shown.plans, ['p1', 'p2']);
+});
+
+test('a tab switch empties the box, so the filtered session list is drawn in full again', async () => {
+  const h = boot();
+  h.type('abc');
+  h.requests[0].answer('s1');
+  await settle();
+  assert.deepEqual(h.shown.sessions, ['s1']);
+  h.tab('plans');
+  h.tab('sessions');
+  assert.equal(h.shown.sessions, null);
+});

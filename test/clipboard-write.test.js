@@ -39,6 +39,22 @@ test('one that stays held is a failure, and the message does not repeat the text
   assert.equal(f.log.filter(x => x === 'write').length, 2);
 });
 
+test('the second try of an older copy never replaces a newer one, and is no error', async () => {
+  let text = 'old', held = 1, retry;
+  const writes = [];
+  const clipboard = checkedClipboard({
+    writeText: (t) => { writes.push(t); if (held-- <= 0) text = t; },
+    readText: () => text,
+  }, { platform: 'win32', wait: () => new Promise((resolve) => { retry = resolve; }) });
+  const older = clipboard.writeText('older');
+  await new Promise(setImmediate);
+  await clipboard.writeText('newer');
+  retry();
+  await older;
+  assert.equal(text, 'newer');
+  assert.deepEqual(writes, ['older', 'newer']);
+});
+
 test('line breaks that come back the Windows way are the same text', async () => {
   const f = fake({ change: (t) => t.replace(/\r?\n/g, '\r\n') });
   await f.clipboard.writeText('a\nb\r\nc');
