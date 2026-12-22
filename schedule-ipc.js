@@ -208,10 +208,18 @@ function init(log, runCommand) {
         prompt: body,
       };
 
-      const { sessionId } = createScheduleSession(schedule);
-      const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
-
-      runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
+      const { sessionId, jsonlPath } = createScheduleSession(schedule);
+      let error;
+      try {
+        const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
+        error = runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
+      } catch (err) { error = err.message; }
+      if (error) {
+        log.error(`[schedule] ${schedule.name} was not started: ${error}`);
+        // Nobody will ever write to the session that was made for it.
+        fs.rmSync(jsonlPath, { force: true });
+        return { ok: false, error };
+      }
 
       log.info(`[schedule] Manual run triggered: ${schedule.name} (session ${sessionId})`);
       return { ok: true, sessionId };

@@ -611,3 +611,31 @@ test('a platform override wins over the base command', () => {
   assert.equal(load(definition, { platform: 'win32' })[0].commandLine, 'dir');
   assert.equal(load(definition, { platform: 'linux' })[0].commandLine, 'ls -la');
 });
+
+test('JSONC: a byte order mark, as Windows editors write it, is not part of the text', () => {
+  assert.deepEqual(parseJsonc('\uFEFF{"version":"2.0.0","tasks":[]}'), { version: '2.0.0', tasks: [] });
+});
+
+test('JSONC: an emoji before a comment or a trailing comma does not shift what is blanked out', () => {
+  assert.deepEqual(parseJsonc('{"label": "\u{1F680}\u{1F680} Build", // the build\n"args": ["x", ], /* \u{1F527} */ "b": 1}'),
+    { label: '\u{1F680}\u{1F680} Build', args: ['x'], b: 1 });
+});
+
+test('${env:PATH} finds Path on Windows, and only there', () => {
+  const text = JSON.stringify({ version: '2.0.0', tasks: [{ label: 'a', type: 'shell', command: 'x', options: { env: { PATH: 'bin;${env:PATH}' } } }] });
+  const pathOn = (platform) => loadTasksFromText(text, { workspaceFolder: ROOT, env: { Path: 'C:\\Windows' }, platform })[0].env.PATH;
+  assert.equal(pathOn('win32'), 'bin;C:\\Windows');
+  assert.equal(pathOn('linux'), 'bin;');
+});
+
+test('an env file that is not there stops its own task, not every task of the file', () => {
+  const tasks = load({
+    tasks: [
+      { label: 'serve', type: 'shell', command: 'serve', options: { envFile: '.env.not-there' } },
+      { label: 'lint', type: 'shell', command: 'eslint .' },
+    ],
+  });
+  assert.equal(byLabel(tasks, 'serve').supported, false);
+  assert.match(byLabel(tasks, 'serve').error, /Could not read task env file .*\.env\.not-there/);
+  assert.equal(byLabel(tasks, 'lint').supported, true);
+});

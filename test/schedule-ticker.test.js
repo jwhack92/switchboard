@@ -1,0 +1,93 @@
+// The minute ticker of main.js: what a computer that slept gets when it wakes,
+// and what is said about a schedule that could not be started.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load } = require('../test-support/source-cut');
+const { MAX_TICK_CATCHUP_MINUTES } = require('../public/schedule-time');
+
+const MIN = 60 * 1000;
+const START = new Date(2026, 11, 21, 8, 0).getTime();
+
+/** The ticker against a clock and timers that only move when the test says so. */
+function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }) } = {}) {
+  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, reports: [] };
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
+  const context = load('let scheduleTickerStop = null;\n'
+    + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
+    file: 'main.js',
+    globals: {
+      Date: FakeDate, MAX_TICK_CATCHUP_MINUTES, isSessionBusy: () => false, scheduleHostWindow: () => h.window,
+      setTimeout: (fn, ms) => { const timer = { fn, at: h.now + ms }; h.timers.push(timer); return timer; },
+      clearTimeout: (timer) => { h.timers = h.timers.filter(t => t !== timer); },
+      driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
+      registry: { sendTo: (_id, _channel, sent) => h.sent.push(sent.schedule.id) },
+      projects: {
+        dueSchedules: () => h.due.splice(0), missedSchedules: () => { h.asked++; return h.missed.splice(0); },
+        resolveScheduleLaunch: launch,
+      },
+      mainFaults: { report: (...args) => h.reports.push(args) },
+      log: { info() {}, warn() {}, error() {} },
+    },
+  });
+  context.startScheduleTicker();
+  /** The clock goes on. A sleep is one jump: every timer that is over by then runs after it. */
+  h.pass = (ms) => {
+    h.now += ms;
+    for (const timer of h.timers.filter(t => t.at <= h.now).sort((a, b) => a.at - b.at)) {
+      if (!h.timers.includes(timer)) continue;
+      h.timers = h.timers.filter(t => t !== timer);
+      timer.fn();
+    }
+  };
+  return h;
+}
+
+test('a run that fell into the sleep of the computer is caught up when it wakes', () => {
+  const h = boot();
+  for (let i = 0; i < 5; i++) h.pass(MIN);
+  assert.equal(h.asked, 1, 'once after the start, and not at an ordinary tick');
+  h.missed = ['daily'];
+  h.pass(120 * MIN);
+  assert.deepEqual(h.sent, ['daily']);
+  h.pass(MIN);
+  assert.equal(h.asked, 2, 'once per sleep');
+});
+
+test('a sleep right after the start is caught up once, by the tick or by the start', () => {
+  const h = boot();
+  h.missed = ['daily'];
+  h.pass(120 * MIN);
+  h.missed = ['daily'];
+  h.pass(20 * 1000);
+  h.pass(MIN);
+  assert.deepEqual(h.sent, ['daily']);
+});
+
+test('minutes without a window to launch in are caught up like a sleep', () => {
+  const h = boot();
+  h.pass(MIN);
+  h.window = null;
+  for (let i = 0; i < 30; i++) h.pass(MIN);
+  h.missed = ['daily'];
+  h.window = { id: 2 };
+  h.pass(MIN);
+  assert.deepEqual(h.sent, ['daily']);
+});
+
+test('what the first tick after a sleep starts is not started again as a missed run', () => {
+  const h = boot();
+  h.pass(MIN);
+  h.due = ['daily'];
+  h.missed = ['daily', 'weekly'];
+  h.pass(120 * MIN);
+  assert.deepEqual(h.sent, ['daily', 'weekly']);
+});
+
+test('a schedule that cannot start is named in a notice, and the others still start', () => {
+  const h = boot({ launch: (id) => (id === 'gone' ? { error: 'Not a directory: /gone', name: 'Digest' } : { schedule: { id }, target: {} }) });
+  h.due = ['gone', 'daily'];
+  h.pass(MIN);
+  assert.deepEqual(h.sent, ['daily']);
+  assert.deepEqual(h.reports, [['schedule', 'Digest: Not a directory: /gone']]);
+});

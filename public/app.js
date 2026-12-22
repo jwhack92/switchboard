@@ -1884,11 +1884,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     searchInput.value = '';
     searchBar.classList.remove('has-query');
     searchRun++;
-    const wasFiltered = searchMatchIds !== null;
     searchMatchIds = null;
     searchMatchProjectPaths = null;
-    // The Sessions tab is not drawn again when it is shown.
-    if (wasFiltered) refreshSidebar({ resort: true });
 
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';

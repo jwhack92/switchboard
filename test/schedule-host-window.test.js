@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
+const { MAX_TICK_CATCHUP_MINUTES } = require('../public/schedule-time');
 
 const BLOCK = cut('main.js', 'let scheduleTickerStop = null;', '// --- App lifecycle ---');
 
@@ -23,6 +24,7 @@ function boot(windows, crashedWindows = new Set()) {
     file: 'main.js',
     globals: {
       activeSessions: new Map(),
+      MAX_TICK_CATCHUP_MINUTES,
       crashedWindows,
       registry: { allWindows: () => windows, sendTo: (id, channel) => sent.push([id, channel]) },
       projects: {

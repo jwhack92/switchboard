@@ -163,6 +163,7 @@ contextBridge.exposeInMainWorld('api', {
   onScheduleDue: (callback) => {
     ipcRenderer.on('schedule-due', (_event, launch) => callback(launch));
   },
+  reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is
   // not an existing directory, so this can never launch a file.

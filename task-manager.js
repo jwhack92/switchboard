@@ -57,6 +57,7 @@ const {
 } = require('./shell-profiles');
 const { cmdStartsBatch, commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
+const { QUIT_WAIT_MS } = require('./pty-quit');
 
 const MAX_BUFFER_SIZE = 256 * 1024;
 
@@ -261,9 +262,14 @@ function createTaskManager(options = {}) {
   }
 
   function finishRun(run, exitCode, signal) {
+    // node-pty reports a program that crashed or was killed with code 0.
+    if (signal) {
+      exitCode = null;
+      if (!run.stopRequested) run.error = `Task ended by signal ${signal}`;
+    }
     const exitDescription = run.stopRequested
       ? 'Task stopped'
-      : `Task exited${exitCode == null ? '' : ` with code ${exitCode}`}${signal ? ` (signal ${signal})` : ''}`;
+      : (signal ? run.error : `Task exited${exitCode == null ? '' : ` with code ${exitCode}`}`);
     appendOutput(run, `\r\n[${exitDescription}]\r\n`);
     run.endedAt = Date.now();
     run.exitCode = exitCode;
@@ -488,8 +494,10 @@ function createTaskManager(options = {}) {
   }
 
   // killSent is the Tasks runner's own copy of the "kill once" rule of
-  // pty-guard.js: a run whose kill went through is not killed again, and takes
-  // no input and no resize, until it is started again (resetRun).
+  // pty-guard.js: a run whose kill went through takes no input and no resize
+  // until it is started again (resetRun). It is not killed again either, except
+  // by a Stop that comes after QUIT_WAIT_MS: from then on pty-quit.js ends a
+  // program that ignored the first one.
   function endProcess(target) {
     if (!options.endQuiet || target.hasOutput) { target.process.kill(); return; }
     options.endQuiet(target.process.pid, (error) => {
@@ -503,14 +511,15 @@ function createTaskManager(options = {}) {
     const run = runs.get(taskKey(projectPath, label));
     if (!run || run.state !== 'running') return { ok: false, error: 'Task is not running' };
     run.stopRequested = true;
+    run.restart = null; // a Restart that waits for the end is called off
     const targets = run.virtual ? [...run.children].map(key => runs.get(key)) : [run];
     for (const target of targets) {
       if (target?.state !== 'running') continue;
       target.stopRequested = true;
-      if (target.killSent === true) continue;
+      if (target.killSent === true && Date.now() - target.killSentAt < QUIT_WAIT_MS) continue;
       try {
         if (target.process) endProcess(target);
-        if (target.process) target.killSent = true;
+        if (target.process) Object.assign(target, { killSent: true, killSentAt: Date.now() });
       } catch (error) { logger.warn(`[task] stop ${target.label}: ${error.message}`); }
     }
     if (!run.virtual && !run.process) {
@@ -536,10 +545,11 @@ function createTaskManager(options = {}) {
         return { projectPath, label, state: run.state, running: true, needsConfirmation: true, confirmation: gate };
       }
       stopTask(projectPath, label);
+      const restart = run.restart = {};
       const waitForExit = run.virtual
         ? Promise.all([run.launch, ...[...run.children].map(key => runs.get(key)?.exitPromise)])
         : run.exitPromise;
-      Promise.resolve(waitForExit).finally(() => startTask(projectPath, label, runOptions));
+      Promise.resolve(waitForExit).finally(() => { if (run.restart === restart) startTask(projectPath, label, runOptions); });
       return { ok: true, restarting: true };
     }
     return startTask(projectPath, label, runOptions);
@@ -550,9 +560,9 @@ function createTaskManager(options = {}) {
       .filter(run => run.projectPath === projectPath && run.state === 'running')
       .sort((a, b) => Number(b.virtual) - Number(a.virtual));
     for (const run of activeRuns) {
-      // Stopping a compound marks its children too, so do not kill the same
-      // process a second time when those child runs are visited below.
-      if (!run.stopRequested && run.state === 'running') stopTask(projectPath, run.label);
+      // Stopping a compound stops its children too; stopTask does not kill the
+      // same process a second time when those child runs are visited below.
+      if (run.state === 'running') stopTask(projectPath, run.label);
     }
     return { ok: true, stopped: activeRuns.length };
   }
@@ -587,13 +597,10 @@ function createTaskManager(options = {}) {
 
   function ensureWatch(projectPath) {
     if (watchers.has(projectPath)) return;
+    if (!fs.existsSync(projectPath)) return;
     const projectWatchers = [];
-    if (!fs.existsSync(projectPath)) {
-      watchers.set(projectPath, projectWatchers);
-      return;
-    }
     let timer = null;
-    let watchesVscodeDirectory = false;
+    let vscodeWatcher = null;
     const changed = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
@@ -601,31 +608,48 @@ function createTaskManager(options = {}) {
         send('project-tasks-changed', projectPath);
       }, 150);
     };
+    const watch = (dir, listener) => {
+      const watcher = fs.watch(dir, listener);
+      // Windows reports a watched folder that is deleted as an error. All of
+      // them are closed, and the next look at the list watches what is there.
+      watcher.on('error', error => {
+        logger.debug?.(`[task] watch of ${dir} ended: ${error.message}`);
+        for (const open of projectWatchers.splice(0)) open.close();
+        if (watchers.get(projectPath) === projectWatchers) watchers.delete(projectPath);
+      });
+      projectWatchers.push(watcher);
+      return watcher;
+    };
     const vscodeDir = path.join(projectPath, '.vscode');
     const watchVscodeDirectory = () => {
-      if (watchesVscodeDirectory || !fs.existsSync(vscodeDir)) return;
+      if (vscodeWatcher || !fs.existsSync(vscodeDir)) return;
       try {
-        projectWatchers.push(fs.watch(vscodeDir, (_event, filename) => {
+        vscodeWatcher = watch(vscodeDir, (_event, filename) => {
           if (!filename || String(filename) === 'tasks.json') changed();
-        }));
-        watchesVscodeDirectory = true;
+        });
       } catch (error) {
         logger.debug?.(`[task] could not watch ${vscodeDir}: ${error.message}`);
       }
     };
     try {
-      projectWatchers.push(fs.watch(projectPath, (_event, filename) => {
+      watch(projectPath, (event, filename) => {
         if (!filename || String(filename) === '.vscode') {
+          // The folder went or came: a watch of the one before sees nothing of this one.
+          if (event === 'rename' && vscodeWatcher) {
+            projectWatchers.splice(projectWatchers.indexOf(vscodeWatcher), 1);
+            vscodeWatcher.close();
+            vscodeWatcher = null;
+          }
           watchVscodeDirectory();
           changed();
         }
-      }));
+      });
       watchVscodeDirectory();
       const taskSource = taskFileForWorkspace(projectPath, fs.existsSync, resolveParent(projectPath));
       if (taskSource?.inherited) {
-        projectWatchers.push(fs.watch(path.dirname(taskSource.filePath), (_event, filename) => {
+        watch(path.dirname(taskSource.filePath), (_event, filename) => {
           if (!filename || String(filename) === 'tasks.json') changed();
-        }));
+        });
       }
     } catch (error) {
       logger.debug?.(`[task] could not watch ${projectPath}: ${error.message}`);
@@ -675,6 +699,7 @@ function createTaskManager(options = {}) {
     for (const run of runs.values()) {
       // Nothing that waits for one of these may start now.
       if (run.state === 'running') run.stopRequested = true;
+      run.restart = null;
       if (run.state === 'running' && run.process) {
         try { run.process.kill(); } catch {}
       }

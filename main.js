@@ -1067,6 +1067,8 @@ ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
 ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec || {})));
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
+// A due run that the page could not start: nobody asked for it, so the corner notice says it.
+ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
 ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
@@ -3014,6 +3016,7 @@ ipcMain.handle('updater-install', () => {
 // hidden or backgrounded, and a schedule has to fire at the minute it names.
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
+const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3082,7 +3085,7 @@ function fireSchedules(ids, reason) {
 
   for (const id of ids) {
     const launch = projects.resolveScheduleLaunch(id);
-    if (launch.error) { log.warn(`[schedule] ${id}: ${launch.error}`); continue; }
+    if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
     log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
     registry.sendTo(win.id, 'schedule-due', launch);
   }
@@ -3092,6 +3095,8 @@ function startScheduleTicker() {
   if (scheduleTickerStop) return;
   let timer = null;
   let stopped = false;
+  // When the due minutes were last looked at.
+  let lookedAt = Date.now();
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3122,7 +3127,19 @@ function startScheduleTicker() {
       // EXACTLY TWO ARGUMENTS. The [lastTick, now] window is projects.js's own
       // state; a `since` passed from here would be a second clock, and the
       // slot one path burns would not be the slot the other reads.
-      fireSchedules(projects.dueSchedules(new Date(), isSessionBusy), 'due');
+      const now = new Date();
+      const due = projects.dueSchedules(now, isSessionBusy);
+      fireSchedules(due, 'due');
+      // The computer slept, or there was no window for a while: what is older
+      // than the tick looks back was missed, as if the app had been closed.
+      const missed = now.getTime() - lookedAt > MAX_TICK_CATCHUP_MINUTES * 60 * 1000;
+      lookedAt = now.getTime();
+      if (missed) {
+        // In place of the one after the start, if that is still to come: a
+        // session that is only starting is not recorded yet.
+        clearTimeout(catchUp);
+        fireSchedules(projects.missedSchedules(now, isSessionBusy).filter(id => !due.includes(id)), 'catch-up');
+      }
     } catch (err) {
       log.error('[schedule] tick failed', err);
     } finally {
@@ -3159,6 +3176,7 @@ function startScheduleTicker() {
       catchUp = setTimeout(tryCatchUp, CATCHUP_RETRY_MS);
       return;
     }
+    lookedAt = Date.now();
     try { fireSchedules(projects.missedSchedules(new Date(), isSessionBusy), 'catch-up'); } catch (err) {
       log.error('[schedule] catch-up failed', err);
     }
@@ -3274,7 +3292,8 @@ if (!gotSingleInstanceLock) {
     firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
     scheduleIpc.ensureScheduleCreatorCommand();
 
-    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string
+    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
+    // Returns null when the run has started, else the reason, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3292,13 +3311,13 @@ if (!gotSingleInstanceLock) {
         log.warn(`[schedule] VETOED ${name} — global stop in force: ${gate.reason}`);
         driverStore.appendEvent('SPAWN_VETOED', { name, reason: gate.reason });
         if (onDone) onDone();   // never leave the task marked as running
-        return;
+        return `The global stop is in force: ${gate.reason}`;
       }
 
       if (plan.how === 'none') {
         log.error(`[schedule] ${name} could not start: ${plan.error}`);
         if (onDone) onDone();
-        return;
+        return plan.error;
       }
 
       log.info(`[schedule] Running: ${plan.file} ${plan.args.join(' ')}`);
@@ -3311,15 +3330,14 @@ if (!gotSingleInstanceLock) {
         windowsVerbatimArguments: !!plan.verbatim,
       });
 
-      // Not started (no such program, no such folder): there is no process to
-      // take custody of, and an 'error' event nobody hears would end the app.
-      if (child.pid === undefined) {
-        child.once('error', (err) => {
-          log.error(`[schedule] ${name} could not start:`, err.message);
-          if (onDone) onDone();
-        });
-        return;
-      }
+      // First of all: a program that cannot be started reports it here, a moment
+      // later, and without a listener that is an uncaught error.
+      child.on('error', (err) => {
+        if (child.pid !== undefined) custody.unregister(child.pid);
+        log.error(`[schedule] ${name} error:`, err.message);
+        if (onDone) onDone();
+      });
+      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
@@ -3337,24 +3355,24 @@ if (!gotSingleInstanceLock) {
         log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
         try { custody.killTree(child.pid); } catch {}
         if (onDone) onDone();
-        return;
+        return `The run could not be recorded, so it was ended: ${err.message}`;
       }
 
       let stderr = '';
-      child.stderr.on('data', (data) => { stderr += data.toString(); });
+      // Only the end is kept: it goes into the log as it is.
+      child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
         if (stderr.trim()) log.error(`[schedule] ${name} stderr:\n${stderr.trim()}`);
         log.info(`[schedule] ${name} finished (exit ${code})`);
+        // Without a code it was ended from outside, by the global stop for one.
+        if (code && !driverStore.isHalted().halted) {
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+        }
         if (onDone) onDone();
       });
-
-      child.on('error', (err) => {
-        custody.unregister(child.pid);
-        log.error(`[schedule] ${name} error:`, err.message);
-        if (onDone) onDone();
-      });
+      return null;
     }
 
     // --- Global stop, process custody, shared usage poll -------------

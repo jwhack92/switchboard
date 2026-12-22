@@ -36,6 +36,10 @@
 // via leaveTaskLogView() (terminal-manager.js:788). Both halves are required:
 // while leaveTaskLogView was uncalled, one click did both things.
 
+// How much of a log is remembered here to tell whether the terminal already
+// shows it. Main keeps 256 KB of a task's output (task-manager.js), so more
+// than that never compares equal.
+const TASK_OUTPUT_KEPT = 256 * 1024;
 const taskLogViews = new Map();
 let activeTaskView = null;
 let openTaskPopover = null;
@@ -138,11 +142,23 @@ function updateProjectTaskButtons(projectPath) {
 function closeTaskPopover() {
   openTaskPopover?.element.remove();
   openTaskPopover = null;
+  document.removeEventListener('keydown', onTaskPopoverKey, true);
+}
+
+/** Escape closes the menu, unless it was pressed in a terminal or a dialog. */
+function onTaskPopoverKey(event) {
+  if (event.key !== 'Escape' || !openTaskPopover) return;
+  const { element, anchor } = openTaskPopover;
+  if (event.target !== document.body && !element.contains(event.target) && !anchor.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeTaskPopover();
+  anchor.focus();
 }
 
 function taskStateText(run) {
   if (!run) return '';
-  if (run.state === 'running') return 'Running';
+  if (run.state === 'running') return run.stopRequested ? 'Stopping' : 'Running';
   if (run.state === 'failed') return run.exitCode == null ? 'Failed' : `Failed (${run.exitCode})`;
   if (run.state === 'exited') return run.exitCode == null ? 'Finished' : `Exited ${run.exitCode}`;
   if (run.state === 'stopped') return 'Stopped';
@@ -313,6 +329,13 @@ function confirmTaskRun(projectPath, confirmation) {
   });
 }
 
+/** A row is a button to the keyboard too. The real buttons in it answer for themselves. */
+function pressTaskRow(event) {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
 function renderTaskPopover(project, popover) {
   // The popover scrolls, and every task state change rebuilds it. Keep the
   // offset so starting a task near the bottom does not jump to the top.
@@ -469,6 +492,7 @@ function renderTaskPopover(project, popover) {
     }
     row.appendChild(action);
 
+    row.addEventListener('keydown', pressTaskRow);
     row.addEventListener('click', async () => {
       if (task.supported === false) return;
       if (task.run) {
@@ -504,6 +528,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  document.addEventListener('keydown', onTaskPopoverKey, true);
   setTimeout(() => document.addEventListener('pointerdown', dismissTaskPopover, { once: true }), 0);
 }
 
@@ -766,7 +791,11 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   }
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.restartTask(projectPath, label, opts));
-  if (!run) return;
+  if (!run) {
+    // Not confirmed: the old run goes on, and so does its log.
+    if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
+    return;
+  }
   applyTaskRun(run);
   if (showLog) await showTaskLog(projectPath, label);
 }
@@ -822,6 +851,7 @@ registerTaskListener('onTaskOutput', (projectPath, label, data) => {
   if (entry.loading) entry.queued.push(data);
   else {
     entry.outputMirror += data;
+    if (entry.outputMirror.length > 2 * TASK_OUTPUT_KEPT) entry.outputMirror = entry.outputMirror.slice(-TASK_OUTPUT_KEPT);
     // The write callback is where db188d1 hangs the settled repaint for
     // sessions; task output never reaches that path, so it is hung here.
     entry.terminal.write(data, () => repaintTaskLogWhenSettled(entry));
