@@ -190,3 +190,39 @@ test('the prompt carries the word budget and the reply, and asks for plain speec
   assert.ok(prompt.includes('The reply body.'));
   assert.ok(/no markdown/i.test(prompt));
 });
+
+const prompt = (s) => line({ type: 'user', message: { role: 'user', content: s } });
+const toolResult = () => line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } });
+
+test('only the last turn is read, however many went by unheard', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  writeTranscript(h.root, h.folder, 'turns',
+    prompt('One') + assistantText('Answer one.') + prompt('Two') + assistantText('Answer two.')
+    + prompt('Three') + assistantText('I look first.') + assistantTool() + toolResult() + assistantText('Answer three.'));
+  assert.equal(mod.newTextSince('turns', 0).text, 'I look first.\n\nAnswer three.', 'the result of a tool is no new prompt');
+});
+
+test('a line that is still being written does not make the ones before it come twice', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  const file = writeTranscript(h.root, h.folder, 'half', prompt('Go') + assistantText('Done.') + '{"type":"sys');
+  const first = mod.newTextSince('half', 0);
+  assert.equal(first.text, 'Done.');
+  fs.appendFileSync(file, 'tem"}\n');
+  assert.equal(mod.newTextSince('half', first.bytes).text, '');
+});
+
+test('of a transcript that has grown by a lot only the end is read', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  const file = writeTranscript(h.root, h.folder, 'big', '');
+  const big = line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(1024 * 1024) }] } });
+  for (let i = 0; i < 40; i++) fs.appendFileSync(file, big);
+  fs.appendFileSync(file, assistantText('The end.'));
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (text) => { parsed += text.length; return parse(text); };
+  try { assert.equal(mod.newTextSince('big', 0).text, 'The end.'); } finally { JSON.parse = parse; }
+  assert.ok(parsed <= mod.MAX_TURN_BYTES, `${parsed} bytes parsed`);
+});

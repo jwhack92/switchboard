@@ -22,6 +22,9 @@ const speechText = require('./public/speech-text');
 const SUMMARY_TIMEOUT_MS = 45_000;
 const MAX_INPUT_CHARS = 60_000;   // ~15k tokens; longer replies are truncated for the prompt only
 
+// The main process reads it, and every window waits meanwhile. A longer turn is read from its later part.
+const MAX_TURN_BYTES = 8 * 1024 * 1024;
+
 let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody;
 
 function resolveClaudeBin() {
@@ -47,8 +50,15 @@ function transcriptPath(sessionId) {
   return path.join(PROJECTS_DIR, folder, sessionId + '.jsonl');
 }
 
+/** Did the user say this? A tool's result is a 'user' entry as well. */
+function isPrompt(entry) {
+  if (!entry || entry.type !== 'user' || entry.isMeta || entry.isSidechain) return false;
+  const content = entry.message && entry.message.content;
+  return typeof content === 'string' || (Array.isArray(content) && !content.some((b) => b && b.type === 'tool_result'));
+}
+
 /**
- * The assistant text appended since `sinceBytes`.
+ * The assistant text of the last turn, as far as it was appended since `sinceBytes`.
  *
  * The baseline case matters more than it looks: called with no offset, this
  * returns the CURRENT size and no text, rather than everything from byte zero.
@@ -69,14 +79,16 @@ function newTextSince(sessionId, sinceBytes) {
   const entries = [];
   let consumed = sinceBytes;
   try {
-    const r = scanLines(file, sinceBytes, (line) => {
+    // Starting inside a line is fine: what is left of it is no JSON.
+    const r = scanLines(file, Math.max(sinceBytes, size - MAX_TURN_BYTES), (line) => {
       let entry;
       try { entry = JSON.parse(line); } catch { return; }
-      entries.push(entry);
+      if (isPrompt(entry)) entries.length = 0; // what came before is an older reply
+      else entries.push(entry);
     }, size);
-    // A trailing partial line is a write caught mid-flush. Do not bank it, or
-    // the completed line is skipped on the next pass.
-    consumed = r.tail ? sinceBytes : r.consumed;
+    // A trailing partial line is a write caught mid-flush. scanLines does not
+    // count it, so the completed line is read on the next pass.
+    consumed = r.consumed;
   } catch (err) {
     return { error: String(err && err.message || err), text: '', bytes: sinceBytes };
   }
@@ -407,5 +419,5 @@ function init(ctx) {
 module.exports = {
   init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
   warm, WarmSummarizer, WARM_ARGS,
-  SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
+  MAX_TURN_BYTES, SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };
