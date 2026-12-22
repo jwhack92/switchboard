@@ -1197,7 +1197,8 @@ require('./session-branch').registerSessionBranch({
 });
 
 // --- The labels of a session ---
-require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
+require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions'),
+  partsBehind: (id) => (isOneRow() ? sessionLinks.partsBehind(id) : []) });
 
 // --- Bookmarks in the message history ---
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
