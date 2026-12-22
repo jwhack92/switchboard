@@ -210,6 +210,7 @@ test('send: the user went on to another session: the Enter goes to the first one
 test('the box is read over several rows, and only where the cursor is in it', () => {
   const { promptBox } = PromptScreen;
   assert.equal(promptBox(BOX('')), '');
+  assert.equal(promptBox({ ...BOX('Try "edit <filepath> to…"'), cursorX: 2 }), '', 'the example of an empty box');
   assert.equal(promptBox(BOX('one', '  two', '', '  three')), 'onetwothree');
   assert.equal(promptBox({ ...BOX('one', '  two'), cursorY: 6 }), null);
   assert.equal(promptBox({ rows: [...BOX('one', '  two').rows, RULE, '❯ x', RULE], cursorY: 3 }), null, 'two boxes');
