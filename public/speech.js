@@ -82,9 +82,10 @@
     if (!window.tts || !window.tts.isAvailable()) return;
     const settings = await currentSettings();
     if (!enabled) return;   // toggled off again while we were asking
-    const text = settings.speakReplies === 'focused'
-      ? 'Voice on.'
-      : 'Voice on. Replies are off, so only background sessions will speak. Turn on Speak Replies in settings to hear this one.';
+    const alerts = settings.speakAlerts !== false;
+    const text = settings.speakReplies === 'focused' ? 'Voice on.'
+      : alerts ? 'Voice on. Replies are off, so only background sessions will speak. Turn on Speak Replies in settings to hear this one.'
+        : 'Voice on, but replies and alerts are both off in settings, so nothing will speak.';
     queue.add({ kind: 'notice', id: null, prepare: () => (enabled ? { text, opts: speakOpts(settings) } : null) });
   }
 
@@ -136,7 +137,7 @@
       id: sessionId,
       prepare: async (item) => {
         const settings = await currentSettings();
-        return shouldSpeakFor(item.id) ? { text, opts: speakOpts(settings) } : null;
+        return shouldSpeakFor(item.id) && settings.speakAlerts !== false ? { text, opts: speakOpts(settings) } : null;
       },
     });
     return true;

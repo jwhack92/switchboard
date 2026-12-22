@@ -138,3 +138,19 @@ test('a voice that never says it is done holds up the others for a while only', 
   await settle();
   assert.equal(pc.said.at(-1), 'Pier finished.');
 });
+
+test('"Speak Alerts" off: background sessions say nothing, and a changed voice speed counts at once', async () => {
+  const pc = computer();
+  const page = await openWindow(pc, { settings: { speakAlerts: false } });
+  page.speech.announceFinished('a', 'Harbor');
+  page.speech.announceAttention('b', 'Pier', '');
+  await settle();
+  assert.deepEqual(pc.said, []);
+  page.settings = { speakAlerts: true, speechRate: 2 };
+  const spoken = [];
+  const speak = page.window.tts.speak;
+  page.window.tts.speak = (text, opts) => { spoken.push([text, opts.rate]); return speak(text, opts); };
+  page.speech.announceFinished('a', 'Harbor');
+  await settle();
+  assert.deepEqual(spoken, [['Harbor finished.', 2]]);
+});
