@@ -88,7 +88,7 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
   const body = Object.assign(new El(), { isBody: true, clientHeight: height });
   const asked = [];
   const gate = { wait: null };
-  const find = { waits: false };
+  const find = { waits: false, calls: [] };
   const names = ['placeholder', 'terminalArea', 'jsonlViewer', 'jsonlViewerTitle', 'jsonlViewerSessionId'];
   const els = Object.fromEntries(names.map((n) => [n, new El()]));
   const header = new El();
@@ -119,7 +119,11 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
     performance: { now: () => (clock += 4) },
     setTimeout: (fn) => { timers.push(fn); }, requestAnimationFrame: (fn) => { timers.push(fn); },
     activeSessionId: null, console,
-    historyFind: { reset() { find.waits = false; }, needs: () => find.waits },
+    historyFind: {
+      reset() { find.waits = false; find.calls.push('reset'); }, needs: () => find.waits,
+      // What the real one does: with a text in its bar it has the rest loaded.
+      openAt(at) { find.waits = true; find.calls.push(['openAt', at, body.rows.length]); vm.runInContext('historyPage', context).readOn(); },
+    },
     hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
@@ -134,7 +138,8 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
     body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, back: header.children[0],
     page: () => vm.runInContext('historyPage', context),
     open: (id) => context.showJsonlViewer({ sessionId: id }),
-    show: async (id = 's') => { await context.showJsonlViewer({ sessionId: id }); await settled(); },
+    show: async (id = 's', at) => { await context.showJsonlViewer({ sessionId: id }, at); await settled(); },
+    render: (entry) => context.renderJsonlEntry(entry, context.historyResults([entry])),
     scroll: async (top) => { body.scrollTop = top; body.onscroll(); await settled(); },
     items: () => body.rows,
     shown: () => body.rows.map((c) => c.textContent.trim()),
@@ -297,4 +302,33 @@ test('the conversation of an agent comes in pages too, and Back goes to the plac
   await v.scroll(0);
   assert.equal(v.shown()[0], 'a0');
   assert.deepEqual(v.asked.at(-1), ['s', 1], 'the session is read on, not the agent');
+});
+
+test('opened at a search result: the bar gets it once the page is written, and the whole transcript comes, in order', async () => {
+  const at = { uuid: 'u1', find: 'a1' };
+  const v = viewer([many('a', 9), many('b', 9), many('c', 9)]);
+  await v.show('s', at);
+  assert.equal(v.find.calls[0], 'reset');
+  assert.equal(v.find.calls.length, 2);
+  assert.equal(v.find.calls[1][1], at);
+  assert.ok(v.find.calls[1][2] > 1, 'there are messages by then');
+  assert.deepEqual(v.asked, [['s', undefined], ['s', 2], ['s', 1]]);
+  assert.deepEqual(v.shown(), [...many('a', 9), ...many('b', 9), ...many('c', 9)].map((e) => e.message.content));
+  assert.equal(v.page().loading, false);
+});
+
+test('opened without a search result, or when the transcript cannot be read, there is no bar', async () => {
+  const v = viewer([many('a', 9)]);
+  await v.show();
+  assert.deepEqual(v.find.calls, ['reset']);
+  const broken = viewer([new Error('no such file')]);
+  await broken.show('s', { uuid: 'u', find: 'x' });
+  assert.deepEqual(broken.find.calls, ['reset']);
+  assert.match(broken.body.textContent, /no such file/);
+});
+
+test('a message carries its uuid, so that a search result can name it', () => {
+  const v = viewer([[]]);
+  assert.equal(v.render({ ...user('hi'), uuid: 'u1' }).dataset.uuid, 'u1');
+  assert.equal('uuid' in v.render(user('hi')).dataset, false);
 });
