@@ -81,8 +81,8 @@ async function endWindowsTree(git, pid) {
  * ERR_CHILD_PROCESS_STDIO_MAXBUFFER, with the output up to there. err.killed
  * is true after the time limit, once everything has been ended.
  */
-function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done, { platform = process.platform } = {}) {
-  const windows = platform === 'win32';
+function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done) {
+  const windows = process.platform === 'win32';
   const child = childProcess.spawn(file, args, { cwd, env, windowsHide: true, detached: !windows });
   const out = [];
   const errors = [];
@@ -132,7 +132,7 @@ function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done, { pla
   timer = setTimeout(() => {
     over = true;
     const end = () => { endNow(); settle(Object.assign(new Error(''), { code: null, killed: true })); };
-    // A number is only taken for this git while it runs: then nobody else can have it.
+    // taskkill goes by number, and only while git runs can nobody else have it.
     if (!windows || child.exitCode !== null || child.signalCode !== null) { end(); return; }
     setTimeout(end, END_LIMIT_MS).unref();
     endWindowsTree(file, child.pid).then(end, end);
