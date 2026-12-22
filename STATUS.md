@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 01:28
+Last round: 2026-12-22 01:39
 integ/2026-12-21: 9b207a7
-integ/next: dca5f05
+integ/next: 906e378
 
 ## Rounds, newest first
+- 2026-12-22 01:39 01:42 integ/next: viewer-more, memory (part), git test repair; integ/features 21e9fa1; 11 cloud runs
 - 2026-12-22 01:28 01:30 integ/next dca5f05 (viewer, reliability, main-thread, packaged in), integ/features 0c14c9a; 12 cloud runs, sidebar lane at work
 - 2026-12-22 00:50 00:52 integ/next 0050ad3: the new file viewer, 13 settings/voice/handoff repairs and short pastes are in. integ/features 7757802.
 - 2026-12-22 00:40 00:43 integ/next 1c7a816 (schedules, terminal, keyboard, faster tests in). integ/features 48f41ab. 13 cloud runs. Tested line df6b9da, CI of 1c7a816 is running.
