@@ -89,6 +89,8 @@ function attachGitFile(project, view) {
 
 async function closeGitFile() {
   const { host, panel, back } = gitFile;
+  await panel.saveDone(); // Ctrl+S and then Escape: that text is not unsaved
+  if (!gitFile.open) return;
   if (panel.isDirty()) {
     const question = 'This file has unsaved text. Without a save the text comes back when you open the file here again, but only until this window is closed.';
     const answer = await confirmDialog(question, { title: 'Unsaved text', confirm: 'Save', other: 'Go back without saving' });
@@ -97,6 +99,7 @@ async function closeGitFile() {
       await panel._save();
       if (panel.isDirty()) return; // the bar above the text says why
     }
+    if (!gitFile.open) return;
   }
   gitFile.open = false;
   for (const other of host.parentElement?.children || []) other.inert = false;

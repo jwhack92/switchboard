@@ -26,6 +26,9 @@
   const isOld = (line) => line.kind !== 'add';
   const texts = (lines) => lines.map(textOf);
 
+  /** null when a line without an end would run into the next one: somebody wrote below the end of the file. */
+  const joined = (lines) => (lines.slice(0, -1).every((line) => line.endsWith('\n')) ? lines.join('') : null);
+
   const standsAt = (lines, at, wanted) => at >= 0 && wanted.every((text, i) => lines[at + i] === text);
 
   /** Where the new side of a hunk begins in the file, from 0. A side without lines names the line before it. */
@@ -58,7 +61,7 @@
       from = at + hunk.lines.filter(isNew).length;
     }
     for (let i = from; i < lines.length; i += 1) out.push(lines[i]);
-    return out.join('');
+    return joined(out);
   }
 
   function gitBlockOf(rows, { from, to }) {
@@ -86,7 +89,8 @@
     // What stands around it tells the place again, when it is put back.
     const back = { at, old, taken, before: lines.slice(Math.max(0, at - 3), at), after: lines.slice(at + taken.length, at + taken.length + 3) };
     lines.splice(at, taken.length, ...old);
-    return { text: lines.join(''), back };
+    const left = joined(lines);
+    return left === null ? null : { text: left, back };
   }
 
   /** At its line, or where the same lines have moved to, when that is one place only. */
@@ -101,7 +105,7 @@
       from = places[0];
     }
     lines.splice(from + before.length, old.length, ...taken);
-    return lines.join('');
+    return joined(lines);
   }
 
   const api = { gitTextPossible, gitOldText, gitBlockOf, gitBlockPossible, gitTakeBlock, gitPutBlock };

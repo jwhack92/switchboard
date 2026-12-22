@@ -705,6 +705,7 @@ function createGitChangesView(firstProject, firstRepo) {
       .then(({ diff = '', error = '', seen }) => {
         loading -= 1;
         file.reading = null;
+        file.taking = false;
         if (destroyed || byPath.get(file.path) !== file) return;
         // It changed again meanwhile, or nothing says whether it did.
         if (file.key !== key) file.stale = true;
@@ -1139,11 +1140,11 @@ function createGitChangesView(firstProject, firstRepo) {
     editGitFile({ project, repo, file, line: line || lineToEdit(file), column, split });
   }
 
-  let taking = false;
+  /** One at a time in a file, and the next one when its new diff is there: read() takes `taking` off. */
   async function takeBack(file, change) {
-    if (taking || !file.takes?.has(change.from) || file.takes.get(change.from) !== change) return;
-    taking = true;
-    try { await takeBackGitChange({ project, repo, file, change }); } finally { taking = false; }
+    if (file.taking || file.takes?.get(change.from) !== change) return;
+    file.taking = true;
+    if (!await takeBackGitChange({ project, repo, file, change })) file.taking = false;
   }
 
   /** The change gone to with N and P: the one that has the mark at its side. */

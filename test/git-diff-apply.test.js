@@ -95,6 +95,19 @@ test('undo finds the place again when lines came above it, and guesses nothing',
   assert.equal(apply.gitPutBlock({ at: 0, old: [], taken: ['x\n'], before: [], after: [] }, 'not empty\n'), null);
 });
 
+test('two lines never become one: a last line without an end, and lines somebody has put after it', needsGit, async (t) => {
+  // The commit had no line end there, the file has one, and a session has gone on writing below it.
+  const { model, blocks } = await diffOf(t, 'a\nb', 'a\nb\n');
+  assert.equal(apply.gitTakeBlock(blocks[0], 'a\nb\n').text, 'a\nb');
+  assert.equal(apply.gitTakeBlock(blocks[0], 'a\nb\nc\n'), null);
+  assert.equal(apply.gitOldText(model, 'a\nb\nc\n'), null);
+  // The other way round, for Undo.
+  const other = await diffOf(t, 'a\nb\n', 'a\nb');
+  const { text, back } = apply.gitTakeBlock(other.blocks[0], 'a\nb');
+  assert.equal(text, 'a\nb\n');
+  assert.equal(apply.gitPutBlock(back, 'a\nb\nc\n'), null);
+});
+
 test('line ends: a CRLF file has the same places; a change of the ends is not one to take back', needsGit, async (t) => {
   const crlf = (text) => text.replace(/\n/g, '\r\n');
   const now = crlf(TEXT.replace('line 3\n', 'three\n'));

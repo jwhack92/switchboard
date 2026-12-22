@@ -14,7 +14,7 @@
 // The text before is not asked of git: the file and the diff give it
 // (git-diff-apply.js), and only when both are of the same moment.
 //
-// Depends on globals: gitOldText, gitBlockOf, gitTakeBlock, gitPutBlock, parseGitDiff,
+// Depends on globals: gitOldText, gitTextPossible, gitBlockOf, gitTakeBlock, gitPutBlock, parseGitDiff,
 // openGitFile, gitFileWritten, TextBase, showStatusNote, alertDialog, confirmDialog, copyText
 
 const GIT_TAKEN_KEPT = 20; // what Undo can put back, in this window
@@ -32,20 +32,26 @@ function gitSameLine(model, line) {
   return best;
 }
 
+/** What git says of the file now, or null when that cannot be put onto a text. */
+async function gitFreshDiff(project, repo, file) {
+  const answer = await window.api.getProjectGitDiff(project.id, repo.path, file.path).catch(() => null);
+  const model = answer?.ok ? parseGitDiff(answer.diff || '') : null;
+  return gitTextPossible(file.change, model) ? model : null;
+}
+
 /** line: one of the diff's. A line that went leads to the one that came for it. */
 function editGitFile({ project, repo, file, line, column = 1, split = false }) {
   const { model } = file;
   const placeOf = (at) => ({ line: at.kind === 'del' && at.mate ? at.mate.at : at.at, column: at.kind === 'del' ? 1 : column });
   const compare = async (content) => {
-    const { plainText } = window.TextBase;
-    let text = gitOldText(model, plainText(content));
+    const now = window.TextBase.plainText(content);
+    let text = gitOldText(model, now);
     let at = line;
     if (text === null) {
       // The file was written after its diff was read: once more, for the file as it is.
-      const answer = await window.api.getProjectGitDiff(project.id, repo.path, file.path).catch(() => null);
-      const now = answer?.ok ? parseGitDiff(answer.diff || '') : null;
-      text = now && gitTextPossible(file.change, now) ? gitOldText(now, plainText(content)) : null;
-      at = (now && gitSameLine(now, line)) || line;
+      const fresh = await gitFreshDiff(project, repo, file);
+      text = fresh && gitOldText(fresh, now);
+      at = (fresh && gitSameLine(fresh, line)) || line;
     }
     return { target: placeOf(at), against: text === null ? null : { text, split, wrap: gitWraps() } };
   };
@@ -59,27 +65,35 @@ const gitOneLineEnd = (text) => new Set(text.match(/\r\n?|\n/g)).size < 2;
 
 async function gitNotTaken(text) { await alertDialog(text, { title: 'Not taken back' }); }
 
+/** Answers whether the file was written. */
 async function takeBackGitChange({ project, repo, file, change }) {
   const block = gitBlockOf(file.rows, change);
   const again = 'This file was changed after its diff was read, so nothing was taken back. The diff is read again: look at it, and then take the change back.';
   let read;
   try { read = await window.api.readProjectFile(repo.root || repo.path, file.path, { asText: true }); } catch (err) { read = { error: err.message }; }
-  if (!read?.ok || typeof read.content !== 'string') { await gitNotTaken(read?.error || 'The file could not be read.'); return; }
+  if (!read?.ok || typeof read.content !== 'string') { await gitNotTaken(read?.error || 'The file could not be read.'); return false; }
   if (read.notUtf8 || read.tail || !gitOneLineEnd(read.content)) {
     await gitNotTaken(read.tail ? 'This file is too long to be changed here.'
       : read.notUtf8 ? 'This file is not UTF-8 text. Saving it here would destroy letters in it.'
         : 'This file has line ends of more than one kind, and a diff does not say which ones the lines had.');
-    return;
+    return false;
   }
   const now = window.TextBase.plainText(read.content);
   const taken = gitTakeBlock(block, now);
-  if (!taken) { gitFileWritten(project); await gitNotTaken(again); return; }
+  if (!taken) {
+    gitFileWritten(project);
+    // A filter (Git LFS, $Id$) makes another text of it for git: then no new diff fits either.
+    const fresh = await gitFreshDiff(project, repo, file);
+    await gitNotTaken(fresh && gitOldText(fresh, now) === null ? 'Git shows this file otherwise than it is on disk, because of a filter or because it is being written. Change it in the editor instead.' : again);
+    return false;
+  }
   const result = await gitWrite(read.filePath, taken.text, now);
   gitFileWritten(project);
-  if (!result.ok) { await gitNotTaken(result.disk === undefined ? result.error : again); return; }
+  if (!result.ok) { await gitNotTaken(result.disk === undefined ? result.error : again); return false; }
   gitTaken.push({ project, name: gitBaseName(file.path), filePath: read.filePath, back: taken.back });
   if (gitTaken.length > GIT_TAKEN_KEPT) gitTaken.shift();
   sayGitTaken();
+  return true;
 }
 
 /** Never rejects. */
@@ -116,5 +130,3 @@ async function undoGitTaken() {
   }
   sayGitTaken(); // the one before it can be undone too
 }
-
-if (typeof module !== 'undefined' && module.exports) module.exports = { gitSameLine, gitOneLineEnd };
