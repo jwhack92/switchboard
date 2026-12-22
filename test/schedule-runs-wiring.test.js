@@ -15,7 +15,7 @@ const ID = '11111111-2222-3333-4444-555555555555';
 const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(ok()); };
 
 function boot({ launch = { schedule: { id: 'a' }, target: {} }, projectsDir = '/nowhere', folder = null, owner = null } = {}) {
-  const rows = new Map(), handlers = new Map(), sent = [], timers = [], errors = [];
+  const rows = new Map(), handlers = new Map(), sent = [], timers = [], errors = [], told = [];
   const sessions = new Map();
   const db = {
     getSchedule: (id) => (id === 'a' ? { id } : null), getCachedFolder: () => folder,
@@ -26,10 +26,10 @@ function boot({ launch = { schedule: { id: 'a' }, target: {} }, projectsDir = '/
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, db, sessions, projectsDir,
     registry: { broadcast: (...args) => sent.push(args), sendTo: (...args) => sent.push(args), ownerWindow: () => owner, allWindows: () => [{ id: 1 }, { id: 2 }] },
     projects: { resolveScheduleLaunch: () => launch, schedulePausedReason: () => null }, idOf: (session) => session.id,
-    guarded: (fn) => async (_event, ...args) => fn(...args), log: { warn() {}, error: (...args) => errors.push(args) },
+    report: (text) => told.push(text), guarded: (fn) => async (_event, ...args) => fn(...args), log: { warn() {}, error: (...args) => errors.push(args) },
     setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
   });
-  return { runs, rows, sent, timers, errors, sessions, db, call: (name, ...args) => handlers.get(name)({}, ...args) };
+  return { runs, rows, sent, timers, errors, told, sessions, db, call: (name, ...args) => handlers.get(name)({}, ...args) };
 }
 
 test('Run now gives the run with the launch; a launch that cannot be is a run that did not start', async () => {
@@ -83,4 +83,14 @@ test('a fault of the database stops neither a start nor a terminal', () => {
   assert.deepEqual({ ...h.runs.launch('a', {}) }, { schedule: { id: 'a' }, target: {}, runId: null });
   h.runs.started({ scheduleId: 'a', sessionId: ID, session: { id: ID } });
   assert.equal(h.errors.length, 2);
+});
+
+test('two windows ask at the same time: one run; a window that does not answer is said by the name of the task', async () => {
+  const h = boot();
+  h.db.getSchedule = (id) => ({ id, name: 'Digest' });
+  const both = await Promise.all([h.call('start-schedule-run', 'a'), h.call('start-schedule-run', 'a')]);
+  assert.deepEqual(both.map((one) => !!one.runId), [true, false]);
+  assert.match(both[1].error, /starting already/);
+  h.timers[0].fn();
+  assert.match(h.told[0], /^Digest: The window/);
 });

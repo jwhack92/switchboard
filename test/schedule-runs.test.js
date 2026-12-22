@@ -307,8 +307,10 @@ test('after a quit and after a crash the runs of the last time have an end', asy
 
   const crashed = boot();
   crashed.start('daily', 's1');
+  await crashed.signal('s1', 'busy');
   crashed.now += MIN;
   crashed.start('daily', 's2');
+  await crashed.signal('s2', 'busy');
   crashed.now += MIN;
   crashed.runs.begin('daily');
   const after = boot({ db: crashed.db, at: START + HOUR });
@@ -327,20 +329,20 @@ test('after a quit and after a crash the runs of the last time have an end', asy
 
 // --- The clock is changed ---
 
-test('missed times over a change of the clock: one that comes twice is one run, one that does not come is none', () => {
+test('missed times over a change of the clock: one that comes twice is one run, one that is skipped is one right after', () => {
   const code = `
     const { missedBetween } = require(${JSON.stringify(path.join(__dirname, '..', 'schedule-runs.js'))});
     const at = (every, hour, minute) => ({ every, atHour: hour, atMinute: minute });
     const HOUR = 3600000;
     const autumn = Date.parse('2026-11-01T07:00:00Z'); // midnight in Los Angeles; 01:30 is at 08:30Z and 09:30Z
-    const spring = Date.parse('2026-03-08T08:00:00Z'); // midnight; 02:30 does not come
+    const spring = Date.parse('2026-03-08T08:00:00Z'); // midnight; 02:30 is skipped
     const times = (s, from, hours) => missedBetween(s, from, from + hours * HOUR)?.times ?? 0;
     console.log(JSON.stringify([
       times(at('day', 1, 30), autumn, 12), times(at('hour', 0, 30), autumn, 4),
       times(at('day', 2, 30), spring, 12), times(at('day', 9, 0), spring, 24), times(at('hour', 0, 30), spring, 4),
     ]));`;
   const out = execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TZ: 'America/Los_Angeles' }, encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(out), [1, 4, 0, 1, 4]);
+  assert.deepEqual(JSON.parse(out), [1, 4, 1, 1, 4]);
 });
 
 test('a long absence is looked at for a month, and a yearly task still has its one', () => {

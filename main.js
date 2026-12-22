@@ -918,12 +918,15 @@ projects.init({
   // and then fail at launch with nothing to run it.
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
   plansDir: PLANS_DIR,
-  onScheduleSkipped: (id) => scheduleRuns.skipped(id),
+  onScheduleSkipped: (id, at) => scheduleRuns.skipped(id, at),
+  onScheduleHeldBack: (id, at) => scheduleRuns.heldBack(id, at),
+  isScheduleStarting: (id) => scheduleRuns.isStarting(id),
 });
 // What became of each run of a schedule.
 scheduleRuns = require('./schedule-runs-wiring').wireScheduleRuns({
   ipcMain, registry, db: dbModule, projects, sessions: activeSessions, projectsDir: PROJECTS_DIR, guarded, log,
   idOf: (session) => sessionTransitions.keyOf(session),
+  report: (text) => mainFaults.report('schedule', text),
 });
 // An upgrade can change the working rules in the brief. Bring every project's
 // managed blocks up to date once at startup; unchanged files are not written.
@@ -2436,8 +2439,12 @@ require('./history-export').registerHistoryExport({
 // reload, waits, then attaches (launch-gate.js).
 const oneLaunchPerSession = require('./launch-gate').createLaunchGate();
 ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {
-  const result = await oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest));
-  const { scheduleRunId } = rest[2] || {};
+  const { scheduleRunId, scheduleId, relaunch } = rest[2] || {};
+  const result = await oneLaunchPerSession(sessionId, async () => {
+    // Only the last start of a schedule gets a session. One that the user starts again from its row is their own.
+    const refused = scheduleRunId && !relaunch && !activeSessions.has(sessionId) && scheduleRuns.claim(scheduleRunId, scheduleId);
+    return refused ? { ok: false, error: refused } : openTerminal(event, sessionId, ...rest);
+  });
   if (scheduleRunId && !result.ok) scheduleRuns.notStarted(scheduleRunId, result.error); // the page only knows that it failed
   return result;
 });
@@ -3466,10 +3473,13 @@ function fireSchedules(ids, reason) {
   }
 
   for (const id of ids) {
-    const launch = scheduleRuns.launch(id, { catchUp });
-    if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
-    log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
-    registry.sendTo(win.id, 'schedule-due', launch);
+    // Its slot is spent: a fault with one must not take the others with it.
+    try {
+      const launch = scheduleRuns.launch(id, { catchUp });
+      if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
+      log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
+      registry.sendTo(win.id, 'schedule-due', launch);
+    } catch (err) { mainFaults.report('schedule', err); }
   }
 }
 
@@ -3510,7 +3520,7 @@ function startScheduleTicker() {
       // or not the fire lands, so asking it now would silently consume runs
       // nobody could start. Left unasked, the next tick's window still covers
       // those minutes, clamped by schedule-time's MAX_TICK_CATCHUP_MINUTES.
-      if (!scheduleHostWindow()) return;
+      if (!scheduleHostWindow() || !driverStore.holdsLock(custody.isPidAlive)) return;
       // EXACTLY TWO ARGUMENTS. The [lastTick, now] window is projects.js's own
       // state; a `since` passed from here would be a second clock, and the
       // slot one path burns would not be the slot the other reads.
@@ -3556,9 +3566,9 @@ function startScheduleTicker() {
   let catchUp = null;
   function tryCatchUp() {
     if (stopped) return;
-    if (!scheduleHostWindow()) {
+    if (!scheduleHostWindow() || !driverStore.holdsLock(custody.isPidAlive)) {
       if (Date.now() >= catchUpDeadline) {
-        log.warn('[schedule] catch-up abandoned - no window finished loading in time');
+        log.warn('[schedule] catch-up abandoned - no window finished loading in time, or another instance has the driver lock');
         return;
       }
       catchUp = setTimeout(tryCatchUp, CATCHUP_RETRY_MS);

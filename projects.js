@@ -71,6 +71,8 @@ const scheduleTime = require('./public/schedule-time');
 
 let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
 let onScheduleSkipped = () => {};
+let onScheduleHeldBack = () => {};
+let isScheduleStarting = () => false;
 
 function init(ctx) {
   db = ctx.db;
@@ -81,6 +83,10 @@ function init(ctx) {
   isHarnessId = ctx.isHarnessId || (() => true);
   // A schedule was due while its last run still worked, so this start is left out.
   onScheduleSkipped = ctx.onScheduleSkipped || (() => {});
+  // It was due, but the clock was put back and its last run is later than that.
+  onScheduleHeldBack = ctx.onScheduleHeldBack || (() => {});
+  // A start is under way that no session shows yet (schedule-runs.js).
+  isScheduleStarting = ctx.isScheduleStarting || (() => false);
   // Where Claude Code keeps plan-mode plans (~/.claude/plans), for adopting one.
   plansDir = ctx.plansDir || path.join(os.homedir(), '.claude', 'plans');
   // Project templates; tests point this at a temp folder or the bundled one.
@@ -792,6 +798,7 @@ function updateProject(id, patch) {
   if (!Object.keys(clean).length) return { ok: true, project: loadProjectNode(id) };
   clean.modified = new Date().toISOString();
   db.updateProject(id, clean);
+  if (row.status === 'done' && clean.status && clean.status !== 'done') armSchedules(db.listSchedulesByProject(id));
   // The brief's title comes from the project name, so a rename rewrites it.
   if (clean.name) syncProjectBrief(id).catch(err => log.error?.('[projects] could not retitle the brief', err));
   notifyRendererProjectsChanged();
@@ -819,6 +826,12 @@ function normalizeSnooze(row, value, status) {
   const iso = new Date(wake).toISOString();
   const sameWake = row.snoozedUntil && Date.parse(row.snoozedUntil) === wake && row.snoozedAt;
   return { snoozedUntil: iso, snoozedAt: sameWake ? row.snoozedAt : new Date().toISOString() };
+}
+
+/** Their project or track was done, and is not now: what passed meanwhile was not missed. */
+function armSchedules(rows) {
+  const armedAt = new Date().toISOString();
+  for (const row of rows) db.updateSchedule(row.id, { armedAt });
 }
 
 /** Rows only. The folder on disk and every session stay. */
@@ -1156,6 +1169,7 @@ function updateTrack(id, patch) {
   if (patch?.sortOrder !== undefined) clean.sortOrder = Number(patch.sortOrder) || 0;
   if (!Object.keys(clean).length) return { ok: true, track: trackNode(track) };
   db.updateTrack(id, clean);
+  if (track.status === 'done' && clean.status && clean.status !== 'done') armSchedules(db.listSchedulesByProject(track.projectId).filter((s) => s.trackId === id));
   db.updateProject(track.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
   return { ok: true, track: trackNode(db.getTrack(id)) };
@@ -1517,6 +1531,14 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
   const out = [];
   for (const row of rows) {
     if (schedulePausedReason(row)) continue;
+    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
+    // The clock was put back. These times may have had their run already, so
+    // none starts, and the list says that they were left out.
+    if (!ownWindow && lastRunMs > nowMs + 60 * 1000) {
+      const heldBack = scheduleTime.dueSince(row, fireGate.lastTickMs > nowMs ? null : fireGate.lastTickMs, nowMs);
+      if (heldBack !== null) onScheduleHeldBack(row.id, heldBack);
+      continue;
+    }
     // Both branches are read-only — the gate never marks on `due`, and the
     // explicit branch asks `hasFired` separately for the same reason.
     const dueAt = ownWindow
@@ -1527,21 +1549,18 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
 
     // The durable half of the guard, and why the in-memory memo is not all of
     // it. A restart clears the memo and the next window reaches back over
-    // minutes that already ran; a recorded run is proof one did. It cannot see
-    // the DST repeat — that is a strictly later instant than the first fire,
-    // so this comparison lets it through — which is why both exist.
-    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
-    if (Number.isFinite(lastRunMs) && dueAt <= lastRunMs) {
+    // minutes that already ran; a recorded run is proof one did.
+    if (scheduleTime.ranAlready(row, dueAt, lastRunMs)) {
       fireGate.markFired(row, dueAt);
       continue;
     }
-    if (row.lastSessionId && isBusy(row.lastSessionId)) {
+    if (isScheduleStarting(row.id) || (row.lastSessionId && isBusy(row.lastSessionId))) {
       // Upstream drops this run rather than queueing it. Burning the slot is
       // what keeps that true: this minute is inside the next tick's window
       // too, and unburned it would fire a minute late instead of not at all.
       fireGate.markFired(row, dueAt);
       log.info?.(`[schedule] Skipping ${row.name} — previous run still working`);
-      onScheduleSkipped(row.id);
+      onScheduleSkipped(row.id, dueAt);
       continue;
     }
     fireGate.markFired(row, dueAt);
@@ -1565,7 +1584,7 @@ function missedSchedules(now, isBusy = () => false) {
   for (const row of db.listSchedules()) {
     if (schedulePausedReason(row)) continue;
     if (!scheduleTime.missedRun(row, nowMs)) continue;
-    if (row.lastSessionId && isBusy(row.lastSessionId)) continue;
+    if (isScheduleStarting(row.id) || (row.lastSessionId && isBusy(row.lastSessionId))) continue;
     // A catch-up run stands in for the occurrence it is catching up on. Main
     // runs this ~20s after launch and the ticker starts within the minute, so
     // a recently missed minute is inside the first tick's window as well and

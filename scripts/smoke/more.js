@@ -1156,9 +1156,23 @@ async function runChecks(run, out, results) {
     await checkScheduleRuns({ page, header: await headerOf(run.harbor), sessionId: scheduled.match(/id="([^"]+)/)[1], item: scheduled, picture });
   });
 
+  const runNowTwice = () => check('Run now pressed twice at once starts one session, and says why not two', async () => {
+    if (!scheduled) throw new Error('no schedule ran');
+    const count = () => programs(run).filter((p) => p.args.includes('walk the pier')).length;
+    const before = count();
+    await page.eval('void Promise.all([runScheduleNow(cachedSchedules[0]), runScheduleNow(cachedSchedules[0])])');
+    await page.waitFor('the reason', 'document.body.innerText.includes("It was not started a second time")');
+    await picture();
+    await waitFor('its program', () => count() > before, 8000);
+    await sleep(1500); // time for a second one
+    if (count() !== before + 1) throw new Error(`${count() - before} were started`);
+    await page.enter();
+    await page.waitFor('the message to be gone', '!document.body.innerText.includes("It was not started a second time")');
+  });
+
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;
-  if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); }
+  if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
   await check('a setting changed in one window is there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
@@ -1174,7 +1188,7 @@ async function runChecks(run, out, results) {
     await page.click('#sv-cancel-btn', 'Cancel');
   });
 
-  if (!early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); }
+  if (!early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
   // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
   const closeLikeTheButton = async (main, which) => {
