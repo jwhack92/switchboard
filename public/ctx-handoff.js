@@ -2347,7 +2347,8 @@ function handoffScreenRead(id) {
     // What the program draws beside its input box is no text in the box.
     const width = window.PromptScreen?.boxWidth?.(rows);
     const number = (value) => (typeof value === 'number' ? value : null);
-    return { rows: width ? read(0, width) : rows, cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
+    // beyond: for question-screen.js, which has to know that a row is cut.
+    return { rows: width ? read(0, width) : rows, beyond: read(terminal.cols), cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
   } catch {
     return null;
   }

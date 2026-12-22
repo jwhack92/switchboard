@@ -297,3 +297,33 @@ test('unknownPart: which part of a box has a form that is not known', () => {
   assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/ (\d)\. /, ' $1) ').replace('❯', '▶')))), 'choices');
   assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/^ {3}2\. /, '   b. ')))), 'choices');
 });
+
+test('a terminal made narrower, and the box not drawn again: a command that is cut has no buttons, and says so', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  const { cut, load } = require('../test-support/source-cut');
+  const PromptScreen = require('../public/prompt-screen');
+  const open = new Map();
+  const page = load(cut('public/ctx-handoff.js', 'function handoffScreenRead(id) {', 'function handoffScreenRows(id) {'),
+    { file: 'public/ctx-handoff.js', globals: { window: { _openSessions: open, PromptScreen } } });
+  const look = () => ({ ...page.handoffScreenRead('s'), cols: open.get('s').terminal.cols });
+  /** The box at 160 columns, and then at 100. */
+  const narrowed = async (command) => {
+    // As in the app: nothing is wrapped anew.
+    const terminal = new Terminal({ cols: 160, rows: 40, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+    open.set('s', { terminal });
+    const rows = (cols) => REAL.bash.rows.map((row) => (row.includes('node -e') ? ` ${command}` : row).slice(0, cols));
+    await new Promise((done) => terminal.write(rows(160).join('\r\n'), done));
+    assert.equal(readQuestion(look()).choices.length, 4);
+    terminal.resize(100, 40);
+    return { terminal, rows };
+  };
+  for (const gap of [' ', ' '.repeat(40)]) {
+    const { text } = (await narrowed(`${'echo tide; '.repeat(8)}${gap}rm -rf harbor`), unsure(look()));
+    assert.match(text, /echo tide;.*…\n/);
+  }
+  // Nothing of the text is cut, or the box is drawn at the new width: it counts again.
+  const { terminal, rows } = await narrowed('npm test');
+  assert.equal(readQuestion(look()).choices.length, 4);
+  await new Promise((done) => terminal.write(`\x1b[H${rows(100).map((row) => `${row}\x1b[K`).join('\r\n')}`, done));
+  assert.equal(readQuestion(look()).choices.length, 4);
+});
