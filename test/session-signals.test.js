@@ -251,6 +251,20 @@ test('fault link: the newest undismissed fault naming the key, the real id or a 
   assert.equal('gone' in h.s.snapshot(), false);
 });
 
+test('a session that died after its id changed is one error, though its fault names the earlier id', () => {
+  const h = rig();
+  h.rec.priorIds = ['old'];
+  h.faults = [{ id: 'f1', sessionId: 'old', dismissed: false }];
+  h.map.delete('a');
+  crash(h, ['a']);
+  assert.deepEqual(Object.keys(h.s.snapshot()), ['a']);
+  assert.equal(h.s.entry('a').faultId, 'f1');
+  assert.equal(h.s.entry('old'), null);
+
+  h.s.dismissExit('a');
+  assert.deepEqual(Object.keys(h.s.snapshot()), ['old'], 'the fault still shows when only the exit is dismissed');
+});
+
 test('a fault list that cannot be read links nothing and throws nothing', () => {
   const { s } = rig({ faults: () => { throw new Error('x'); } });
   assert.equal(s.entry('a').faultId, null);

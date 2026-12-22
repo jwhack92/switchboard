@@ -94,11 +94,12 @@ function createSessionSignals({
     return found ? found.id : null;
   }
 
-  function heldByLiveRecord(id) {
+  /** An earlier id of a live session, or of one whose exit is kept. */
+  function heldUnderNewerId(id) {
     for (const session of activeSessions.values()) {
       if (session.realSessionId === id || (session.priorIds || []).includes(id)) return true;
     }
-    return false;
+    return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
   function entryFrom(key, list) {
@@ -116,8 +117,8 @@ function createSessionSignals({
           faultId: faultIdFor([key, ...kept.priorIds], list),
         };
       }
-      // An id a live record had before shows on that record, not on its own.
-      const faultId = heldByLiveRecord(key) ? null : faultIdFor([key], list);
+      // The fault of an earlier id shows on the session's own entry, not a second time here.
+      const faultId = heldUnderNewerId(key) ? null : faultIdFor([key], list);
       return faultId === null ? null : { ...resting, faultId };
     }
     const sig = session.sig || {};
