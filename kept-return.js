@@ -19,6 +19,8 @@ const { keepOutput } = require('./output-tail');
 
 /** The first window waits this long. What comes later appears in the list. */
 const LIMIT_MS = 2500;
+/** And nothing waits longer than this for a process that does not answer, or no session could be started any more. */
+const GIVE_UP_MS = 20 * 1000;
 const PIECE = 16 * 1024;
 
 /**
@@ -61,10 +63,20 @@ function createKeptReturn({
   function start() {
     if (!kept.mayHaveLeft()) return null;
     const began = now();
-    busy = takeAll(began).catch((err) => log.error('[terminals] the sessions could not be taken over:', err)).finally(() => { busy = null; });
+    const work = takeAll(began).then(() => true, (err) => { log.error('[terminals] the sessions could not be taken over:', err); return true; });
+    busy = within(work, GIVE_UP_MS).then((isDone) => {
+      busy = null;
+      if (isDone) return;
+      returning.clear();
+      log.warn('[terminals] not all sessions are back, and nothing waits for them any more');
+    });
+    return within(busy, LIMIT_MS);
+  }
+
+  function within(promise, ms) {
     let limit;
-    const late = new Promise((resolve) => { limit = setTimer(resolve, LIMIT_MS); });
-    return Promise.race([busy, late]).finally(() => clearTimer(limit));
+    const late = new Promise((resolve) => { limit = setTimer(resolve, ms); });
+    return Promise.race([promise, late]).finally(() => clearTimer(limit));
   }
 
   async function takeAll(began) {
@@ -120,7 +132,8 @@ function createKeptReturn({
 
     function goLive() {
       isLive = true;
-      handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !!screen || from === 0 });
+      // A window that did not wait any longer has been given all of it as it came.
+      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !!screen || from === 0 });
       if (!info.exit) ready(); // else its end is on the way
     }
 
@@ -194,8 +207,8 @@ function createKeptReturn({
     ids: () => [...ids],
     isBusy: () => !!busy,
     /** To be waited for before this session is opened, or null: it may be one of those that come back. */
-    waitFor: (id) => returning.get(id) || (busy && !sessions.has(id) ? busy : null),
+    waitFor: (id) => (busy && (returning.has(id) || !sessions.has(id)) ? Promise.race([returning.get(id) || busy, busy]) : null),
   };
 }
 
-module.exports = { createKeptReturn, transcriptsIn, LIMIT_MS };
+module.exports = { createKeptReturn, transcriptsIn, LIMIT_MS, GIVE_UP_MS };

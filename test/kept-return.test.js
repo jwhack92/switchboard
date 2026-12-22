@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
-const { createKeptReturn, LIMIT_MS } = require('../kept-return');
+const { createKeptReturn, LIMIT_MS, GIVE_UP_MS } = require('../kept-return');
 const { createSessionHandover } = require('../session-handover');
 const { noteOf } = require('../kept-note');
 const { handTimers, quiet } = require('../test-support/holder-parts');
@@ -204,6 +204,28 @@ test('coming back: the first window does not wait for ever, and a session is not
   assert.equal(p.back.isBusy(), false);
   assert.equal(p.back.waitFor('s'), null);
   assert.equal(p.handover.textOf(p.sessions.get('s')), 'one two');
+});
+
+test('coming back: a process that never answers does not keep the user from starting sessions', async () => {
+  const p = parts();
+  p.leave('s', { before: 'one' });
+  p.leave('mute', { before: 'one' });
+  p.kept.takeOver = async (key) => (key === 'key-mute' ? new Promise(() => {}) : p.held.get(key));
+  const started = p.back.start();
+  await settle();
+  p.timers.run(LIMIT_MS);
+  await started;
+  const waits = ['s', 'mute', 'new'].map((id) => p.back.waitFor(id));
+  assert.ok(waits.every(Boolean));
+  p.timers.run(GIVE_UP_MS);
+  await Promise.all(waits);
+  assert.equal(p.back.isBusy(), false);
+  assert.deepEqual(['s', 'mute', 'new'].map((id) => p.back.waitFor(id)), [null, null, null]);
+  // What still comes goes to the window that has opened the session by now, and does not take it away.
+  const session = p.sessions.get('s');
+  session.rendererAttached = true;
+  p.held.get('key-s').terminal.play();
+  assert.equal(session.rendererAttached, true);
 });
 
 test('coming back: an answer that fails does not stop the start', async () => {
