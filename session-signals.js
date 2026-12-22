@@ -7,8 +7,10 @@
 // moves the record to the new id, carries them. A kept exit has no record any
 // more and is held here by id.
 //
-// needsYou is the one place that says a session waits for an answer: every pill,
-// count, dot, notification, list and shortcut reads it. Looking at the session
+// needsYou is the one place that says a question is open. Whether it calls for the
+// user now, for the session may be set aside (session-aside.js), callsUser() in
+// public/session-state.js says: every pill, count, notification, list and shortcut
+// goes by that. Looking at the session
 // does not end it. While Claude Code's status file speaks for the session
 // (cli-status.js), the file alone says when a question is over: a key may have
 // answered the first of two, and a screen may be behind. Without one, three things
@@ -19,6 +21,7 @@
 // finished turn (harnesses/claude.js classifyNotification).
 
 const path = require('path');
+const { callsUser } = require('./public/session-state.js');
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The hook's reader contract: read its state file 500 ms apart or slower. */
@@ -67,7 +70,7 @@ function turnLagMs() {
 
 function sigOf(session) {
   if (!session.sig) {
-    session.sig = { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, turn: null, lastReadAtMs: null, enterTimer: null };
+    session.sig = { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, enterTimer: null };
   }
   return session.sig;
 }
@@ -75,13 +78,17 @@ function sigOf(session) {
 /** The id the session has now: the key, until a re-key gives the record another. */
 const currentId = (session, key) => session.realSessionId || key;
 
-/** statusFile: cli-status.js. knows(session): its file decides; look(session): read it again. */
+/**
+ * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
+ * aside: session-aside.js. of(id), ids(), and news(id, kind), true when that brings the session back.
+ */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
+  aside = { of: () => null, ids: () => [], news: () => false },
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -112,7 +119,7 @@ function createSessionSignals({
     const session = activeSessions.get(key);
     const resting = {
       live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
-      spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null,
+      spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, aside: aside.of(key),
     };
     if (!session) {
       const kept = exits.get(key);
@@ -124,7 +131,7 @@ function createSessionSignals({
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
       const faultId = heldUnderNewerId(key) ? null : faultIdFor([key], list);
-      return faultId === null ? null : { ...resting, faultId };
+      return faultId === null && !resting.aside ? null : { ...resting, faultId };
     }
     const sig = session.sig || {};
     const stop = stopStateOf(session);
@@ -149,7 +156,7 @@ function createSessionSignals({
 
   function snapshot() {
     const list = faultList();
-    const ids = new Set([...activeSessions.keys(), ...exits.keys(), ...list.map((f) => f.sessionId)]);
+    const ids = new Set([...activeSessions.keys(), ...exits.keys(), ...list.map((f) => f.sessionId), ...aside.ids()]);
     const pairs = [];
     for (const id of ids) {
       const e = entryFrom(id, list);
@@ -217,13 +224,19 @@ function createSessionSignals({
     const sig = sigOf(session);
     sig.needsYou = needsYou;
     sig.needsYouSinceMs = needsYou ? now() : null;
+    if (needsYou) sig.movedOn = false;
     return true;
   }
 
-  const answered = (session) => setNeedsYou(session, false);
+  /** The session or the user went on: what it asks after this is another question. */
+  function answered(session) {
+    if (session.sig) session.sig.movedOn = true;
+    return setNeedsYou(session, false);
+  }
 
-  /** The ids of the sessions that wait for an answer, plain terminals too. */
-  const waitingIds = () => [...activeSessions].filter(([, session]) => session.sig?.needsYou && !session.exited).map(([id]) => id);
+  /** The ids of the sessions that wait for an answer now, plain terminals too. */
+  const waitingIds = () => [...activeSessions].filter(([id, session]) => !session.exited
+    && callsUser({ needsYou: !!session.sig?.needsYou, aside: aside.of(id) }, now())).map(([id]) => id);
 
   function noteBusy(session, sessionId, busy) {
     // A program in a plain terminal reports that it works, never reliably that it
@@ -243,14 +256,28 @@ function createSessionSignals({
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
+    if (!sig.busy) aside.news(sessionId, 'finished');
     changed(sessionId);
+  }
+
+  /**
+   * A question is open now. A new one brings a session that is set aside back; the
+   * same one does not when it is announced again or drawn anew. Returns whether
+   * the windows have to be told.
+   */
+  function asks(session, sessionId, isNew) {
+    const opened = setNeedsYou(session, true);
+    return (isNew && aside.news(sessionId, 'question')) || opened;
   }
 
   /** The session asked something; `text` is the harness's wording of the notice. */
   function noteNeedsYou(session, sessionId, text) {
     if (session.exited) return;
+    // An open question is announced again in the same words, by the terminal and by the status file.
+    const isNew = sigOf(session).movedOn
+      || !!(text && session._asked?.size && !session._asked.has(text));
     if (text) (session._asked || (session._asked = new Set())).add(text);
-    if (setNeedsYou(session, true)) changed(sessionId);
+    if (asks(session, sessionId, isNew)) changed(sessionId);
   }
 
   /** The question is gone, whether or not work goes on. */
@@ -273,7 +300,7 @@ function createSessionSignals({
     const needsYou = state === 'question';
     if (sig.needsYou === needsYou) return;
     if (statusFile.knows(session)) { statusFile.look(session); return; }
-    if (setNeedsYou(session, needsYou)) changed(sessionId);
+    if (needsYou ? asks(session, sessionId, sig.movedOn) : setNeedsYou(session, false)) changed(sessionId);
   }
 
   /**
@@ -284,9 +311,11 @@ function createSessionSignals({
    */
   function noteInput(session, sessionId, data) {
     if (session.exited || typeof data !== 'string') return;
-    if (ANSWER_KEY.test(data) && !statusFile.knows(session)) {
-      if (DISMISS_KEY.test(data)) session._asked = null;
-      if (answered(session)) changed(sessionId);
+    if (ANSWER_KEY.test(data)) {
+      if (!statusFile.knows(session)) {
+        if (DISMISS_KEY.test(data)) session._asked = null;
+        if (answered(session)) changed(sessionId);
+      } else sigOf(session).movedOn = true; // the file may tell of the next question with no work in between
     }
     if (session.isPlainTerminal || !data.includes('\r')) return;
     const sig = sigOf(session);

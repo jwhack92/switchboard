@@ -33,9 +33,9 @@ test('every state, strongest first', () => {
 
 test('the answer has one shape in every state: a word only for error, minutes only for a long turn', () => {
   assert.deepEqual(S.sessionStateOf({ signals: null, alive: false, responseReady: false, nowMs: NOW }),
-    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false });
+    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '' });
   assert.deepEqual(S.sessionStateOf({ signals: { busy: true, busySinceMs: NOW - 40 * MIN, needsYou: true }, alive: true, responseReady: false, nowMs: NOW }),
-    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false });
+    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '' });
 });
 
 test('a busy session with no busy-since is working, never a long turn', () => {
@@ -60,9 +60,9 @@ test('a live session never shows an exit: alive is never an error from exit, wha
 });
 
 test('STATE_ORDER puts error first, and every state has a word', () => {
-  assert.deepEqual(S.STATE_ORDER, ['error', 'attention', 'long', 'running', 'ready', 'idle']);
+  assert.deepEqual(S.STATE_ORDER, ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside']);
   assert.deepEqual(S.STATE_ORDER.map((s) => S.STATE_LABEL[s]),
-    ['Error', 'Needs you', 'Long turn', 'Working', 'Finished, not read yet', 'Open']);
+    ['Error', 'Needs you', 'Long turn', 'Working', 'Finished, not read yet', 'Open', 'Set aside']);
   assert.equal(S.LONG_TURN_MS, 30 * MIN);
   assert.equal(S.TURN_LAG_MS, 2000);
 });

@@ -869,7 +869,7 @@ function clearBoot(more = {}) {
     },
     sendToOwner: record('sendToOwner'),
     copySessionAssignment: followUp('copySessionAssignment'), rekeyPlanLinks: followUp('rekeyPlanLinks'),
-    rekeyScheduleSession: followUp('rekeyScheduleSession'), copyStar: followUp('copyStar'),
+    rekeyScheduleSession: followUp('rekeyScheduleSession'), copyStar: followUp('copyStar'), rekeyAside: followUp('rekeyAside'),
     broadcast: record('broadcast'),
     ownerId: (id) => (h.owners.has(id) ? h.owners.get(id) : null),
     readClearOrigin: (id) => { noteReads.push(id); return notes.has(id) ? notes.get(id) : null; },
@@ -913,6 +913,7 @@ const moveCalls = (oldId, newId, { clearedAtMs, windowId = null } = {}) => [
   ['rekeyPlanLinks', oldId, newId],
   ['rekeyScheduleSession', oldId, newId],
   ...(clearedAtMs === undefined ? [] : [['copyStar', oldId, newId]]),
+  ['rekeyAside', oldId, newId],
   clearedAtMs === undefined
     ? ['sendToOwner', newId, 'session-forked', oldId, newId]
     : ['sendToOwner', newId, 'session-forked', oldId, newId, 'clear', { clearedAtMs }],
@@ -1644,7 +1645,7 @@ function handoffOffBoot() {
     },
     sendToOwner: record('sendToOwner'),
     copySessionAssignment: followUp('copySessionAssignment'), rekeyPlanLinks: followUp('rekeyPlanLinks'),
-    rekeyScheduleSession: followUp('rekeyScheduleSession'), copyStar: followUp('copyStar'),
+    rekeyScheduleSession: followUp('rekeyScheduleSession'), copyStar: followUp('copyStar'), rekeyAside: followUp('rekeyAside'),
     copyHandoffOff: followUp('copyHandoffOff'),
     broadcast: record('broadcast'),
     ownerId: (id) => (h.owners.has(id) ? h.owners.get(id) : null),

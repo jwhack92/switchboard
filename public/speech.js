@@ -121,11 +121,12 @@
     return muted.has(sessionId);
   }
 
-  /** A session is spoken for only when speech is on, it is not muted, and the
+  /** A session is spoken for only when speech is on, it is not muted or set aside, and the
    *  engine actually works in this build. */
   function shouldSpeakFor(sessionId) {
     if (!enabled) return false;
     if (muted.has(sessionId)) return false;
+    if (typeof isSessionSetAside === 'function' && isSessionSetAside(sessionId)) return false; // signals-client.js
     if (!window.tts || !window.tts.isAvailable()) return false;
     return true;
   }

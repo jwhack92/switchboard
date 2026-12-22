@@ -40,13 +40,15 @@ function stateForId(sessionId, nowMs = Date.now()) {
   });
 }
 
-/** The session asked something and has no answer yet, whichever window shows it. */
+/** The session asked something, has no answer yet and is not set aside, whichever window shows it. */
 function sessionNeedsYou(sessionId) {
-  return !!sessionSignals.get(sessionId)?.needsYou;
+  return SessionState.callsUser(sessionSignals.get(sessionId));
 }
 
+const isSessionSetAside = (sessionId) => SessionState.isSetAside(sessionSignals.get(sessionId));
+
 /** All of them, in every window: for the count in the status bar and the list behind it (answer-outside.js). */
-const idsNeedingYou = () => [...sessionSignals].filter(([, signals]) => signals.needsYou).map(([id]) => id);
+const idsNeedingYou = () => [...sessionSignals].filter(([, signals]) => SessionState.callsUser(signals)).map(([id]) => id);
 
 function tellWhoNeedsYou() {
   const ids = idsNeedingYou();
@@ -70,7 +72,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
   })].join('|');
 }
 

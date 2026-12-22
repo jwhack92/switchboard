@@ -13,8 +13,9 @@
 
   const told = new Set(); // the sessions this window has told of, until the user looks
 
-  /** Muted, archived, or in a project that is snoozed. */
+  /** Set aside, muted, archived, or in a project that is snoozed. */
   function staysQuiet(sessionId) {
+    if (isSessionSetAside(sessionId)) return true; // signals-client.js
     if (window.speech && window.speech.isMuted(sessionId)) return true;
     const session = sessionMap.get(sessionId);
     if (!session) return false;

@@ -349,10 +349,10 @@ const callIn = (src, name) => {
   return src.slice(at, src.indexOf('});', at));
 };
 
-test('main.js: the scanner tick refreshes the turn markers, then updates the taskbar', () => {
+test('main.js: the scanner tick refreshes the turn markers and brings back what was set aside, then updates the taskbar', () => {
   const src = mainSource();
   assert.match(callIn(src, 'createWorkflowScanner'),
-    /onTick: \(\) => \{ sessionSignals\.refreshTurns\(\); taskbar\.update\(sessionSignals\.snapshot\(\)\); \}/);
+    /onTick: \(\) => \{ sessionSignals\.refreshTurns\(\); sessionAside\.look\(\); taskbar\.update\(sessionSignals\.snapshot\(\)\); \}/);
 });
 
 test('main.js: the signals ask the scanner for counts, the scanner tells them of a change, and it is started', () => {
