@@ -743,6 +743,8 @@ function later(ms, run) {
 /** The way is open for another scan, and one is made after that time. A window that asks for the list may be quicker. */
 function scanLater(ms) {
   populatingCache = false;
+  // What changed during the scan was left to it. Of a first list there is nothing yet to bring up to date.
+  try { if (getSetting(SCAN_WANTED) !== 'list') reconcileInBackground(); } catch {}
   later(ms, async () => {
     await checking?.catch(() => {}); // it may be reading every folder itself
     if (!scanned && !closed) populateCacheViaWorker();

@@ -138,3 +138,19 @@ test('a worker that answers twice, or fails after its answer, is heard once', as
   assert.deepEqual(said.filter((text) => /could not be read/.test(text)), []);
   assert.deepEqual(h.list(), { '/p': ['s1'] });
 });
+
+test('a session begun during a scan that fails is listed right after it, not only after one that succeeds', async (t) => {
+  const h = projectsFolder(t);
+  h.session('F', 's1', '/p');
+  await h.scan();
+  const worker = path.join(h.root, 'scan.js');
+  fs.writeFileSync(worker, 'setTimeout(() => process.exit(1), 200)');
+  t.mock.method(console, 'error', () => {});
+  h.reboot({ scanWorker: worker });
+  h.cache.populateCacheViaWorker();
+  h.session('N', 'new', '/new');
+  assert.equal(h.cache.refreshFolder('N', new Set(['new'])), false, 'left to the scan');
+  await until(() => h.db.rows.has('new'), 'the new session');
+  assert.equal(h.db.settings.sessionScanWanted, true, 'the scan is still to be made');
+  h.cache.close();
+});
