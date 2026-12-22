@@ -11,6 +11,9 @@
 // also means detection can afford to be generous: a false positive costs one
 // stat, not a wrong file.
 (function (root) {
+  // How a name can be written otherwise, and names that the edge of the window cut.
+  const { readings, choose } = typeof module !== 'undefined' && module.exports ? require('./reference-shapes.js') : root.ReferenceShapes;
+  const { cutTokens } = typeof module !== 'undefined' && module.exports ? require('./cut-rows.js') : root.CutRows;
   const ABSOLUTE = /^(?:\/(?![/\\])|~[/\\]|[a-z]:[/\\]|(?:file|vscode|vscode-insiders|cursor|windsurf):\/\/)/i;
   // `:12`, `:12:3`, `:300-320` or `#L10-L20` after a name.
   const LOCATION = /(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/i;
@@ -65,6 +68,9 @@
     return references.sort((a, b) => a.start - b.start);
   }
 
+  /** Every reading of a text, the fullest first; `chooseReadings` keeps those that are there. */
+  const findReadings = text => readings(text, findFileReferences(text), looksLikeFile);
+
   // Rebuild the logical (pre-wrap) line that row `y` belongs to, plus the cell
   // each character occupies, so a match's range can be expressed in display
   // cells — which is not the same as string indices once wide or combining
@@ -109,6 +115,8 @@
 
   // How long a line's absolute paths wait for its relative names.
   const SLOW_MS = 80;
+  const BATCH = 32; // what main takes in one call
+  const MAX_READINGS = 128;
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   // An xterm link provider for paths in the buffer. `resolve` is async, so the
@@ -126,13 +134,20 @@
         if (disposed) { callback([]); return; }
         const context = logicalLine(terminal, y);
         if (!context || disposed) { callback([]); return; }
-        // 32 is what main takes in one call.
-        const matches = findFileReferences(context.text).filter(match =>
-          context.positions[match.start]?.start.y <= y && context.positions[match.end - 1]?.end.y >= y).slice(0, 32);
+        const cuts = cutTokens(terminal, y);
+        const placed = (line, list) => list.map(({ reference, start, end }) => {
+          const range = { start: line.positions[start]?.start, end: line.positions[end - 1]?.end };
+          // As one number, so that places in different rows can be compared.
+          const at = place => (place ? place.y * (terminal.cols + 1) + place.x : NaN);
+          return { reference, range, start: at(range.start), end: at(range.end) + 1 };
+        });
+        const matches = [
+          ...cuts.flatMap(cut => placed(cut, findReadings(cut.text)).filter(match => match.range.start?.y !== match.range.end?.y)),
+          ...placed(context, findReadings(context.text)),
+        ].filter(match => match.range.start?.y <= y && match.range.end?.y >= y).slice(0, MAX_READINGS);
         const scope = getContext();
         const scopeKey = JSON.stringify(scope);
-        const ask = references => {
-          if (!references.length) return Promise.resolve([]);
+        const askBatch = references => {
           const key = JSON.stringify([scopeKey, references]);
           let cached = cache.get(key);
           if (!cached || cached.until < Date.now()) {
@@ -143,23 +158,29 @@
           }
           return cached.promise;
         };
+        const ask = async references => {
+          const batches = [];
+          for (let i = 0; i < references.length; i += BATCH) batches.push(askBatch(references.slice(i, i + BATCH)).then(all => all || []));
+          return (await Promise.all(batches)).flat();
+        };
         const unchanged = () => {
           if (disposed || JSON.stringify(getContext()) !== scopeKey) return false;
           const current = logicalLine(terminal, y);
           return !!current && current.text === context.text &&
-            current.first === context.first && current.cols === context.cols && current.buffer === context.buffer;
+            current.first === context.first && current.cols === context.cols && current.buffer === context.buffer
+            && JSON.stringify(cutTokens(terminal, y)) === JSON.stringify(cuts);
         };
-        const linksFor = targets => matches.flatMap(match => {
+        const isThere = ({ reference }) => !!(targets.get(reference)?.filePath || targets.get(reference)?.choices?.length);
+        const linksFor = targets => choose(matches, isThere).map(match => {
           const target = targets.get(match.reference);
-          if (!target?.filePath && !target?.choices?.length) return [];
-          return [{ text: match.reference, kind: target.directory ? 'folder' : 'file',
-            range: { start: context.positions[match.start].start, end: context.positions[match.end - 1].end },
+          return { text: match.reference, kind: target.directory ? 'folder' : 'file',
+            range: match.range,
             // Dragging over a part of it selects that part: no click on the link.
             activate: event => { hideTooltip(); if (terminal.hasSelection() && !event?.fromMenu) return; return follow(event, target, { getSession, openFile, chooseFile }); },
             hover: event => showTooltip(event, formatTarget(target)),
             leave: hideTooltip,
             dispose: hideTooltip,
-          }];
+          };
         });
 
         // Relative names may wait for an index; absolute paths do not wait for
@@ -289,7 +310,7 @@
     };
   }
 
-  const api = { findFileReferences, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
+  const api = { findFileReferences, findReadings, chooseReadings: choose, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TerminalFileLinks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

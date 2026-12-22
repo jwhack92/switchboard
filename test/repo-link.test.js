@@ -69,7 +69,7 @@ function page(answers) {
   const context = vm.createContext({
     window: { api: { getRepoWebUrl: (folder) => answers(folder), openExternal: (url) => opened.push(url), openPath() {} } },
     showContextMenu: (items, position) => menus.push({ labels: Array.from(items, (i) => (i.sep ? '-' : i.label + (i.hint ? ` (${i.hint})` : ''))), items, position }),
-    PICONS: { open: () => '', folder: () => '' }, pathBasename: (p) => p.split('/').pop(), copyText() {},
+    PICONS: { open: () => '', folder: () => '' }, pathBasename: (p) => p.split('/').pop(), copyText() {}, openWebPage: (url) => opened.push(url),
     setTimeout: (fn) => timers.push(fn),
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'repo-link.js'), 'utf8'), context);

@@ -111,3 +111,10 @@ test('the lines in main that nothing runs in a test', () => {
   assert.equal(src.split("require('./search-store')").length, 2);
   assert.ok(src.indexOf("require('./search-store')") > src.indexOf("require('electron-reloader')"));
 });
+
+test('of a long text that was pasted into the box only the beginning is looked for', async () => {
+  const { call } = boot();
+  const { words } = await call('search', 'plan', 'harbor ' + 'x'.repeat(3000000));
+  assert.equal(words[0], 'harbor');
+  assert.ok(words[1].length <= 10000, `${words[1].length} letters`);
+});

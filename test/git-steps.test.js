@@ -32,11 +32,12 @@ function folder(t) {
   return made;
 }
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
-/** Its config is a minute old: one that was written this moment is not relied on (git-place.js). */
+/** Its config is a minute old, and nothing of it was made this moment: that is not relied on (git-place.js). */
 function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
   const repo = repoWith(files, folder(t));
   const then = new Date(Date.now() - 60_000);
   fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   return repo;
 }
 
@@ -64,7 +65,8 @@ test('the diff of a file from the list: one git, and the whole way again when an
   write(repo, 'a.txt', 'A\n');
   write(repo, 'new.txt', 'new\n');
   await git.snapshot(repo);
-  const read = async (name = 'a.txt') => { const { answer, gits } = await gitsOf(() => git.fileDiff(repo, name)); return [gits, answer.diff.split('\n').filter((line) => /^[+-]\w/.test(line)).join()]; };
+  // The config is read once more when it was written only just before: on a busy Windows computer that is any time here.
+  const read = async (name = 'a.txt') => { const { answer, gits } = await gitsOf(() => git.fileDiff(repo, name)); return [process.platform === 'win32' ? gits.replace('config, ', '') : gits, answer.diff.split('\n').filter((line) => /^[+-]\w/.test(line)).join()]; };
   // On Windows a virus scanner writes a note on a new file: then it is asked for once more after the next look.
   const readAtRest = async (name) => {
     for (let tries = 5; ; tries--) {
@@ -82,10 +84,10 @@ test('the diff of a file from the list: one git, and the whole way again when an
   assert.deepEqual(await read(), ['diff, ls-files, status', '-a,+AA']);
   await git.snapshot(repo);
   gitIn(repo, 'commit', '-q', '-m', 'A');
-  await assert.rejects(git.fileDiff(repo, 'a.txt'), /not currently changed/);
+  await assert.rejects(git.fileDiff(repo, 'a.txt'), /no changes any more/);
   await git.snapshot(repo);
   fs.rmSync(path.join(repo, 'new.txt'));
-  await assert.rejects(git.fileDiff(repo, 'new.txt'), /not currently changed/);
+  await assert.rejects(git.fileDiff(repo, 'new.txt'), /no changes any more/);
   await assert.rejects(git.fileDiff(repo, '../x'), /outside the repository/);
 });
 
@@ -119,9 +121,9 @@ test('stage, unstage, commit, amend, discard: with all that the page shows after
   const step = async (act, wanted) => { const { answer, gits } = await gitsOf(act); assert.equal(gits, wanted); await same(answer); return answer; };
 
   let seen = await seenIn(repo, 'a.txt', 'b.txt');
-  await step(() => setStaged(repo, seen, true), 'config, diff, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, true), 'config, diff, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'b.txt');
-  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'a.txt');
   const { made, last } = await step(() => commit(repo, { message: 'one\n\nmore', seen }), 'commit, config, diff, diff-tree, log, log, ls-files, rev-list, status, status');
   assert.deepEqual([made.subject, made.differs, made.short], ['one', [], gitIn(repo, 'rev-parse', '--short', 'HEAD')]);

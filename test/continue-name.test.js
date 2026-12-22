@@ -413,6 +413,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     crypto: { randomUUID: () => 'new-session-' + (++n) },
     console: { warn: (...a) => calls.warns.push(a), error() {}, log() {} },
     encodeProjectPath: (p) => 'enc:' + p,
+    samePathKey: require('../public/worktree-groups').samePathKey,
     pendingSessions: new Map(),
     StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
     sessionMap: new Map(),

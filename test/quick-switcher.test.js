@@ -7,6 +7,7 @@ const Module = require('module');
 
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
+const { ELEMENTS } = require('../test-support/page-elements');
 const {
   rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
@@ -172,6 +173,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   vm.createContext(ctx);
   ctx.AppKeys = require('../public/app-keys').createAppKeys();
   ctx.SessionLookup = require('../public/session-lookup');
+  vm.runInContext(ELEMENTS, ctx);
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {

@@ -31,7 +31,7 @@ More to read:
 - **Shells** — **Shell** in **Global settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **Staying awake** — **Keep the computer awake while a session works** in **Global settings** is off at first. With it the computer does not go to sleep by itself until a minute after the last session has stopped or waits for you, and the status bar says **Kept awake**. The screen still turns off. It uses more battery.
 - **Light or dark** — **Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is. **Terminal font**, its size and **Terminal line height** (1 to 1.6) stand beside it.
-- **Full screen** — `F11` works everywhere, also in a terminal and in a previewed file. If a program there needs the key, take it from the app: a click on **None** beside **Full screen**, where the [keys](#keyboard) are set.
+- **Full screen** — `F11` works everywhere, also in a terminal and in a previewed file. If a program there needs the key, take it from the app: a click on **None** beside **Full screen**, where the [keys](#keyboard) are set. The same goes for `F6`.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group. The global settings are in it too, by their names.
 - **New session field** — `Ctrl+Shift+B`, **New session with a first message…** beside the **+**, or the field on the page without a session, starts a session with its first message: type what it is to do and press `Enter`. The folder beside it is the one you started in last; type a few letters there to find another. It starts with the settings that **+** uses. `Ctrl+Enter` starts it and leaves the view as it is. `Shift+Enter` makes a new line. A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands. The text stays in the window until a session has started with it.
 - **Back and forward** — The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the View menu go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
@@ -58,7 +58,7 @@ More to read:
 - **Scripted runs** — Runs of `claude -p` and of the Agent SDK are not in the list of sessions, in the quick switcher or in a search. When there are any, **More** in the View menu has a line that shows them. A pinned one stays in the list, and so does one that somebody has gone on with in a terminal.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global settings** makes this automatic or turns it off. A plain terminal comes back when you gave it a name, a pin or a color: as a new shell in its folder. What ran in it does not.
 - **Start sets** — Save the sessions that are open as a set with a name, and start all of them with one click: **Start sets**, beside the **+**, or the quick switcher. What runs already is only shown. **Start a set with the app** in **Global settings** does it at every start.
-- **Log** — **Global settings**, **Help and updates**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault. The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.
+- **Log** — **Global settings**, **Updates and log**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault. The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global settings** turns it off.
 
 ## Projects
@@ -161,7 +161,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
-- **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
+- **Plan usage** — Click the usage in the status bar: every limit of your plan, how much is left, when it begins anew and whether it lasts at your pace; and which sessions, projects and models used the most today, in five hours and in the week. The status bar says when a limit will be full before it begins anew. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
 - **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. To let a session go on by itself, use **Go on after** in its menu, or turn on **Go on by itself after a usage limit** in Settings for all of them. A click on the mark in its row takes that back.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
 
@@ -183,7 +183,7 @@ The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes 
 
 **Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen.
 
-`Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **Keyboard shortcuts** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
+`Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **All keys** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
 
 ## Keyboard
 
@@ -278,6 +278,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
+| `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
 | `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |

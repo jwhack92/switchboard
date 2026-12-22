@@ -195,6 +195,8 @@ function killTree(pid) {
       _exec('taskkill', ['/PID', String(pid), '/T', '/F'], {
         encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'],
       });
+      // Windows ends a process a moment after it says so.
+      for (let i = 0; i < 30 && isPidAlive(pid); i++) pauseThread(100);
     } else {
       // Negative pid targets the process group, which is why children are
       // spawned detached. Fall back to the bare pid if there is no group.
@@ -214,11 +216,34 @@ function killTree(pid) {
 }
 
 /**
+ * Ends a child of this app that is held as an object, while the windows go on: killTree stands
+ * still until it is gone. It stays in the registry until then, so a quit or a halt ends it as well.
+ */
+function endChild(child) {
+  const { pid } = child;
+  let harder = null;
+  child.once('exit', () => { clearTimeout(harder); unregister(pid); });
+  if (_platform === 'win32') {
+    require('./end-tree').endTree(pid, (error) => { if (error && isPidAlive(pid)) _log.warn?.(`[custody] pid ${pid} did not end:`, error.message); });
+    return;
+  }
+  child.kill('SIGTERM');
+  harder = setTimeout(() => child.kill('SIGKILL'), 3000);
+  harder.unref();
+}
+
+/**
  * Stop one recorded child, safely.
  * A pid that has been reused is dropped from the registry, never killed.
  */
 function stop(record) {
   const v = verify(record);
+  // It runs, and nobody could say what it is: PowerShell can take more than its
+  // time on a busy computer. Forgotten it would go on where no later stop finds it.
+  if (v.reason === 'not_inspectable' && isPidAlive(record.pid)) {
+    _store.appendEvent('CHILD_KEPT', { pid: record.pid, reason: v.reason });
+    return { pid: record.pid, verified: false, reason: v.reason, killed: false, kept: true };
+  }
   if (!v.ok) {
     unregister(record.pid);
     _store.appendEvent('CHILD_DROPPED', { pid: record.pid, reason: v.reason, driftMs: v.driftMs });
@@ -246,7 +271,8 @@ function reap({ all = false } = {}) {
     _store.appendEvent('REAPED', {
       considered: records.length,
       killed: results.filter(r => r.killed).length,
-      dropped: results.filter(r => !r.verified).length,
+      dropped: results.filter(r => !r.verified && !r.kept).length,
+      kept: results.filter(r => r.kept).length,
       survivors: survivors.map(s => ({ pid: s.pid, commandLine: s.commandLine })),
     });
   }
@@ -269,6 +295,7 @@ module.exports = {
   inspect,
   verify,
   killTree,
+  endChild,
   stop,
   reap,
   haltAndReap,

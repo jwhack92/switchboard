@@ -39,9 +39,9 @@ const theme = EditorView.theme({
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: color('keyword') },
-  { tag: [tags.name, tags.deleted, tags.character, tags.macroName], color: color('text') },
+  { tag: [tags.name, tags.character, tags.macroName], color: color('text') },
   { tag: [tags.propertyName], color: color('function') },
-  { tag: [tags.processingInstruction, tags.string, tags.inserted, tags.special(tags.string)], color: color('string') },
+  { tag: [tags.processingInstruction, tags.string, tags.special(tags.string)], color: color('string') },
   { tag: [tags.function(tags.variableName), tags.labelName], color: color('function') },
   { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: color('constant') },
   { tag: [tags.definition(tags.name), tags.separator], color: color('text') },
@@ -51,6 +51,9 @@ const highlight = HighlightStyle.define([
   { tag: [tags.operator, tags.operatorKeyword], color: color('keyword') },
   { tag: [tags.url, tags.escape, tags.regexp, tags.link], color: color('string') },
   { tag: [tags.meta, tags.comment], color: color('mark') },
+  // A .diff or .patch file, as its lines are colored everywhere else.
+  { tag: tags.inserted, color: 'var(--c-running-84)' },
+  { tag: tags.deleted, color: 'var(--c-failed-82)' },
   { tag: tags.strong, fontWeight: 'bold' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.link, textDecoration: 'underline' },

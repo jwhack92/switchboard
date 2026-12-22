@@ -348,15 +348,10 @@ function openQuickSwitcher() {
 
   function select(index) {
     selected = index;
-    [...listEl.children].forEach((row, i) => {
-      row.classList.toggle('selected', i === index);
-      row.setAttribute('aria-selected', String(i === index));
-    });
+    markChosen(listEl.children, index);
     const row = listEl.children[index];
-    if (row) {
-      input.setAttribute('aria-activedescendant', row.id);
-      row.scrollIntoView({ block: 'nearest' });
-    } else input.removeAttribute('aria-activedescendant');
+    if (row) input.setAttribute('aria-activedescendant', row.id);
+    else input.removeAttribute('aria-activedescendant');
     const type = shown[index]?.type;
     footer.textContent = !shown.length ? (input.value.trim() ? 'Nothing matches' : 'No sessions yet. Type to find a folder to start one in, or an action')
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`

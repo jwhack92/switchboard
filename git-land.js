@@ -27,6 +27,7 @@ const { inTurn: afterStaging, committing, notWhileCommitting, indexFree, lockFil
 const { NO_TERMINAL, asText } = require('./git-commit');
 const { count, named, OPERATIONS } = require('./git-worktrees');
 const { withoutFolders } = require('./log-detail');
+const { fileKey } = require('./file-identity');
 
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
@@ -40,7 +41,6 @@ const ZERO = /^0+$/;
 
 const refOf = (branch) => `refs/heads/${branch}`;
 const line = (out) => out.replace(/\r?\n$/, '');
-const isThere = (file) => fsp.lstat(file).then(() => true, () => false);
 const stale = (text) => Object.assign(new Error(text), { stale: true });
 
 /** Settings for one git, beside those the environment brings. As variables: "-c" ends a name at its first "=". */
@@ -78,6 +78,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return new Map(out.split(/\r?\n/).filter(Boolean).map((one) => one.split('\0')).filter(([, , symref]) => !symref).map(([ref, head]) => [ref.slice('refs/heads/'.length), head]));
   }
 
+  /** Tells whether two folders are of one repository: each can come in a spelling of its own, as typed or as git has it. */
+  const repositoryOf = async (cwd) => fileKey(await commonOf(cwd));
   const commonOf = async (cwd) => path.resolve(cwd, line(await text(['rev-parse', '--git-common-dir'], cwd)));
 
   /** branch → what is not finished on it: a rebase or a bisect takes a folder off its branch, and comes back to it. */
@@ -595,9 +597,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** Answers its number, or null when it cannot be undone. The merge is done whatever happens here. */
   async function keep(cwd, one) {
     try {
-      const common = await commonOf(cwd);
+      const [common, repository] = [await commonOf(cwd), await repositoryOf(cwd)];
       const id = ++lastMade;
-      made.set(id, { ...one, common, at: Date.now() });
+      made.set(id, { ...one, common, repository, at: Date.now() });
       if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
       return await whyNotUndo(cwd, made.get(id)) ? null : id;
     } catch (err) {
@@ -615,17 +617,17 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** The newest first: [{ id, into, branches, at }]. */
   async function merges(folder) {
     if (!made.size) return [];
-    const common = await commonOf(folder);
+    const repository = await repositoryOf(folder);
     const list = [];
     for (const [id, one] of made) {
-      if (one.common === common && !await whyNotUndo(folder, one)) list.unshift({ id, into: one.into, branches: one.branches, at: one.at });
+      if (one.repository === repository && !await whyNotUndo(folder, one)) list.unshift({ id, into: one.into, branches: one.branches, at: one.at });
     }
     return list;
   }
 
   const undo = (folder, id) => inTurn(async () => {
     const one = made.get(id);
-    if (!one || one.common !== await commonOf(folder)) throw new Error('This merge is not known any more.');
+    if (!one || one.repository !== await repositoryOf(folder)) throw new Error('This merge cannot be undone here any more. Nothing was changed.');
     const { into, was, is, common } = one;
     const why = await whyNotUndo(folder, one);
     if (why) throw new Error(why);

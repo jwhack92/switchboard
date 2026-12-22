@@ -109,6 +109,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       hidden: false,
       removeEventListener() {},
     },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     navigator: { platform: 'Win32', clipboard: { writeText() {} } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) },
     renderMarkdownSafe: text => `<p>${text}</p>`,
@@ -306,7 +307,7 @@ test('a refused save says why and the tab stays edited', async () => {
   page.type('x');
   assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);
   await page.viewer._save();
-  assert.equal(page.viewer.notice.el.textContent, 'Not saved: Switchboard did not open this file');
+  assert.equal(page.viewer.notice.el.textContent, 'Not saved. Your text is still here. Switchboard did not open this file');
   assert.equal(page.viewer.isDirty(), true);
   assert.equal(page.viewer.toolbar.saveBtn.style.color, undefined, 'no green flash');
   assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);

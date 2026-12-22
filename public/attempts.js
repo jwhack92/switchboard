@@ -166,7 +166,7 @@ const Attempts = (() => {
     if (!await confirmDialog(text, { title, confirm: 'Take apart' })) return;
     SidebarMotion.letGo(); // asked for just now: it does not wait for the pointer to leave the list
     const done = await ask('forget', id);
-    if (!done.ok) await alertDialog(done.error, { title: 'Take the group apart' });
+    if (!done.ok) await alertDialog(done.error, { title: 'The group is still together' });
   }
 
   // --- Keep one ---
@@ -226,7 +226,7 @@ const Attempts = (() => {
     }
     SidebarMotion.letGo();
     const done = await ask('forget', id);
-    if (!done.ok) await alertDialog(done.error, { title: 'Keep this one' });
+    if (!done.ok) await alertDialog(done.error, { title: 'The other attempts are still there' });
     return true;
   }
 

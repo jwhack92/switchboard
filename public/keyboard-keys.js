@@ -120,6 +120,7 @@
       { id: 'fold-all', key: '`Ctrl+Alt+[`, `Ctrl+Alt+]`', mac: '`Ctrl+Option+[`, `Ctrl+Option+]`', what: 'Fold all, unfold all', where: 'Editors, diffs', from: ['codemirror-setup: foldKeymap', 'editor-keys-setup: foldKeymap'] },
       { id: 'undo', key: '`Ctrl+Z`, `Ctrl+Y`', mac: '`Cmd+Z`, `Cmd+Shift+Z`', what: 'Undo, redo', where: 'Editors, text fields', from: ['main: undo redo', 'editor-keys-setup: historyKeymap'] },
       { id: 'clipboard', key: '`Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A`', mac: '', what: 'Cut, copy, paste, select all', where: 'Editors, text fields', from: ['main: cut copy paste selectAll', 'editor-keys-setup: defaultKeymap'] },
+      { id: 'open-named', key: '`Ctrl+click`, `F12`', mac: '`Cmd+click`, `F12`', what: 'Open the file that is named there, or at the cursor', where: 'Editors', from: ['editor-refs: F12'] },
       { id: 'go-to-symbol', key: '`Ctrl+J`', mac: '', what: 'Go to symbol: a function, class or heading of the file. `Esc` goes back', where: 'Editors, previews', from: ['viewer-panel: j'] },
     ] },
     { place: 'Git', keys: [

@@ -31,6 +31,7 @@ const { PARTS, NEVER } = require('./settings-carry-rules');
 const { buildFile, readFile, Refusal, MAX_BYTES } = require('./settings-carry-file');
 const { foldersOf, compareFile, changesFor } = require('./settings-carry-compare');
 const { guessFolders, isFolder } = require('./settings-carry-folders');
+const { HELD, RETRY_AFTER_MS } = require('./write-whole');
 
 const FILTERS = [{ name: 'Settings of Switchboard', extensions: ['json'] }];
 const megabytes = (bytes) => Math.max(1, Math.round(bytes / 1024 / 1024));
@@ -48,10 +49,6 @@ async function readText(file, fsp = fs.promises) {
     return buffer.toString('utf8', 0, at);
   } finally { await handle.close(); }
 }
-
-// On Windows a scanner or a sync program can hold the old file for a moment (write-whole.js).
-const RETRY_AFTER_MS = [10, 25, 60, 150];
-const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 /** Whole or not at all: a file that was there stays until the new one is. */
 async function writeText(file, text, fsp = fs.promises) {

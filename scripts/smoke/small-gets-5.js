@@ -10,6 +10,7 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, choose, closeMenu, openOlder, running, screenOf, says, hasKeyboard, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
+const { checkProjectPage } = require('./project-page');
 
 const SESSIONS = {
   asks: { id: 'e1111111-1111-4111-8111-111111111111', project: 'harbor', title: 'Ask about the buoy' },
@@ -62,6 +63,30 @@ async function runChecks(run, out, results) {
 
   await check('the app starts for the small things', begin);
   if (results.at(-1).outcome !== 'PASS') return;
+
+  await check('the page of a project says at first sight what waits, and nothing jumps', () => checkProjectPage({ run, page, picture, narrow, session: asks }));
+  await check('a failure is said in plain words, with what the program said behind Details, and the keys reach both', async () => {
+    const raw = "EACCES: permission denied, open '/work/notes.md'";
+    const box = (what) => `document.querySelector('.app-dialog ${what}')`;
+    await page.eval(`void sayFailure('The notes were not saved', new Error(${JSON.stringify(raw)}), 'Save them again.')`);
+    await page.waitFor('the box in plain words', `/does not allow this for “notes\\.md”/.test(${box('.app-dialog-message')}?.textContent) && ${box('.app-dialog-raw')}.offsetParent === null`);
+    await sleep(500);
+    await page.key('Tab', { code: 'Tab', keyCode: 9 });
+    await page.enter();
+    await page.waitFor('what Node said', `${box('.app-dialog-raw')}?.offsetParent && ${box('.app-dialog-raw')}.textContent.includes(${JSON.stringify(raw)})`);
+    await picture();
+    await narrow('failure', '.app-dialog, .app-dialog button');
+    await page.escape();
+    await page.waitFor('the box to go', '!document.querySelector(".app-dialog")');
+    // As the browser tells of a call to main that nobody caught. A real one would fail this check.
+    await page.eval(`window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: new Error("Error invoking remote method 'toggle-star': SqliteError: database is locked") }))`);
+    await note('That may not have worked. The data of Switchboard is in use');
+    await page.click('#status-bar-note button', 'Details');
+    await page.waitFor('the whole of it', `${box('.app-dialog-message')}?.textContent.includes('SqliteError')`);
+    await sleep(500);
+    await page.escape();
+    await page.waitFor('the box to go', '!document.querySelector(".app-dialog")');
+  });
 
   await check('one key goes to the session that asks, then to the unread ones, the longest wait first', async () => {
     for (const session of [first, last, asks]) await open(session);

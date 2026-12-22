@@ -279,7 +279,7 @@
       try { got = await window.api.cloudSessions(); } catch (err) { failed = err; }
       loading = false;
       if (gone) return;
-      if (failed) note.textContent = `The list cannot be read: ${failed.message}`;
+      if (failed) tellIn(note, `The list cannot be read. ${failed.message}`);
       else draw(got);
       if (again) { again = false; load(); }
     }

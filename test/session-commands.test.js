@@ -178,3 +178,12 @@ test('found by the name first, then by the description; "/" and "@" ask for one 
   assert.deepEqual([asksFor(' /x'), asksFor('@x'), asksFor('x')], ['command', 'agent', '']);
   assert.deepEqual(inGroups(findCommands(all, '')).at(-1).text, '@agent-deployer');
 });
+
+test('a plugin of the project counts on Windows when its folder is written in another case', async (t) => {
+  const f = folders(t, {
+    'home/plugins/installed_plugins.json': { version: 2, plugins: { 'one@m': [{ scope: 'project', projectPath: 'ROOT/WORK', installPath: 'ROOT/one' }] } },
+    'one/commands/go.md': 'go', 'work/.git/HEAD': '',
+  });
+  const read = async (platform) => (await createSessionCommands({ configDir: f.at('home'), platform }).read(f.at('work'))).map((one) => one.text).includes('/one:go');
+  assert.deepEqual([await read('win32'), await read('linux')], [true, false]);
+});

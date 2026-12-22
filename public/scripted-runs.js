@@ -6,7 +6,7 @@
 // them (view-menu.js); it is there only when there is something to show. Search,
 // the quick switcher and the Projects tab follow it.
 //
-// One that is pinned, or open in this window, stays listed.
+// One that is pinned, named or put into a project, or open in this window, stays listed.
 
 /**
  *   isOpen(id)  whether this window has the session open, or it runs
@@ -37,7 +37,7 @@ function createScriptedRuns({ isOpen, reload, onChange = () => {} }) {
     const goes = (session) => {
       if (!session.scripted) return false;
       found.set(session.sessionId, session);
-      return !shown && !session.starred && !isOpen(session.sessionId);
+      return !shown && !session.starred && !session.name && !session.projectId && !isOpen(session.sessionId);
     };
     const out = new Set();
     const without = (sessions) => sessions.filter((session) => {

@@ -132,7 +132,7 @@
   });
   async function openFolder(entry) {
     const { error } = await window.api.openPath(entry.path);
-    if (error) await alertDialog(error, { title: 'Open the folder' });
+    if (error) await alertDialog(error, { title: 'The folder was not opened' });
   }
 
   async function measure(state, entry) {
@@ -143,7 +143,7 @@
     if (result.ok) state.sizes.set(entry.path, `${result.partly ? 'more than ' : ''}${FileBrowser.formatBytes(result.bytes)}`);
     else {
       state.sizes.delete(entry.path);
-      if (result.error !== 'stopped') await alertDialog(result.error, { title: 'Size on disk' });
+      if (result.error !== 'stopped') await alertDialog(result.error, { title: 'The size was not found out' });
     }
     paintRow(state, entry.path);
   }
@@ -201,7 +201,7 @@
     const title = gone.length === 1 ? 'Take it off the list?' : `Take ${gone.length} off the list?`;
     if (!await confirmDialog(text, { title, confirm: 'Take off the list', danger: true })) return;
     const result = await ask(state, 'prune', gone.map((entry) => entry.path));
-    if (!result.ok) await alertDialog(result.error, { title: 'Take off the list' });
+    if (!result.ok) await alertDialog(result.error, { title: 'Still on the list' });
     changed(state);
   }
 

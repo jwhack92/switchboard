@@ -299,11 +299,11 @@ const QUESTIONS = {
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
-    "if (!await confirmDialog(…, { confirm: 'Delete checkout', danger: true })) return;",       // the checkout of a worktree
+    "if (!await confirmDialog(…, { confirm: 'Delete worktree', danger: true })) return;",       // the folder of a worktree
     "if (!await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) return;",         // with uncommitted changes
     "if (question.danger && !await confirmDialog(…, { confirm: 'Delete and archive', danger: true })) return;",   // a track with running sessions
-    "if (!await confirmDialog(…, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
-    "if (result?.dirty && await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) {",   // with uncommitted changes
+    "if (!await confirmDialog(…, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
+    "if (result?.dirty && await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) {",   // with uncommitted changes
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (goes.length && !await confirmDialog(…, { confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
   ],
@@ -407,8 +407,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a change that was not taken back, or whose Undo found another file.
   // The Worktrees view reads its list again after four of its six.
   // Nor a color that was not saved.
+  // Nor what a program said, word for word (plain-words.js).
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -774,6 +775,34 @@ test('an alert has one button and resolves, with nothing, however it is closed',
   labelled.alertBox('Saved.', { title: 'Done', ok: 'Close' });
   assert.deepEqual(labelled.box().labels, ['Close']);
   assert.equal(labelled.box().heading.text, 'Done');
+});
+
+test('what Node said is put in plain words, and "Details" opens it without answering the box', async () => {
+  const { plainWords } = require('../public/plain-words');
+  const app = boot({ globals: { plainWords } });
+  const raw = "Not saved. EACCES: permission denied, open 'C:\\a\\b.md'";
+  const closed = app.alertBox(raw);
+  const box = app.box();
+  assert.deepEqual(box.labels, ['Details', 'OK']);
+  assert.match(box.message.text, /^Not saved\. The system does not allow this for “b\.md”\./);
+  const shown = box.dialog.find('app-dialog-raw');
+  assert.equal(shown.text, raw);
+  assert.equal(shown.hidden, true);
+  assert.equal(app.dom.active, box.confirm, 'Enter still closes it');
+  app.wait();
+  app.key('Tab');
+  app.key('Enter');
+  assert.equal(shown.hidden, false);
+  assert.equal(await peek(closed), PENDING);
+  box.buttons[0].fire('click');
+  assert.equal(shown.hidden, true);
+  app.key('Escape');
+  assert.equal(await peek(closed), undefined);
+
+  const word = boot({ globals: { plainWords } });
+  word.alertBox(raw, { title: 'Details', asIs: true });
+  assert.deepEqual(word.box().labels, ['OK']);
+  assert.equal(word.box().message.text, raw);
 });
 
 test('window.alert is replaced by the in-page box, marked, and does not block', async () => {
@@ -1326,16 +1355,16 @@ test('detaching asks nothing, changes nothing on disk, and has Undo', async () =
     assert.deepEqual(flow.calls.asked, []);
     assert.equal(flow.calls.reloads, 1);
     assert.equal(notes[0][1], 'u1');
-    assert.equal(/checkout stays on disk/.test(notes[0][0]), folder === WORKTREE);
+    assert.equal(/worktree stays on disk/.test(notes[0][0]), folder === WORKTREE);
   }
 });
 
-test('the checkout of a worktree goes only for "Delete checkout", and what is lost with it is said', async () => {
+test('the checkout of a worktree goes only for "Delete worktree", and what is lost with it is said', async () => {
   for (const yes of [false, true]) {
     const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [yes], api: { detachProjectFolder: () => ({ ok: true }) } });
     await flow.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-    assert.match(flow.calls.asked[0].message, /Files that git does not keep, such as \.env, are lost\. The branch "build" and its commits stay\./);
-    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Delete checkout', danger: true });
+    assert.match(flow.calls.asked[0].message, /The folder is deleted\. Files that Git does not keep, such as \.env, are lost\. The branch “build” and its commits stay\./);
+    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Delete worktree', danger: true });
     assert.deepEqual(flow.calls.api, yes ? [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]] : []);
     assert.equal(flow.calls.reloads, yes ? 1 : 0);
   }
@@ -1345,7 +1374,7 @@ test('a checkout with uncommitted changes: forced only for "Delete anyway"', asy
   const dirty = (id, folderPath, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M src/api.js' });
   const forced = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-  assert.match(forced.calls.asked[1].message, /uncommitted changes\.\n\n M src\/api\.js\n\nDelete it anyway/);
+  assert.match(forced.calls.asked[1].message, /not committed, so it is still there\.\n\n M src\/api\.js\n\nDelete it anyway\? These changes are lost\./);
   assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
@@ -1362,8 +1391,8 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   const refused = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [false], api: { detachProjectFolder: () => ({ ok: true }) } });
   await refused.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api', 'C:\\wt\\web']);
   assert.deepEqual(refused.calls.api, []);
-  assert.match(refused.calls.asked[0].message, /^Remove 2 worktrees for Build\?\n\nC:\\wt\\api\nC:\\wt\\web\n\n/);
-  assert.deepEqual(refused.calls.asked[0].options, { confirm: 'Remove', cancel: 'Keep on disk', danger: true });
+  assert.match(refused.calls.asked[0].message, /^Delete the 2 worktrees of Build\?\n\nC:\\wt\\api\nC:\\wt\\web\n\n/);
+  assert.deepEqual(refused.calls.asked[0].options, { confirm: 'Delete', cancel: 'Keep on disk', danger: true });
 
   // The native alert held the loop until OK. The in-page one does not, so the
   // loop awaits it: the second checkout waits for the first message to go.
@@ -1383,12 +1412,12 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   assert.deepEqual(flow.calls.api.map((call) => call[2]), ['C:\\wt\\api', 'C:\\wt\\web']);
 });
 
-test('removing a done project\'s worktrees: a dirty one is forced only for "Remove anyway"', async () => {
+test('removing a done project\'s worktrees: a dirty one is forced only for "Delete anyway"', async () => {
   const dirty = (id, p, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M notes.md' });
   const forced = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api']);
-  assert.match(forced.calls.asked[1].message, /^C:\\wt\\api has uncommitted changes\./);
-  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Remove anyway', danger: true });
+  assert.match(forced.calls.asked[1].message, /not committed, so it is still there: C:\\wt\\api\n/);
+  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
 
@@ -1519,7 +1548,7 @@ test('a plan-item edit that fails: the field is given back, with the focus, only
   input.value = ' taken ';
   const failing = input.onkeydown({ key: 'Enter', preventDefault() {} });
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(flow.calls.alerts, ['todos.md changed on disk.']);
+  assert.deepEqual(flow.calls.alerts, ['todos.md changed on disk.\n\nYour text is still in the field.']);
   assert.equal(input.disabled, true, 'while the message is up the field is still out of use');
   assert.equal(input.focused, 1, 'and is not focused under the box');
   input.onblur();

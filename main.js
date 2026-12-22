@@ -206,6 +206,7 @@ const { registerOpenOutside, openFolder } = require('./open-outside');
 const mainStall = require('./main-stall').createMainStall({ log });
 mainStall.watchQuit(app, process);
 mainStall.wrapIpc(ipcMain);
+require('./ipc-named').wrapIpc(ipcMain);
 logDetail.wrapIpc(ipcMain);
 logDetail.watch({ app, proc: process });
 logDetail.register({ ipcMain, shell, broadcast: registry.broadcast });
@@ -445,9 +446,13 @@ const { isSetAside, errorWord } = require('./public/session-state');
 sessionAside = require('./session-aside').createSessionAside({
   ipcMain, registry, log, findSession: resolveLiveSession,
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
+  isArchived: (id) => !!getMeta(id)?.archived,
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
   changed: (id) => sessionSignals.changed(id),
 });
+const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
+const isAside = (id) => isSetAside({ aside: sessionAside.of(id) });
+const runningIds = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key);
 const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
@@ -475,7 +480,7 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   tasks: () => [...taskManager.running(), ...gitLand.running()],
   custody,
   titleOf,
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
 });
@@ -487,14 +492,14 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, Notification }, registry, log,
   findSession: resolveLiveSession,
   waitingIds: () => sessionSignals.waitingIds(),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside,
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // The computer stays awake while a session works, if the user wants that.
 const keepAwake = require('./keep-awake').createKeepAwake({
   electron: { app, ipcMain, powerSaveBlocker }, registry, log,
   signals: () => sessionSignals.snapshot(),
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
 });
 // "Needs you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
@@ -528,7 +533,7 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, titleOf, makeImage,
   findSession: resolveLiveSession,
   snapshot: () => sessionSignals.snapshot(),
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
 });
@@ -613,7 +618,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) agentsPage.shutdown(); }
 // --- "Since you were away": what each session did since the user last looked at it ---
 whileAway = require('./while-away').createWhileAway({
   activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside,
   readAway: (id, since) => sessionFiles.away(id, since),
 });
 whileAway.registerIpc(ipcMain);
@@ -625,15 +630,12 @@ planUse = require('./plan-use').createPlanUse({
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }) || !!getMeta(id)?.archived, // put away for good
-  autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
+  isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
+  autoOn: () => settingsNow().goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),
-  titleOf: (id) => {
-    const cached = getCachedSession(id);
-    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
-  },
-  noticeOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).planNotice === true,
+  titleOf,
+  noticeOn: () => settingsNow().planNotice === true,
   programId: (session) => cliStatus.idInProgram(session),
   halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
 });
@@ -643,7 +645,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
 // --- How the pull requests of the sessions stand, asked of the user's own gh ---
 pullChecks = require('./pull-checks').createPullChecks({
   ipcMain, registry, log, home: os.homedir(),
-  isOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).pullChecks,
+  isOn: () => settingsNow().pullChecks,
   pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
   pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
   load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
@@ -664,16 +666,7 @@ function storeWindowLayout(layout) {
 
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
-  layoutTimer = setTimeout(() => {
-    layoutTimer = null;
-    const layout = registry.allWindows()
-      .filter(w => !w.isMinimized())
-      .map(w => {
-        const b = w.getBounds();
-        return { x: b.x, y: b.y, width: b.width, height: b.height };
-      });
-    storeWindowLayout(layout);
-  }, 500);
+  layoutTimer = setTimeout(flushWindowLayout, 500);
 }
 
 function flushWindowLayout() {
@@ -985,6 +978,9 @@ function createWindow(opts = {}) {
   win.on('session-end', () => {
     sessionRestore.flush();
     sessionRestore.freeze();
+    // The programs may end before the app does, and that is no news about them.
+    scheduleRuns.quitting();
+    planUse.shutdown();
   });
 
   win.on('closed', () => {
@@ -1100,7 +1096,7 @@ sessionCache.init({
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
 const { refreshFolder, reconcileCacheFromFilesystem,
-        notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
+        notifyRendererProjectsChanged, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer((_root, { known }) => notifyRendererProjectsChanged(known ? 'sessions' : 'project'));
 
 // --- Projects (a piece of work with a folder on disk) ---
@@ -1129,6 +1125,8 @@ projects.init({
   onScheduleSkipped: (id, at) => scheduleRuns.skipped(id, at),
   onScheduleHeldBack: (id, at) => scheduleRuns.heldBack(id, at),
   isScheduleStarting: (id) => scheduleRuns.isStarting(id),
+  readyToGo: (dir) => gitWorktrees.worktrees.readyToGo(dir), // both made below
+  withoutWatches: (top, act) => withoutWatches(top, act),
 });
 // What became of each run of a schedule.
 scheduleRuns = require('./schedule-runs-wiring').wireScheduleRuns({
@@ -1172,7 +1170,7 @@ app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste
 require('./changed-by').createChangedBy({
   projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
   projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
-  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  runningIds,
   projectOf: (id) => getMeta(id)?.projectId || null,
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
@@ -1181,7 +1179,7 @@ require('./changed-by').createChangedBy({
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
   cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
-  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  runningIds,
 }).registerIpc(ipcMain);
 
 // --- Branches with work that is not merged, for a project's page ---
@@ -1215,7 +1213,7 @@ const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
   schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
-  withoutWatches: (top, act) => fileWatchers.without(top, act),
+  withoutWatches: (top, act) => withoutWatches(top, act), // made below
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
 });
@@ -1536,7 +1534,7 @@ ipcMain.handle('open-path', async (_event, target) => {
   try {
     const resolved = path.resolve(String(target || ''));
     await folderAccess.mustAnswer(resolved);
-    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: 'Not a folder' };
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: `The folder “${path.basename(resolved) || resolved}” is not there any more. It may have been moved, renamed or deleted.` };
     const err = await openFolder(resolved, { shell });
     return err ? { error: err } : { ok: true };
   } catch (err) {
@@ -1857,14 +1855,14 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
 // rendered preview could name — is refused here rather than written.
 ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base) => {
   try {
-    if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
+    if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
     await folderAccess.mustAnswer(resolved);
     if (!panelPaths.allows(resolved)) {
       log.warn(`[panel] refused a save to a path Switchboard never opened: ${resolved}`);
-      return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
+      return { ok: false, error: 'Switchboard saves only files that it has opened itself. Copy your text, open the file again, and paste it there.' };
     }
-    if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
@@ -1874,6 +1872,8 @@ ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, 
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change), answers: folderAccess.answers });
 folderAccess.onAnswer(fileWatchers.again);
+// Everything here that watches a folder below `top` lets go of it while act() renames or deletes it.
+const withoutWatches = (top, act) => fileWatchers.without(top, () => taskManager.without(top, () => projects.withoutPlanWatches(top, act)));
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
@@ -1884,7 +1884,7 @@ function releaseFileWatchers(windowId) {
 
 // Files and folders of a project, by hand in its Files tab.
 require('./file-by-hand').registerFilesByHand({
-  ipcMain, shell, log, registry, withoutWatches: fileWatchers.without, mustAnswer: folderAccess.mustAnswer, told: folderTold.tell,
+  ipcMain, shell, log, registry, withoutWatches, mustAnswer: folderAccess.mustAnswer, told: folderTold.tell,
   moved: (from, to) => { for (const guard of [panelPaths, memoryPaths]) guard.moved(from, to); moveDiffFiles(from, to); },
 });
 
@@ -1913,10 +1913,15 @@ const projectLists = require('./project-lists').createProjectLists({
   buildLists: sessionCache.buildProjectLists,
   buildTrees: projects.buildProjectTrees,
 });
+// As text: the bridge to the page copies an object value by value, which held the page up for 30 ms
+// with 3,000 sessions. Windows that ask at the same time get the same text.
+let listsSent = null; // { lists, oneRow, text }
 ipcMain.handle('get-project-lists', async () => {
   const lists = await projectLists.read();
   sessionLinks.listsRead(sessionCache.hasScanned());
-  return { ...lists, oneRow: isOneRow() };
+  const oneRow = isOneRow();
+  if (listsSent?.lists !== lists || listsSent.oneRow !== oneRow) listsSent = { lists, oneRow, text: JSON.stringify({ ...lists, oneRow }) };
+  return listsSent.text;
 });
 
 // Which session goes on from which, for one row for the whole work.
@@ -1979,7 +1984,7 @@ ipcMain.handle('read-plan', (_event, filename) => {
     return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
-    return { content: '', filePath: '' };
+    return { content: '', filePath: '', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
   }
 });
 
@@ -1988,7 +1993,7 @@ ipcMain.handle('save-plan', (_event, filePath, content, base) => {
   try {
     const resolved = path.resolve(filePath);
     if (!resolved.startsWith(PLANS_DIR)) {
-      return { ok: false, error: 'path outside plans directory' };
+      return { ok: false, error: 'This file is not in the folder of the plans. Copy your text, open the plan again, and paste it there.' };
     }
     return saveTextFile(resolved, content, base);
   } catch (err) {
@@ -2213,6 +2218,7 @@ ipcMain.handle('get-usage', async () => {
       billing: v.billing,
       schemaChanged: !!v.schemaChanged,
       tokenExpiresAtMs: v.tokenExpiresAtMs || null,
+      ahead: planUse.ahead(),
       ageMs: v.ageMs,
       halted: driverStore.isHalted(),
     };
@@ -2235,13 +2241,13 @@ const ctxLimitsSlug = ctxLimits.slugForProject;
 try {
   ipcMain.handle('read-ctx-limits', (_event, projectPath) => {
     const slug = ctxLimitsSlug(projectPath);
-    if (!slug) return { error: 'bad project' };
+    if (!slug) return { error: 'This folder cannot have limits of its own.' };
     return ctxLimits.readProjectLimits(claudeCtxDir(), slug);
   });
   // limit, rearm: integers in tokens, or null for "the default's".
   ipcMain.handle('write-ctx-limits', (_event, projectPath, limit, rearm) => {
     const slug = ctxLimitsSlug(projectPath);
-    if (!slug) return { ok: false, error: 'bad project' };
+    if (!slug) return { ok: false, error: 'This folder cannot have limits of its own.' };
     const result = ctxLimits.writeProjectLimits(claudeCtxDir(), slug, limit, rearm);
     if (result.ok) log.info(`[ctx-limits] ${slug} limit=${limit == null ? 'default' : limit} rearm=${rearm == null ? 'default' : rearm}`);
     else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
@@ -2339,14 +2345,14 @@ ipcMain.handle('read-memory', async (_event, filePath) => {
 ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
   try {
     await folderAccess.mustAnswer(filePath);
-    if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
+    if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
-    if (!resolved.endsWith('.md')) return { ok: false, error: 'not a .md file' };
+    if (!resolved.endsWith('.md')) return { ok: false, error: 'Only files that end in .md are saved here.' };
     if (!memoryPaths.allows(resolved)) {
       log.warn(`[memory] refused a save to a file the memory list does not hold: ${resolved}`);
-      return { ok: false, error: 'Switchboard did not list this as an agent file, so it will not save it.' };
+      return { ok: false, error: 'This file is not in the list of agent files any more. Copy your text, refresh the list, and open the file again.' };
     }
-    if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving memory file:', err);
@@ -2387,8 +2393,10 @@ const conversationSearch = require('./conversation-search').createConversationSe
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
 
-ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
-  if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
+const MOST_TYPED = 10000; // a log pasted by mistake would hold up every window
+ipcMain.handle('search', (event, type, typed, titleOnly, only, page = '') => {
+  if (typeof typed !== 'string') return { ids: [], shown: 0, words: [] };
+  const query = typed.slice(0, MOST_TYPED);
   if (type === 'session') return conversationSearch.search(query, !!titleOnly, { only: Array.isArray(only) ? only : null, window: event.sender.id, page: String(page) });
   const words = wordsOf(query);
   const ids = searchByType(type, words, { titleOnly: !!titleOnly });
@@ -2398,7 +2406,7 @@ ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
 // Which of these sessions match, for the page of a project.
 ipcMain.handle('search-session-ids', (event, query, sessionIds, projectId) => {
   if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
-  return conversationSearch.within(query, sessionIds, { window: event.sender.id, page: String(projectId) });
+  return conversationSearch.within(query.slice(0, MOST_TYPED), sessionIds, { window: event.sender.id, page: String(projectId) });
 });
 
 // The search box, the quick switcher or the page of a project waits for no answer any more.
@@ -2526,6 +2534,9 @@ speechIpc.init({
   getCachedFolder,
   driverStore,
   custody,
+  planClaude: process.platform === 'win32' ? (args) => planLaunch({
+    ...LAUNCH_HOST, binary: 'claude', args, env: cleanPtyEnv, target: 'child', profile: resolveShell('auto'),
+  }) : null,
 });
 
 const SETTING_DEFAULTS = {
@@ -2676,7 +2687,7 @@ const taskManager = createTaskManager({
 // A share that does not answer is left out. When it does, the lists are read again (folderAccess.onAnswer).
 // A worktree has the tasks of its repository, which can be on another drive.
 const listTasksThere = async (projectPaths) => {
-  const folders = projectPaths.map((p) => [p, projects.worktreeParentFor(p) || p]);
+  const folders = (Array.isArray(projectPaths) ? projectPaths : []).filter((p) => p && typeof p === 'string').map((p) => [p, projects.worktreeParentFor(p) || p]);
   const there = new Set(await folderAccess.reachable(folders.flat(), 500));
   return taskManager.listTasksForProjects(folders.filter((f) => f.every((p) => there.has(p))).map(([p]) => p));
 };
@@ -2818,7 +2829,8 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 });
 
 // --- IPC: rename-session ---
-ipcMain.handle('rename-session', (_event, sessionId, name) => {
+ipcMain.handle('rename-session', (_event, sessionId, typed) => {
+  const name = typeof typed === 'string' ? typed : null;
   setName(sessionId, name || null);
   // Update search index title to include the new name
   const cached = getCachedSession(sessionId);
@@ -2841,7 +2853,7 @@ function placeOfSession(sessionId) {
 /** What `read(path)` answers about a session's transcript, or { error }. */
 async function readTranscript(sessionId, read) {
   const place = placeOfSession(sessionId);
-  if (!place) return { error: 'Session not found in cache' };
+  if (!place) return { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
   try {
     return await read(place + '.jsonl');
   } catch (err) {
@@ -2879,7 +2891,7 @@ ipcMain.handle('list-session-agents', (_event, sessionId) => {
 });
 ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   const dir = sessionDirOf(sessionId);
-  return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'Session not found in cache' };
+  return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
 });
 require('./history-export').registerHistoryExport({
   ipcMain, dialog, registry, log,

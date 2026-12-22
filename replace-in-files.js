@@ -105,8 +105,8 @@ function createReplaceInFiles({
         files.push(said);
         if (!stopping) wait(fileMs, late);
       });
-      worker.on('error', (err) => { log.error('[replace-in-files] the thread ended:', err.message); end({ error: 'The replace ended unexpectedly.' }); });
-      worker.on('exit', () => end({ error: 'The replace ended unexpectedly.' }));
+      worker.on('error', (err) => { log.error('[replace-in-files] the thread ended:', err.message); end({ error: 'The replacing stopped by itself. The list shows which files were changed.' }); });
+      worker.on('exit', () => end({ error: 'The replacing stopped by itself. The list shows which files were changed.' }));
       const late = { stopped: true, error: 'One file took too long, so the replace was stopped there.' };
       let stopping = false;
       jobs.get(page).set(id, () => {
@@ -148,7 +148,7 @@ function createReplaceInFiles({
 
   async function replace(page, asked) {
     const request = cleanReplace(asked);
-    if (!request) return { error: 'This cannot be replaced.', files: [] };
+    if (!request) return { error: 'Nothing was replaced: the search is not complete. Search again first.', files: [] };
     const { id, ...message } = request;
     const { files, stopped, error } = await job(page, id, { type: 'replace', ...message });
     const undo = keepUndo(page, request.root, files.filter((file) => file.state === 'done' && file.undo).map(({ path: file, undo: how }) => ({ path: file, ...how })));

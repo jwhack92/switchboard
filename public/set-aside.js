@@ -15,14 +15,7 @@
 
   const HOUR_MS = 60 * 60 * 1000;
 
-  function make(tag, className, parent, text) {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (tag === 'button') el.type = 'button';
-    if (text !== undefined) el.textContent = text;
-    if (parent) parent.append(el);
-    return el;
-  }
+  const make = (...args) => makeIn(...args); // utils.js
 
   /** Main answers { ok, error }; a call that failed is told in the same way. */
   async function ask(call) {

@@ -42,3 +42,8 @@ test('it is in every row that the page gets', () => {
   assert.match(usage.sessionReset, /^[A-Z][a-z]+day \d\d:\d\d$/);
   assert.equal(usage.limits[0].reset, usage.sessionReset);
 });
+
+test('a limit that nobody here knows keeps its own name', () => {
+  const limits = [{ kind: 'session', percent: 1 }, { kind: 'monthly_all', percent: 2 }, { kind: 'weekly_scoped', percent: 3, scope: { model: { display_name: 'Fable' } } }];
+  assert.deepEqual(transformUsageResponse({ limits }).limits.map((one) => one.label), ['Five hours', 'Monthly all', 'Week (Fable)']);
+});

@@ -87,4 +87,4 @@ function planRestore(snapshot, { transcriptExists }) {
   return { windows: filled, total: filled.reduce((sum, w) => sum + w.sessions.length, 0) };
 }
 
-module.exports = { buildSnapshot, planRestore, isRecorded, isKeptTerminal };
+module.exports = { buildSnapshot, planRestore, isRecorded, isKeptTerminal, usableBounds };
