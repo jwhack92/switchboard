@@ -1,0 +1,60 @@
+# Settings, keys and another computer
+
+## Find a setting
+
+The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
+
+A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In **Folder settings**, a ticked **Use global default** shows the global value, and what the folder has of its own is marked.
+
+## Light or dark, and the text
+
+**Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is. **Terminal font**, its size and **Terminal line height** (1 to 1.6) stand beside it.
+
+[Changing the colors](customizing-colors.md), in French, is about colors the settings do not offer.
+
+## Keys
+
+You can change the keys that work everywhere in the app: **Global settings**, **Keys**. Click a row and press the new key; **Default** and **None** stand beside it.
+
+A key that another action, the terminal or the system needs is refused, with the name of who has it. One that Claude Code or an editor uses is only taken after a warning. A change works at once in every window, and Help, menus and tooltips show it. The [table of keys](../README.md#keyboard) has them as they are at first.
+
+## Help
+
+**Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen. It is there at the first start too.
+
+`Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **Keyboard shortcuts** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
+
+## Keep the computer awake
+
+**Keep the computer awake while a session works** in **Global settings** is off at first. With it the computer does not go to sleep by itself until a minute after the last session has stopped or waits for you, and the status bar says **Kept awake**. The screen still turns off. It uses more battery.
+
+## Another computer
+
+### Export
+
+**Export to a file** in **Global settings** writes what you choose into one JSON file that you can read: settings, looks, keys, saved prompts, groups of folders, stars, colors and order, folder settings and scheduled tasks.
+
+The dialog names what stays out. Whatever looks like a password or a token is never in it, nor are the values of environment variables, sessions, transcripts or start sets. It also says when the paths of your folders are in it.
+
+### Import
+
+**Import from a file** in **Global settings** shows what is new or different before anything is changed, with a tick for each. It adds and changes, and deletes nothing.
+
+- Folders often have another path on the other computer: a table shows where each one is here, with a guess that you can correct. What has no folder here is left out and named.
+- A setting that takes away a protection, such as skipped permissions or a command before each session, says so and is not ticked at first.
+- Scheduled tasks are switched off until you turn them on.
+- **Undo the last import** in **Global settings** puts back what was there, also after a restart; what you changed since stays.
+
+## Updates
+
+The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. A message appears when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates.
+
+When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global settings** always says which copy is running.
+
+A copy that runs from a source folder: [Changing the version, and going back](upgrade.md).
+
+## When something goes wrong: the log
+
+**Global settings**, **Help and updates**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault.
+
+The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.

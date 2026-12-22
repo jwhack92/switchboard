@@ -1,0 +1,55 @@
+# Seeing what needs you
+
+## In the app
+
+![Status Notifications](../build/screenshot-notifications.png)
+
+- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer. The taskbar button of its window flashes for some seconds if you are not in that window. The line above the list counts these sessions; click it to find the next one in the list.
+- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error.
+- **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
+
+## Answer without opening the session
+
+`Ctrl+Shift+A`, the count in the status bar, or **Needs you** in the View menu lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. A choice that wants text has no button: open the session for it. Questions that are long or cannot be read for certain have only **Open**. In the session grid the choices are on the card.
+
+## Go to the next one
+
+**Up next**, `Ctrl+Shift+J`, goes to the session that has waited longest for you, the next one the time after. Those you have not looked at yet come first. When you have been to all of them, or none needs you, it goes to those that finished and that you have not read, the longest wait first.
+
+## Set a question aside
+
+**Set aside…** in the menu of a session, or in the quick switcher for the session on screen, is for a question that can wait: for an hour, until tomorrow, until a time you pick, or until the session does something new.
+
+- Until then the session is in no count, not in **Needs you**, and has no notifications and no voice. Its row stays in the list and says until when.
+- A new question brings it back sooner, unless you turn that off in the box.
+- **Bring back** in the same menu, or on the row, ends it at once.
+- It outlasts a restart of the app, but not for a plain terminal, which ends with the app.
+
+## After a break: Since you were away
+
+`Ctrl+Shift+S`, or the View menu, shows what each session of all windows did since you last looked at it: waiting with its question, failed, done or still working, how long it worked, what it said last, and the files it changed.
+
+- A click on the name goes to the session, or to the message history of one that has ended. A click on the files shows their changes. **Mark all as seen** empties the list.
+- One that works is there after about a minute. One that you stopped or set aside is not.
+- A session counts as looked at while it is on screen and you use the window.
+- When you come back after more than 10 minutes and something finished or waits, one line in the status bar offers the list, in one window only. Nothing is sent anywhere for it.
+
+## While you are in another program
+
+- **Notifications** — **Notify when a session needs you** and **Notify when a session finishes** in **Global settings** turn on system notifications; both are off at first. Click one to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a project that is set aside.
+- **Taskbar** — The app's taskbar icon counts the sessions that need you, unless **Count on the taskbar button** is off.
+- **A key and an icon** — **Key that works everywhere** and **Icon in the notification area** in **Global settings** are off at first. Click the field and press the key you want, with two of `Ctrl`, `Alt` and `Shift`, or one after F12. It works once you save. In another program it brings up the session that has waited longest for you, the next one the time after, or the quick switcher when none waits. Pressed in Switchboard, it takes you back to that program. The icon says how many sessions need you, a click on it does what the key does, and its menu lists the sessions that need you or work, with **New session…** and **Quit**. Closing the last window still quits the app, except on macOS.
+- **Voice** — Click **Voice off** in the status bar to turn it on in every window. It reads the replies of the session on screen, and says when another one finishes or needs you, one after the other. A long reply is shortened to a summary. **Global settings** has the voice, the speed, the longest reply and what is spoken. **Mute** under **More** in the menu of a session turns off its voice and its notifications.
+
+## Usage limits
+
+- **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
+- **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. **Plan usage** is where you change that message. A session with text at its prompt or an open question gets none.
+- **By itself** — To let a session go on by itself, use **Go on after** in its menu while the limit lasts, or turn on **Go on by itself after a usage limit** in **Global settings** for all of them. A click on the mark in its row takes that back.
+- **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
+
+## When the computer gets slow
+
+**Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **Stop** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
+
+Beside the button stands the memory of all of them together, read every 30 seconds, and a hint when the computer has less than 10% free (not on a Mac), or a disk is nearly full.
