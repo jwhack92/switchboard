@@ -6,8 +6,11 @@
 // sessions. Main looks it up. Every answer is an object: { ok: true, ... } or
 // { ok: false, error, stale }. stale: look again, something has moved.
 
-/** sessionFolders(): the folders of all sessions the app knows. */
-function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees, create = require('./git-land').createGitLand }) {
+/**
+ * sessionFolders(): the folders of all sessions the app knows.
+ * told(event, folder, { wide }): the other windows read it again (folder-told.js)
+ */
+function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees, told = () => {}, create = require('./git-land').createGitLand }) {
   const land = create({ worktrees, log });
 
   function folderOf(place) {
@@ -34,7 +37,10 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
     try {
       if (action === 'stop') { land.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      return { ok: true, ...await actions[action](folderOf(place), by, ...args) };
+      const folder = folderOf(place);
+      const answer = await actions[action](folder, by, ...args);
+      if (action === 'merge' || action === 'undo') told(event, folder, { wide: true });
+      return { ok: true, ...answer };
     } catch (err) {
       log.warn(`[merge] ${action}: ${err.message}`);
       return { ok: false, error: err.message, stale: !!err.stale };

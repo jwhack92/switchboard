@@ -640,6 +640,8 @@ contextBridge.exposeInMainWorld('api', {
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
+  // Another window changed something in a folder: { path, wide } (folder-told.js).
+  onFolderChangedElsewhere: (callback) => ipcRenderer.on('folder-changed-elsewhere', (_event, place) => callback(place)),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 

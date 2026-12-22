@@ -14,10 +14,11 @@ const { withoutFolders } = require('./log-detail');
  * liveSessions()    [{ id, folder, working }]: every terminal that runs, and where it was started
  * elsewhereIds()    the sessions that run in another program
  * gone(path)        a worktree was removed
+ * told(event, folder, { wide })   the other windows read it again (folder-told.js)
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
  */
 function registerGitWorktreesIpc({
-  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, withoutWatches, gone = () => {},
+  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, withoutWatches, gone = () => {}, told = () => {},
   create = require('./git-worktrees').createGitWorktrees,
 }) {
   function uses() {
@@ -67,12 +68,16 @@ function registerGitWorktreesIpc({
     add: (folder, _by, spec) => worktrees.add(folder, spec),
   };
 
+  const CHANGES = new Set(['remove', 'prune', 'add']);
+
   ipcMain.handle('git-worktrees', async (event, action, projectId, folderPath, ...args) => {
     const by = event.sender.id;
     try {
       if (action === 'stop') { worktrees.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      return { ok: true, ...await actions[action](projects.attachedFolder(projectId, folderPath).path, by, ...args) };
+      const answer = await actions[action](projects.attachedFolder(projectId, folderPath).path, by, ...args);
+      if (CHANGES.has(action)) told(event, folderPath, { wide: true });
+      return { ok: true, ...answer };
     } catch (err) {
       if (err.message !== 'stopped') log.warn(`[worktrees] ${action}: ${withoutFolders(err.message)}`);
       return { ok: false, error: err.message };
