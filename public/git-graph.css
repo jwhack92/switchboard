@@ -164,7 +164,8 @@
 .gg-row.gg-found { background: rgba(224,170,99,0.12); }
 .gg-row.gg-chosen { background: rgba(122,132,255,0.2); }
 .gg-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; overflow: hidden; }
-.gg-subject { min-width: 40px; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+/* The subject gives way first: sharing the loss, a long one leaves "m…" of "main". */
+.gg-subject { flex: 0 1000 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 .gg-row-uncommitted .gg-subject, .gg-row-stash .gg-subject { color: #a8a8bc; font-style: italic; }
 .gg-date, .gg-author, .gg-hash { flex: 0 0 auto; color: #8a8aa0; font-size: 11px; }
 .gg-author { width: 96px; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }

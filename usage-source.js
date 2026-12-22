@@ -81,6 +81,7 @@ function reset() {
   _inFlight = null;
   _consecutive429 = 0;
   _blockedUntilMs = 0;
+  _blockedForMs = 0;
   _schemaFingerprint = null;
 }
 
@@ -88,6 +89,7 @@ let _cache = null;          // { verdict, fetchedAtMs }
 let _inFlight = null;       // Promise, so N callers share one request
 let _consecutive429 = 0;
 let _blockedUntilMs = 0;    // do not attempt a request before this instant
+let _blockedForMs = 0;      // how long that wait was when it began
 let _schemaFingerprint = null;
 
 function credentials() {
@@ -286,6 +288,7 @@ async function fetchOnce() {
     ];
     const waitMs = Math.max(Number.isFinite(retryAfterS) ? retryAfterS * 1000 : 0, ladder);
     _blockedUntilMs = _now() + waitMs;
+    _blockedForMs = waitMs;
     // The only record that this happened. Without it a rate limit presents as
     // an empty quota bar and the only way to learn why is to call the API by
     // hand — which spends another request against the limit you are already
@@ -350,14 +353,17 @@ async function read(opts = {}) {
   const now = _now();
 
   const cachedAge = _cache ? now - _cache.fetchedAtMs : Infinity;
-  const cacheUsable = _cache && cachedAge <= Math.min(_ttlMs, maxAgeMs);
+  // Below 0 the clock was set back since: the age is not known, and the reading
+  // would pass for a fresh one until the clock has caught up.
+  const cacheUsable = _cache && cachedAge >= 0 && cachedAge <= Math.min(_ttlMs, maxAgeMs);
   if (!opts.force && cacheUsable) {
     return { ..._cache.verdict, ageMs: cachedAge, fromCache: true };
   }
 
   // Rate limited: do NOT fall through to the cached value. A refusal to refresh
   // must not silently become permission to act on an old number.
-  if (now < _blockedUntilMs) {
+  // (More left than the wait ever was: the clock was set back. Then it is over.)
+  if (now < _blockedUntilMs && _blockedUntilMs - now <= _blockedForMs) {
     // Debug, not warn: this fires on every poll for the whole backoff and the
     // 429 that caused it was already reported once, at warn.
     _log?.debug?.(
@@ -396,7 +402,7 @@ function lastKnown() {
 function isActionable(verdict, maxAgeMs = DEFAULT_MAX_AGE_MS) {
   if (!verdict || verdict.kind !== 'ok') return false;
   if (typeof verdict.ageMs !== 'number') return false;
-  return verdict.ageMs <= maxAgeMs;
+  return verdict.ageMs >= 0 && verdict.ageMs <= maxAgeMs;
 }
 
 module.exports = {
