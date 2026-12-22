@@ -2493,14 +2493,15 @@ require('./folder-moved').registerFolderMoved({
   },
 });
 
+// Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
+ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
+
 // Settings, keys, prompts and groups go to another computer in one file, and come from one.
 require('./settings-carry').registerSettingsCarry({
   ipcMain, dialog, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
-  store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved, listsChanged: () => notifyRendererProjectsChanged(),
+  store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved,
+  listsChanged: () => notifyRendererProjectsChanged(), fsp: folderAccess.fsp,
 });
-
-// Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
-ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
 
 /**
  * Which shell profile a process launched for `projectPath` should use.

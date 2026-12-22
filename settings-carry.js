@@ -62,9 +62,10 @@ async function writeText(file, text, fsp = fs.promises) {
 
 /**
  * store: { carryRows, carryWrite, carryUndo, carryUndoInfo }; tasks: projects.js; shells(): the shells of this computer
+ * fsp: that of folder-access.js, which does not wait for a drive that is silent
  * scratch: its folder here; globalSettingsSaved(now, all) and listsChanged() of main.js
  */
-function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVersion, scratch, store, tasks, shells, globalSettingsSaved, listsChanged, platform = process.platform }) {
+function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVersion, scratch, store, tasks, shells, globalSettingsSaved, listsChanged, fsp = fs.promises, platform = process.platform }) {
   const mac = platform === 'darwin';
   const open = new Map(); // token -> { file, name, sender, folders, map }
   const watched = new Set(); // the pages whose end is waited for
@@ -119,9 +120,9 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
   async function openFile(event) {
     const { canceled, filePaths } = await dialog.showOpenDialog(registry.windowOf(event), { title: 'Import settings', properties: ['openFile'], filters: FILTERS });
     if (canceled || !filePaths.length) return { canceled: true };
-    const file = readFile(await readText(filePaths[0]), { tasks, mac });
+    const file = readFile(await readText(filePaths[0], fsp), { tasks, mac });
     const folders = foldersOf(file);
-    const guesses = await guessFolders(folders.map((folder) => folder.path), { from: file.platform, known: knownFolders(store.carryRows()), platform });
+    const guesses = await guessFolders(folders.map((folder) => folder.path), { from: file.platform, known: knownFolders(store.carryRows()), platform, fsp });
     const one = {
       token: randomUUID(), sender: event.sender.id, name: path.basename(filePaths[0]), file,
       folders: folders.map((folder) => ({ ...folder, how: guesses.get(samePathKey(folder.path))?.how || null })),
@@ -156,7 +157,7 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
       // The user chose this one, so it may be on a server.
       const known = one.map.get(samePathKey(from));
       if (!path.isAbsolute(typed)) wrong[from] = 'Type the full path of a folder.';
-      else if (typed !== known && !await isFolder(typed)) wrong[from] = 'There is no folder at this path.';
+      else if (typed !== known && !await isFolder(typed, fsp)) wrong[from] = 'There is no folder at this path.';
       else next.set(samePathKey(from), typed === known ? known : path.resolve(typed));
     }));
     one.map = next;

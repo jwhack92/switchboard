@@ -75,6 +75,11 @@ electron.dialog.showOpenDialog = async () => {
   const file = path.join(dir, 'folder');
   return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
 };
+// And a file is saved where the file `save` says.
+electron.dialog.showSaveDialog = async () => {
+  const file = path.join(dir, 'save');
+  return fs.existsSync(file) ? { canceled: false, filePath: fs.readFileSync(file, 'utf8') } : { canceled: true };
+};
 // The recycle bin: a folder of the run. Runners have none, and a user's own is not for this.
 electron.shell.trashItem = async (file) => {
   const bin = path.join(dir, 'bin');

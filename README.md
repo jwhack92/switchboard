@@ -146,6 +146,12 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In **Folder settings**, a ticked **Use global default** shows the global value, and what the folder has of its own is marked. `Esc` empties the filter, then closes the page.
 
+### Another computer
+
+**Export to a file** in **Global settings** writes what you choose into one JSON file that you can read: settings, looks, keys, saved prompts, groups of folders, stars and order, folder settings and scheduled tasks. The dialog names what stays out. Whatever looks like a password or a token is never in it, nor are the values of environment variables, sessions or transcripts. It also says when the paths of your folders are in it.
+
+**Import from a file** in **Global settings** shows what is new or different before anything is changed, with a tick for each. It adds and changes, and deletes nothing. Folders often have another path on the other computer: a table shows where each one is here, with a guess that you can correct, and what has no folder here is left out and named. A setting that takes away a protection, such as skipped permissions or a command before each session, says so and is not ticked at first. Scheduled tasks are switched off until you turn them on. **Undo the last import** in **Global settings** puts back what was there, also after a restart; what you changed since stays.
+
 ## Help
 
 **Help** in the status bar, or `F1` outside a terminal, lists what is new and all keys, with one search over both. **Show me** opens the place an entry is about. A dot at the button means that an update brought entries you have not seen.
@@ -272,7 +278,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Export and Import of the settings |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

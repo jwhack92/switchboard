@@ -356,12 +356,22 @@ test('an export is a file that this app reads, and it asks where first', async (
   assert.ok(out.lines > 40, 'a person can read it');
 });
 
+test('the page: what is ticked at first, and what is said', () => {
+  const { tickedAtFirst, sumUp, undoneText } = require('../public/settings-carry');
+  const items = [{ id: 'a', state: 'new', risk: '' }, { id: 'b', state: 'changed', risk: 'skips' }];
+  assert.deepEqual([...tickedAtFirst(items)], ['a']);
+  assert.equal(sumUp(items, 3), '1 new, 1 changed, 3 the same');
+  assert.equal(sumUp([], 0), 'nothing in the file');
+  assert.match(undoneText({ left: 0 }), /as it was before/);
+  assert.match(undoneText({ left: 1 }), /1 thing was changed again since, and left as it is/);
+});
+
 test('main.js gives it what it needs', () => {
   let deps = null;
-  load(cut('main.js', "require('./settings-carry').registerSettingsCarry({", '// Asked before a session is started there'), { file: 'main.js', globals: {
+  load(cut('main.js', "require('./settings-carry').registerSettingsCarry({", '/**\n * Which shell profile'), { file: 'main.js', globals: {
     require: () => ({ registerSettingsCarry: (given) => { deps = given; } }), ipcMain: 1, dialog: 1, registry: 1, log: 1, SETTING_DEFAULTS: 1, app: { getVersion: () => '1' }, scratchPath: () => '/s',
-    dbModule: 1, projects: 1, refreshShellProfiles: 1, globalSettingsSaved: 1, notifyRendererProjectsChanged: () => 'told',
+    dbModule: 1, projects: 1, refreshShellProfiles: 1, globalSettingsSaved: 1, notifyRendererProjectsChanged: () => 'told', folderAccess: { fsp: 1 },
   } });
-  assert.deepEqual(Object.keys(deps).sort(), ['appVersion', 'defaults', 'dialog', 'globalSettingsSaved', 'ipcMain', 'listsChanged', 'log', 'registry', 'scratch', 'shells', 'store', 'tasks']);
+  assert.deepEqual(Object.keys(deps).sort(), ['appVersion', 'defaults', 'dialog', 'fsp', 'globalSettingsSaved', 'ipcMain', 'listsChanged', 'log', 'registry', 'scratch', 'shells', 'store', 'tasks']);
   assert.equal(deps.listsChanged(), 'told');
 });
