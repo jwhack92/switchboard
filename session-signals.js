@@ -105,6 +105,11 @@ function createSessionSignals({
     try { return faults().filter((f) => !f.dismissed && f.sessionId); } catch { return []; }
   }
 
+  /** The database is closed before the last sessions end. */
+  function nameFor(id) {
+    try { return nameOf(id); } catch { return ''; }
+  }
+
   /** The newest undismissed fault naming one of the ids; faults() is newest first. */
   function faultIdFor(ids, list) {
     const found = list.find((f) => ids.includes(f.sessionId));
@@ -131,7 +136,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameOf(key), projectPath: kept.projectPath },
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameFor(key), projectPath: kept.projectPath },
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -156,7 +161,7 @@ function createSessionSignals({
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
-      ...(sig.needsYou && !session.exited && { title: { name: nameOf(key), projectPath: session.projectPath ?? null } }),
+      ...(sig.needsYou && !session.exited && { title: { name: nameFor(key), projectPath: session.projectPath ?? null } }),
     };
   }
 
