@@ -84,6 +84,8 @@
     settingsViewerTitle.textContent = isProject ? 'Project Settings — ' + shortName : 'Global Settings';
 
     // Show settings viewer, hide others
+    // Another page than the one on screen begins at its top, not where the last one was left.
+    const other = settingsViewer.style.display === 'none' || window._settingsOf?.scope !== scope || window._settingsOf?.projectPath !== projectPath;
     if (settingsViewer.style.display === 'none') covered = window.ViewReturn.coveredViews(displayOf);
     document.getElementById('placeholder').style.display = 'none';
     document.getElementById('terminal-area').style.display = 'none';
@@ -498,7 +500,7 @@
             <div class="settings-description">Every key of the app, by place, with a search</div>
           </div>
           <div class="settings-field-control">
-            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
+            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Show the list</button>
           </div>
         </div>
       </div>
@@ -529,6 +531,7 @@
     // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
     settingsViewerBody.tabIndex = -1;
     settingsViewerBody.focus();
+    if (other) settingsViewerBody.scrollTop = 0;
 
     // Use-global checkboxes toggle field disabled state
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {

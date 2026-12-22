@@ -26,6 +26,12 @@ const OWN_MENU = 'dialog open';
 const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
 
+/** Busy, waiting, idle, or null when the file does not say so in a word this app knows. */
+const statusOf = ({ status, waitingFor }) => (status === 'waiting' && waitingFor === OWN_MENU ? 'idle' : KNOWN.get(status) || null);
+
+/** Whether the process belongs to the background service. Every kind but the one in a terminal of its own is asked about at `claude agents`. */
+const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interactive';
+
 /**
  * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt)
  * idOf(record)   the id the record has now, or null
@@ -105,8 +111,9 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     if (!data || typeof data !== 'object') return;
     const before = files.get(pid);
     files.set(pid, data);
-    // Its status changes all the time, and says nothing about where it runs.
-    if (before?.sessionId !== data.sessionId || before.startedAt !== data.startedAt) onOutsiders();
+    // The status of one in a terminal changes all the time, and says nothing about where it runs. One in the background shows it in its row.
+    if (before?.sessionId !== data.sessionId || before.startedAt !== data.startedAt
+      || (inBackground(data) && statusOf(before) !== statusOf(data))) onOutsiders();
     const record = owners.get(pid);
     if (record && !isLive(record)) release(pid);
     if (!owners.has(pid)) {
@@ -131,8 +138,9 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     return null;
   }
 
-  function tell(record, { status, statusUpdatedAt, waitingFor }) {
-    const known = status === 'waiting' && waitingFor === OWN_MENU ? 'idle' : KNOWN.get(status) || null;
+  function tell(record, data) {
+    const { statusUpdatedAt, waitingFor } = data;
+    const known = statusOf(data);
     const { status: before, at } = record._cli;
     if (known === before && statusUpdatedAt === at) return;
     record._cli.status = known;
@@ -151,8 +159,11 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     watch, stop, knows,
     /** Whether this process had a terminal here. */
     wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
-    /** [[pid, what its file says]] of every file that belongs to no terminal here. */
-    outsiders: () => [...files].filter(([pid, data]) => !owners.has(pid) && wereOurs.get(pid) !== data.startedAt),
+    /**
+     * [[pid, what its file says]] of every file that belongs to no terminal here.
+     * One in the background never does: a terminal can show it, and it goes on without.
+     */
+    outsiders: () => [...files].filter(([pid, data]) => inBackground(data) || (!owners.has(pid) && wereOurs.get(pid) !== data.startedAt)),
     /** The terminal has ended. Its file can stay behind, its record should not. */
     ended(record) { if (record._cli) release(record._cli.pid); },
     /**
@@ -212,4 +223,4 @@ function createStatusEffects({ waiting, signals, send, flash }) {
   };
 }
 
-module.exports = { createCliStatus, createStatusEffects };
+module.exports = { createCliStatus, createStatusEffects, statusOf, inBackground };

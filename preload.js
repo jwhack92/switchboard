@@ -226,6 +226,15 @@ contextBridge.exposeInMainWorld('api', {
   onWaitingSessions: (callback) => {
     ipcRenderer.on('waiting-sessions', (_event, ids) => callback(ids));
   },
+  // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
+  getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),
+  answerQuestion: (answer) => ipcRenderer.invoke('answer-question', answer),
+  onQuestionsChanged: (callback) => { ipcRenderer.on('questions-changed', () => callback()); },
+  onReadQuestion: (read) => {
+    ipcRenderer.on('read-question', async (_event, request, sessionId) => {
+      ipcRenderer.send('question-read', request, await Promise.resolve(read(sessionId)).catch(() => null));
+    });
+  },
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
   },

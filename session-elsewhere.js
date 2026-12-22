@@ -14,6 +14,7 @@
 const fsReal = require('fs');
 const path = require('path');
 const { createProcessSampler } = require('./process-sampler');
+const { statusOf, inBackground } = require('./cli-status');
 
 const FILE = /^([1-9]\d*)\.json$/;
 const CLOCK_SLACK_MS = 1000; // the two times are read by two programs
@@ -95,7 +96,7 @@ function createSessionElsewhere({
         if (unknown.length) await verify(unknown);
         const next = {};
         for (const file of files) {
-          if (verdicts.get(keyOf(file)) === true) next[file.sessionId] = { background: file.background || !!next[file.sessionId]?.background };
+          if (verdicts.get(keyOf(file)) === true) next[file.sessionId] = both(next[file.sessionId], file);
         }
         if (JSON.stringify(next) === JSON.stringify(shown)) continue;
         shown = next;
@@ -152,11 +153,17 @@ function createSessionElsewhere({
   return { check, changed, snapshot: () => shown, attachId: (sessionId) => attachIds.get(sessionId) || null };
 }
 
+/** What the row is told: { background, state }. state is 'busy' or 'waiting', and only there for one in the background: nobody may have it in view. */
+function both(entry, { background, status }) {
+  const states = background ? [entry?.state, status] : [entry?.state];
+  const state = ['waiting', 'busy'].find((s) => states.includes(s));
+  return { background: background || !!entry?.background, ...(state && { state }) };
+}
+
 /** What counts of a status file, or null when it says too little to go by. */
 function describe(pid, data) {
   if (!data || typeof data.sessionId !== 'string' || !Number.isFinite(data.startedAt)) return null;
-  // Every kind but the one in a terminal of its own is asked about at `claude agents`.
-  return { pid, sessionId: data.sessionId, startedAt: data.startedAt, background: typeof data.kind === 'string' && data.kind !== 'interactive' };
+  return { pid, sessionId: data.sessionId, startedAt: data.startedAt, background: inBackground(data), status: statusOf(data) };
 }
 
 /** What a claude command prints. plan: from planLaunch, target 'child'. It never gets a terminal, so it cannot ask. */

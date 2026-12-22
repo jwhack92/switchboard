@@ -9,6 +9,8 @@
   color: #b5cce0;
   background: rgba(140,190,230,0.14);
 }
+/* The colors of .waiting-chip: it is the same question, only not in a terminal here. */
+.elsewhere-chip[data-state="waiting"] { color: #f0a050; background: rgba(240,160,80,0.14); }
 .elsewhere-chip:empty, #elsewhere-note:empty { display: none; }
 .session-item .session-meta:has(.elsewhere-chip:not(:empty)) .session-time {
   min-width: 0;
