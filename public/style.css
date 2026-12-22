@@ -1834,6 +1834,7 @@ body { display: flex; flex-direction: column; }
   margin-top: 0;
 }
 
+#terminals.no-headings .grid-project-heading { display: none; } /* grid-view.js headingsFit */
 /* Grid card wrapper */
 .grid-card {
   display: flex;

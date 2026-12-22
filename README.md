@@ -38,7 +38,7 @@ Closing one of several windows does not end its sessions. Click them in another 
 
 ## Session Grid Overview
 
-The grid button above the session list shows all sessions open in this window at once, grouped by project.
+The grid button above the session list shows all sessions open in this window at once, in the order of their projects. The projects have headings when that costs no space.
 
 ![Session Grid Overview](build/screenshot-grid.png)
 
