@@ -109,9 +109,10 @@
     return lo >= 0 && value >= lo && value <= hi && (value - lo) % step === 0;
   }
 
-  /** The day half of a cron line. Sunday is 0 and 7. */
-  function cronDayMatches([, , dom, month, dow], date) {
+  /** The day half of a cron line. Sunday is 0 and 7, and 7 where a range ends on its name (sat-sun). */
+  function cronDayMatches([, , dom, month, weekdays], date) {
     const day = date.getDay();
+    const dow = weekdays.replace(/-sun\b/gi, '-7');
     return cronFieldMatches(dom, date.getDate()) &&
       cronFieldMatches(month, date.getMonth() + 1, CRON_MONTHS) &&
       (cronFieldMatches(dow, day, CRON_DAYS) || (day === 0 && cronFieldMatches(dow, 7, CRON_DAYS)));

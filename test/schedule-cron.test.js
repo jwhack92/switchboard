@@ -67,3 +67,12 @@ test('a start with a step goes on to the end of the field, not only to its start
   assert.deepEqual(next('0 8/4 * * *', NOON), [12, 2, 16, 0]);
   assert.equal(next('0 25/2 * * *'), null);
 });
+
+test('a range of days may end on Sunday by its name', () => {
+  assert.deepEqual(next('0 9 * * SAT-SUN'), [12, 5, 9, 0]);
+  assert.deepEqual(next('0 9 * * sat-sun', new Date(2026, 11, 5, 12).getTime()), [12, 6, 9, 0]);
+  assert.deepEqual(next('0 9 * * fri-sun', new Date(2026, 11, 5, 12).getTime()), [12, 6, 9, 0]);
+  assert.equal(cronMatches('0 9 * * sat-sun', new Date(2026, 11, 7, 9, 0)), false);
+  assert.ok(cronMatches('0 9 * * sun-tue', new Date(2026, 11, 7, 9, 0)));
+  assert.equal(cronMatches('0 9 * * sun-tue', new Date(2026, 11, 9, 9, 0)), false);
+});
