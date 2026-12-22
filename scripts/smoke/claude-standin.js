@@ -5,6 +5,12 @@
 //   node claude-standin.js <run folder> <word of this run> <Claude's arguments>
 // Every start leaves <run folder>/<pid>.json, so the run knows what was started
 // and can see that it is gone again.
+//
+// It answers a typed line with "heard: <line>". Some words make it do more:
+//   stay    the end of its terminal no longer ends it
+//   ask, work, rest   its status file says that it waits, is busy, or is idle
+//   run, halt         prints numbered lines, and stops
+//   fail    prints a reason and ends by itself with code 3
 
 const fs = require('fs');
 const os = require('os');
@@ -22,7 +28,7 @@ const isStats = args.includes('/stats');
 const sessionId = after('--resume') || after('--session-id');
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
-fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args }));
+fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
@@ -40,7 +46,13 @@ if (isStats) {
   process.stdout.write('Current streak: 3 days\r\n');
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
+  // A prompt it was started with is a turn, and the transcript begins with it.
+  const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
+  if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }
   let typed = '';
+  let asked = false;
+  let running = null;
+  let lines = 0;
   process.stdin.on('data', (chunk) => {
     for (const ch of String(chunk)) {
       if (ch !== '\r') { typed += ch; process.stdout.write(ch); continue; }
@@ -48,6 +60,13 @@ if (isStats) {
       remember(typed);
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => {}); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
+      if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
+      if (typed === 'ask') tellStatus('waiting', 'permission prompt');
+      else if (asked) tellStatus('idle'); // whatever was typed is the answer
+      asked = typed === 'ask';
+      if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
+      if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
+      if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }
   });
@@ -62,4 +81,12 @@ function remember(text) {
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${sessionId}.jsonl`),
     line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }]));
+}
+
+/** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. */
+function tellStatus(status, waitingFor) {
+  fs.writeFileSync(path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`), JSON.stringify({
+    pid: process.pid, sessionId, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
+    status, statusUpdatedAt: Date.now(), waitingFor,
+  }));
 }
