@@ -63,7 +63,7 @@ const KINDS = {
   PropertyDeclaration: { kind: 'method', at: assigned },
   Property: { kind: 'method', at: (node) => (node.getChild('PropertyName') && keyDepth(node) < 2 && isJson(node) ? node.getChild('PropertyName') : assigned(node)), kindOf: (node) => (isJson(node) ? 'key' : 'method') },
   // Python, PHP
-  FunctionDefinition: { kind: 'function', at: (node) => nameOf(node) || declared(node) }, ClassDefinition: named('class'),
+  FunctionDefinition: { kind: 'function', at: (node) => declared(node) || nameOf(node) }, ClassDefinition: named('class'),
   TraitDeclaration: named('trait'), NamespaceDefinition: named('namespace'),
   // Rust
   FunctionItem: named('function'), StructItem: named('struct'), EnumItem: named('enum'), TraitItem: named('trait'), ModItem: named('module'), TypeItem: named('type'),
