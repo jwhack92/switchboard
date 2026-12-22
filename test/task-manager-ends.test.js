@@ -47,3 +47,28 @@ test('a task that does not follow Stop is asked again by a later Stop, not by on
   }
   assert.equal(h.run('deaf').stopRequested, true);
 });
+
+test('Stop after Restart wins: the task does not come back', async () => {
+  for (const stop of [(m) => m.stopTask(PROJECT, 'server'), (m) => m.stopAllTasks(PROJECT), (m) => m.shutdown()]) {
+    const h = await boot(task('server'));
+    await h.start('server');
+    h.manager.restartTask(PROJECT, 'server');
+    stop(h.manager);
+    h.procs[0].exit({ exitCode: 0 });
+    await settle();
+    assert.equal(h.procs.length, 1);
+    assert.equal(h.run('server').state, 'stopped');
+  }
+});
+
+test('Restart after a Stop, and Restart twice, start it once', async () => {
+  const h = await boot(task('server'));
+  await h.start('server');
+  h.manager.stopTask(PROJECT, 'server');
+  h.manager.restartTask(PROJECT, 'server');
+  h.manager.restartTask(PROJECT, 'server');
+  h.procs[0].exit({ exitCode: 0 });
+  await settle();
+  assert.equal(h.procs.length, 2);
+  assert.equal(h.run('server').state, 'running');
+});

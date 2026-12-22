@@ -511,6 +511,7 @@ function createTaskManager(options = {}) {
     const run = runs.get(taskKey(projectPath, label));
     if (!run || run.state !== 'running') return { ok: false, error: 'Task is not running' };
     run.stopRequested = true;
+    run.restart = null; // a Restart that waits for the end is called off
     const targets = run.virtual ? [...run.children].map(key => runs.get(key)) : [run];
     for (const target of targets) {
       if (target?.state !== 'running') continue;
@@ -544,10 +545,11 @@ function createTaskManager(options = {}) {
         return { projectPath, label, state: run.state, running: true, needsConfirmation: true, confirmation: gate };
       }
       stopTask(projectPath, label);
+      const restart = run.restart = {};
       const waitForExit = run.virtual
         ? Promise.all([run.launch, ...[...run.children].map(key => runs.get(key)?.exitPromise)])
         : run.exitPromise;
-      Promise.resolve(waitForExit).finally(() => startTask(projectPath, label, runOptions));
+      Promise.resolve(waitForExit).finally(() => { if (run.restart === restart) startTask(projectPath, label, runOptions); });
       return { ok: true, restarting: true };
     }
     return startTask(projectPath, label, runOptions);
@@ -683,6 +685,7 @@ function createTaskManager(options = {}) {
     for (const run of runs.values()) {
       // Nothing that waits for one of these may start now.
       if (run.state === 'running') run.stopRequested = true;
+      run.restart = null;
       if (run.state === 'running' && run.process) {
         try { run.process.kill(); } catch {}
       }
