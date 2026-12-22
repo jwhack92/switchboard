@@ -2702,6 +2702,15 @@ function setStopOutcome(text, tone) {
   stopOutcomeTimer = setTimeout(() => { stopOutcome = null; renderStopControl(); }, 7000);
 }
 
+/** Known, and not only guessed: there is no scheduled task, and none is running. The quick switcher has the stop also then. */
+const nothingToStop = () => typeof schedulesRead !== 'undefined' && schedulesRead && !cachedSchedules.length && !stopState.children?.length;
+
+/** The list of scheduled tasks was read (schedules.js). The button is made anew only when it comes or goes: it may have the keyboard. */
+function schedulesToStopChanged() {
+  const halted = !!stopState.halted?.halted;
+  if (!halted && !!document.getElementById('stop-tasks-btn') === nothingToStop()) renderStopControl();
+}
+
 function renderStopControl() {
   if (!stopEl) return;
   const halted = !!(stopState.halted && stopState.halted.halted);
@@ -2711,8 +2720,12 @@ function renderStopControl() {
   const outcome = (stopOutcome && stopOutcome.untilMs > Date.now()) ? stopOutcome : null;
 
   if (!halted) {
-    // Deliberately quiet. It is always available, but it is not the thing you
-    // should be looking at when nothing is wrong.
+    if (nothingToStop()) {
+      if (outcome) stopEl.appendChild(buildStopOutcome(outcome));
+      return;
+    }
+    // Deliberately quiet: it is not the thing you should be looking at when
+    // nothing is wrong.
     const btn = document.createElement('button');
     btn.id = 'stop-tasks-btn';
     btn.className = 'stop-btn';

@@ -147,7 +147,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 ## Scheduled tasks and tasks
 
-- **Scheduled tasks** — **New scheduled task…** in the menu of a folder, or **Scheduled tasks** on the page of a project, starts sessions with a saved prompt at set times, from every 15 minutes to every week, while Switchboard is running. **Scheduled tasks** under **More** in the View menu shows what became of the last runs. After **Stop scheduled tasks** in the status bar none starts until you press **Resume**. [More about it](docs/schedules.md)
+- **Scheduled tasks** — **New scheduled task…** in the menu of a folder, or **Scheduled tasks** on the page of a project, starts sessions with a saved prompt at set times, from every 15 minutes to every week, while Switchboard is running. **Scheduled tasks** under **More** in the View menu shows what became of the last runs. After **Stop scheduled tasks** in the status bar, which has it once there is a scheduled task, none starts until you press **Resume**. [More about it](docs/schedules.md)
 - **Tasks** — **Tasks…** in the menu of a folder runs the tasks from `.vscode/tasks.json` and keeps their output. Switchboard shows the commands and asks before the first run, and again when they change.
 
 ## Plans, agent files and stats
