@@ -94,13 +94,14 @@ function createKeptSessions({
 
   /**
    * Has the copy of the program ready that the terminals run from, so that no session
-   * waits for it, and takes old copies away; with the setting off all that nothing runs from.
+   * waits for it, and takes old copies away; with the setting off all that nothing runs from, and what
+   * is left on the disk of sessions that ended.
    */
   async function tidy() {
     if (!isOn() && !fs.existsSync(dir)) return;
     const { place } = theClient();
     try {
-      if (isOn()) await place.prepare();
+      if (isOn()) await place.prepare(); else await theClient().clear();
       const removed = await place.clean({ all: !isOn() });
       if (removed.length) log.info(`[terminals] removed ${removed.join(', ')}`);
     } catch (error) { log.warn(`[terminals] ${error.message}`); }
@@ -132,8 +133,8 @@ function createKeptSessions({
 
   // --- What an earlier run of the app has left ---
 
-  /** Whether there may be something. Only two files are looked for, also with the setting off: the sessions of before could not be reached otherwise. */
-  const mayHaveLeft = () => ['holder.json', 'ended.json'].some((name) => fs.existsSync(path.join(dir, name)));
+  /** Whether there may be something. Only two names are looked for, also with the setting off: the sessions of before could not be reached otherwise. */
+  const mayHaveLeft = () => ['holder.json', 'ended'].some((name) => fs.existsSync(path.join(dir, name)));
 
   /** terminal-holder-client.js find(). Starts nothing. */
   async function find() {

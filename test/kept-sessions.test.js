@@ -10,14 +10,15 @@ function heldTerminal() {
   return { calls, position: 0, note: null, kill() { calls.push('kill'); }, setNote(note) { this.note = note; calls.push(note); return true; } };
 }
 
-function parts({ on = true, ending = false, state = { state: 'ready' } } = {}) {
-  const p = { asked: [], sessions: new Map(), timers: handTimers(), lines: [], on, ending, state, troubles: [], dir: 'terminals' };
+function parts({ on = true, ending = false, state = { state: 'ready' }, dir = 'no such folder' } = {}) {
+  const p = { asked: [], sessions: new Map(), timers: handTimers(), lines: [], on, ending, state, troubles: [], dir };
   p.pty = { spawn: () => { throw new Error('this one ends with the app'); } };
   p.client = {
     ready: () => { p.asked.push('ready'); return Promise.resolve(p.state); },
     spawn: (...args) => { p.asked.push(['spawn', ...args]); return heldTerminal(); },
     onStarted: (terminal, tell) => p.asked.push(['started', terminal, tell]),
     endAll: async () => { p.asked.push('end all'); }, find: async () => p.state,
+    clear: async () => { p.asked.push('clear'); },
     place: { prepare: async () => p.asked.push('prepare'), clean: async ({ all }) => { p.asked.push(`clean ${all}`); return ['old']; } }, leave: async () => { p.asked.push('leave'); },
   };
   p.kept = createKeptSessions({
@@ -189,7 +190,9 @@ test('kept sessions: the copy to run from is made ahead of time, old ones go, an
   await p.kept.tidy();
   assert.deepEqual(p.asked, ['made', 'prepare', 'clean false']);
   const off = parts({ on: false });
-  off.dir = 'no such folder';
   await off.kept.tidy();
   assert.deepEqual(off.asked, [], 'it was never on: nothing is touched');
+  const over = parts({ on: false, dir: __dirname });
+  await over.kept.tidy();
+  assert.deepEqual(over.asked, ['made', 'clear', 'clean true']);
 });

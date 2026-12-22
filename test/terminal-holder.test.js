@@ -359,7 +359,7 @@ test('it ends 60 s after its last terminal when no app is there, and not before'
   const s = await startHolder(t, { ...timers, onEnd: (list) => { left = list; } });
   assert.equal(END_AFTER_MS, 60000);
   assert.equal(timers.waiting(END_AFTER_MS).length, 1, 'nobody came');
-  const { peer, pty } = await withTerminal(t, s, 'one', { note: { a: 1 } });
+  const { peer, pty } = await withTerminal(t, s, 'one', { note: { a: 1, secret: { word: 'x' } } });
   assert.equal(timers.waiting(END_AFTER_MS).length, 0);
   peer.send(spawnMessage('two'));
   await peer.next('started');
@@ -374,6 +374,7 @@ test('it ends 60 s after its last terminal when no app is there, and not before'
   assert.equal(left, null);
   timers.run(END_AFTER_MS);
   assert.deepEqual(left.map(({ key, note, output, from, next, exit }) => [key, note, output, from, next, exit.exitCode]), [['one', { a: 1 }, 'bye \u4e16', 0, 7, 0], ['two', null, '', 0, 0, 4]]);
+  assert.doesNotMatch(JSON.stringify(left), /secret/, 'that is for no disk');
 });
 
 test('it does not end while Windows still closes a console, and an app that comes in that time has it', LIMIT, async (t) => {

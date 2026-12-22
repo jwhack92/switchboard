@@ -20,6 +20,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { writeWhole } = require('./write-whole');
@@ -183,17 +184,64 @@ function takeEndAsked(dir, pipe) {
 }
 
 /**
- * Terminals that ended while no app was there, and whose holder has ended since:
- * [{ key, ..., exit, from, output, screen }]. The app takes them out one by one.
+ * Terminals that ended while no app was there, and whose holder has ended since: a
+ * file for each, { key, ..., exit, from, output, screen }, which goes when the app has
+ * taken it. One file for all would be read and written anew for each of them.
  */
-const endedFile = (dir) => path.join(dir, 'ended.json');
-function readEnded(dir) {
-  const list = readJsonFile(endedFile(dir));
-  return Array.isArray(list) ? list.filter((t) => t && typeof t.key === 'string' && t.exit) : [];
-}
+const endedFolder = (dir) => path.join(dir, 'ended');
+const endedFile = (dir, key) => path.join(endedFolder(dir), `${key}.json`);
+const ENDED = /^([\w-]{1,64})\.json$/;
+const MAX_ENDED = 100;
+/** Output that nobody has come back for by then is not shown any more, only deleted. */
+const ENDED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+/** For all screens together. The next ones are drawn from the end of their output. */
+const MAX_ENDED_SCREENS = 32 * 1024 * 1024;
+
+/** The holder's last work. Throws what the last one that failed threw, after it has tried all. */
 function writeEnded(dir, list) {
-  if (list.length) writeJson(endedFile(dir), list);
-  else try { fs.unlinkSync(endedFile(dir)); } catch {}
+  const newest = [...list].sort((a, b) => b.exit.endedAt - a.exit.endedAt).slice(0, MAX_ENDED);
+  let room = MAX_ENDED_SCREENS;
+  let failed = null;
+  makeFolder(endedFolder(dir));
+  for (const { screen, ...ended } of newest) {
+    room -= screen ? screen.data.length : 0;
+    try { writeJson(endedFile(dir, ended.key), { ...ended, screen: screen && room >= 0 ? screen : null }); } catch (error) { failed = error; }
+  }
+  if (failed) throw failed;
+}
+
+/** Those that are not in `known`, one file at a time: together they can be some ten MB. */
+async function readEnded(dir, known = new Set()) {
+  const list = [];
+  for (const { key, file } of await clearEnded(dir)) {
+    if (known.has(key)) continue;
+    let ended = null;
+    try { ended = JSON.parse(await fsp.readFile(file, 'utf8')); } catch (error) {
+      if (!(error instanceof SyntaxError)) continue; // held by somebody, or taken just now
+    }
+    if (ended?.key === key && ended.exit) list.push(ended); else await fsp.unlink(file).catch(() => {});
+  }
+  return list;
+}
+
+async function dropEnded(dir, key) {
+  await fsp.rm(endedFile(dir, key), { force: true });
+  await fsp.rmdir(endedFolder(dir)).catch(() => {}); // when it was the last one
+}
+
+/** Deletes what is too old or too much, with all: true everything. A promise of the others: [{ key, file }] */
+async function clearEnded(dir, { all = false } = {}) {
+  const names = await fsp.readdir(endedFolder(dir)).catch(() => []);
+  const files = await Promise.all(names.map(async (name) => {
+    const file = path.join(endedFolder(dir), name);
+    return { key: ENDED.exec(name)?.[1], file, at: await fsp.stat(file).then(({ mtimeMs }) => mtimeMs, () => 0) };
+  }));
+  files.sort((a, b) => b.at - a.at);
+  // Without a key: what a write that was broken off has left.
+  const stays = files.filter(({ key, at }, i) => !all && key && i < MAX_ENDED && at > Date.now() - ENDED_KEPT_MS);
+  await Promise.all(files.filter((file) => !stays.includes(file)).map(({ file }) => fsp.unlink(file).catch(() => {})));
+  if (names.length && !stays.length) await fsp.rmdir(endedFolder(dir)).catch(() => {});
+  return stays;
 }
 
 function isAlive(pid) {
@@ -205,5 +253,5 @@ module.exports = {
   PROTOCOL, JSON_FRAME, OUTPUT_FRAME, SCREEN_FRAME, MAX_FRAME, MAX_GREETING, MAX_NOTE, MAX_SCREEN, GREET_MS,
   jsonFrame, bytesFrame, readBytes, readJson, createFrameReader,
   newSecret, newNonce, isNonce, proofOf, isProof, newAddress,
-  makeFolder, readState, writeState, removeState, askToEnd, takeEndAsked, readEnded, writeEnded, isAlive,
+  makeFolder, readState, writeState, removeState, askToEnd, takeEndAsked, readEnded, writeEnded, dropEnded, clearEnded, ENDED_KEPT_MS, MAX_ENDED_SCREENS, isAlive,
 };

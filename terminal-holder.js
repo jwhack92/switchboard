@@ -35,7 +35,6 @@ const RESUME_BEHIND = 256 * 1024;
 const MAX_STRANGERS = 8;
 /** Of a terminal that ended without an app: what goes on disk when the holder ends too. */
 const LEFT_BYTES = 256 * 1024;
-const MAX_LEFT = 100;
 /** Windows still closes a console, on a thread the exit would wait for: the holder looks again after this. */
 const CLOSING_MS = 500;
 
@@ -346,9 +345,12 @@ function createHolder({
     endTimer = later(end, endSoon ? 0 : END_AFTER_MS);
   }
 
+  /** What the app calls `secret` in its note is for a program that runs, and goes with it: never on the disk. */
   function leftOf(term) {
     const { from, text } = term.ring.tail(LEFT_BYTES);
-    return { ...infoOf(term), from, output: text, screen: term.screen && { at: term.screen.at, data: term.screen.bytes.toString() } };
+    const info = infoOf(term);
+    if (info.note) { const { secret: _secret, ...note } = info.note; info.note = note; }
+    return { ...info, from, output: text, screen: term.screen && { at: term.screen.at, data: term.screen.bytes.toString() } };
   }
 
   endIfIdle();
@@ -385,7 +387,7 @@ function runHolder([dir, version]) {
   const holder = createHolder({
     spawn: keeper.spawn, onStarted: launches.onStarted, isToEnd: () => talk.takeEndAsked(dir, pipe), busy: () => launches.liveCount() > 0, secret, version, log,
     onEnd(left) {
-      try { if (left.length) talk.writeEnded(dir, [...talk.readEnded(dir), ...left].slice(-MAX_LEFT)); } catch (error) { log(`the ended terminals were not written: ${whereOf(error)}`); }
+      try { if (left.length) talk.writeEnded(dir, left); } catch (error) { log(`the ended terminals were not written: ${whereOf(error)}`); }
       log('no terminal is left');
       process.exit(0);
     },

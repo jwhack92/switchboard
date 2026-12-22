@@ -16,7 +16,8 @@ const session = () => ({
 test('kept note: what a session needs comes back from its note, over JSON', () => {
   const note = JSON.parse(JSON.stringify(noteOf('new', session(), { at: 5, now: 1000 })));
   assert.deepEqual([note.id, note.at, note.savedAt, note.cliPid, note.known], ['new', 5, 1000, 77, 2]);
-  assert.deepEqual(note.mcp, { port: 4001, authToken: 'token' });
+  assert.deepEqual(note.secret, { hostToken: 'tag', mcp: { port: 4001, authToken: 'token' } });
+  assert.doesNotMatch(JSON.stringify({ ...note, secret: null }), /tag|token/);
   assert.deepEqual(note.run, { id: 'run', scheduleId: 'plan', state: 'waiting', seen: 'waiting', isNew: false });
   assert.doesNotMatch(JSON.stringify(note), /secret output/);
   const record = recordOf(note);

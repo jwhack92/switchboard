@@ -25,6 +25,7 @@
 //              there is. gap: something before `from` is lost. Nothing is told before
 //              somebody listens, so add the listeners when you have the answer
 //   forget(key)  drops one that has ended, unseen
+//   clear()    deletes the output of terminals that ended with no app there
 //   onStarted(terminal, tell)  as pty-spawn.js: tell(true) or tell(false, reason)
 //   endAll()   ends every terminal, also those of a holder of another version
 //   leave()    for a quit: the terminals go on, nothing is told any more. A
@@ -205,6 +206,8 @@ function createHolderClient({
   const taken = new Set();     // keys whose end was told; the holder may not have heard that yet
   const attaching = new Map(); // key -> { from, resolve, screen }
   let found = new Map();       // key -> what the holder has that this app has not taken over
+  const onDisk = new Map();    // key -> one that ended before its holder did
+  const told = new Set();      // keys of those whose end was told; their file goes a moment later
   let waiting = [];            // frames for the holder, while there is no connection
   let link = null;
   let asking = null; // the connection to a holder that has not answered yet
@@ -360,12 +363,16 @@ function createHolderClient({
     }
   }
 
-  const ended = () => talk.readEnded(dir).filter((t) => !taken.has(t.key) && !terminals.has(t.key));
-  const answer = (got) => ({ ...got, terminals: [...(got.state === 'ready' ? found.values() : []), ...ended()] });
+  async function answer(got) {
+    const known = new Set([...onDisk.keys(), ...terminals.keys(), ...told]);
+    for (const ended of await talk.readEnded(dir, known)) if (!told.has(ended.key) && !terminals.has(ended.key)) onDisk.set(ended.key, ended);
+    const theirs = [...onDisk.values()].map(({ output: _output, screen: _screen, ...info }) => info);
+    return { ...got, terminals: [...(got.state === 'ready' ? found.values() : []), ...theirs] };
+  }
 
   /** One try at a time. Who wants more than the one under way waits for it and then asks again. */
   function look(mayStart) {
-    if (link) return Promise.resolve(answer({ state: 'ready' }));
+    if (link) return answer({ state: 'ready' });
     if (trying) {
       const more = mayStart && !trying.mayStart;
       return trying.promise.then((got) => (got.state === 'none' && more ? look(true) : answer(got)));
@@ -494,8 +501,8 @@ function createHolderClient({
 
   function take(key, fromDisk) {
     if (fromDisk) {
-      try { talk.writeEnded(dir, talk.readEnded(dir).filter((t) => t.key !== key)); } catch (error) { log.warn(`[terminals] an ended terminal stays on the list: ${error.message}`); }
-      return;
+      told.add(key);
+      return talk.dropEnded(dir, key).catch((error) => log.warn(`[terminals] an ended terminal stays on the list: ${error.message}`));
     }
     taken.add(key);
     if (link) send({ type: 'taken', key });
@@ -548,8 +555,9 @@ function createHolderClient({
         send({ type: 'attach', key, from });
       });
     }
-    const old = ended().find((t) => t.key === key);
+    const old = onDisk.get(key);
     if (!old) return Promise.resolve(null);
+    onDisk.delete(key);
     const term = addTerminal(old, old.started);
     term.fromDisk = true;
     const bytes = Buffer.from(old.output || '');
@@ -563,9 +571,15 @@ function createHolderClient({
     return Promise.resolve({ terminal: term, screen, from: start, gap: start !== wanted });
   }
 
-  function forget(key) {
+  async function forget(key) {
     if (found.get(key)?.exit) { found.delete(key); take(key, false); }
-    else if (ended().some((t) => t.key === key)) take(key, true);
+    else if (onDisk.delete(key)) await take(key, true);
+  }
+
+  /** Nobody wants sessions to go on any more: the output of those that ended goes too, but for what is being shown. */
+  async function clear() {
+    if (trying) await trying.promise;
+    await talk.clearEnded(dir, { all: true });
   }
 
   function onStarted(term, tell) {
@@ -603,7 +617,7 @@ function createHolderClient({
     if (toEnd) askToEnd(pipe);
   }
 
-  return { find, ready, spawn, attach, forget, onStarted, endAll, leave };
+  return { find, ready, spawn, attach, forget, clear, onStarted, endAll, leave };
 }
 
 module.exports = { createHolderClient, programPath, holderEnv };

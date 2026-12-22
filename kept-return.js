@@ -124,7 +124,7 @@ function createKeptReturn({
       const got = await kept.takeOver(info.key);
       if (!got) return;
       const { id, session } = bring(info, got, knownAt?.(info.note.savedAt) || new Set());
-      if (info.note?.mcp && !info.exit) servers.push(takeBackIde(id, session, info.note.mcp));
+      if (info.note?.secret?.mcp && !info.exit) servers.push(takeBackIde(id, session, info.note.secret.mcp));
     }));
     await Promise.all([...returning.values(), ...servers]);
     log.info(`[terminals] ${ids.size} sessions are back in ${now() - began} ms, ${ended.size} have ended`);

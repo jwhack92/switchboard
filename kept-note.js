@@ -6,15 +6,16 @@
 //   isSame(a, b)                whether the two say the same, apart from when they were written
 //   recordOf(note)              the note -> fields for the record; null when it is no such note
 //
-// It holds the secret of the session's connection to the app (mcp.authToken), so
-// it goes into no log. Pure: no Electron, no file system.
+// What stands in for a password goes under `secret`: the word of the session's
+// connection to the app and the mark of its terminal. The process with the terminals
+// writes that on no disk, and nobody writes the note into a log. Pure: no Electron, no file system.
 
 const VERSION = 1;
 
 /** Taken over as they are. */
 const PLAIN = [
   'realSessionId', 'priorIds', 'isPlainTerminal', 'projectPath', 'projectFolder', 'sessionSlug', 'worktreeLaunch',
-  'terminalKind', 'attachedTo', 'hostToken', 'projectId', 'trackId', 'formerTrackName', 'stopRequested',
+  'terminalKind', 'attachedTo', 'projectId', 'trackId', 'formerTrackName', 'stopRequested',
   '_openedAt', '_cliBusy', '_busySince', '_oscIdle', '_idleSince', '_titleText', '_titleBusy', '_titleNow',
   'altScreen', 'inputModes', 'away',
 ];
@@ -32,7 +33,7 @@ function noteOf(id, session, { at = 0, now = Date.now() } = {}) {
     ...(session.sig && { sig: pick(session.sig, SIGNALS) }),
     ...(session._asked?.size && { asked: [...session._asked] }),
     ...(session._scheduleRun && { run: pick(session._scheduleRun, RUN) }),
-    ...(session.mcpServer && { mcp: pick(session.mcpServer, ['port', 'authToken']) }),
+    secret: { ...pick(session, ['hostToken']), ...(session.mcpServer && { mcp: pick(session.mcpServer, ['port', 'authToken']) }) },
     ...((session._cli?.pid || session.cliPid) && { cliPid: session._cli?.pid || session.cliPid }),
     ...(session.knownJsonlFiles && { known: session.knownJsonlFiles.size }),
   };
@@ -49,6 +50,7 @@ function recordOf(note) {
   const { sig, asked, away, priorIds } = note;
   return {
     ...pick(note, [...PLAIN, 'cliPid']),
+    ...pick(note.secret || {}, ['hostToken']),
     isPlainTerminal: !!note.isPlainTerminal,
     priorIds: Array.isArray(priorIds) ? priorIds.filter(isText) : undefined,
     ...(sig && { sig: { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, enterTimer: null, ...pick(sig, SIGNALS) } }),

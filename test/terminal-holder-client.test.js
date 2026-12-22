@@ -367,7 +367,7 @@ test('terminals that ended before their holder did come from the disk, once', LI
   const app = client(t, dir);
   const { state, terminals } = await app.find();
   assert.equal(state, 'none');
-  assert.deepEqual(terminals.map((term) => term.key), ['one', 'two', 'three']);
+  assert.deepEqual(terminals.map((term) => term.key).sort(), ['one', 'three', 'two']);
   const one = await app.attach('one');
   assert.deepEqual([one.from, one.gap, one.screen], [10, true, null]);
   const heard = listen(one.terminal);
@@ -379,9 +379,50 @@ test('terminals that ended before their holder did come from the disk, once', LI
   const rest = listen(two.terminal);
   await rest.ended;
   assert.equal(rest.text, '\u4e16');
-  app.forget('three');
-  assert.ok(!fs.existsSync(path.join(dir, 'ended.json')));
+  assert.deepEqual((await app.find()).terminals.map((term) => term.key), ['three'], 'also while their files are still there');
+  await app.forget('three');
+  await until(() => !fs.existsSync(path.join(dir, 'ended')));
   assert.deepEqual((await app.find()).terminals, []);
+});
+
+test('many of them: each file is read once and none is written again', LIMIT, async (t) => {
+  const dir = tempFolder(t);
+  const COUNT = 60;
+  const text = 'S'.repeat(1024 * 1024);
+  talk.writeEnded(dir, Array.from({ length: COUNT }, (_, i) => ({ key: `k${i}`, cols: 80, rows: 24, note: null, from: 0, next: 1, output: 'o', screen: { at: 1, data: text }, started: true, exit: { exitCode: 0, endedAt: i } })));
+  const fsp = require('fs/promises');
+  const reads = t.mock.method(fsp, 'readFile');
+  const writes = t.mock.method(fs, 'writeFileSync');
+  const app = client(t, dir);
+  const { terminals } = await app.find();
+  assert.equal(terminals.length, COUNT);
+  const got = await Promise.all(terminals.map(async ({ key }) => {
+    const { terminal, screen } = await app.attach(key);
+    await listen(terminal).ended;
+    return [Number(key.slice(1)), !!screen];
+  }));
+  await until(() => !fs.existsSync(path.join(dir, 'ended')));
+  assert.deepEqual([reads.mock.callCount(), writes.mock.callCount()], [COUNT, 0]);
+  const limit = COUNT - talk.MAX_ENDED_SCREENS / text.length;
+  assert.ok(got.every(([i, hasScreen]) => hasScreen === (i >= limit)), 'the screens of the last ones, up to a limit');
+});
+
+test('the output of ended terminals does not stay on the disk: not for long, and not when nobody wants it', LIMIT, async (t) => {
+  const dir = tempFolder(t);
+  const folder = path.join(dir, 'ended');
+  const write = (...keys) => talk.writeEnded(dir, keys.map((key) => ({ key, from: 0, next: 1, output: 'o', screen: null, exit: { endedAt: 1 } })));
+  const age = (name, ms) => fs.utimesSync(path.join(folder, name), new Date(), new Date(Date.now() - ms));
+  write('old', 'young');
+  fs.writeFileSync(path.join(folder, 'half.json'), '{"key":"half",');
+  fs.writeFileSync(path.join(folder, 'x.json.77.tmp'), 'broken off');
+  age('old.json', talk.ENDED_KEPT_MS + 60000);
+  age('young.json', talk.ENDED_KEPT_MS - 60000);
+  const app = client(t, dir);
+  assert.deepEqual((await app.find()).terminals.map((term) => term.key), ['young']);
+  assert.deepEqual(fs.readdirSync(folder), ['young.json']);
+  if (process.platform !== 'win32') assert.deepEqual([fs.statSync(folder).mode & 0o777, fs.statSync(path.join(folder, 'young.json')).mode & 0o777], [0o700, 0o600]);
+  await app.clear();
+  assert.ok(!fs.existsSync(folder));
 });
 
 // --- Who is on the other side ---

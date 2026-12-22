@@ -141,10 +141,10 @@ test('place: old copies and what was broken off are cleared; the one of a runnin
   for (const name of [old, running]) fs.cpSync(path.join(s.dir, version), path.join(s.dir, name), { recursive: true });
   const half = [`${broken}.999999999.tmp`, `${broken}.${process.pid}.tmp`, `${broken}.${process.ppid}.tmp`];
   for (const name of half) write(path.join(s.dir, name), { 'ffmpeg.dll': '' });
-  write(s.dir, { 'ended.json': '[]', 'mine/a.txt': '' });
+  write(s.dir, { 'ended/a.json': '{}', 'mine/a.txt': '' });
   talk.writeState(s.dir, { pipe: 'p', secret: talk.newSecret(), pid: process.pid, version: running });
   assert.deepEqual((await s.place.clean()).sort(), [old, half[0], half[1]].sort());
-  assert.deepEqual(fs.readdirSync(s.dir).sort(), ['ended.json', 'holder.json', 'mine', version, running, half[2]].sort());
+  assert.deepEqual(fs.readdirSync(s.dir).sort(), ['ended', 'holder.json', 'mine', version, running, half[2]].sort());
   talk.writeState(s.dir, { pipe: 'p', secret: talk.newSecret(), pid: 0, version: running });
   assert.deepEqual((await s.place.clean({ all: true })).sort(), [version, running].sort());
   assert.deepEqual(await createHolderPlace({ ...s.given, dir: path.join(s.root, 'none') }).clean(), []);
