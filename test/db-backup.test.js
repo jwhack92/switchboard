@@ -87,6 +87,16 @@ test('db-backup: one backup a day with the eight tables only, old ones pruned, o
   assert.equal(data.tables.session_meta.find((r) => r.sessionId === 's1').name, 'Fix the login');
 }));
 
+test('db-backup: one made while the clock was a year ahead does not pass for the newest', () => withDir((dir) => {
+  const at = new Date(2026, 5, 15, 12);
+  const save = (day, value) => fs.writeFileSync(path.join(dir, `switchboard-${day}-120000-daily.json`), JSON.stringify({ format: 1, createdAt: day, tables: { settings: value } }));
+  save('2027-06-15', 'from the wrong clock');
+  assert.equal(B.newestBackup(dir, at).tables.settings, 'from the wrong clock', 'better than none');
+  for (const day of ['2026-06-13', '2026-06-14']) save(day, day);
+  assert.equal(B.newestBackup(dir, at).tables.settings, '2026-06-14');
+  assert.equal(B.newestBackup(dir, new Date(2027, 5, 15, 13)).tables.settings, 'from the wrong clock', 'the clock is right by then');
+}));
+
 test('db-backup: an empty database is not backed up, a normal start recovers nothing, and a migration backs up first', () => withDir((dir) => {
   assert.equal(withDb(dir, `db.setSetting('x', 1); db.deleteSetting('x'); db.deleteSetting('db_version'); out(db.backupIfDue()); db.closeDb();`), null);
   assert.deepEqual(withDb(dir, `out([db.recovery]); ${FILL} db.setSetting('db_version', 1); db.closeDb();`), [null]);

@@ -94,10 +94,16 @@ function writeBackupFile(dir, tables, reason, at) {
   return file;
 }
 
-/** The backups' file names, newest first. Other files in the folder are not ours and are never touched. */
-function listBackups(dir) {
+/**
+ * The backups' file names, newest first. One from more than a day ahead was made
+ * while the clock was wrong. It comes last, or it would pass for the newest one
+ * until that day. Other files in the folder are not ours and are never touched.
+ */
+function listBackups(dir, at = new Date()) {
+  const ahead = `switchboard-${stamp(new Date(at.getTime() + 86400000))}`;
   try {
-    return fs.readdirSync(dir).filter((f) => NAME.test(f)).sort().reverse();
+    const names = fs.readdirSync(dir).filter((f) => NAME.test(f)).sort().reverse();
+    return [...names.filter((name) => name < ahead), ...names.filter((name) => name >= ahead)];
   } catch {
     return [];
   }
@@ -117,8 +123,8 @@ function backupsToKeep(names) {
   return keep;
 }
 
-function prune(dir) {
-  const names = listBackups(dir);
+function prune(dir, at) {
+  const names = listBackups(dir, at);
   const keep = new Set(backupsToKeep(names));
   for (const name of names) {
     if (!keep.has(name)) { try { fs.unlinkSync(path.join(dir, name)); } catch {} }
@@ -135,7 +141,7 @@ function writeBackup(db, dir, reason, at = new Date()) {
   if (failed.length) throw damageError('the database is damaged in ' + failed.join(', '));
   if (!Object.values(tables).some((rows) => rows.length)) return null;
   const file = writeBackupFile(dir, tables, reason, at);
-  prune(dir);
+  prune(dir, at);
   return file;
 }
 
@@ -152,8 +158,8 @@ function backupBeforeMigration(db, dir) {
 }
 
 /** The newest backup that reads: { name, createdAt, tables }, or null. */
-function newestBackup(dir) {
-  for (const name of listBackups(dir)) {
+function newestBackup(dir, at) {
+  for (const name of listBackups(dir, at)) {
     try {
       const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
       if (data.format === FORMAT && data.tables && typeof data.tables === 'object') return { name, createdAt: data.createdAt, tables: data.tables };
@@ -267,7 +273,7 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
   }
 
   const at = now();
-  const backup = newestBackup(dir);
+  const backup = newestBackup(dir, at);
   // The recovery before this one was cut off: what is here is its new database,
   // half filled, whose empty tables read clean. Everything it had to put in is
   // in the backup.
