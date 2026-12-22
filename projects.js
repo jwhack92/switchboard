@@ -2000,11 +2000,17 @@ async function projectGitDiff(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
+/** Add one untracked file to .gitignore, under the same restriction. */
+async function projectGitIgnore(projectId, folderPath, filePath) {
+  const folder = attachedFolder(projectId, folderPath);
+  return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
+}
+
 module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, attachedFolder,
+  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,
