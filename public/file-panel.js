@@ -24,8 +24,10 @@ let filePanelResizeHandle = null;
 let terminalSplitEl = null;
 let currentPanelSessionId = null;
 
-// ViewerPanel instance for file-type tabs
+// ViewerPanel instance for file-type tabs, shared by all sessions, and the tab
+// whose file is in it. It stays there while another session shows no file.
 let fpViewerPanel = null;
+let fpShownTab = null;
 
 // Diff-specific DOM
 let diffToolbarEl = null;
@@ -176,9 +178,7 @@ function handleClose() {
       tab.editorView.destroy();
       tab.editorView = null;
     }
-    if (tab.type === 'file') {
-      fpViewerPanel.destroy();
-    }
+    if (tab.type === 'file') closeFileTab(tab);
     state.currentTab = null;
   }
 
@@ -342,9 +342,15 @@ function destroyCurrentTab(state) {
       delete diffBodyEl._cmGotoLine;
     }
   }
-  if (tab.type === 'file') {
-    fpViewerPanel.destroy();
-  }
+  if (tab.type === 'file') closeFileTab(tab);
+}
+
+/** Empty the viewer, but only when this tab's file is in it: a file opened in a
+ *  session in the background must not take the one on screen away. */
+function closeFileTab(tab) {
+  if (fpShownTab !== tab) return;
+  fpViewerPanel.destroy();
+  fpShownTab = null;
 }
 
 /**
@@ -654,27 +660,54 @@ function renderTabContent(sessionId, tab) {
   browserContainer.style.display = 'none';
 
   if (tab.type === 'file') {
-    // Use ViewerPanel
     diffContainer.style.display = 'none';
-    vpContainer.style.display = 'flex';
-    fpViewerPanel.open(tab.label, tab.filePath, tab.content || '', {
-      previewType: tab.previewType,
-      mimeType: tab.mimeType,
-      base64: tab.base64,
-      previewUrl: tab.previewUrl,
-      unavailable: tab.unavailable,
-      notUtf8: tab.notUtf8,
-      target: tab.target,
-    });
-    // One-shot: re-rendering the same tab (a resize, a session switch back)
-    // must not yank the cursor back to where the link pointed.
-    tab.target = null;
+    showFileTab(tab, vpContainer);
   } else {
     // Diff mode
     vpContainer.style.display = 'none';
     diffContainer.style.display = 'flex';
     renderDiffContent(sessionId, tab);
   }
+}
+
+/**
+ * Show a file tab in the viewer. This runs on every session switch, and on a
+ * click on the session that is already open.
+ *
+ * tab.content is the file as it was when the tab was opened. Showing that again
+ * hid what was saved or written since, and the next save put it back on disk.
+ * So a tab that is still in the viewer is left alone, and one that comes back
+ * is read from disk. What was typed in it, the viewer has kept.
+ */
+async function showFileTab(tab, vpContainer) {
+  if (fpShownTab !== tab && tab.shown && typeof tab.content === 'string' && (tab.previewType || 'text') === 'text') {
+    vpContainer.style.display = 'none';   // it holds another session's file
+    const result = await window.api.readFileForPanel(tab.filePath).catch(() => null);
+    if (filePanelState.get(currentPanelSessionId)?.currentTab !== tab) return;
+    // Deleted, or too large to be read here: the text this tab last had.
+    if (result?.ok && typeof result.content === 'string') {
+      tab.content = result.content;
+      tab.notUtf8 = result.notUtf8;
+    }
+  }
+  vpContainer.style.display = 'flex';
+  if (fpShownTab === tab) return;
+  if (typeof fpShownTab?.content === 'string') fpShownTab.content = fpViewerPanel.fileText();
+  fpShownTab = tab;
+  fpViewerPanel.open(tab.label, tab.filePath, tab.content || '', {
+    previewType: tab.previewType,
+    mimeType: tab.mimeType,
+    base64: tab.base64,
+    previewUrl: tab.previewUrl,
+    unavailable: tab.unavailable,
+    notUtf8: tab.notUtf8,
+    returning: tab.shown,
+    target: tab.target,
+  });
+  tab.shown = true;
+  // One-shot: a session switch back must not yank the cursor to where the
+  // link pointed.
+  tab.target = null;
 }
 
 function renderDiffContent(sessionId, tab) {

@@ -175,6 +175,8 @@ class ViewerPanel {
    * @param {string} [options.unavailable] message for a real file that cannot
    *                                       be previewed (PREVIEW_UNAVAILABLE)
    * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
+   * @param {boolean} [options.returning]  the user comes back to a tab that was
+   *                                       not closed: no word about kept text
    * @param {Object} [options.target]      { line, column } to scroll to
    */
   open(title, filePath, content, options = {}) {
@@ -236,7 +238,7 @@ class ViewerPanel {
       this._disk = content;
       this._diskHolds(content);
       // Not when the file was on screen a moment ago: the user never left it.
-      if (!again && !this.notice.kind && this.isDirty()) this.notice.show('restored');
+      if (!again && !options.returning && !this.notice.kind && this.isDirty()) this.notice.show('restored');
     }
     if (this._readOnly) this.notice.show('readOnly');
 
@@ -522,6 +524,11 @@ class ViewerPanel {
     if (!draft) return;
     if (draft.text === text) this._drafts.delete(filePath);
     else draft.base = text;
+  }
+
+  /** The file's text as it was last loaded or saved here, without what was typed since. */
+  fileText() {
+    return this._base;
   }
 
   getContent() {
