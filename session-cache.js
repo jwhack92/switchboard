@@ -34,6 +34,7 @@ let announced = 0;
 function init(ctx) {
   checkedTimes.clear();
   unannounced.clear();
+  scanned = false;
   PROJECTS_DIR = ctx.PROJECTS_DIR;
   activeSessions = ctx.activeSessions;
   // The project list and status line are rendered by every window, so these are
@@ -320,7 +321,8 @@ function reconcileCacheFromFilesystem({ recheck = false } = {}) {
       if (!onDisk.has(folder) && !fs.existsSync(path.join(PROJECTS_DIR, folder))) refresh(folder);
     }
   } catch (err) {
-    console.error('Error reconciling cache:', err);
+    // ENOENT: Claude Code has not made the folder yet, or it is on a drive that is not there.
+    if (err.code !== 'ENOENT') console.error('Error reconciling cache:', err);
   }
   if (failed) console.error(`Error reconciling cache: ${failed} folder(s) failed, the first with:`, firstError);
   return changed;
@@ -473,6 +475,8 @@ function sendStatus(text, type) {
 
 // --- Worker-based cache population (non-blocking) ---
 let populatingCache = false;
+/** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
+let scanned = false;
 
 function populateCacheViaWorker() {
   if (populatingCache) return;
@@ -532,6 +536,7 @@ function populateCacheViaWorker() {
     }
 
     populatingCache = false;
+    scanned = true;
     reconcileCacheFromFilesystem(); // what changed during the scan
     sendStatus(`Indexed ${sessionCount} sessions across ${msg.results.length} projects`, 'done');
     // Clear status after a few seconds
@@ -571,4 +576,5 @@ module.exports = {
   notifyRendererProjectsChanged,
   sendStatus,
   populateCacheViaWorker,
+  hasScanned: () => scanned,
 };

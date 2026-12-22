@@ -503,6 +503,8 @@ body { display: flex; flex-direction: column; }
   color: #ffffff;
 }
 
+#search-hits-note { padding: 0 16px 10px; font-size: 12px; line-height: 1.4; color: #b9b9c5; }
+
 
 /* ---- Scrollable content ---- */
 #sidebar-content {
