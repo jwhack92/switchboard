@@ -446,6 +446,7 @@ sessionAside = require('./session-aside').createSessionAside({
   ipcMain, registry, log, findSession: resolveLiveSession,
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
+  comesBack: (id) => sessionRestore.isFrozen() || sessionRestore.waits(id), // at a quit it only seems to have ended
   changed: (id) => sessionSignals.changed(id),
 });
 const titleOf = (id) => {
@@ -1448,7 +1449,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
-  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
+  if (archiveSessions) for (const sid of affected) sessionAside.archived(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1469,6 +1470,7 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
     const session = activeSessions.get(id);
     if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
   }
+    if (!getMeta(id)?.archived) sessionAside.unarchived(id);
   return result;
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
@@ -3286,8 +3288,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       scheduleRuns.started({ runId: sessionOptions.scheduleRunId, scheduleId: sessionOptions.scheduleId, sessionId, session });
     });
   }
-  // A resumed project session is a project session too, for the plan watcher.
-  if (!isPlainTerminal && !session.projectId) {
+  // A resumed project session is a project session too, for the plan watcher. So is a terminal that comes back after a restart.
+  if (!session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);
     if (meta?.projectId) { session.projectId = meta.projectId; session.trackId = meta.trackId || null; }
   }

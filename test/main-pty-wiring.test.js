@@ -1396,6 +1396,17 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   assert.deepEqual(env.mcpShutdowns, ['s1']);
 });
 
+test('open-terminal: a terminal that comes back after a restart is in the project and the track it was filed in', async () => {
+  const env = spawnFakes();
+  env.globals.getMeta = (id) => (id === 'filed' ? { projectId: 'proj-1', trackId: 'track-1' } : null);
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const win = h.window();
+  const { session } = await start(h, env, win, 'filed', { isNew: false, options: { type: 'terminal' } });
+  assert.deepEqual([session.projectId, session.trackId], ['proj-1', 'track-1']);
+  const { session: other } = await start(h, env, win, 'other', { options: { type: 'terminal' } });
+  assert.equal(other.projectId, undefined);
+});
+
 /** open-terminal with the real wait of session-restore.js, and an MCP server that starts when the test says so. */
 function slowStarts() {
   const env = spawnFakes();
@@ -1731,7 +1742,7 @@ function trackFakes({ result = trackDeleted() } = {}) {
   const track = { id: 'track-1', projectId: 'proj-1', name: 'Release work' };
   const calls = [];
   const globals = {
-    sessionAside: { takeBack() {} },
+    sessionAside: { archived() {}, unarchived() {} },
     dbModule: {
       getTrack: (id) => (id === track.id ? track : undefined),
       setSessionAssignment: (...args) => { calls.push(['setSessionAssignment', ...args]); },
@@ -1754,10 +1765,20 @@ test('delete-track with archive takes the sessions it archives out of "set aside
   for (const [archiveSessions, expected] of [[true, ['s-aside', 's-not-running']], [false, []]]) {
     const fakes = trackFakes({ result: trackDeleted(['s-aside', 's-not-running']) });
     const back = [];
-    const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: { ...fakes.globals, sessionAside: { takeBack: (id) => back.push(id) } } });
+    const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: { ...fakes.globals, sessionAside: { archived: (id) => back.push(id) } } });
     await h.invoke('delete-track', h.window(), 'track-1', { archiveSessions });
     assert.deepEqual(back, expected);
   }
+});
+
+test('Undo of a track that was deleted with its sessions sets those aside again that it took out of the archive', async () => {
+  const fakes = trackFakes(), again = [];
+  fakes.globals.projects.undoRemoval = async () => ({ ok: true, trackId: 'track-1', sessionIds: ['s-aside', 's-archived-before'] });
+  const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: {
+    ...fakes.globals, sessionAside: { unarchived: (id) => again.push(id) }, getMeta: (id) => ({ archived: id === 's-archived-before' ? 1 : 0 }),
+  } });
+  await h.invoke('undo-project-removal', h.window(), 'undo-1');
+  assert.deepEqual(again, ['s-aside']);
 });
 
 test('main pty wiring (pin): delete-track with archive marks and kills each live session once, and a failing kill does not stop the rest', async (t) => {

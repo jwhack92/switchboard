@@ -13,8 +13,8 @@ const { isAboveFold } = require('../public/sidebar-model.js');
 const NOW = new Date(2026, 11, 22, 10, 0).getTime();
 const HOUR = 3600000;
 
-function rig({ saved = null, file = false } = {}) {
-  const h = { T: NOW, saved, map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [] };
+function rig({ saved = null, file = false, T = NOW } = {}) {
+  const h = { T, saved, waits: new Set(), map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [] };
   let aside = null;
   h.signals = createSessionSignals({
     workOf: () => (h.agents ? { agents: h.agents, more: 0, list: [] } : null),
@@ -32,7 +32,7 @@ function rig({ saved = null, file = false } = {}) {
       for (const [key, session] of h.map) if (key === id || session.priorIds?.includes(id)) return { id: key, session };
       return { id, session: null };
     },
-    errorOf: (id) => S.errorWord(h.signals.entry(id)),
+    errorOf: (id) => S.errorWord(h.signals.entry(id)), comesBack: (id) => h.waits.has(id),
     changed: (id) => h.signals.changed(id),
   });
   h.rec = { _openedAt: NOW - HOUR };
@@ -79,6 +79,20 @@ test('Undo of an archive sets it aside again, unless its time is over or it was 
   h.set({ untilMs: h.T + HOUR });
   h.aside.unarchived('a');
   assert.equal(h.aside.of('a').untilMs, h.T + HOUR);
+});
+
+test('one that was opened out of the archive is not set aside by the Undo of a later archive', () => {
+  const h = rig();
+  h.set({ untilMs: null });
+  h.aside.archived('a');
+  h.aside.archived('a'); // out of it by another way, and in again
+  h.aside.unarchived('a');
+  assert.equal(h.aside.of('a'), null);
+  h.set({ untilMs: null });
+  h.aside.archived('a');
+  h.signals.noteSpawn('a'); // opened by a click
+  h.aside.unarchived('a');
+  assert.equal(h.aside.of('a'), null);
 });
 
 test('its time: it counts again, and its question is told once more, in the window that shows it', () => {
@@ -234,9 +248,44 @@ test('a plain terminal can be set aside too, and that ends with it', () => {
   const h = rig();
   h.rec.isPlainTerminal = true;
   h.set({ untilMs: NOW + HOUR });
-  assert.deepEqual([h.state(), h.saved], ['aside', {}]);
+  assert.equal(h.state(), 'aside');
   h.map.delete('a'); h.aside.look();
-  assert.deepEqual([h.aside.ids(), h.sent], [[], []]);
+  assert.deepEqual([h.aside.ids(), h.saved, h.sent], [[], {}, []]);
+});
+
+test('a terminal that comes back after a restart is set aside still; one that does not come back is forgotten, and nobody is told', () => {
+  const before = rig();
+  before.rec.isPlainTerminal = true;
+  before.set({ untilMs: NOW + HOUR });
+  const { saved } = before;
+  const start = (T = NOW) => {
+    const h = rig({ saved: JSON.parse(JSON.stringify(saved)), T });
+    h.map.delete('a');
+    return h;
+  };
+
+  const back = start();
+  back.waits.add('a');
+  back.aside.look();
+  assert.deepEqual(back.aside.ids(), ['a'], 'it waits for its window');
+  back.waits.delete('a');
+  back.map.set('a', { _openedAt: NOW, isPlainTerminal: true });
+  back.signals.noteSpawn('a');
+  back.aside.look();
+  assert.equal(back.state(), 'aside');
+  back.map.delete('a'); back.aside.look();
+  assert.deepEqual([back.aside.ids(), back.saved], [[], {}], 'its end is the end of it, as before');
+
+  const gone = start();
+  gone.aside.look();
+  assert.deepEqual([gone.aside.ids(), gone.saved, gone.sent], [[], {}, []]);
+
+  const late = start();
+  late.waits.add('a');
+  late.T += HOUR; late.aside.look();
+  assert.deepEqual([late.aside.ids(), late.sent], [[], []], 'nothing is there to be marked');
+  const over = start(NOW + HOUR);
+  assert.deepEqual([over.aside.ids(), over.handlers['returned-sessions']()], [[], []]);
 });
 
 test('it follows its session to a new id, and an old id finds it', () => {

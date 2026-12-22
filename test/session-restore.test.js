@@ -388,3 +388,14 @@ test('noteOpened can be taken back for a program that did not start: the session
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.equal(h.writes.length, writes, 'a session that was not waiting');
 });
+
+test('whether a session waits to be reopened: from the start until it is open, or nobody wants it', () => {
+  const h = make({ record: recordOf(['a', 'b']), mode: null });
+  assert.equal(h.controller.waits('x'), true, 'before the record is read nobody knows');
+  h.controller.startup('ask');
+  assert.deepEqual(['a', 'b', 'x'].map(h.controller.waits), [true, true, false]);
+  h.controller.noteOpened('a');
+  assert.deepEqual(['a', 'b'].map(h.controller.waits), [false, true]);
+  h.controller.dismiss();
+  assert.equal(h.controller.waits('b'), false);
+});
