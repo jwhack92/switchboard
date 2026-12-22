@@ -207,9 +207,8 @@ test('query: a short word that is in few messages is found without reading the o
     put('f/c', say('user', 'nothing'));
     readAll(index);
     let read = 0;
-    const real = zlib.inflateRawSync;
-    zlib.inflateRawSync = (...args) => { read++; return real(...args); };
-    const ask = (q) => { read = 0; const { places, passages } = find(index, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
+    const counted = make({ inflate: (bytes) => { read++; return zlib.inflateRawSync(bytes).toString(); } });
+    const ask = (q) => { read = 0; const { places, passages } = find(counted, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
     return ['\\u706f\\u5854', '\\u706f', 'x7', '7', '%', 'boat \\u5854', '\\u5854 t'].map(ask);`);
   assert.deepEqual(out, [
     ['01', 'end first', true], ['01', 'end one', true], ['1', 'whole', true], ['01', 'a297 whole', true], ['', '', true],

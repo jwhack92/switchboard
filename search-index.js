@@ -4,6 +4,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { scanLines } = require('./jsonl-scan');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
+const { createInflate } = require('./inflate');
 const { fold, isShort, quoted, bestMatch, snippetAt } = require('./search-text');
 const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
 
@@ -51,7 +52,7 @@ const MOST_TRIGRAMS = 64;   // of a very long word; the check in the text sees t
 
 const MANY = 1e6;           // a short word with more places than this is in the newest messages of nearly every session
 const LOOK_AT_NEWEST = 30;  // messages of a session, for such a word
-const TEXT_COST = 200;      // to read one message costs about as much as this many places in the index
+const TEXT_COST = 100;      // to read one message costs about as much as this many places in the index
 
 const trigrams = (word) => {
   const chars = [...word];
@@ -60,7 +61,7 @@ const trigrams = (word) => {
 /** The FTS5 query for messages that hold every three characters in a row of these words. The words themselves may still be missing. */
 const mayHold = (words) => [...new Set(words.flatMap(trigrams))].map(quoted).join(' AND ');
 
-function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, many = MANY, textCost = TEXT_COST }) {
+function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, inflate = createInflate(), many = MANY, textCost = TEXT_COST }) {
   let db = null;
   let stmts = null;
   let isComplete = false;
@@ -256,7 +257,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
   function messageAt(id) {
     const row = stmts.message.get(id);
     if (!row) throw Object.assign(new Error('the index names a message that is not there'), { code: 'SQLITE_CORRUPT' });
-    return { uuid: row.uuid, text: zlib.inflateRawSync(row.text).toString('utf8') };
+    return { uuid: row.uuid, text: inflate(row.text) };
   }
 
   /** Every message of these sessions, the newest first. */
