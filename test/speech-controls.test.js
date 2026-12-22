@@ -25,3 +25,37 @@ test('typing a space does not silence the voice; holding it to talk and Escape d
   assert.equal(silenced, 2);
   assert.deepEqual(typed, [' ', ' ']);
 });
+
+/** An element as far as these buttons need one. */
+function element() {
+  const el = {
+    attributes: {}, children: [], className: '', listeners: {},
+    setAttribute: (name, value) => { el.attributes[name] = String(value); },
+    addEventListener: (type, run) => { el.listeners[type] = run; },
+    replaceChildren: (...all) => { el.children = all; },
+  };
+  return el;
+}
+
+function statusBar(speech) {
+  const place = element();
+  const ctx = load(cut('public/app.js', "const speechEl = document.getElementById('status-bar-speech');", '// --- Terminal notifications (iTerm2 OSC 9'), {
+    file: 'public/app.js',
+    globals: {
+      document: { getElementById: () => place, createElement: element }, sessionBusyState: new Map(), refreshSidebar() { ctx.refreshed = true; },
+      window: { speech, tts: { isAvailable: () => true, loadVoices: async () => [] } },
+    },
+  });
+  return { place, button: () => place.children[0], ctx };
+}
+
+test('the voice button keeps the keyboard when it is pressed, and says whether it is on', () => {
+  let on = false;
+  const bar = statusBar({ isEnabled: () => on, setEnabled: (value) => { on = value; } });
+  const button = bar.button();
+  assert.equal(button.attributes['aria-pressed'], 'false');
+  button.listeners.click();
+  assert.equal(bar.button(), button, 'the same button, or the keyboard falls off it');
+  assert.equal(bar.ctx.refreshed, undefined, 'a redrawn list gives the keyboard to the terminal');
+  assert.deepEqual([button.textContent, button.attributes['aria-pressed']], ['Voice on', 'true']);
+});

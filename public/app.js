@@ -891,25 +891,29 @@ function speechNameFor(sessionId) {
 
 const speechEl = document.getElementById('status-bar-speech');
 
+let speechBtn = null; // one for good: a new one at every click would not have the keyboard
+
 function renderSpeechControl() {
   if (!speechEl) return;
   const available = !!(window.tts && window.tts.isAvailable());
   const on = available && window.speech && window.speech.isEnabled();
 
-  const btn = document.createElement('button');
+  const btn = speechBtn || document.createElement('button');
   btn.className = 'stop-btn' + (on ? ' speech-on' : '');
+  btn.setAttribute('aria-pressed', String(!!on));
   btn.textContent = on ? 'Voice on' : 'Voice off';
   btn.title = available
-    ? (on ? 'Speaking alerts for background sessions. Click to silence.'
-          : 'Click to speak alerts for background sessions.')
+    ? (on ? 'Replies and alerts are read aloud, as chosen in Settings. Click to silence.'
+          : 'Click to have replies and alerts read aloud, as chosen in Settings.')
     : 'Speech synthesis is unavailable in this build';
   btn.disabled = !available;
+  if (speechBtn) return;
+  speechBtn = btn;
   btn.addEventListener('click', () => {
     if (!window.speech) return;
     window.speech.setEnabled(!window.speech.isEnabled());
     for (const [id, busy] of sessionBusyState) if (busy) window.speech.noteTurn(id);
     renderSpeechControl();
-    if (typeof refreshSidebar === 'function') refreshSidebar();
   });
   speechEl.replaceChildren(btn);
 }
