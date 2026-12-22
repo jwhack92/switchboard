@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { load, peek } = require('../test-support/source-cut.js');
+const { cut, load, peek } = require('../test-support/source-cut.js');
 const S = require('../public/session-state.js');
 
 const FILE = 'public/signals-client.js';
@@ -58,6 +58,17 @@ test('refreshSessionSignals replaces the map with main\'s snapshot and redraws o
 
 test('a window asks for the signals as it loads, without waiting for its first 30 s check', () => {
   assert.equal(boot().api.asks, 1);
+});
+
+test('a changed state repaints the grid cards\' dots too, in the same moment as the rows', async () => {
+  const { ctx, api, page } = boot();
+  let painted = 0;
+  ctx.updateGridCardDots = () => { painted += 1; };
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  assert.deepEqual([painted, page.redraws.length], [1, 1]);
+  api.snapshot = { a: sig({ live: true, needsYou: true }) };
+  await ctx.refreshSessionSignals();
+  assert.equal(painted, 1, 'nothing changed');
 });
 
 test('the order main lists its sessions in is not a change', async () => {
@@ -206,9 +217,33 @@ test('index.html loads session-state.js and then signals-client.js, directly aft
     /<script src="utils\.js"><\/script>\r?\n\s*<script src="session-state\.js"><\/script>\r?\n\s*<script src="signals-client\.js"><\/script>/);
 });
 
-test('the grid card\'s dot reads the one answer when stateForId is there (source pin)', () => {
-  const app = read('public', 'app.js');
-  assert.match(app, /if \(dot && typeof stateForId === 'function'\) \{[^}]*dot\.classList\.toggle\('busy', st === 'running' \|\| st === 'long'\);[^}]*dot\.classList\.toggle\('running', running && !\(st === 'running' \|\| st === 'long'\)\);/);
+test('a grid card\'s dot reads the one answer when stateForId is there, and the 3 s check paints it with the same code', () => {
+  const states = { n: 'attention', e: 'error', w: 'running', l: 'long', i: 'idle' };
+  const dots = {};
+  const card = (id) => {
+    const dot = { className: '', classList: { toggle(name, on) {
+      const names = new Set(dot.className.split(' ').filter(Boolean));
+      if (on) names.add(name); else names.delete(name);
+      dot.className = [...names].join(' ');
+    } } };
+    dots[id] = dot;
+    return { querySelector: (selector) => (selector === '.grid-card-dot' ? dot : null) };
+  };
+  const ctx = load(cut('public/app.js', 'function updateGridCardDots() {', 'function updateRunningIndicators() {'), {
+    file: 'public/app.js',
+    globals: {
+      gridCards: new Map([...Object.keys(states), 'gone'].map((id) => [id, card(id)])),
+      activePtyIds: new Set(Object.keys(states)),
+      sessionBusyState: new Map(),
+      stateForId: (id) => ({ state: states[id] || '' }),
+    },
+  });
+  ctx.updateGridCardDots();
+  assert.deepEqual(Object.entries(dots).map(([id, dot]) => [id, dot.className]), [
+    ['n', 'grid-card-dot running attention'], ['e', 'grid-card-dot running error'],
+    ['w', 'grid-card-dot busy'], ['l', 'grid-card-dot busy'], ['i', 'grid-card-dot running'], ['gone', 'grid-card-dot stopped'],
+  ]);
+  assert.match(cut('public/app.js', 'function updateRunningIndicators() {', 'function updateTerminalHeader() {'), /updateGridCardDots\(\);/);
 });
 
 test('the 3 s check fetches the signals before it schedules the next one (source pin)', () => {
@@ -272,6 +307,20 @@ test('a reader that throws, a screen that cannot be read and a closed terminal r
   h.api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
   await h.ctx.refreshSessionSignals();
   assert.deepEqual(h.reports, []);
+});
+
+test('output still waiting to be drawn is written to the terminal first, and the screen is read at the next check', async () => {
+  const screens = { a: 'empty', b: 'question' };
+  const h = bootScreens(screens);
+  const buffers = new Map([['a', { chunks: ['the question'] }]]);
+  h.ctx.terminalWriteBuffers = buffers;
+  h.ctx.flushTerminalBuffer = (id) => { buffers.delete(id); screens[id] = 'question'; };
+  h.api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual([h.reads, h.reports], [['b'], [['b', 'question']]], 'the old empty screen of a is not reported');
+  h.api.snapshot = { a: sig({ live: true }), b: sig({ live: true, needsYou: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual(h.reports.at(-1), ['a', 'question']);
 });
 
 test('with the real prompt-screen reader, an AskUserQuestion screen is reported as a question and the input box as empty', async () => {

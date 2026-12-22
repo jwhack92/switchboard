@@ -52,6 +52,7 @@ function redrawIfStateChanged() {
   const key = signalsStateKey();
   if (key === signalsDrawnKey) return;
   signalsDrawnKey = key;
+  if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
   // 'sessions': the project page patches itself and keeps what is being typed.
   if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
@@ -77,6 +78,19 @@ function isSessionInFront(sessionId) {
 }
 
 /**
+ * Writes output that still waits for a frame into the terminal. A minimized
+ * window gets no frames, so its screens would stay as they were. True when there
+ * was any: xterm takes it in later, so the screen is not to be read now.
+ */
+function flushWaitingOutput(id) {
+  const waiting = typeof terminalWriteBuffers !== 'undefined' && terminalWriteBuffers.get(id);
+  if (!waiting) return false;
+  // Half a synchronized frame is left alone: it has a timer of its own.
+  if (!(waiting.syncDepth > 0)) flushTerminalBuffer(id);
+  return true;
+}
+
+/**
  * Some prompts send no notification, and Esc makes no busy edge, so the window
  * that owns a terminal reads it while the title is idle. A state is sent when it
  * changes, and again while main's needs-you disagrees with it.
@@ -91,7 +105,10 @@ function checkOwnedScreens() {
     const signals = sessionSignals.get(id);
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
     let state;
-    try { state = reader.promptScreen(handoffScreenRead(id)).state; } catch { continue; }
+    try {
+      if (flushWaitingOutput(id)) continue;
+      state = reader.promptScreen(handoffScreenRead(id)).state;
+    } catch { continue; }
     if (state === 'unknown') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';
     if (!disagrees && reportedScreens.get(id) === state) continue;

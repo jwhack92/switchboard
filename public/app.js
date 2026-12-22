@@ -1172,6 +1172,22 @@ async function pollActiveSessions() {
   scheduleActiveSessionsPoll();
 }
 
+function updateGridCardDots() {
+  for (const [sid, card] of gridCards) {
+    const running = activePtyIds.has(sid);
+    const busy = sessionBusyState.get(sid) || false;
+    const dot = card.querySelector('.grid-card-dot');
+    if (dot) dot.className = 'grid-card-dot ' + (busy ? 'busy' : (running ? 'running' : 'stopped'));
+    if (dot && typeof stateForId === 'function') {
+      const st = stateForId(sid).state;
+      dot.classList.toggle('attention', st === 'attention');
+      dot.classList.toggle('error', st === 'error');
+      dot.classList.toggle('busy', st === 'running' || st === 'long');
+      dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
+    }
+  }
+}
+
 function updateRunningIndicators() {
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
@@ -1195,19 +1211,9 @@ function updateRunningIndicators() {
   // The poll is the only thing that notices a PTY that died outside this
   // window, so the project rows have to be rolled up from here too.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
-  // Update grid card dots and status text
+  updateGridCardDots();
   for (const [sid, card] of gridCards) {
     const running = activePtyIds.has(sid);
-    const busy = sessionBusyState.get(sid) || false;
-    const dot = card.querySelector('.grid-card-dot');
-    if (dot) dot.className = 'grid-card-dot ' + (busy ? 'busy' : (running ? 'running' : 'stopped'));
-    if (dot && typeof stateForId === 'function') {
-      const st = stateForId(sid).state;
-      dot.classList.toggle('attention', st === 'attention');
-      dot.classList.toggle('error', st === 'error');
-      dot.classList.toggle('busy', st === 'running' || st === 'long');
-      dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
-    }
     const footer = card.querySelector('.grid-card-footer');
     if (footer) footer.children[0].textContent = running ? 'Running' : 'Stopped';
     const stopBtn = card.querySelector('.grid-card-stop-btn');
