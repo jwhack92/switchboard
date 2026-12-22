@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { createSessionCopies } = require('../session-copies');
@@ -118,4 +119,31 @@ test('names that lead elsewhere are refused', async (t) => {
     for (const does of ['copy', 'putBack', 'drop']) assert.equal((await d.do({ does, ...wrong })).state, 'failed', JSON.stringify([does, wrong]));
   }
   assert.equal((await d.do({ does: 'drop', id: '..', sure: true })).state, 'failed');
+});
+
+test('put back on a disk without hard links: never half a file under the name, and nothing is written over', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  d.lose();
+  t.mock.method(fsp, 'link', () => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' })));
+  const { copyFile } = fsp, straight = [];
+  t.mock.method(fsp, 'copyFile', (from, to, ...rest) => { if (to === d.inProject(`${ID}.jsonl`)) straight.push(to); return copyFile(from, to, ...rest); });
+  assert.equal((await d.do({ does: 'putBack' })).state, 'back');
+  assert.deepEqual([straight, d.read(d.inProject(`${ID}.jsonl`))], [[], 'one\n']);
+  assert.deepEqual(fs.readdirSync(d.inProject()).sort(), [ID, `${ID}.jsonl`]);
+});
+
+test('what a cut put-back left in the folder of Claude Code goes with the next one', async (t) => {
+  const d = disk(t);
+  await d.do({ does: 'copy', stamp: null });
+  d.lose();
+  const { utimes } = fsp;
+  let left = null;
+  const cut = t.mock.method(fsp, 'utimes', (file, ...rest) => { if (path.dirname(file) === d.inProject()) left = file; return utimes(file, ...rest); });
+  await d.do({ does: 'putBack' });
+  cut.mock.restore();
+  fs.rmSync(d.inProject(`${ID}.jsonl`));
+  d.write(left, 'half');
+  assert.equal((await d.do({ does: 'putBack' })).state, 'back');
+  assert.deepEqual(fs.readdirSync(d.inProject()).sort(), [ID, `${ID}.jsonl`]);
 });

@@ -123,14 +123,17 @@ function createSessionCopies({ projectsDir, copiesDir }) {
 
   /** A file at its place, whole or not at all, and never over another one. Its time is now: by its old one Claude Code would delete it again at once. */
   async function place(from, to) {
-    const part = path.join(path.dirname(to), `.${crypto.randomBytes(6).toString('hex')}.part`);
+    const part = path.join(path.dirname(to), `.${path.basename(to)}.switchboard-part`); // always the same: what a cut leaves goes with the next try
+    await fsp.rm(part, RETRY);
     try {
       await fsp.copyFile(from, part, COPYFILE_EXCL | COPYFILE_FICLONE);
       const now = new Date();
       await fsp.utimes(part, now, now);
       try { await fsp.link(part, to); } catch (err) {
         if (err.code === 'EEXIST') throw err;
-        await fsp.copyFile(part, to, COPYFILE_EXCL); // a disk without hard links
+        // A disk without hard links. Not a second copy: a cut would leave half a transcript under its name.
+        if (await fsp.lstat(to).catch(() => null)) throw Object.assign(new Error('There is a file already.'), { code: 'EEXIST' });
+        await fsp.rename(part, to);
       }
     } finally {
       await fsp.rm(part, RETRY).catch(() => {});
