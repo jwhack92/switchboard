@@ -14,6 +14,7 @@
 //
 // Reads when called: openPanelOver, historyPanel (git-graph-panel.js), goToSession,
 // closeCoveringViews (quick-switcher.js), closeOpenMenus (open-menus.js),
+// projectForSession, selectProject (projects-view.js), usageProblem, statsNextStep (stats-view.js),
 // sessionMap, openSessions (app.js), showStatusNote (status-note.js), PromptTyping,
 // ScheduleRunText, makeEl, shortProjectPath, cleanDisplayName (utils.js).
 
@@ -40,8 +41,22 @@
   function paceText(pace, nowMs) {
     if (!pace) return '';
     if (pace.kind === 'reached') return 'Used up.';
-    if (pace.kind === 'lasts') return 'Lasts, at the pace of the last 30 minutes.';
-    return `Lasts until about ${timeText(about(pace.atMs), nowMs)}, at the pace of the last 30 minutes.`;
+    if (pace.isWhole) {
+      // Days away: the hour is all that can be said.
+      return pace.kind === 'lasts' ? `At the pace since it began: about ${pace.percent}% used by then.`
+        : `At the pace since it began: full about ${timeText(Math.round(pace.atMs / HOUR) * HOUR, nowMs)}.`;
+    }
+    const since = pace.spanMs >= 50 * MINUTE ? 'hour' : `${Math.round(pace.spanMs / (5 * MINUTE)) * 5} minutes`;
+    return pace.kind === 'lasts' ? `At the pace of the last ${since}: lasts until then.`
+      : `At the pace of the last ${since}: full at about ${timeText(about(pace.atMs), nowMs)}.`;
+  }
+
+  /** What the status bar says beside the numbers: { text, title } of the limit that ends the work first. */
+  function aheadChip({ name, kind, atMs, resetsAtMs }, nowMs) {
+    const again = timeText(toMinute(resetsAtMs), nowMs);
+    if (kind === 'reached') return { text: `again at ${again}`, title: `${name}: used up. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
+    const full = timeText(about(atMs), nowMs);
+    return { text: `full at ${full}`, title: `${name}: at the pace of the last hour it is used up at about ${full}. It begins anew ${T().runTime(toMinute(resetsAtMs), nowMs)}.` };
   }
 
   const percent = (share) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
@@ -85,7 +100,7 @@
   /** When who used it is asked for again. 500,000 answers in a week take seconds: at most a thirtieth of the time goes into that. */
   const againAfter = (tookMs) => Math.max(10000, Math.min(5 * MINUTE, tookMs * 30));
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, hintText, goOnText, linesOf, percent, timeText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, aheadChip, hintText, goOnText, linesOf, percent, timeText };
   if (typeof document === 'undefined') return;
 
   const el = makeEl;
@@ -177,7 +192,8 @@
     root.append(limits, stopped, chart, hints, used);
 
     let state = null, answer = null;
-    let range = 'five';
+    let range = 'today', by = 'sessions';
+    let only = null; // { by, id, name }: only the sessions of this project or model
     let showAll = false;
     let gone = false, stale = false, timer = 0;
     let asks = 0, loads = 0, tookMs = 0;
@@ -240,24 +256,35 @@
       const cards = state.limits.map((limit) => {
         const card = el('div', `pu-limit${limit.percent >= 80 ? ' is-high' : limit.percent >= 60 ? ' is-mid' : ''}`);
         const head = el('div', 'pu-limit-head');
-        head.append(el('h3', '', NAMES[limit.key]), el('span', 'pu-percent', limit.percent === null ? '–' : `${limit.percent}%`));
+        head.append(el('h3', '', limit.name), el('span', 'pu-percent', limit.percent === null ? '–' : `${limit.percent}%`));
         const track = el('div', 'pu-track');
         const fill = el('span', 'pu-fill');
         fill.style.width = `${Math.min(100, limit.percent ?? 0)}%`;
         track.append(fill);
-        const isOver = limit.resetsAtMs <= nowMs;
-        card.append(head, track, el('p', 'pu-reset', isOver ? 'Has begun anew. The new number comes within 5 minutes.' : `Begins anew ${T().runTime(toMinute(limit.resetsAtMs), nowMs)}.`));
+        const isIdle = limit.resetsAtMs === null;
+        const isOver = !isIdle && limit.resetsAtMs <= nowMs;
+        card.append(head, track, el('p', 'pu-reset', isIdle ? 'All of it is left. It begins with your next message.'
+          : isOver ? 'Has begun anew. The new number comes within 5 minutes.'
+            : `${Math.max(0, 100 - limit.percent)}% left. Begins anew ${T().runTime(toMinute(limit.resetsAtMs), nowMs)}.`));
         const words = isOver ? '' : paceText(limit.pace, nowMs);
         if (words) card.append(el('p', `pu-pace${limit.pace.kind === 'lasts' ? '' : ' is-short'}`, words));
         return card;
       });
       const row = el('div', 'pu-cards');
       row.append(...cards);
-      put(limits, cards.length ? row : el('p', 'pu-quiet', 'The limits of your plan are not known yet. The status bar says why.'),
+      put(limits, cards.length ? row : state.problem ? null : el('p', 'pu-quiet', 'The limits of your plan are not known yet.'),
+        state.problem ? problemOf(state.problem) : null,
         cards.length ? el('p', 'pu-quiet', `As of ${timeText(state.asOfMs, nowMs)}, for everything that uses your plan.`) : null);
       const old = chart.firstChild;
       if (old?.contains(document.activeElement)) return; // the user reads values from it
       chart.replaceChildren(...[chartOf(state.readings, nowMs)].filter(Boolean));
+    }
+
+    /** Why there is no newer reading. */
+    function problemOf(reason) {
+      const line = el('p', 'pu-problem', usageProblem({ _reason: reason }));
+      if (reason === 'no_token') statsNextStep(line, 'signed-out');
+      return line;
     }
 
     function drawStopped() {
@@ -371,7 +398,7 @@
       const choice = el('div', 'pu-range');
       choice.setAttribute('role', 'group');
       choice.setAttribute('aria-label', 'Span of time');
-      for (const [key, label] of [['five', 'Five hours'], ['week', 'Week']]) {
+      for (const [key, label] of [['today', 'Today'], ['five', 'Five hours'], ['week', 'Week']]) {
         const button = el('button', 'pu-choice', label);
         button.dataset.key = `range ${key}`;
         button.setAttribute('aria-pressed', String(range === key));
@@ -379,39 +406,50 @@
           if (range === key) return;
           range = key;
           showAll = false;
+          only = null;
           for (const other of choice.children) other.setAttribute('aria-pressed', String(other === button));
           loadUsed();
         });
         choice.append(button);
       }
-      head.append(el('h3', '', 'Who used it'), choice);
+      const kinds = el('div', 'pu-range');
+      kinds.setAttribute('role', 'group');
+      kinds.setAttribute('aria-label', 'Used by');
+      for (const [key, label] of [['sessions', 'Sessions'], ['projects', 'Projects'], ['models', 'Models']]) {
+        const button = el('button', 'pu-choice', label);
+        button.dataset.key = `by ${key}`;
+        button.setAttribute('aria-pressed', String(by === key));
+        button.addEventListener('click', () => { by = key; only = null; showAll = false; drawUsed(); });
+        kinds.append(button);
+      }
+      head.append(el('h3', '', 'Who used it'), kinds, choice);
       if (!answer || answer.error) {
         // The Tokens tab says more, and has the way back.
         put(used, head, el('p', 'pu-quiet', answer ? 'The stored tokens could not be read. Stats, Tokens has more.' : 'Looking…'));
         return;
       }
-      const span = answer.exact ? `Since ${timeText(toMinute(answer.fromMs), answer.toMs)}, when this limit began.` : `The last ${range === 'week' ? 'seven days' : 'five hours'}.`;
-      const text = el('p', 'pu-quiet', `${span} Shares of what the sessions on this computer used, by price: a cache read counts little. They are no shares of the plan.`);
+      const span = answer.range === 'today' ? 'Since midnight.' : answer.exact ? `Since ${timeText(toMinute(answer.fromMs), answer.toMs)}, when this limit began.` : `The last ${answer.range === 'week' ? 'seven days' : 'five hours'}.`;
+      const text = el('p', 'pu-quiet', `${span} Shares of what was used on this computer, by price, not of the plan.`);
       if (!answer.sessions.length) { put(used, head, text, el('p', 'pu-quiet', 'Nothing was used here.')); return; }
       const list = el('ul', 'pu-list');
-      const rows = showAll ? answer.sessions : answer.sessions.slice(0, ROWS_FIRST);
-      const most = answer.sessions[0].share || 1;
+      const all = by !== 'sessions' ? answer[by].map((one) => groupRow(one))
+        : answer.sessions.filter((one) => !only || (only.by === 'models' ? one.models.includes(only.id) : one.projectPath === only.id)).map((one) => sessionRow(one));
+      const rows = showAll ? all : all.slice(0, ROWS_FIRST);
+      const most = all[0]?.share || 1;
       for (const row of rows) {
         const item = el('li');
         const go = el('button', 'pu-row');
-        go.dataset.key = `row ${row.sessionId}`;
+        go.dataset.key = `row ${row.id}`;
         const bar = el('span', 'pu-bar');
         const fill = el('span', 'pu-bar-fill');
         fill.style.width = `${(row.share / most) * 100}%`;
         bar.append(fill);
-        const agents = row.agents ? `${row.agents} ${row.agents === 1 ? 'agent' : 'agents'}, ${percent(row.agentShare)} of it` : '';
-        const where = [shortProjectPath(row.projectPath), agents, row.isRunning ? '' : 'not running'].filter(Boolean).join(' · ');
-        go.append(el('span', 'pu-row-name', nameOf(row)), el('span', 'pu-row-share', percent(row.share)), bar, el('span', 'pu-row-where', where));
-        go.addEventListener('click', () => goTo(row, row.isRunning));
+        go.append(el('span', 'pu-row-name', row.name), el('span', 'pu-row-share', percent(row.share)), bar, el('span', 'pu-row-where', row.where));
+        go.addEventListener('click', row.run);
         item.append(go);
         list.append(item);
       }
-      const left = answer.sessions.length - rows.length;
+      const left = all.length - rows.length;
       const more = left ? el('button', 'pu-link', `Show ${left} more`) : null;
       if (more) {
         more.dataset.key = 'more';
@@ -422,13 +460,66 @@
         });
       }
       const guessed = answer.guessed.map(({ model, like }) => `The price of ${model} is not known here: it counts like ${like}.`).join(' ');
-      const rest = !left && answer.more ? el('p', 'pu-quiet', `${answer.more} more used less than each of these.`) : null;
-      put(used, head, text, list, more, rest, guessed ? el('p', 'pu-quiet', guessed) : null);
+      const rest = by === 'sessions' && !left && answer.more ? el('p', 'pu-quiet', `${answer.more} more used less than each of these.`) : null;
+      put(used, head, text, only ? onlyLine() : null, list, more, rest, guessed ? el('p', 'pu-quiet', guessed) : null);
+    }
+
+    const modelName = (id) => answer.models.find((one) => one.model === id)?.name || id;
+
+    function sessionRow(one) {
+      const agents = one.agents ? `${one.agents} ${one.agents === 1 ? 'agent' : 'agents'}, ${percent(one.agentShare)} of it` : '';
+      const where = [shortProjectPath(one.projectPath), one.models.map(modelName).join(', '), agents, one.isRunning ? '' : 'not running'].filter(Boolean).join(' · ');
+      return { id: one.sessionId, name: nameOf(one), share: one.share, where, run: () => goTo(one, one.isRunning) };
+    }
+
+    /** A project or a model. A click shows its sessions. */
+    function groupRow(one) {
+      const isModel = by === 'models';
+      const id = isModel ? one.model : one.projectPath;
+      const name = isModel ? one.name : shortProjectPath(id);
+      const count = answer.sessions.filter((session) => (isModel ? session.models.includes(id) : session.projectPath === id)).length;
+      const run = () => {
+        only = { by, id, name };
+        by = 'sessions';
+        showAll = false;
+        drawUsed();
+        used.querySelector('[data-key="all sessions"]')?.focus();
+      };
+      return { id, name, share: one.share, where: `${count} ${count === 1 ? 'session' : 'sessions'}`, run };
+    }
+
+    /** Above the sessions of one project or model: which it is, the way back, and to the page of the project. */
+    function onlyLine() {
+      const line = el('p', 'pu-only', only.by === 'models' ? `Sessions that used ${only.name}, each with all it used. ` : `Sessions in ${only.name}. `);
+      const back = el('button', 'pu-link', 'All sessions');
+      back.dataset.key = 'all sessions';
+      back.addEventListener('click', () => {
+        only = null;
+        drawUsed();
+        used.querySelector('[data-key="by sessions"]')?.focus();
+      });
+      line.append(back);
+      const project = only.by === 'projects' && projectForSession({ projectPath: only.id })?.project;
+      if (project) {
+        const go = el('button', 'pu-link', `Open project ${project.name}`);
+        go.dataset.key = 'open project';
+        go.addEventListener('click', () => {
+          leave();
+          if (activeTab !== 'projects') document.querySelector('.sidebar-tab[data-tab="projects"]').click();
+          selectProject(project.id, { tab: 'overview' });
+        });
+        line.append(go);
+      }
+      return line;
+    }
+
+    function leave() {
+      panel.close({ focus: false });
+      closeCoveringViews({ focus: false });
     }
 
     function goTo({ sessionId, projectPath }, running) {
-      panel.close({ focus: false });
-      closeCoveringViews({ focus: false });
+      leave();
       goToSession({ session: sessionMap.get(sessionId) || { sessionId, projectPath }, running });
     }
 
@@ -508,5 +599,5 @@
   window.api.onTokenStatsChanged?.(() => { if (isOpen()) view.tokensChanged(); });
   document.getElementById('status-bar-quota')?.addEventListener('click', open);
 
-  window.PlanUse = { open, isOpen };
+  window.PlanUse = { open, isOpen, aheadChip };
 })();
