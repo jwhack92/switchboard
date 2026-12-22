@@ -471,10 +471,11 @@
     const stop = () => (isHalted ? 'Everything automatic is stopped.'
       : openSessions.has(sessionId) || ![...openSessions.values()].includes(entry) ? '' : 'There is another conversation in its terminal now.');
     const tooLate = () => (Date.now() > untilMs ? 'Its window came to it too late.' : '');
-    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: () => stop() || tooLate() }); // one line, and only at an empty prompt
+    const late = () => stop() || tooLate();
+    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: late }); // one line, and only at an empty prompt
     if (!typed.typed) return { ok: false, why: typed.why };
-    if (await window.PromptTyping.send(target, text, { before: '', stop })) return { ok: true };
-    if (stop()) return { ok: false, why: `It was typed, but not sent. ${stop()}` };
+    if (await window.PromptTyping.send(target, text, { before: '', stop: late })) return { ok: true };
+    if (late()) return { ok: false, why: `It was typed, but not sent. ${late()}` };
     return { ok: false, why: 'It was typed, but the prompt does not show just this text. Look at it, then press Enter.' };
   }
 
