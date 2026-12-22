@@ -35,8 +35,10 @@ function beginSessionNews() {
 }
 
 function applySessionSignal(sessionId, entry) {
+  const before = sessionSignals.get(sessionId);
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  window.EndedTerminals?.signalChanged(sessionId, before, entry);
   // The first session that runs, started in another window: the next look at who runs is up to 30 s away (app.js).
   if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.size && typeof pollActiveSessions === 'function') pollActiveSessions();
   tellWhoNeedsYou();

@@ -94,6 +94,7 @@ function setActiveSession(id) {
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
   window.HeaderMore?.showInHeader(id);
+  window.EndedTerminals?.letGo();
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
