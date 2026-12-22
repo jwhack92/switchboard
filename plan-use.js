@@ -93,7 +93,7 @@ function createPlanUse({
   const autoFor = new WeakMap();   // record -> atMs of the limit it was ticked for by the setting: once for each
   const heldTicks = new WeakMap(); // record -> { atMs, windowId }: the tick it had when it began to work, for the limit of that moment
   const handled = new WeakMap();   // record -> atMs of the limit the notice says nothing about any more
-  let again = null;                // { untilMs, count, goOn }: a limit was met again while they went on
+  let again = null;                // { atMs, untilMs, count, goOn }: a limit was met again while they went on
   let shownNotice = 'null';
   // Those that had stopped when the app was closed: id -> { atMs }. They are looked at when they are opened again.
   const before = new Map((Array.isArray(saved.stopped) ? saved.stopped : [])
@@ -411,7 +411,7 @@ function createPlanUse({
       if (isLater && !byHand && session.sig?.limit) goOn.set(session, windowId);
       tellRow(session);
     }
-    again = { untilMs: isLater ? untilMs : null, count: left.length, goOn: left.filter(({ session }) => goOn.has(session)).length };
+    again = { atMs: limit.atMs, untilMs: isLater ? untilMs : null, count: left.length, goOn: left.filter(({ session }) => goOn.has(session)).length };
     keep();
     arm();
     changed();
@@ -423,10 +423,20 @@ function createPlanUse({
   const overNow = () => stopped().filter(([id, session]) => dueOf(session) <= now() && !isWaiting(session) && !sending.has(session)
     && handled.get(session) !== session.sig.limit.atMs && !isAside(id)).map(([id]) => id);
 
+  /** It holds for a session still, is not over, and none was stopped later whose limit is. */
+  function isAgainNews(over) {
+    if (again.untilMs !== null && again.untilMs + AFTER_MS <= now()) return false;
+    if (over.some((id) => activeSessions.get(id).sig.limit.atMs > again.atMs)) return false;
+    return stopped().some(([, { sig: { limit } }]) => limit.atMs === again.atMs || limit.untilMs === again.untilMs);
+  }
+
   function noticeNow() {
-    if (again && !(again.untilMs !== null && again.untilMs + AFTER_MS <= now())) return { kind: 'again', ...again };
-    const count = overNow().length;
-    return count ? { kind: 'over', count } : null;
+    const over = overNow();
+    if (again && isAgainNews(over)) {
+      const { untilMs, count, goOn: going } = again;
+      return { kind: 'again', untilMs, count, goOn: going };
+    }
+    return over.length ? { kind: 'over', count: over.length } : null;
   }
 
   /** The same in every window. */
