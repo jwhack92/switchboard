@@ -21,7 +21,10 @@ const acorn = require('acorn');
 const ROOT = path.join(__dirname, '..');
 const slashes = (file) => file.split(path.sep).join('/');
 const BUILT_IN = new Set(['electron', 'original-fs']); // of Electron
-const nameOf = (file) => slashes(path.relative(ROOT, file));
+// In a worktree node_modules can be a link to the folder of another checkout.
+const MODULES = fs.realpathSync(path.join(ROOT, 'node_modules'));
+const nameOf = (file) => slashes(file.startsWith(MODULES + path.sep)
+  ? path.join('node_modules', path.relative(MODULES, file)) : path.relative(ROOT, file));
 
 // electron-builder's own reading of the patterns. It is not a public part of it, so the
 // test fails with a clear "Cannot find module" should an update move it.
