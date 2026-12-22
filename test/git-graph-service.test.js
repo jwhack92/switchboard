@@ -39,7 +39,7 @@ function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 
 function initRepo(repo) {
   // No template: git would copy a dozen sample hooks into every repository.
