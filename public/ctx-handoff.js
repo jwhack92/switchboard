@@ -2018,7 +2018,22 @@ async function handoffTakeTurn(entry, control, { asked, target }) {
   } finally {
     handoffRt.rereading.delete(id);
   }
+  // What the other one typed, and the last key of the user, may not be drawn yet.
+  const typing = handoffPromptTyping();
+  const open = handoffTerminalOf(entry);
   let note = turn.ok ? '' : 'Not typed. ' + turn.why;
+  if (!note && typing && open) {
+    handoffRt.rereading.add(id);
+    try {
+      const drawn = await typing.atRest({ id, entry: open });
+      if (!drawn || typing.isTyping(open)) note = 'Not typed. ' + (drawn ? 'You are typing into the session.' : 'The screen of the session does not come to rest.');
+    } catch {
+      note = 'Not typed. The screen of the session cannot be read.';
+    } finally {
+      handoffRt.rereading.delete(id);
+    }
+  }
+  if (!note && typeof turn.isOld === 'function' && turn.isOld()) note = 'Not typed. The window stood still for too long.';
   if (!note) {
     const now = control();
     const left = handoffActiveId() !== entry.id || handoffHeaderOff(entry.id);
@@ -2031,8 +2046,22 @@ async function handoffTakeTurn(entry, control, { asked, target }) {
   return null;
 }
 
+function handoffPromptTyping() {
+  return (typeof window !== 'undefined' && window.PromptTyping) || null;
+}
+
+/** The terminal of the session in this window (an entry of openSessions), or null. */
+function handoffTerminalOf(entry) {
+  return (window._openSessions && window._openSessions.get(entry.id)) || null;
+}
+
 function handoffTypeLine(entry, text, opts) {
   const { onSent, onUnsent, blindOk, turn } = opts || {};
+  const typing = handoffPromptTyping();
+  const open = typing && handoffTerminalOf(entry);
+  if (open) typing.notePaste(open);
+  // A key of the user since then would be sent along (prompt-typing.js).
+  const may = () => (open ? typing.mayEnter(open) : 'yes');
   window.api.sendInput(entry.id, text);
   let done = false;
   const enter = () => {
@@ -2045,7 +2074,11 @@ function handoffTypeLine(entry, text, opts) {
     }
   };
   if (!ENTER_HOLD || blindOk === true) {
-    setTimeout(handoffGuard('sending Enter failed', enter), 250);
+    setTimeout(handoffGuard('sending Enter failed', () => {
+      if (may() === 'yes') { enter(); return; }
+      if (turn) turn.give(true);
+      if (typeof onUnsent === 'function') onUnsent();
+    }), 250);
     return;
   }
   const lastLook = HANDOFF_ENTER_LOOK_MS[HANDOFF_ENTER_LOOK_MS.length - 1];
@@ -2055,7 +2088,7 @@ function handoffTypeLine(entry, text, opts) {
       const read = handoffScreenRead(entry.id);
       const screen = typeof window.PromptScreen !== 'undefined' ? window.PromptScreen : null;
       const seen = !!read && !!screen && typeof screen.echoSeen === 'function' && screen.echoSeen(read, text) === true;
-      if (seen) {
+      if (seen && may() === 'yes') {
         enter();
       } else if (delay === lastLook) {
         done = true;

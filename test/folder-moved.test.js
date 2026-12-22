@@ -90,6 +90,16 @@ test('everything that is kept by path goes along, and the sessions stay', { skip
   });
 });
 
+test('a session of which only the copy is left stays in its project, like the others that ran in the folder', async () => {
+  const filed = await inDb(`
+    const keep = (sessionId, projectPath) => db.putKept({ sessionId, folder: 'f', row: JSON.stringify({ sessionId, projectPath }), stamp: '', bytes: 1, copiedAt: 1 });
+    keep('k1', '/w/old/app'); keep('k2', '/w/far'); keep('k3', '/w/old'); keep('a', '/w/old');
+    db.setSessionAssignment('k3', 'other', null);
+    const { sessions } = db.moveFolderData('/w/old', '/w/new');
+    return [sessions, ...['k1', 'k2', 'k3', 'a'].map((id) => db.getMeta(id)?.projectId || null)];`);
+  assert.deepEqual(filed, [3, 'p', null, 'other', 'p']);
+});
+
 test('what the new folder says of permissions stays: the two settings for it are one choice', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
   const kept = await inDb(`
     const move = (old, now) => {

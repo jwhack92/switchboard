@@ -27,7 +27,7 @@ function setup({ screen = BOX(), onScreen = 'a', inputs = {}, program = true } =
   page.openSessions.set('a', entry);
   page.draw = (to) => { entry.screen = to; for (const fn of [...page.parsed]) fn(); };
   const ctx = {
-    console, Date, Map, Set, Promise, WeakMap, clearTimeout,
+    console, Date: class extends Date { static now() { return page.clock ?? Date.now(); } }, Map, Set, Promise, WeakMap, clearTimeout,
     setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 40 : 2),
     openSessions: page.openSessions, sessionOnScreen: () => onScreen, isOwnedElsewhere: (id) => page.owned.has(id),
     handoffLookAgain: async () => {},
@@ -38,6 +38,7 @@ function setup({ screen = BOX(), onScreen = 'a', inputs = {}, program = true } =
       api: {
         sendInput(id, data) {
           page.sent.push([id, data]);
+          if (data !== '\r') page.meanwhile?.();
           if (program) page.draw(data === '\r' ? BOX() : BOX(data.slice(6, -6)));
         },
         onNextMessageSend: (fn) => { page.run = fn; },
@@ -48,6 +49,7 @@ function setup({ screen = BOX(), onScreen = 'a', inputs = {}, program = true } =
   };
   vm.createContext(ctx);
   for (const file of ['prompt-typing.js', 'next-messages-send.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx, { filename: file });
+  page.window = ctx.window;
   page.go = (text = 'next step') => page.run({ no: 7, sessionId: 'a', text });
   return page;
 }
@@ -105,4 +107,34 @@ test('the box does not show the text: no Enter, and the list hears that it stand
   assert.deepEqual(page.sent, [['a', paste('next step')]]);
   assert.equal(page.done[0][1], 'typed');
   assert.match(page.done[0][2], /Enter was not pressed/);
+});
+
+test('the user types in the same moment: not into it, and no Enter after it', async () => {
+  const before = setup();
+  before.clock = 1000; // it stands, so that key was just now however slow this computer is
+  before.window.PromptTyping.noteKey(before.entry, 'm');
+  await before.go();
+  assert.deepEqual([before.sent, before.done[0][1]], [[], 'not']);
+  const after = setup();
+  after.meanwhile = () => after.window.PromptTyping.noteKey(after.entry, 'm');
+  await after.go();
+  assert.deepEqual([after.sent, after.done[0][1]], [[['a', paste('next step')]], 'typed']);
+});
+
+test('another conversation comes into the terminal after the paste (/clear, /resume): the message is not sent to it', async () => {
+  const page = setup();
+  page.meanwhile = () => {
+    page.openSessions.delete('a');
+    page.entry.session.sessionId = 'b';
+    page.openSessions.set('b', page.entry);
+  };
+  await page.go();
+  assert.deepEqual([page.sent.length, page.done[0][1]], [1, 'typed']);
+});
+
+test('the window comes to it when main has given up on it: nothing is typed', async () => {
+  const page = setup();
+  await page.run({ no: 7, sessionId: 'a', text: 'next step', untilMs: Date.now() - 1 });
+  assert.deepEqual([page.sent, page.done[0][1]], [[], 'not']);
+  assert.match(page.done[0][2], /in time/);
 });

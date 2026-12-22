@@ -15,7 +15,7 @@ test('searchStatusText: how many were found, and what is not shown', () => {
   assert.equal(line(0), 'No session matches.');
   assert.equal(line(1), '1 session found.');
   assert.equal(line(12), '12 sessions found.');
-  assert.equal(line(829, { shown: 200 }), '829 sessions found, the 200 newest are shown.');
+  assert.equal(line(829, { shown: 200 }), '829 sessions found, the 200 best are shown.');
   assert.equal(line(1829, { shown: 200, filtered: true }), '1,829 sessions found. Only those that fit the filter are shown.');
   assert.equal(line(3, { folders: 1 }), '3 sessions found. 1 folder matches by name.');
   assert.equal(line(0, { folders: 2 }), 'No session matches. 2 folders match by name.');
@@ -37,7 +37,21 @@ test('searchMarks: the words, whatever the case, as plain text', () => {
   assert.deepEqual(pieces.filter((p) => p.hit).map((p) => p.text), ['Context', 'a+b']);
   assert.equal(pieces.length, 4);
   assert.deepEqual(searchMarks('x', []), [{ text: 'x', hit: false }]);
+  assert.deepEqual(searchMarks('Le Caf\u00e9 noir', ['cafe']).map((p) => p.text), ['Le ', 'Caf\u00e9', ' noir'], 'the accent of the text stays');
 });
+
+test('the line says what was searched for in the place of what was typed', () => {
+  const line = (more) => searchStatusText({ found: 2, noun: 'session', ...more });
+  assert.equal(line({ instead: ['timeout'] }), 'Nothing has the words as typed. Searched for \u201ctimeout\u201d. 2 sessions found.');
+  assert.equal(line({ some: true }), 'No session has all the words. These have the most of them. 2 sessions found.');
+  assert.equal(line({ found: 0, some: true }), 'No session matches.');
+});
+
+test('a session that its folder or its day answers says so, and there is no message to open', () => withDocument(() => {
+  setSearchPassages({ a: { note: 'In folder harbor' } }, ['harbor']);
+  const why = buildSearchPassage('a');
+  assert.deepEqual([why.tag, why.textContent, why.dataset.of], ['div', 'In folder harbor', 'a']);
+}));
 
 /** Runs fn with a document whose elements take text only. */
 function withDocument(fn) {
@@ -64,7 +78,7 @@ test('a click on it opens the history there and not the session', () => {
   globalThis.showJsonlViewer = (...args) => calls.push(args);
   try {
     const line = { dataset: { of: 'a' } };
-    bindSearchPassage({ querySelectorAll: (s) => (s === '.session-passage' ? [line] : []) }, session);
+    bindSearchPassage({ querySelectorAll: (s) => (s === '.session-passage:not(.is-note)' ? [line] : []) }, session);
     let stopped = 0;
     line.onclick({ stopPropagation: () => stopped++ });
     assert.equal(stopped, 1);
@@ -105,7 +119,7 @@ function searchPage(globals = {}) {
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
-      searchStatusText, setSearchPassages: (...args) => passages.push(args),
+      searchStatusText, looseText: view.looseText, bestFirst: view.bestFirst, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
@@ -216,6 +230,9 @@ test('plans and agent files are found by their own type, and counted', async () 
   await nextTurn();
   assert.deepEqual([...plans.page.plans], ['p2']);
   assert.equal(plans.line(), '1 plan found.');
+  plans.search('ab').resolve(['p2', 'p1']);
+  await nextTurn();
+  assert.deepEqual([...plans.page.plans], ['p2', 'p1'], 'the best first');
   const files = searchPage({ activeTab: 'memory' });
   files.search('a').resolve(['x', 'y']);
   await nextTurn();

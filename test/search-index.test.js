@@ -302,3 +302,50 @@ test('a number is found whole, and the passage is where it stands', async () => 
   assert.deepEqual([out[0].passages[0].uuid, out[0].passages[0].find], ['u1', '#123']);
   assert.deepEqual(out.slice(1), [[2], []]);
 });
+
+// --- The order, and words with an error ---
+
+test('query: in the order of their worth; a message of the user before a newer one of Claude, words in a row before others', async () => {
+  const out = await inSearchIndex(`
+    put('f/far', say('user', 'login'), say('user', 'timeout'));
+    put('f/claude', say('assistant', 'the login has a timeout'));
+    put('f/own', say('user', 'timeout at the login', 'mine'), say('assistant', 'login timeout', 'its'));
+    put('f/row', say('user', 'a login timeout'));
+    put('f/summary', JSON.stringify({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'login and timeout' } }) + '\\n');
+    put('f/title', say('user', 'nothing'));
+    readAll(index);
+    const paths = ['far', 'claude', 'summary', 'own', 'row', 'title'].map((id) => 'f/' + id);
+    const request = { words: ['login', 'timeout'], paths, inTitle: [[5], [5]], points: [0, 0, 0, 0, 0, 110], passages: 9 };
+    const { places, points, passages } = run(index.search(request));
+    const plain = run(index.search({ ...request, points: undefined }));
+    return { order: places.map((p) => paths[p].slice(2)), sorted: points.every((p, i) => !i || p <= points[i - 1]), own: passages[2].uuid, plain: plain.places, more: 'points' in plain };`);
+  assert.deepEqual(out, { order: ['title', 'row', 'own', 'claude', 'summary', 'far'], sorted: true, own: 'mine', plain: [0, 1, 2, 3, 4, 5], more: false });
+});
+
+test('query: whose message it is, is known also of what is written later, and of a file read again', async () => {
+  const out = await inSearchIndex(`
+    for (let i = 0; i < 20; i++) put('f/s', say(i % 3 ? 'assistant' : 'user', 'word' + i));
+    readAll(index);
+    const ask = () => Array.from({ length: 23 }, (_, i) => run(index.search({ words: ['word' + i], paths: ['f/s'], inTitle: [[]], points: [0], numbered: true })).points[0] === 30 ? 'u' : '-').join('');
+    const first = ask();
+    put('f/s', say('user', 'word20'), say('assistant', 'word21'), say('user', 'word22'));
+    readAll(index);
+    const second = ask();
+    fs.rmSync(fileOf('f/s'));
+    put('f/s', say('assistant', 'word0'), say('user', 'word1'));
+    readAll(index);
+    return [first, second, ask().slice(0, 3)];`);
+  assert.deepEqual(out, ['u--u--u--u--u--u--u----', 'u--u--u--u--u--u--u-u-u', '-u-']);
+});
+
+test('query: what a word with an error was meant to be, and what has most of the words', async () => {
+  const out = await inSearchIndex(`
+    put('f/a', say('user', 'the connection has a timeout'));
+    put('f/b', say('user', 'a timeout'));
+    put('f/c', say('user', 'nothing here'));
+    readAll(index);
+    const near = (...words) => run(index.search({ near: words })).instead;
+    const some = (...words) => run(index.search({ words, paths: ['f/c', 'f/b', 'f/a'], inTitle: words.map(() => []), points: [0, 0, 0], some: true })).places;
+    return [near('conection', 'timeuot', 'timeout', 'zzzz', '4711', 'ab'), some('connection', 'timeout', 'lamp'), some('timeout', 'lamp'), some('lamp', 'pier')];`);
+  assert.deepEqual(out, [['connection', 'timeout', 'timeout', null, null, 'ab'], [2], [1, 2], []]);
+});

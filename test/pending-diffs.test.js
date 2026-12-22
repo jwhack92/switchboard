@@ -324,3 +324,18 @@ test('a file on a share that does not answer is not read: the CLI is told, and n
   assert.deepEqual(await said, ['TAB_CLOSED']);
   assert.deepEqual(win.diffs(), []);
 });
+
+test('the port in the file is the one the server has, and the file of another app beside it stays', async () => {
+  const dir = path.join(TMP, '.claude', 'ide');
+  const theirs = path.join(dir, '1.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(theirs, 'theirs');
+  const made = await Promise.all(['port-a', 'port-b'].map((id) => bridge.startMcpServer(id, [TMP], fakeWindow(), log)));
+  for (const { port, authToken } of made) {
+    assert.ok(port > 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${port}.lock`), 'utf8')).authToken, authToken);
+  }
+  for (const id of ['port-a', 'port-b']) bridge.shutdownMcpServer(id);
+  assert.ok(made.every(({ port }) => !fs.existsSync(path.join(dir, `${port}.lock`))));
+  assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs');
+});

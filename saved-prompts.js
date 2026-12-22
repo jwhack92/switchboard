@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const { LIMITS, storedPromptText, promptProjectOf, promptProjectKey } = require('./public/prompt-text');
+const { writeText } = require('./settings-carry');
 const { toMarkdown, fromMarkdown } = require('./saved-prompts-file');
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -153,7 +154,7 @@ function registerSavedPromptsIpc({ ipcMain, db, dialog, registry, readClipboard,
       title: 'Export saved prompts', defaultPath: 'saved-prompts.md', filters: FILTERS,
     });
     if (canceled || !filePath) return { canceled: true };
-    await fs.promises.writeFile(filePath, prompts.exportText());
+    await writeText(filePath, prompts.exportText());
     return { file: path.basename(filePath), count: prompts.list().length };
   }
 

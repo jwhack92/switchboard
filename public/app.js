@@ -1058,11 +1058,12 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
   projects = folded.projects;
 
-  if (searchMatchIds !== null) {
+  if (searchMatchIds === null) window.SearchOrder?.set(null);
+  else {
     // A filter button narrows the list further on, so it must get every hit.
-    const { ids, shown, newestOnly } = pickSearchHits(projects, folded.hits,
-      { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
-    if (searchShown) Object.assign(searchShown, { shown, newestOnly, found: folded.hits.size });
+    window.SearchOrder?.set([...searchMatchIds], folded.rowOf);
+    const { ids, shown } = pickSearchHits(projects, folded.hits, { limit: sidebarFiltered() ? Infinity : searchLimit });
+    if (searchShown) Object.assign(searchShown, { shown, found: folded.hits.size });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -1235,16 +1236,16 @@ async function runSearch() {
   showSearchAnswer(tab, answer);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files, instead, some, lines }) {
   if (tab === 'plans') {
     const found = new Set(ids);
-    renderPlans(cachedPlans.filter(p => found.has(p.filename)));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan' }));
+    renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
     return;
   }
   if (tab === 'memory') {
-    renderMemories(new Set(ids));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file' }));
+    renderMemories(new Set(ids), lines, words);
+    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file', instead }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
@@ -1262,9 +1263,9 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
   }
   searchShown = tab === 'projects' ? null : {
-    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files,
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files, instead, some,
   };
-  if (!searchShown) showSearchStatus('');
+  if (!searchShown) showSearchStatus(looseText({ instead, some }));
   setSearchPassages(tab === 'sessions' ? passages : {}, words);
   refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
 }
@@ -1889,12 +1890,12 @@ async function showTerminalHeader(session) {
 // The only writer of the header title after the first draw. The first draw is
 // showTerminalHeader; the task log writes its own label (public/task-runner.js
 // showTaskLog). Called at the end of loadProjects and by the sidebar's rename.
-// Does nothing in grid view and while a task log has the pane, where the
+// In grid view the cards get their names. Does nothing while a task log has the pane, where the
 // header belongs to something else.
 function syncTerminalHeaderName() {
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  if (gridViewActive) { if (typeof nameGridCards === 'function') nameGridCards(); return; }
   if (!activeSessionId) return;
-  if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one
@@ -2530,7 +2531,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Could not look for updates', 10000);
+      setUpdaterStatus('Update failed. Try again in Settings', 10000);
       break;
   }
 };

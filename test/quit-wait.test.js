@@ -9,13 +9,14 @@ const path = require('path');
 
 const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
 /** An app whose will-quit handlers run in order, as Electron's do. */
 function setUp({ live = 0 } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
-  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { s.quits++; }, relaunch: () => { s.relaunches++; } };
+  let inTick = false; // Electron does nothing for a quit() in the tick of a will-quit
+  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inTick) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
     app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time,
@@ -33,6 +34,8 @@ function setUp({ live = 0 } = {}) {
   s.pass = async (until) => { while (s.time < until && !s.quits) { s.answer(false); await settle(); } };
   s.willQuit = () => {
     let prevented = false;
+    inTick = true;
+    setImmediate(() => { inTick = false; });
     for (const fn of handlers) fn({ preventDefault() { prevented = true; } });
     return prevented;
   };
@@ -61,6 +64,14 @@ test('live terminals: held once, the databases stay open, and the quit goes on a
   assert.equal(s.willQuit(), false);
   assert.deepEqual(s.steps, ['endStarting', 'close databases']);
   assert.deepEqual(s.log, ['info [quit] 3 terminals ended in 0 ms']);
+});
+
+test('all programs are gone at once: the quit still goes on', async () => {
+  const s = setUp({ live: 1 });
+  assert.equal(s.willQuit(), true);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
 });
 
 test('a program that does not end, or a wait that fails: the quit goes on all the same', async () => {

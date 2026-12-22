@@ -220,6 +220,7 @@ button.gg-more:hover { background: rgb(var(--c-veil) / 0.04); }
 .gg-code-renamed { color: var(--c-accent-74b); }
 .gg-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
 .gg-numbers { color: var(--c-quiet-64c); }
+.gg-chosen .gg-numbers { color: var(--c-quiet-69); }
 .gg-plus { color: var(--c-running-76); }
 .gg-minus { color: var(--c-failed-69); }
 

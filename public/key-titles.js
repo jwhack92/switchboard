@@ -12,13 +12,16 @@
 
   const { keysFor } = typeof window !== 'undefined' ? window.KeyboardKeys : require('./keyboard-keys.js');
 
+  /** The keys of a row in their order. One that was taken away keeps its place, or Back would name the key of Forward. */
+  const keysIn = (text) => (text.match(/`[^`]+`|no key/g) || []).map((one) => (one === 'no key' ? '' : one.slice(1, -1)));
+
   /** AppKeys: createAppKeys() of app-keys.js. */
   function createKeyTitles({ platform, AppKeys, all = () => [] }) {
     let labels = null; // row -> its keys, until one is changed
 
     /** " (Ctrl+S)" to put behind a text, or '' when there is no key. */
     function inBrackets(id, n = 0) {
-      labels ||= new Map(keysFor(platform, AppKeys).flatMap(({ keys }) => keys.map((row) => [row.id, (row.key.match(/`[^`]+`/g) || []).map((one) => one.slice(1, -1))])));
+      labels ||= new Map(keysFor(platform, AppKeys).flatMap(({ keys }) => keys.map((row) => [row.id, keysIn(row.key)])));
       const label = labels.get(id)?.[n];
       return label ? ` (${label})` : '';
     }

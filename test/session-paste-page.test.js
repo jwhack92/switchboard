@@ -145,7 +145,7 @@ test('another part of the app types: a file waits for it, or a note says why it 
   const { entry, seen, now } = page(t);
   const given = [];
   let free = null;
-  window.TypingTurn = { take: async () => { await new Promise((resolve) => { free = resolve; }); return { ok: true, why: '', give: (typed) => given.push(typed) }; } };
+  window.TypingTurn = { take: async () => { await new Promise((resolve) => { free = resolve; }); return { ok: true, why: '', give: (typed) => given.push(typed), isOld: () => false }; } };
   const later = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
   let done = SessionPaste.pastePaths(entry, ['/x/a']);
   await later();
@@ -166,4 +166,9 @@ test('another part of the app types: a file waits for it, or a note says why it 
   window.TypingTurn = { take: async () => ({ ok: false, why: 'Switchboard is typing.', give() {} }) };
   await SessionPaste.pastePaths(entry, ['/x/c']);
   assert.deepEqual([seen.pasted.length, seen.notes.at(-1)], [1, 'Not pasted. Switchboard is typing.']);
+
+  window.TypingTurn = { take: async () => ({ ok: true, why: '', give() {}, isOld: () => true }) };
+  await SessionPaste.pastePaths(entry, ['/x/d']);
+  assert.equal(seen.pasted.length, 1);
+  assert.match(seen.notes.at(-1), /stood still/);
 });

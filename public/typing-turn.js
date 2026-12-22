@@ -8,15 +8,24 @@
 (function () {
   'use strict';
 
+  // Main gives a turn to others 90 s after it was granted (LOST_MS, typing-turns-page.js).
+  // A window that stood still, or slept, for nearly that long does not know whether it has it.
+  const OLD_MS = 80000;
+
   const TAKEN = 'Switchboard is typing something else into the session. Try again in a moment.';
 
-  /** → { ok, why, give(typed) }. give: once, whatever happened; typed: something was, or may have been. */
+  /**
+   * → { ok, why, give(typed), isOld() }. give: once, whatever happened; typed: something was, or may have been.
+   * isOld: nothing may be typed in this turn any more.
+   */
   async function take(sessionId) {
+    const askedAt = Date.now();
     const { ok, token } = await window.api.takeTypingTurn(sessionId);
     let isGiven = !ok || token === null;
     return {
       ok,
       why: ok ? '' : TAKEN,
+      isOld: () => Date.now() - askedAt > OLD_MS,
       give(typed) {
         if (isGiven) return;
         isGiven = true;

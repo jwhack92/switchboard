@@ -100,3 +100,14 @@ test('names by an expression: those with it in the name first', () => {
   assert.deepEqual(found, [{ path: 'src/my.test.js', marks: [[7, 11]] }, { path: 'test/a.js', marks: [[0, 4]] }]);
   assert.equal(matchNames(['a', 'b'], linePattern('', true)).length, 2);
 });
+
+test('names: an accent left out, the number of a line, and a wrong letter where nothing else fits', () => {
+  const paths = ['src/main.js', 'src/ui/caf\u00e9-menu.tsx', 'src/login-timeout.ts', 'src/invoice-number.ts'];
+  assert.deepEqual(names(paths, 'cafe'), ['src/ui/caf\u00e9-menu.tsx']);
+  assert.deepEqual(rankNames(paths, 'cafe')[0].marks.map(([a, b]) => paths[1].slice(a, b)), ['caf\u00e9']);
+  assert.deepEqual(names(paths, 'main.js:120'), ['src/main.js']);
+  assert.deepEqual(names(paths, 'login timeuot'), ['src/login-timeout.ts']);
+  assert.deepEqual(names(paths, 'the invoice numbers'), ['src/invoice-number.ts']);
+  assert.deepEqual(names(paths, 'zebra'), []);
+  assert.deepEqual(rankNames(paths, 'main.js:120', { turned: false }), [], 'not while typing after an @');
+});

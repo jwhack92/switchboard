@@ -55,7 +55,7 @@
     try {
       if (!turn.ok) throw new Refusal(whyNot(entry) || `Not pasted. ${turn.why}`);
       const still = await window.PromptTyping.settled({ id: entry.session.sessionId, entry });
-      const why = whyNot(entry) || (still ? '' : 'Not pasted: the session prints too much to see whether it asks something. Try again.');
+      const why = whyNot(entry) || (turn.isOld() ? 'Not pasted: the window stood still for too long. Try again.' : '') || (still ? '' : 'Not pasted: the session prints too much to see whether it asks something. Try again.');
       if (why) throw new Refusal(why);
       isTyped = true;
       type();

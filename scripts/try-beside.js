@@ -23,7 +23,8 @@ function quieten(db) {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'global'").get();
   const settings = row ? JSON.parse(row.value) : {};
   delete settings.windowLayout;
-  Object.assign(settings, { restoreOnStartup: 'off', keepCopiesGb: 0 });
+  // The key and GitHub's answers belong to the app in use; a second icon beside the clock looks the same.
+  Object.assign(settings, { restoreOnStartup: 'off', keepCopiesGb: 0, everywhereKey: '', trayIcon: false, pullChecks: false });
   db.prepare("INSERT INTO settings (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(settings));
 }
 
@@ -45,11 +46,31 @@ async function copyData() {
   }
 }
 
+/** Whether a Switchboard runs on this copy, on Linux and the Mac: Chromium keeps a link to "<computer>-<pid>" there. */
+function isInUse(dir) {
+  try {
+    process.kill(Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(dir, 'electron', 'SingletonLock')))[1]), 0);
+    return true;
+  } catch (err) { return err.code === 'EPERM'; }
+}
+
+/**
+ * Takes the copy away, whole or not at all: under the app that uses it, half of its files would be gone.
+ * On Windows a folder with an open file in it cannot get another name; elsewhere it could, so that is asked first.
+ */
+function removeCopy(dir) {
+  if (!fs.existsSync(dir)) return;
+  if (process.platform !== 'win32' && isInUse(dir)) throw Object.assign(new Error('it is in use'), { code: 'EBUSY' });
+  const old = `${dir}.old-${process.pid}`;
+  fs.renameSync(dir, old);
+  fs.rmSync(old, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 function main() {
   const electron = require('electron');
   const { ELECTRON_RUN_AS_NODE: _asNode, SWITCHBOARD_HOT_RELOAD: _reload, ...env } = process.env;
   if (process.argv.includes('--new')) {
-    try { fs.rmSync(TO, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (err) {
+    try { removeCopy(TO); } catch (err) {
       console.error(`${TO} is in use. Quit the Switchboard you started here first. (${err.code})`);
       process.exit(1);
     }
@@ -69,4 +90,4 @@ if (require.main === module) {
   else main();
 }
 
-module.exports = { quieten };
+module.exports = { quieten, removeCopy };

@@ -174,3 +174,20 @@ test('a very long output gives links for its beginning only, and soon', () => {
   const count = found.reduce((sum, one) => sum + one.places.length, 0);
   assert.ok(count > 500 && count <= 1200, String(count));
 });
+
+test('lines without end and nothing but brackets do not hold up the page', () => {
+  const size = 200000;
+  const began = Date.now();
+  for (const piece of ['(', '[', '{', '[[a', '](', '[a](b', '{a => ', 'a', '\u201ca', 'a/', 'src/a b ', 'src/\\\\ a', 'a.b(', '{"a":"src/x.js"},', ' ']) {
+    TextRefs.findPlaces(el('pre', piece.repeat(size / piece.length)));
+  }
+  TextRefs.findPlaces(el('pre', `x/a.js${')'.repeat(size)}`));
+  // Seconds would be minutes if one of them grew with the square of the length.
+  assert.ok(Date.now() - began < 30000, `${Date.now() - began} ms`);
+});
+
+test('in a line of many thousand letters each name keeps its place', () => {
+  const line = Array.from({ length: 700 }, (_, i) => `src/f${i}.js:1`).join(' ');
+  const pre = el('pre', line);
+  for (const { text, places } of TextRefs.findPlaces(pre)) for (const { reference, start, end } of places) assert.equal(text.slice(start, end), reference);
+});

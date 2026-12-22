@@ -17,6 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { cleanRequest } = require('./find-in-files');
+const { madeFor } = require('./replace-in-files-disk');
+const { begin } = require('./unfinished');
 
 const FILE_MS = 25000;      // a file that takes longer has an expression without end
 const STOP_MS = 1500;       // after Stop
@@ -46,6 +48,7 @@ function createReplaceInFiles({
   const questions = new Map(); // token -> { win, settle }
   let lastToken = 0;
   let lastUndo = 0;
+  let lastMark = 0;
 
   // ── The windows ─────────────────────────────────────────────────────────
 
@@ -141,7 +144,10 @@ function createReplaceInFiles({
     let unsaved;
     try { unsaved = await textsOfWindows(); } catch (err) { forget(page, id); throw err; }
     if (halted) { forget(page, id); return { files: [], stopped: true }; }
-    const answer = await runThread(page, id, { ...message, unsaved: plain(unsaved) });
+    // One the app is ended in stays in the user's folder; the note says so to the next start.
+    const mark = `${process.pid}-${++lastMark}`;
+    const end = begin(message.files.map((file) => madeFor(path.resolve(message.root, file.path), mark)));
+    const answer = await runThread(page, id, { ...message, unsaved: plain(unsaved), mark }).finally(end);
     await intoEditors(answer.files, unsaved, realRoot(message.root));
     return answer;
   }

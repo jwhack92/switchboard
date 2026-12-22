@@ -26,7 +26,7 @@ const BUSY = /^Switchboard is typing something else/;
 
 /** One session 'a', shown in window 1. The clock of main stands until goOn(ms). */
 function boot() {
-  const h = { T: 0, timers: [], freed: 0, heard: {}, sent: [], owner: 1 };
+  const h = { T: 0, timers: [], freed: 0, gone: [], heard: {}, sent: [], owner: 1 };
   const setTimer = (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; };
   const clearTimer = (timer) => { h.timers = h.timers.filter((one) => one !== timer); };
   h.goOn = async (ms) => {
@@ -46,7 +46,7 @@ function boot() {
   const ipcMain = { handle: (name, fn) => { h.heard[name] = fn; }, on: (name, fn) => { h.heard[name] = fn; } };
   const findSession = (id) => ({ id, session: h.session });
   const registry = { windowIdOf: (event) => event.window, ownerId: () => h.owner };
-  h.pages = createPageTurns({ ipcMain, registry, findSession, turns: h.turns, setTimer, clearTimer });
+  h.pages = createPageTurns({ ipcMain, registry, findSession, turns: h.turns, alsoGone: (id) => h.gone.push(id), setTimer, clearTimer });
   h.message = createMessageAll({
     resolve: () => h.session, idOf: () => 'a', ownerOf: () => h.owner, stopStateOf: () => 'none',
     write: (_session, data) => { h.sent.push(data); return true; }, onChange() {}, turns: h.turns, log: { info() {} }, now: () => h.T, setTimer, clearTimer,
@@ -74,6 +74,7 @@ function boot() {
   vm.createContext(ctx);
   for (const file of ['typing-turn.js', 'prompt-typing.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx, { filename: file });
   h.typing = ctx.window.PromptTyping;
+  h.take = () => ctx.window.TypingTurn.take('a');
   h.target = { id: 'a', entry: h.entry };
   h.isFree = () => !h.turns.isTaken(h.session, 'another part');
   return h;
@@ -268,4 +269,14 @@ test('an answer second: it waits for the text of the other one, or says why it w
   assert.equal(ok, false);
   assert.match(why, BUSY);
   assert.deepEqual(h.sent, ['1']);
+});
+
+test('a window that stood still knows that its turn may be another one\'s by now, and main tells the rest that the page is gone', async () => {
+  const h = boot();
+  const turn = await h.take();
+  assert.equal(turn.isOld(), false);
+  h.lateMs = LOST_MS - 1000;
+  assert.equal(turn.isOld(), true, 'before main gives it to others');
+  h.pages.pageGone(1);
+  assert.deepEqual(h.gone, [1]);
 });

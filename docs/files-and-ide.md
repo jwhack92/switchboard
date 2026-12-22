@@ -1,0 +1,34 @@
+# Files beside the terminal, and IDE emulation
+
+## Look through the folder of a session
+
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list.
+
+- **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
+- **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
+- **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to.
+- **Files you had open** — `Ctrl+Shift+L` lists the files you last opened in the session.
+
+## Change files by hand
+
+The **Files** tab of a project shows the project folder with an editor beside it:
+
+- **New file** and **New folder** go into the chosen folder. `F2` renames in the row, and a name that Windows does not allow is said while you type.
+- Drag a file or folder onto a folder to move it, or use `Ctrl+X` and `Ctrl+V`. `Ctrl+Z` takes back the last rename or move. An open file follows its new name and keeps unsaved text.
+- Drop files from Explorer on a folder to copy them there.
+- `Delete` moves to the recycle bin, after a question that says how many files are in a folder and which text is not saved.
+
+Nothing there replaces a file: when a name is taken you are told, and choose. Nothing leaves the project folder, also not through a link.
+
+## Plans and agent files
+
+- **Plans** — View and edit the plan files in `~/.claude/plans`.
+- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
+
+## Use Switchboard as an IDE for Claude
+
+![IDE emulation](../build/screenshot-ide.png)
+
+A file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side by side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
+
+This is off by default: turn on **IDE emulation** in **Global settings**. It applies to sessions started after that. Leave it off to let Claude use your own editor, such as VS Code or Cursor.

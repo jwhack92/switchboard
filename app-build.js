@@ -26,6 +26,11 @@ const LOOK_EVERY_MS = 60 * 1000;
 const SETTLED_MS = 10 * 1000; // a file that changed later than this may still be being written
 const RESTART_WITHIN_MS = 2 * 60 * 1000;
 
+/** A copy with a data folder of its own runs beside the usual one (SWITCHBOARD_DATA_DIR, main.js). */
+const isSecondCopy = (env = process.env, home = os.homedir()) =>
+  !!env.SWITCHBOARD_DATA_DIR && path.resolve(env.SWITCHBOARD_DATA_DIR) !== path.join(home, '.switchboard');
+const nameOf = (isSecond) => (isSecond ? 'Switchboard (2)' : 'Switchboard');
+
 /** The commit a source folder is on, seven letters, or ''. Read from its files: git is not started for this. */
 async function readCommit(root, fs = fsp) {
   const read = async (...parts) => (await fs.readFile(path.join(...parts), 'utf8')).trim();
@@ -76,9 +81,8 @@ function createAppBuild({
 
   // ---- which one ----
 
-  // A copy with a data folder of its own runs beside the usual one (SWITCHBOARD_DATA_DIR, main.js).
-  const isSecond = !!env.SWITCHBOARD_DATA_DIR && path.resolve(env.SWITCHBOARD_DATA_DIR) !== path.join(home, '.switchboard');
-  const name = isSecond ? 'Switchboard (2)' : 'Switchboard';
+  const isSecond = isSecondCopy(env, home);
+  const name = nameOf(isSecond);
 
   function title() {
     if (fromSource) return `${name} \u2013 source in ${path.basename(root)}${commit && `, ${commit}`}`;
@@ -87,7 +91,8 @@ function createAppBuild({
 
   /** One line for About and Settings. */
   const where = () => (fromSource ? `Runs from source in ${root}${commit && `, commit ${commit}`}` : `Installed in ${place}`)
-    + `.${others ? ` ${others === 1 ? 'Another copy is' : `${others} other copies are`} on this computer.` : ''}`;
+    + `.${others ? ` ${others === 1 ? 'Another copy is' : `${others} other copies are`} on this computer.` : ''}`
+    + (isSecond ? ' It has data of its own. While both run, only one of them starts scheduled tasks and has the key that works everywhere; the stop for scheduled tasks is for both.' : '');
 
   const windows = new Map(); // window -> what stands before the name: its session (window-title.js)
   const nameWindow = (win) => { if (!win.isDestroyed()) win.setTitle(windows.get(win) + title()); };
@@ -220,4 +225,4 @@ function createAppBuild({
   };
 }
 
-module.exports = { createAppBuild, readCommit, installedProgram };
+module.exports = { isSecondCopy, nameOf, createAppBuild, readCommit, installedProgram };

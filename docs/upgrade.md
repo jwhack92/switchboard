@@ -4,7 +4,7 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
 
 ## A look at it first
 
-`npm run try` in a worktree of the new version starts it beside the Switchboard you use, on a copy of your data in `.switchboard-try` in your home folder. `npm ci` has to be run there once. Its scheduled tasks are off, it reopens nothing, and pinned sessions are not copied. The transcripts are the real ones: a session you go on with there goes on for good. `npm run try -- --new` starts again with a fresh copy. When you are done, delete the folder.
+`npm run try` in a worktree of the new version starts it beside the Switchboard you use, on a copy of your data in `.switchboard-try` in your home folder. `npm ci` has to be run there once. Its scheduled tasks are off, it reopens nothing, pinned sessions are not copied, and the key that works everywhere and the icon beside the clock stay with the one you use. The transcripts are the real ones: a session you go on with there goes on for good. `npm run try -- --new` starts again with a fresh copy; quit the one you tried first. While both run, only one starts scheduled tasks, and **Stop scheduled tasks** is for both. When you are done, delete the folder.
 
 ## To another version
 
@@ -27,7 +27,7 @@ Use the same source folder as before. A second folder made with `git worktree` g
 What looks different then, and why:
 
 - Two projects whose folder names are nearly the same are two groups. `b5bfedf` listed both under one of them.
-- In the Projects tab a project shows the sessions you put into it. `b5bfedf` kept that choice and did not show them.
+- In the Projects tab a project shows the sessions you put into it. `b5bfedf` kept that choice and did not show them. The projects are sorted by the last work in them, so their order changes too.
 - A search leaves out sessions of projects you removed from the list.
 
 **If the disk is full, or the database is read-only or in use by another program**, Switchboard says so and starts by itself once that is over. If it is stopped in the middle, start it again. Nothing is lost in either case.
@@ -42,7 +42,7 @@ Names, pins, archived sessions, projects, scheduled tasks and all settings are a
 - **`Shift+F10` in a terminal** opens a menu and no longer goes to the program. A right-click opens it too.
 - **Quitting** asks first when a session still works or a text is not saved, and the next start offers to reopen the last sessions. Both can be turned off in the settings, and so can the count on the taskbar button. Notifications are off until you turn them on.
 - **Colors**: if you never chose a terminal theme, it is now **Switchboard Neutral**. **Switchboard** is still in the list.
-- Runs of `claude -p` are not listed. The View menu shows them.
+- Runs of `claude -p` are not listed. The View menu shows them. Those you pinned, named or put into a project stay in the list.
 
 **Help** in the status bar (`F1`) has everything that is new, and all keys.
 
@@ -55,7 +55,8 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 - `b5bfedf` replaces a name you gave a session by the title typed with `/title` in it, whenever that session goes on. The new version does not, but it cannot bring the name back.
 - **Reopen last sessions** offers the ones from the last run of the new version. `b5bfedf` does not write down which sessions are open, so the first start after it has nothing newer to offer. If the setting is **Automatically**, these are opened without a question: set it to **Ask** before you go back.
 - A scheduled task that makes up for missed runs, and that you turned on or gave another time in `b5bfedf`, can run once right after the next start. `b5bfedf` itself does that too.
-- `b5bfedf` does not know the terminal theme **Switchboard Light** of `integ/features`. Saving the settings there replaces it.
+- `b5bfedf` does not know the terminal theme **Switchboard Light** of `integ/features`, and shows **Switchboard** instead. Saving the settings there replaces it for good: choose it again when you come forward.
+- A session you set aside until later is in the list as always. If you archive it there, it is no longer set aside when you come forward.
 
 ## What changes in the data
 
@@ -72,4 +73,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 
 `integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions` and `session_links` (which session goes on from which), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
-`scripts/upgrade/run.js` tries all of this with the real apps. How to start it stands at its top.
+`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, and `scripts/upgrade/due.js` that no scheduled task runs twice. How to start them stands at their top.

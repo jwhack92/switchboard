@@ -11,7 +11,8 @@ const { shown, says, hasKeyboard } = require('./checks');
 const FIELD = '#sv-everywhereKey';
 const SAYS = `document.getElementById('sv-everywhereKey-says').textContent`;
 // A check before this one leaves a session that ended with an error.
-const NONE = /^Switchboard: (no session needs you|a session has an error)$/;
+// A run has a data folder of its own, so it is a second copy to itself (app-build.js).
+const NONE = /^Switchboard \(2\): (no session needs you|a session has an error)$/;
 const chord = (key, keyCode) => [key, { code: key.length === 1 ? `Key${key}` : key, keyCode, modifiers: 3 }]; // Ctrl+Alt
 
 /** asks: a session of `page` that will ask; there: one that the second window shows. */
@@ -65,7 +66,7 @@ async function checkFromAnywhere({ page, second, open, picture, outside, dir, as
   await hasKeyboard(page, asks.id);
   await page.typeLine('permit');
   await says(page, asks.id, 'Do you want to proceed?');
-  await waitFor('the count at the icon', () => last('tray').text === 'Switchboard: 1 session needs you');
+  await waitFor('the count at the icon', () => last('tray').text === 'Switchboard (2): 1 session needs you');
   await page.click('#global-settings-btn', 'the Settings button');
   await page.waitFor('it to be covered', shown('#settings-viewer'));
   act('away');

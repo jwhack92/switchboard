@@ -60,7 +60,8 @@
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
       const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? 3 : 2;
-      stop.setAttribute('aria-level', String(level + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
+      const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
+      stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
       reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
@@ -69,10 +70,13 @@
   };
 
   // Which row is the session on screen is a class that many places set, and a color: said here for all of them.
-  new MutationObserver(() => {
-    const shown = list.querySelector('.session-item.active');
-    for (const old of list.querySelectorAll('[aria-current]')) if (old !== shown) old.removeAttribute('aria-current');
-    if (shown) set(shown, 'aria-current', 'true');
+  // Only the rows that changed are looked at: twenty sessions at work change classes several times a second.
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      if (!target.classList.contains('session-item')) continue;
+      if (target.classList.contains('active')) set(target, 'aria-current', 'true');
+      else target.removeAttribute('aria-current');
+    }
   }).observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */

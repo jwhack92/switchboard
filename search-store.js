@@ -76,7 +76,7 @@ function createSearchStore({
     else if (msg.type === 'failed') giveUp(msg.error);
     else if (msg.type === 'answer') {
       if (msg.error) log.warn('[search] a search failed: ' + msg.error);
-      settle(msg.id, msg.error ? null : { places: msg.places, passages: msg.passages });
+      settle(msg.id, msg.error ? null : { places: msg.places, passages: msg.passages, ...(msg.points && { points: msg.points }), ...(msg.instead && { instead: msg.instead }) });
     }
   }
 

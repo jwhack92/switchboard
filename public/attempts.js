@@ -226,7 +226,7 @@ const Attempts = (() => {
     }
     SidebarMotion.letGo();
     const done = await ask('forget', id);
-    if (!done.ok) await alertDialog(done.error, { title: 'The other attempts are still there' });
+    if (!done.ok) await alertDialog(done.error, { title: 'The group is still in the list' });
     return true;
   }
 

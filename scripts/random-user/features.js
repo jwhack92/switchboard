@@ -3,6 +3,7 @@
 // More of what the random user does (hands.js has the rest): groups of folders,
 // files made and moved by hand, tidy up sessions, worktrees, saved prompts,
 // message all, the start field, labels, the look, answers in the grid and own keys.
+// The features after those are in newest.js.
 //
 // tools: the hands' own click, clickNth, choose, press and so on. typing: see
 // judgeTyped in rules.js; the texts of "Message all" and of the start field are
@@ -12,11 +13,12 @@ const fs = require('fs');
 const path = require('path');
 const { sleep } = require('../smoke/app');
 const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
+const { createNewest } = require('./newest');
 
 const DIALOG = '.app-dialog';
 const RIGHT = { button: 'right', clickCount: 1 };
 
-function createFeatures({ run, typing, promised, tools }) {
+function createFeatures({ run, inMain, typing, promised, tools }) {
   const { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place, VIEW_MENU, MOST_OPEN } = tools;
 
   const isThere = (page, selector) => page.value(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
@@ -69,6 +71,8 @@ function createFeatures({ run, typing, promised, tools }) {
 
   async function onFiles(page) {
     if (!await onProject(page) || !await click(page, '.ws-tab[data-tab="files"]')) return false;
+    // What was searched for stands in the place of the files.
+    for (let i = 0; i < 3 && await page.value('!!document.querySelector(".ws-files .ff-input")?.value'); i++) { await click(page, '.ws-files .ff-input'); await page.escape(); }
     return comes(page, '.ws-file-row');
   }
   /** The keyboard to row number n, without opening it. */
@@ -293,10 +297,11 @@ function createFeatures({ run, typing, promised, tools }) {
     },
     typeText: async (page, { at }) => {
       // In whatever field has the keyboard: a dialog that was left open, a search, a name.
-      if (!await page.value('isTextEditingTarget(document.activeElement) && !document.activeElement.closest(".xterm, .cm-editor")')) return false;
+      if (!await page.value('isTextEditingTarget(document.activeElement) && !document.activeElement.closest(".xterm, .cm-editor, .ff-input, .ff-by")')) return false;
       await letters(page, `t${word(at)}`);
       return true;
     },
+    ...createNewest({ run, inMain, promised, tools: { ...tools, isThere, comes, insert, all, ctrl, button, onWorktrees, act } }),
   };
 }
 

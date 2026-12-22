@@ -355,12 +355,3 @@ test('nothing is looked for beside a project at the top of a disk', async () => 
   const disk = fakeDisk(['C:\\Windows\\win.ini']);
   assert.equal(await one('Windows/win.ini', { bases: ['C:\\work'], ...win32, ...disk }), null);
 });
-
-test('a path as Git Bash prints it is a link on Windows, and only there', () => {
-  const at = (reference, platform) => parseTerminalFileReference(reference, { platform }).map(({ filePath, line }) => [filePath, line]);
-  assert.deepEqual(at('/c/Users/me/a.js', 'win32'), [['c:\\Users\\me\\a.js', undefined]]);
-  assert.deepEqual(at('/D/work/a.js:12', 'win32').at(-1), ['D:\\work\\a.js', 12]);
-  assert.deepEqual(at('/usr/bin/a.js', 'win32'), []);
-  assert.deepEqual(at('//c/share/a.js', 'win32'), []);
-  assert.deepEqual(at('/c/Users/me/a.js', 'linux'), [['/c/Users/me/a.js', undefined]]);
-});

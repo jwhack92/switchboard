@@ -54,7 +54,7 @@ function searchOver(titleHits) {
   const asked = [];
   const search = createConversationSearch({
     index: { query: async (request) => { asked.push(request.paths); return null; }, state: () => ({ ready: false, behind: true, failed: false, done: 0, files: 0 }) },
-    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => [], searchStart: () => titleHits,
+    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => titleHits.map((id) => ({ id, title: 'boats' })), searchStart: () => titleHits,
     labels: () => new Map([['a', ['later']], ['b', ['later']], ['gone', ['later']]]),
   });
   return { search, asked };
@@ -103,4 +103,17 @@ test('main keeps clean labels, tells the windows, and says when it could not', a
   broken = true;
   assert.deepEqual(set({}, 's1', ['a']), { ok: false, error: 'disk full' });
   assert.equal(told, 1);
+});
+
+test('a label that is taken off a row leaves the earlier parts it stands for too, or a search would still find it', () => {
+  const handlers = {}, kept = { c: ['urgent', 'web'], b: ['Urgent', 'own'], a: ['own'] };
+  registerSessionLabels({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} }, changed() {}, partsBehind: (id) => (id === 'c' ? ['a', 'b'] : []),
+    db: { getMeta: (id) => ({ labels: JSON.stringify(kept[id]) }), setLabels: (id, labels) => { kept[id] = labels; } },
+  });
+  const set = handlers['set-session-labels'];
+  set({}, 'c', ['web', 'new'], ['urgent', 'web']);
+  assert.deepEqual(kept, { c: ['web', 'new'], b: ['own'], a: ['own'] }, 'nothing else of a part changes, and a new label is for the row');
+  set({}, 'b', []);
+  assert.deepEqual(kept, { c: ['web', 'new'], b: [], a: ['own'] });
 });

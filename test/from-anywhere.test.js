@@ -14,7 +14,7 @@ const entry = (extra) => ({
 const asks = entry({ needsYou: true });
 const busy = entry({ busy: true, busySinceMs: NOW - 1000 });
 
-function boot({ settings = { everywhereKey: 'Ctrl+Alt+J', trayIcon: true }, platform = 'win32', windows = 2, refuses = [] } = {}) {
+function boot({ settings = { everywhereKey: 'Ctrl+Alt+J', trayIcon: true }, platform = 'win32', windows = 2, refuses = [], name } = {}) {
   const h = { settings, signals: {}, since: {}, ended: new Set(), sent: [], did: [], keys: new Map(), trays: [], warned: [], events: {}, handlers: {}, at: NOW, ending: false, owners: {}, made: 0 };
   const win = (id) => ({
     id, focused: false, minimized: false,
@@ -53,7 +53,7 @@ function boot({ settings = { everywhereKey: 'Ctrl+Alt+J', trayIcon: true }, plat
     settings: () => h.settings, snapshot: () => h.signals,
     findSession: (id) => ({ id, session: h.ended.has(id) || !h.signals[id] ? null : { projectPath: '/work/R&D', sig: { needsYouSinceMs: h.since[id] ?? 0 } } }),
     titleOf: (id) => (id === 'unnamed' ? '' : `Title ${id}`), makeImage: (mark) => image(`count ${mark}`),
-    ending: () => h.ending, newWindow: () => { h.made++; }, platform, now: () => h.at,
+    ending: () => h.ending, newWindow: () => { h.made++; }, platform, name, now: () => h.at,
   });
   /** A press after a pause; the windows' state is as the last one left it. */
   h.press = (after = 5000) => { h.at += after; for (const run of h.keys.values()) run(); };
@@ -330,4 +330,11 @@ test('what other programs need is refused with the reason', () => {
 
 test('Tab, Enter, Escape and a modifier alone stay what they are', () => {
   for (const code of [9, 13, 16, 17, 18, 27, 91, 229]) assert.equal(everywhereKeyOf(press(code, 'cs'), 'win32'), null, String(code));
+});
+
+test('the icon of a second copy says that it is the second', () => {
+  const h = boot({ name: 'Switchboard (2)' });
+  assert.equal(h.trays[0].tip, 'Switchboard (2): no session needs you');
+  h.it.changed('error');
+  assert.equal(h.trays[0].tip, 'Switchboard (2): a session has an error');
 });
