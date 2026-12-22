@@ -106,6 +106,20 @@ test('what was printed before a full-screen program is replayed onto the normal 
   assert.equal(terminal.buffer.active.getLine(0).translateToString(true), 'early');
 });
 
+test('a move takes along how the mouse is reported, the shape of the cursor and the title', async () => {
+  const from = page();
+  const { terminal } = Object.assign(from.open('s'), { outputMark: 1, ptyTitle: 'Invented task' });
+  await new Promise((done) => terminal.write('\x1b[?1002h\x1b[?1006h\x1b[4 qtext', done));
+  const { text } = await from.context.snapshotSession('s');
+  const to = new Terminal({ allowProposedApi: true });
+  let title = '';
+  to.onTitleChange((said) => { title = said; });
+  await new Promise((done) => to.write(text, done));
+  assert.equal(to._core.coreMouseService.activeEncoding, 'SGR');
+  assert.equal(to._core.coreService.decPrivateModes.cursorStyle, 'underline');
+  assert.equal(title, 'Invented task');
+});
+
 test('a move of a move keeps the copies of both, also when more is printed than the buffer keeps', () => {
   const NEW = '\x1b]52;c;bmV3\x07';
   const h = createSessionHandover();
