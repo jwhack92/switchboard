@@ -78,6 +78,7 @@
       ['`Ctrl+Enter`', 'same, or `Cmd+Enter`', 'Save', 'Scheduled task dialog, a saved prompt you edit'],
       ['`Enter`, `Space`', 'same', 'Show the context of a session', 'Session table on the Tokens page'],
       ['`Menu`, `Shift+F10`', 'same', 'Open the file menu', 'Files tab of a project'],
+      ['`Esc`', 'same', 'Clear the search. In the empty box: go to the terminal', 'Search box of the lists'],
       ['`Esc`', 'same', 'Close or cancel', 'Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, this list, dragging a session'],
     ] },
   ];

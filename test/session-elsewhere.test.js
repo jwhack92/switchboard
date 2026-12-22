@@ -138,7 +138,7 @@ function page(answers, found = null) {
     + cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// --- The sessions of the last run ---'), {
     file: 'page',
     globals: {
-      window: { api: { openTerminal: async (_id, _path, _isNew, options) => {
+      window: { api: { resizeTerminal() {}, openTerminal: async (_id, _path, _isNew, options) => {
         calls.push(['start', options.elsewhere || '']);
         return found && !options.elsewhere ? { ok: false, error: 'it runs in another program', elsewhere: found } : { ok: true };
       } } },
@@ -149,7 +149,7 @@ function page(answers, found = null) {
       createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
       destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },
       sessionStartOptions: async (_id, _path, chosen) => chosen || { model: 'm' },
-      showSession: (id) => { calls.push(['show', id]); }, pollActiveSessions() {}, launchTerminalSession() {},
+      showSession: (id) => { calls.push(['show', id]); ctx.activeSessionId = id; }, pollActiveSessions() {}, launchTerminalSession() {},
     },
   });
   return { calls, ctx, open: (...more) => ctx.openSession({ sessionId: 'S', summary: 'Pier', projectPath: '/p' }, ...more) };
@@ -158,24 +158,24 @@ function page(answers, found = null) {
 test('a click on one that runs elsewhere: open it anyway, look at its messages, or nothing', async () => {
   const other = { background: false, canAttach: false };
   const ask = ['ask', 'Pier', 'View messages', 'Open here anyway'];
-  for (const [answer, ...then] of [['other', ['start', 'open'], ['show', 'S']], [true, ['messages', 'S']], [false]]) {
+  for (const [answer, ...then] of [['other', ['show', 'S'], ['start', 'open']], [true, ['messages', 'S']], [false]]) {
     const { calls, ctx, open } = page([answer], other);
     await open();
-    assert.deepEqual(calls, [['start', ''], ['drop'], ask, ...then]);
+    assert.deepEqual(calls, [['show', 'S'], ['start', ''], ['drop'], ask, ...then]);
     assert.equal(ctx.openSessions.has('S'), answer === 'other');
   }
 });
 
 test('a click on a background session: attach, messages, or nothing', async () => {
   const ask = ['ask', 'Pier', 'Attach', 'View messages'];
-  for (const [answer, ...then] of [[true, ['start', 'attach'], ['show', 'S']], ['other', ['messages', 'S']], [false]]) {
+  for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
     const { calls, open } = page([answer], { background: true, canAttach: true });
     await open();
-    assert.deepEqual(calls, [['start', ''], ['drop'], ask, ...then]);
+    assert.deepEqual(calls, [['show', 'S'], ['start', ''], ['drop'], ask, ...then]);
   }
   const lost = page([true], { background: true, canAttach: false });
   await lost.open();
-  assert.deepEqual(lost.calls.slice(2), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
+  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
 });
 
 test('the sessions of the last run are not asked about, and stay closed', async () => {

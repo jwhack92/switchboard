@@ -98,7 +98,7 @@ const GONE = { ok: false, error: 'the folder of this session does not exist any 
 test('open failure: a session that does not open is shown with the reason, Retry, settings and messages', async () => {
   const page = boot({ answers: [GONE] });
   await page.ctx.openSession(S1);
-  assert.deepEqual(page.calls.shown, ['s1']);
+  assert.deepEqual(page.calls.shown, ['s1', 's1'], 'at once, and again with the reason');
   const panel = page.panel('s1');
   assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The folder C:\\work\\alpha does not exist any more.');
   assert.deepEqual(panel.labels(), ['Retry', 'Change settings…', 'View messages']);
@@ -117,6 +117,20 @@ test('open failure: a call that rejects is shown like one that is refused', asyn
   assert.equal(page.panel('s1').querySelector('.open-failure-reason').textContent, 'no server');
 });
 
+test('open failure: another session clicked while this one opens stays on screen, also when this one fails', async () => {
+  let answer;
+  const page = boot({ answers: [() => new Promise((resolve) => { answer = resolve; })] });
+  const opening = page.ctx.openSession(S1);
+  await settle();
+  assert.deepEqual(page.calls.shown, ['s1'], 'on screen before main has answered');
+  assert.equal(page.openSessions.get('s1').opening, true);
+  page.ctx.activeSessionId = 's2';
+  answer(GONE);
+  await opening;
+  assert.deepEqual(page.calls.shown, ['s1']);
+  assert.ok(page.panel('s1'), 'the reason waits there');
+});
+
 test('open failure: Retry opens the same session with the settings of that moment, and the panel goes', async () => {
   const page = boot({ answers: [GONE, { ok: true }] });
   await page.ctx.openSession(S1);
@@ -127,7 +141,7 @@ test('open failure: Retry opens the same session with the settings of that momen
   assert.equal(page.openSessions.get('s1'), entry, 'the same terminal, which has been getting the output');
   assert.equal(entry.closed, false);
   assert.equal(entry.openFailure, null);
-  assert.deepEqual(page.calls.shown, ['s1', 's1']);
+  assert.deepEqual(page.calls.shown, ['s1', 's1', 's1']);
   assert.equal(page.calls.polls, 1);
 });
 
@@ -175,7 +189,7 @@ test('open failure: a retry that ends after the user went to another session lea
   page.ctx.activeSessionId = 's2';
   answer({ ok: true });
   await settle();
-  assert.deepEqual(page.calls.shown, ['s1']);
+  assert.deepEqual(page.calls.shown, ['s1', 's1'], 'only before that');
   assert.equal(page.panel('s1'), null);
 });
 
