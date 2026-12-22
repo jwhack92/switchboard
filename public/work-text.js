@@ -69,7 +69,7 @@
     const stashes = sum((answer) => answer.stashes);
     const ignored = sum((answer) => answer.ignored.length);
     const lost = sum((answer) => answer.lost);
-    const elsewhere = read.length ? read[0].elsewhere.filter((hash) => read.every((answer) => answer.elsewhere.includes(hash))).length : 0;
+    const elsewhere = read.length ? read[0].elsewhere.filter((hash) => read.every((answer) => answer.elsewhere.includes(hash))).length : answers.length ? 0 : facts.named || 0;
     const parts = [
       files && `${count(files, 'file')} not committed`,
       commits && `${count(commits, 'commit')} not pushed`,
@@ -85,7 +85,7 @@
     const but = [
       notKnown && `${notKnown} here ${others + otherCommits === 1 ? 'is' : 'are'} not known to be of it`,
       lost && `${count(lost, 'commit')} of it ${lost === 1 ? 'is' : 'are'} on no branch any more`,
-      elsewhere && `it made ${count(elsewhere, 'commit')} in a repository that is not on this page`,
+      elsewhere && `${count(elsewhere, 'commit')} it was told of ${elsewhere === 1 ? 'is' : 'are'} not in these repositories`,
     ].filter(Boolean);
     if (but.length) return { state: 'unknown', text: `Nothing found of this session that is only on this computer, but ${but.join(', and ')}${isPartly ? ', and not everything could be looked at' : ''}`, unmerged };
     return isPartly ? { state: 'unknown', text: 'Not everything could be looked at. In the rest, nothing is only on this computer', unmerged }
@@ -110,7 +110,7 @@
     return [
       stashes && { text: `${count(stashes, 'stash', 'stashes')} ${stashes === 1 ? 'was' : 'were'} made here while it worked.`, isBad: true },
       lost && { text: `${count(lost, 'commit')} of it ${isAre(lost)} on no branch any more: squashed, or left behind. Git deletes such commits after some weeks.`, isBad: true },
-      others && { text: `${count(others, 'other file')} ${isAre(others)} not committed here and not known to be of this session. A file that a shell command changed is among them.` },
+      others && { text: `${count(others, 'other file')} ${isAre(others)} not committed here and not known to be of this session. A file that a shell command changed would be among them.` },
       otherCommits && { text: `${count(otherCommits, 'other commit')} from the time it worked ${isAre(otherCommits)} not pushed and not known to be of this session.` },
       ...problems.map((text) => ({ text, isBad: true })),
     ].filter(Boolean);

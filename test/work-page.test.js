@@ -403,7 +403,14 @@ test('commits on no branch: in another worktree, and left behind; not one that w
 test('a commit in a repository that is not on the page is not passed over', needsGit, async (t) => {
   const { only } = await found(t, (repo, h) => commit(makeRepo(h.root, 'other'), 'Elsewhere', NOW - 35 * MIN), { says: (hash) => told(hash.replace(/^\d{7}/, 'abcdef0'), 'Elsewhere') });
   assert.equal(only.state, 'unknown');
-  assert.match(only.text, /1 commit .*in a repository that is not on this page/);
+  assert.match(only.text, /1 commit it was told of is not in these repositories/);
+
+  // Its folder is in no repository, and the one it committed in is not known at all.
+  const h = boot(t);
+  h.sessions = { [A]: { cwd: h.root } };
+  h.write(A, typed(NOW - 9 * MIN, 'Go') + told('abcdef0', 'Elsewhere') + told('1234567', 'a number'));
+  const facts = await h.work.facts(A);
+  assert.deepEqual([facts.repos, facts.named, T.onlyHere(facts, []).state], [[], 1, 'unknown']);
 });
 
 test('a file that git ignores is only here, one that is gone or committed is not', needsGit, async (t) => {
