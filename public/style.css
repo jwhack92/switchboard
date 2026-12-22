@@ -131,7 +131,7 @@ body { display: flex; flex-direction: column; }
 
 /* In a narrow window the note gets the place of the counts: a button alone says nothing. */
 @media (max-width: 1000px) {
-  #status-bar-info:has(+ #status-bar-note:not([style*="none"])) { display: none; }
+  #status-bar-info:has(+ #status-bar-note:not(:empty)) { display: none; }
 }
 #status-bar-note {
   display: flex;
@@ -143,6 +143,7 @@ body { display: flex; flex-direction: column; }
   max-width: 50%;
   color: var(--c-text-93b);
 }
+#status-bar-note:empty { position: absolute; } /* takes no gap */
 #status-bar-note.error { color: var(--c-failed-84); }
 .status-note-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status-bar-note button {

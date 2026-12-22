@@ -94,9 +94,11 @@ function redrawIfStateChanged() {
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof activeSessionId !== 'undefined') window.ModelChoice?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
-  const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
+  const alarming = countedStates().filter(({ st }) => st.alarm);
+  const alarms = alarming.map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
   const atOnce = alarms !== alarmsDrawnKey;
   alarmsDrawnKey = alarms;
+  if (atOnce) window.SessionNews?.alarms(alarming);
   // Twenty sessions at work change something several times a second.
   window.SidebarMotion?.drawSoon({ atOnce });
 }

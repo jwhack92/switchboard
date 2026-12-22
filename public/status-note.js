@@ -44,25 +44,27 @@ function dropStatusNote(note) {
   drawStatusNote();
 }
 
+/** There from the start and empty between two notes, not hidden: a region that comes with its text is not read by a screen reader. */
+function makeStatusNote() {
+  const el = document.createElement('span');
+  el.id = 'status-bar-note';
+  el.setAttribute('role', 'status');
+  el.addEventListener('mouseenter', () => { statusNoteUi.hover = true; });
+  el.addEventListener('mouseleave', () => {
+    statusNoteUi.hover = false;
+    statusNotes.forEach(armStatusNote);
+  });
+  el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
+  document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
+  statusNoteUi.el = el;
+}
+
 function drawStatusNote() {
   const note = statusNotes[statusNotes.length - 1];
-  if (!statusNoteUi.el) {
-    const el = document.createElement('span');
-    el.id = 'status-bar-note';
-    el.setAttribute('role', 'status');
-    el.addEventListener('mouseenter', () => { statusNoteUi.hover = true; });
-    el.addEventListener('mouseleave', () => {
-      statusNoteUi.hover = false;
-      statusNotes.forEach(armStatusNote);
-    });
-    el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
-    document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
-    statusNoteUi.el = el;
-  }
+  if (!statusNoteUi.el) makeStatusNote();
   const el = statusNoteUi.el;
-  el.style.display = note ? '' : 'none';
   if (!note) {
-    // A hidden element reports no mouseleave.
+    // An element that goes reports no mouseleave.
     statusNoteUi.hover = false;
     el.replaceChildren();
     return;
@@ -92,3 +94,5 @@ function drawStatusNote() {
   if (!note.ms) button('\u00d7', 'Dismiss', () => dropStatusNote(note));
   el.replaceChildren(...kids);
 }
+
+drawStatusNote();
