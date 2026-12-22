@@ -1889,6 +1889,90 @@ test('detector: a copyHandoffOff that throws stops nothing and is logged once', 
     [`warn [session-transition] follow-up failed name=copyHandoffOff old=${LIVE} new=${NEW} error=copyHandoffOff failed`]);
 });
 
+// --- a first message larger than one block of the reader (512 KB): a pasted screenshot ---
+
+const picture = (length) => ({ message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(length) } }] } });
+
+test('detector: a fork whose first message holds a large picture is followed, in every shape a fork file has', async (t) => {
+  const big = picture(700000);
+  // forkedFrom stands after the message in the line, as a program writes a field it adds to a copy.
+  for (const [what, lines] of [
+    ['forkedFrom on the large line itself', [{ ...userLine(NEW), ...big, forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+    ['a mode record with its own id, a snapshot, the large line', [MODE(NEW), snapshotLine(1), userLine(NEW, big)]],
+    ["the source's own id on the large line", [userLine(SOURCE, big)]],
+    ['a picture of 6 MB', [{ ...userLine(NEW), ...picture(6000000), forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+  ]) {
+    await t.test(what, () => {
+      const { h, a } = waitingFork(lines);
+      assert.equal(h.sessions.get(NEW), a, what);
+      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what);
+    });
+  }
+
+  await t.test('while the large line is still being written the file is held back, then followed', () => {
+    const h = clearBoot();
+    h.write(SOURCE, [userLine(SOURCE)]);
+    const a = h.session(TEMP, { forkFrom: SOURCE });
+    const whole = [MODE(NEW), snapshotLine(1), userLine(NEW, big)].map((line) => JSON.stringify(line) + '\n').join('');
+    h.write(NEW, whole.slice(0, 600000));
+    h.pass();
+    assertNeverMoved(h, a, TEMP);
+    assert.equal(knows(a, NEW), false, 'read again on the next pass');
+    h.write(NEW, whole);
+    h.pass();
+    assert.equal(h.sessions.get(NEW), a);
+  });
+
+  await t.test('a large line after the first message is not read to its end', () => {
+    const { h, a } = waitingFork([...forkOf(SOURCE, NEW), userLine(NEW, big)]);
+    assert.equal(h.sessions.get(NEW), a);
+  });
+});
+
+// --- one folder, two spellings: "c--work-demo" on disk, "C--work-demo" worked out at launch ---
+
+/** A pass over the folder under another spelling, which it has on disk from then on (so this holds on any file system). */
+function renamedPass(h, folder) {
+  const root = path.dirname(h.dir);
+  const [now] = fs.readdirSync(root);
+  if (now !== folder) fs.renameSync(path.join(root, now), path.join(root, folder));
+  h.pass(folder);
+}
+
+test('detector: on Windows a fork and a /clear are followed when the folder on disk is spelled with other capitals than the session has; elsewhere those are two folders', async (t) => {
+  for (const [platform, follows] of [['win32', true], ['linux', false]]) {
+    await t.test(`${platform}: a fork`, () => {
+      const h = clearBoot({ platform });
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const a = h.session(TEMP, { forkFrom: SOURCE, projectFolder: 'C--work-demo' });
+      h.write(NEW, forkOf(SOURCE, NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : TEMP), a);
+    });
+    await t.test(`${platform}: a /clear whose note comes late, seen under both spellings`, () => {
+      const h = clearBoot({ platform });
+      h.write(LIVE_B, [userLine(LIVE_B)]);
+      const b = h.session(LIVE_B, { hostToken: TAG_B, projectFolder: 'C--work-demo' });
+      h.write(NEW, clearHead(NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(LIVE_B), b, 'no note yet');
+      assert.deepEqual(h.waiting(), follows ? [2000] : []);
+      renamedPass(h, 'C--work-demo');
+      assert.deepEqual(h.waiting(), [2000], 'one folder, one timer');
+      h.notes.set(NEW, note(NEW, TAG_B, LIVE_B));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : LIVE_B), b);
+    });
+  }
+
+  await t.test('a plain terminal, which has no folder, is still passed over', () => {
+    const h = clearBoot({ platform: 'win32' });
+    const plain = h.session(LIVE, { isPlainTerminal: true, projectFolder: null });
+    assert.doesNotThrow(() => h.pass());
+    assert.equal(h.sessions.get(LIVE), plain);
+  });
+});
+
 test('a fork move keeps the signals the record carried', () => {
   const h = boot();
   h.write(LIVE, [userLine(LIVE)]);
