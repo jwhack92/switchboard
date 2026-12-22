@@ -3,12 +3,26 @@
 // wanted Claude to leave off had to start it again. This sends the Esc that
 // Claude Code takes for that, as the keyboard would.
 //
+// Whether it is sent is decided in main (stop-turn.js in the root), which looks at
+// the session once more: the window's own picture of it is a moment old.
+//
 // Depends on globals, when called: openSessions, activeSessionId (app.js),
 // focusSessionView (terminal-manager.js), sessionSignals (signals-client.js),
-// SessionState, confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
+// SessionState, PromptScreen, handoffScreenRead (ctx-handoff.js),
+// confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
 
 (function () {
   'use strict';
+
+  const WHY = {
+    ended: 'the session has ended.',
+    terminal: 'this is a plain terminal.',
+    elsewhere: 'the session is in another window now. Stop its turn there.',
+    asks: 'the session asks you something now.',
+    over: 'the turn is over already.',
+    again: 'Esc was sent a moment ago. If it goes on, press Esc in the session.',
+    typing: 'Switchboard is typing something into the session. Try again in a moment.',
+  };
 
   /** Whether a turn of it runs, in a terminal of this window. With a question on screen Esc would be its answer. */
   function works(id) {
@@ -17,19 +31,21 @@
     return !!entry && !entry.closed && !!signals?.live && !signals.isTerminal && !signals.needsYou && SessionState.turnOf(signals).running;
   }
 
+  /** A question or a menu is drawn. An older Claude Code tells of it seconds later. */
+  const isAsked = (id) => window.PromptScreen?.promptScreen(handoffScreenRead(id)).state === 'question';
+
   /** true: the session, 'other': only the turn, false: nothing. */
   async function ask(name) {
-    const text = `Stop ${name}?\n\nIt is working. Stop ends the session, and its conversation stays. “Only this turn” is what Esc does in it: the session waits for your next message.`;
+    const text = `Stop ${name}?\n\nIt is working. Stop ends the session: what it is doing stays unfinished, and its conversation stays.\n\n“Only this turn” presses Esc in it: Claude leaves off, and the session waits for your next message.\n\nFiles that it has changed stay changed either way.`;
     return await confirmDialog(text, { confirm: 'Stop', other: 'Only this turn', danger: true });
   }
 
-  /** Asked again: the turn can have ended while the question was open, and then Esc means something else. */
-  function stop(id) {
-    const isAtWork = works(id);
-    if (isAtWork) window.api.sendInput(id, '\x1b');
-    if (activeSessionId === id) focusSessionView(openSessions.get(id));
-    const text = isAtWork ? 'Esc was sent to stop the turn. Press Esc twice to go back to an earlier message.'
-      : sessionSignals.get(id)?.needsYou ? 'Nothing was sent: the session asks you something now.' : 'Nothing was sent: the turn is over already.';
+  async function stop(id) {
+    if (activeSessionId === id && openSessions.has(id)) focusSessionView(openSessions.get(id));
+    let answer;
+    try { answer = isAsked(id) ? { ok: false, why: 'asks' } : await window.api.stopTurn(id); } catch (err) { answer = { ok: false, error: err.message }; }
+    const text = answer.ok ? 'Esc was sent to stop the turn. If it goes on, press Esc in the session.'
+      : `Nothing was sent: ${WHY[answer.why] || answer.error}`;
     showStatusNote({ key: 'stop-turn', ms: 12000, text });
   }
 

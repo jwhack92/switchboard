@@ -536,6 +536,11 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
     return true;
   },
 });
+
+// --- IPC: stop-turn --- One Esc for "Only this turn" (stop-turn.js).
+require('./stop-turn').createStopTurn({
+  ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
+});
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
 const sessionElsewhere = createSessionElsewhere({
@@ -3881,14 +3886,20 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
+  typeAsUser(liveId, session, data);
+});
+
+/** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
+function typeAsUser(liveId, session, data) {
+  if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
-  ptyGuard.write(session, data);
+  const isWritten = ptyGuard.write(session, data);
   messageAll.typed(session, data);
-});
+  return isWritten;
+}
 
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {

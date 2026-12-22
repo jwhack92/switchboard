@@ -64,6 +64,20 @@ test('the id a program has now is known, also before its terminal has it', async
   await until(() => s.status.idInProgram(a) === 'cleared', 'the new id');
 });
 
+test('what the file says at this moment, before its event has come', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  const same = { startedAt: Date.now() };
+  assert.equal(await s.status.statusNow(a), null, 'no file is known yet');
+  s.status.watch();
+  s.put(700, 'A', 'busy', same); await s.says('A busy');
+  s.put(700, 'A', 'waiting', { ...same, waitingFor: 'permission prompt' });
+  assert.equal(await s.status.statusNow(a), 'waiting');
+  await s.says('A waiting permission prompt');
+  s.put(700, 'A', 'busy', { startedAt: same.startedAt + 1 });
+  assert.equal(await s.status.statusNow(a), null, 'another program with the same number');
+});
+
 test('a menu the user opened is no question', async (t) => {
   const s = setup(t);
   s.open('A');
