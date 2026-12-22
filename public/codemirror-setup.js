@@ -309,10 +309,12 @@ const cmSaveDomHandler = ViewPlugin.fromClass(class {
   destroy() {}
 });
 
-function createPlanEditor(parent) {
+// The text is given here and not put in afterwards: an edit after this lands in
+// the undo history, and the first undo would then empty the file.
+function createPlanEditor(parent, content = '') {
   const wrapCompartment = new Compartment();
   const state = EditorState.create({
-    doc: '',
+    doc: content,
     extensions: [
       lineNumbers(),
       highlightActiveLineGutter(),

@@ -7,6 +7,7 @@
 
 const VIEWER_NOTICES = {
   changed: { text: 'This file changed on disk. Your unsaved text is still here.', buttons: ['load', 'keep'] },
+  restored: { text: 'Your unsaved text from before is back.', buttons: ['load'] },
   failed: { text: 'Not saved: ', buttons: [] },
 };
 

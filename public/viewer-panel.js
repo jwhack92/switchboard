@@ -15,7 +15,9 @@
  * Unsaved text: the panel keeps `_base`, the file's text as it was last loaded
  * or saved here. The user has typed something when the editor differs from it,
  * and the file has changed when the disk differs from it. A change on disk is
- * shown at once only when nothing was typed; else the user is asked.
+ * shown at once only when nothing was typed; else the user is asked. Unsaved
+ * text of a file that is left for another one waits in `_drafts` and comes back
+ * with the file.
  *
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
  *   codemirror-bundle.js, markdown-sanitize.js
@@ -45,7 +47,8 @@ class ViewerPanel {
     this.wrapMode = false;
     this._watchedPath = null;
     this._base = '';       // the file's text as last loaded or saved here (plainText)
-    this._disk = '';       // the newer text the notice is about
+    this._disk = '';       // the file's text the notice is about
+    this._drafts = new Map(); // path -> { text, base }: typed, not saved, not on screen
     this._opened = 0;      // counts open() and destroy(), to drop answers that come too late
     this._saving = null;   // the promise of the save that is running
     this._saves = 0;
@@ -173,10 +176,10 @@ class ViewerPanel {
    * @param {Object} [options.target]      { line, column } to scroll to
    */
   open(title, filePath, content, options = {}) {
+    const again = filePath === this.filePath;
     this._unwatchFile();
+    this._closeText();
     this._clearMedia();
-    this.notice.hide();
-    this._opened++;
 
     this.filePath = filePath;
     this._base = window.TextBase.plainText(content);
@@ -218,13 +221,18 @@ class ViewerPanel {
       this.previewMode = false;
     }
 
-    // Create or update editor
-    if (!this.editorView) {
-      this._createEditor(content, filePath);
-    } else {
-      this.editorView.dispatch({
-        changes: { from: 0, to: this.editorView.state.doc.length, insert: content },
-      });
+    // A new editor for every file. The text used to be swapped in the old one,
+    // which is an edit like any other: undo brought the file before back under
+    // this file's path, and a save wrote it there.
+    const draft = this._drafts.get(filePath);
+    this._drafts.delete(filePath);
+    this._createEditor(draft ? draft.text : content, filePath);
+    if (draft) {
+      this._base = draft.base;
+      this._disk = content;
+      this._diskHolds(content);
+      // Not when the file was on screen a moment ago: the user never left it.
+      if (!again && !this.notice.kind && this.isDirty()) this.notice.show('restored');
     }
 
     // Set wrap default based on file type
@@ -261,12 +269,7 @@ class ViewerPanel {
         this.editorEl, content, filePath, { wrap: this.wrapMode },
       );
     } else {
-      this.editorView = window.createPlanEditor(this.editorEl);
-      if (content) {
-        this.editorView.dispatch({
-          changes: { from: 0, to: this.editorView.state.doc.length, insert: content },
-        });
-      }
+      this.editorView = window.createPlanEditor(this.editorEl, content);
     }
   }
 
@@ -482,38 +485,62 @@ class ViewerPanel {
   /** Never rejects: a save that failed is said in the notice, and the text stays. */
   async _saveNow() {
     if (!this.opts.onSave || !this.filePath) return;
-    // In media mode the editor still holds the PREVIOUS file's text while
-    // this.filePath already points at the image or PDF. The save button is
-    // hidden there, but the container also listens for 'cm-save' (Cmd/Ctrl+S),
-    // and writing the old document over the new path would be silent data
-    // loss. Refuse rather than rely on the button being out of reach.
-    if (this._mediaMode) return;
-    const opened = this._opened;
+    // An image or a PDF has no editor, and getContent() answers '' without one.
+    // The save button is hidden there, but the container also listens for
+    // 'cm-save' (Cmd/Ctrl+S), and writing that over the file would be silent
+    // data loss. Refuse rather than rely on the button being out of reach.
+    if (this._mediaMode || !this.editorView) return;
+    const { filePath, _opened: opened } = this;
     const content = this.getContent();
     this._saves++;
     let result;
-    try { result = await this.opts.onSave(this.filePath, content); } catch (err) {
+    try { result = await this.opts.onSave(filePath, content); } catch (err) {
       result = { ok: false, error: err.message };
     }
+    const saved = !!result && result.ok !== false;
+    if (saved) this._savedAs(filePath, window.TextBase.plainText(content));
+    // Another file is open by now. Text that was not saved waits in _drafts.
     if (opened !== this._opened) return;
-    if (!result || result.ok === false) {
+    if (!saved) {
       this.notice.show('failed', result?.error || 'the file could not be written.');
       return;
     }
-    this._base = window.TextBase.plainText(content);
     this.notice.hide();
     this.toolbar.flashSave();
     if (typeof result.content === 'string') this._diskHolds(result.content);
+  }
+
+  /** The file holds `text` now, whether it is still on screen or was left meanwhile. */
+  _savedAs(filePath, text) {
+    if (this.filePath === filePath) this._base = text;
+    const draft = this._drafts.get(filePath);
+    if (!draft) return;
+    if (draft.text === text) this._drafts.delete(filePath);
+    else draft.base = text;
   }
 
   getContent() {
     return this.editorView ? this.editorView.state.doc.toString() : '';
   }
 
-  destroy() {
+  /** Take the file off the screen. Unsaved text is kept for when it is opened
+   *  again, unless `discard` says that the user gave it up. */
+  destroy({ discard = false } = {}) {
     this._unwatchFile();
-    this._opened++;
+    this._closeText({ discard });
     this.filePath = '';
+    this.previewEl.innerHTML = '';
+    this.previewEl.style.display = 'none';
+    this._jsonState = null;
+    this._clearMedia();
+  }
+
+  /** The end of the open text: its editor, its undo history, its notice. */
+  _closeText({ discard = false } = {}) {
+    if (!discard && this.isDirty()) {
+      this._drafts.set(this.filePath, { text: window.TextBase.plainText(this.getContent()), base: this._base });
+    }
+    this._opened++;
     this.notice.hide();
     if (this.editorView) {
       this.editorView.destroy();
@@ -523,10 +550,6 @@ class ViewerPanel {
     delete this.editorEl._cmSearchBar;
     delete this.editorEl._cmGotoLine;
     this.editorEl.innerHTML = '';
-    this.previewEl.innerHTML = '';
-    this.previewEl.style.display = 'none';
-    this._jsonState = null;
-    this._clearMedia();
   }
 
   // ── File Watching ──────────────────────────────────────────────────

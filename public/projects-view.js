@@ -2145,7 +2145,8 @@ async function applyProjectFileAction(change) {
         ed.rel = remapFileActionRelative(project.root, ed.rel, change);
         await ed.panel.relocate(`${project.name} · ${ed.rel}`, next);
       } else {
-        ed.panel.destroy();
+        // Main's question before the trash said that unsaved edits go with it.
+        ed.panel.destroy({ discard: true });
         ed.projectId = null;
         ed.rel = null;
         const host = projectViewer?.querySelector('#ws-editor');

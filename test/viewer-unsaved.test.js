@@ -10,6 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { diskChange } = require('../public/text-base');
+const { cut, load } = require('../test-support/source-cut');
 const { viewerPage, type, undoIn, notice, press } = require('../test-support/viewer-page');
 
 const A = 'C:\\w\\a.md';
@@ -158,4 +159,140 @@ test('a save that wrote something else shows it, and asks when the user typed on
   await saving;
   assert.equal(panel.getContent(), 'block\none\nmore');
   assert.equal(notice(panel), 'changed');
+});
+
+// --- Another file in the same viewer ---
+
+const B = 'C:\\w\\b.md';
+/** Click one file and then another, the way the Plans list does. */
+const openBoth = () => {
+  const { page, panel } = opened('# plan A\n', { language: 'markdown' });
+  page.disk.set(B, '# plan B\n');
+  panel.open('b.md', B, '# plan B\n');
+  return { page, panel };
+};
+
+test('undo after another file was opened does not bring the first one back', async () => {
+  const { page, panel } = openBoth();
+  for (let i = 0; i < 3; i++) undoIn(panel);
+  assert.equal(panel.getContent(), '# plan B\n');
+  await panel._save();
+  assert.equal(page.disk.get(B), '# plan B\n');
+});
+
+test('undo in the first file does not empty it, and undoes what was typed', () => {
+  const { panel } = opened('# plan A\n', { language: 'markdown' });
+  undoIn(panel);
+  assert.equal(panel.getContent(), '# plan A\n');
+  type(panel, 'x');
+  undoIn(panel);
+  assert.equal(panel.getContent(), '# plan A\n');
+});
+
+test('the search bar of the first file is not left for the second', () => {
+  const { page, panel } = opened();
+  panel.editorEl._cmSearchBar = {};
+  panel.editorEl.appendChild(new page.El());
+  panel.open('b.md', B, 'two');
+  assert.equal(panel.editorEl._cmSearchBar, undefined);
+  assert.deepEqual(panel.editorEl.children.map((e) => e.className), ['cm-editor']);
+});
+
+test('text typed in a file that was left comes back with it, and can be given up', () => {
+  const { panel } = opened();
+  type(panel, 'MINE');
+  panel.open('b.md', B, 'two\n');
+  assert.equal(panel.getContent(), 'two\n');
+  assert.equal(notice(panel), null);
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(notice(panel), 'restored');
+  press(panel, 'Load the file');
+  assert.equal(panel.getContent(), 'one\n');
+  panel.open('b.md', B, 'two\n');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\n', 'given up is given up');
+});
+
+test('the file changed while its typed text was away: the notice asks', () => {
+  const { panel } = opened();
+  type(panel, 'MINE');
+  panel.open('b.md', B, 'two\n');
+  panel.open('a.md', A, 'agent\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(notice(panel), 'changed');
+  press(panel, 'Load the file');
+  assert.equal(panel.getContent(), 'agent\n');
+});
+
+test('the same file opened again keeps the typed text without a word', () => {
+  const { panel } = opened();
+  type(panel, 'MINE');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(notice(panel), null);
+});
+
+test('typed text outlives an image in between, and a closed panel', () => {
+  const { panel } = opened();
+  type(panel, 'MINE');
+  panel.open('p.png', 'C:\\w\\p.png', undefined, { previewType: 'image', mimeType: 'image/png', base64: '' });
+  panel.destroy();
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  panel.destroy({ discard: true });
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\n', 'moved to the trash with it');
+});
+
+test('a save that ends after the file was left: saved text does not come back as unsaved', async () => {
+  const { page, panel } = opened();
+  type(panel, 'v2');
+  const saving = panel._save();
+  panel.open('b.md', B, 'two\n');
+  await saving;
+  panel.open('a.md', A, page.disk.get(A));
+  assert.equal(panel.getContent(), 'one\nv2');
+  assert.equal(notice(panel), null);
+  assert.equal(panel.isDirty(), false);
+});
+
+test('a save that fails after the file was left: the text is not lost', async () => {
+  const { page, panel } = opened();
+  page.disk.delete(A);
+  type(panel, 'v2');
+  const saving = panel._save();
+  panel.open('b.md', B, 'two\n');
+  await saving;
+  assert.equal(notice(panel), null, 'nothing about a.md over b.md');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(panel.getContent(), 'one\nv2');
+});
+
+test('Ctrl+S over an image writes nothing', async () => {
+  const { page, panel } = opened();
+  panel.open('p.png', 'C:\\w\\p.png', undefined, { previewType: 'image', mimeType: 'image/png', base64: '' });
+  await panel._save();
+  assert.deepEqual(page.saves, []);
+});
+
+test('the plan editor starts with the text it is given', () => {
+  let config;
+  const context = load(cut('public/codemirror-setup.js', 'function createPlanEditor(', '// ── Language Detection'), {
+    file: 'public/codemirror-setup.js',
+    globals: {
+      EditorState: { create: (c) => { config = c; return {}; }, readOnly: { of: () => {} } },
+      EditorView: class { static lineWrapping = {}; },
+      Compartment: class { of() {} },
+      keymap: { of() {} },
+      ...Object.fromEntries(['lineNumbers', 'highlightActiveLineGutter', 'highlightSpecialChars', 'history', 'foldGutter',
+        'drawSelection', 'indentOnInput', 'bracketMatching', 'highlightActiveLine', 'highlightSelectionMatches',
+        'cmFloatingSearch', 'markdown', 'syntaxHighlighting'].map((name) => [name, () => {}])),
+      ...Object.fromEntries(['defaultKeymap', 'historyKeymap', 'foldKeymap'].map((name) => [name, []])),
+      indentWithTab: {}, cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
+      dracula: {}, markdownExtras: {}, appThemePatch: {},
+    },
+  });
+  context.createPlanEditor({}, '# plan A');
+  assert.equal(config.doc, '# plan A');
 });
