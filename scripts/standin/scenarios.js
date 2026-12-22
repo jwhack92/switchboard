@@ -211,7 +211,11 @@
         [120000, 351000, 412000, 609000].forEach((tokens, i) => { data.contexts[ids[i]] = tokens; });
         return data;
       },
-      expect: [count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4)],
+      expect: [
+        count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4),
+        count('#sidebar-content .ctx-bar.over', 2),
+        css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'),
+      ],
     },
     'two-windows': {
       build(nowMs) {

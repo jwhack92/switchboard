@@ -851,11 +851,12 @@ function buildSessionItem(session) {
   timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
   dataEl.append(timeEl);
 
-  // Context tokens of a running session, e.g. "412K" (ctx-handoff.js). The
-  // span is always created and left empty when there is nothing to show (CSS
-  // hides it), so ctx-handoff.js can fill it in place between renders. Derived
-  // here on every render because morphdom rebuilds this element; guarded and
-  // wrapped because a missing or broken meter must not cost the row.
+  // Context tokens of a running session, e.g. "412K", and a bar beside them
+  // (ctx-handoff.js). Both spans are always created, and the number is left
+  // empty when there is nothing to show (CSS hides both), so ctx-handoff.js can
+  // fill them in place between renders. Derived here on every render because
+  // morphdom rebuilds this element; guarded and wrapped because a missing or
+  // broken meter must not cost the row.
   try {
     const handoffChip = document.createElement('span');
     handoffChip.className = 'handoff-chip';
@@ -867,6 +868,10 @@ function buildSessionItem(session) {
       handoffChip.title = chip.title;
     }
     dataEl.insertBefore(handoffChip, timeEl);
+    const ctxBar = document.createElement('span');
+    ctxBar.className = 'ctx-bar';
+    if (typeof handoffFillBar === 'function') handoffFillBar(ctxBar, session.sessionId);
+    dataEl.insertBefore(ctxBar, timeEl);
   } catch {}
 
   // Ultracode on: a bolt among the marks (ctx-handoff.js). Built, left empty

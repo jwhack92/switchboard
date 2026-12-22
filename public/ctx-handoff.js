@@ -69,6 +69,7 @@
 // Called from outside: handoffChipState() by sidebar.js buildSessionItem,
 // onActiveSessionChanged() by app.js setActiveSession. Both are typeof-guarded
 // at the call site and checked once at load in app.js.
+// handoffFillBar() by sidebar.js buildSessionItem, typeof-guarded there.
 // handoffBoltState() by the row builders of both tabs (sidebar.js
 // buildSessionItem, projects-view.js buildSessionRow),
 // typeof-guarded at the call site too.
@@ -289,9 +290,9 @@ function canContinue(state, handoffReadable, running) {
 
 /**
  * The Sessions-sidebar chip: running Claude sessions with a reading, only.
- * The text is the token count and nothing else. A handoff that is due shows as
- * the colour (level 'due', red) and in the tooltip; one that is written adds a
- * tick (level 'written', green).
+ * The text is the token count and nothing else. A handoff that is due shows in
+ * the tooltip; one that is written adds a tick. The level is a class on the
+ * chip, which a row does not color: amber and red there mean an alarm.
  * A reading that is no longer being updated (`staleSince`, a clock time: see
  * staleReading) keeps its number and colour, adds `stale: true` for the dimmed
  * look, and says so in the tooltip.
@@ -1372,6 +1373,37 @@ function handoffChipState(sessionId) {
   }
 }
 
+// What a full bar stands for, in tokens.
+const CTX_BAR_MAX = 1000000;
+
+/**
+ * The bar beside the chip: { tokens, fraction, tick, over }, or null where the
+ * chip shows nothing. The tick is the session's own handoff limit (400K unless
+ * its project has another), so the bar and the header meter turn at one number.
+ */
+function handoffContextFill(sessionId) {
+  try {
+    if (!handoffChipState(sessionId)) return null;
+    const entry = handoffRt.cache.get(sessionId);
+    const tokens = entry.sidecar.total_input_tokens;
+    const { limit } = handoffLimits(entry.state, handoffProjectLimits(sessionId, entry));
+    const part = (n) => Math.round(Math.min(n, CTX_BAR_MAX) / CTX_BAR_MAX * 1000) / 1000;
+    return { tokens, fraction: part(tokens), tick: part(limit), over: tokens >= limit };
+  } catch (err) {
+    handoffLogOnce('handoffContextFill failed', err);
+    return null;
+  }
+}
+
+/** Writes a session's bar, for sidebar.js's row builder and the painter below. */
+function handoffFillBar(bar, sessionId) {
+  const fill = handoffContextFill(sessionId);
+  handoffSetClass(bar, 'ctx-bar' + (fill && fill.over ? ' over' : ''));
+  for (const [name, value] of [['--ctx-fill', fill ? String(fill.fraction) : ''], ['--ctx-tick', fill ? String(fill.tick) : '']]) {
+    if (bar.style.getPropertyValue(name) !== value) bar.style.setProperty(name, value);
+  }
+}
+
 /**
  * The ultracode bolt for a session row, on the Sessions tab and the Projects
  * tab: { html, title } for a running session that has ultracode on, else null.
@@ -1688,6 +1720,7 @@ function handoffPaintChips(id) {
     handoffSetClass(el, className);
     handoffSetTitle(el, chip ? chip.title : '');
   });
+  document.querySelectorAll('.session-item[data-session-id="' + id + '"] .ctx-bar').forEach(el => handoffFillBar(el, id));
   // The ultracode bolt, in the same pass and under the same rule; these rows
   // are on the Projects tab as well. Whether there is one is compared, not the
   // markup: the browser hands innerHTML back re-spelled.
@@ -2626,6 +2659,6 @@ if (typeof module !== 'undefined' && module.exports) {
     parseStoredUltracode, staleReading, staleTitle,
     autoHandoffModel, AUTO_ON_TITLE, AUTO_OFF_TITLE, AUTO_ENV_TITLE, AUTO_FAILED_OFF, AUTO_FAILED_ON, AUTO_REKEYED,
     REARM_AT, WARN_BELOW, handoffLimits, autoOnTitle, parseLimitK,
-    handoffChipState, handoffBoltState, onActiveSessionChanged,
+    handoffChipState, handoffContextFill, handoffBoltState, onActiveSessionChanged,
   };
 }
