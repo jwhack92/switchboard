@@ -219,6 +219,18 @@ test('a worktree the failed start has left is used again, one that may be anothe
   assert.equal(d.args('a', { ...options, worktreeName: 'mine' })[1], 'mine');
 });
 
+test('the note of a start is kept for the last 50 of them, not for as long as the app is open', (t) => {
+  const d = disk(t);
+  const nameFor = (id) => { const args = d.args(id, { worktree: true, relaunch: true }); return args[1] === '--session-id' ? null : args[1]; };
+  noteWorktrees('long-ago', d.project);
+  for (let i = 1; i <= 49; i++) noteWorktrees(`later-${i}`, d.project);
+  noteWorktrees('long-ago', d.project); // no new start of another session
+  d.tree('calm-fox');
+  assert.equal(nameFor('long-ago'), 'calm-fox');
+  noteWorktrees('one-more', d.project);
+  assert.equal(nameFor('long-ago'), null);
+});
+
 test('a worktree of another session\'s subagent is not taken for the one the failed start has left', (t) => {
   const d = disk(t);
   const options = { worktree: true, relaunch: true };
