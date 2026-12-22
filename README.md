@@ -206,6 +206,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
 | `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
 | `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window. In the file panel: through its files | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
+| `Ctrl+F6`, `Ctrl+Shift+F6` | | Next, previous part of the window: the sidebar, the session or page, the files beside it, the status bar | Everywhere, but not over a dialog |
 | `Ctrl+Shift+X` | | Open or close **Agents**: what the agents of the current session do | Everywhere, but not over a dialog |
 | `F1` | same | Open or close Help | Everywhere, but not over a dialog. In a terminal the key goes to the program |
 | `Ctrl+Shift+H` | | Open Help at the keys; close it again | Everywhere, but not over a dialog |

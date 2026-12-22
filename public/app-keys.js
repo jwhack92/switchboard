@@ -41,6 +41,8 @@
     { id: 'nav-right', key: `${MOD}+ArrowRight`, name: 'Card to the right; outside the grid: next session' },
     { id: 'back', key: 'Alt+ArrowLeft', name: 'Back to the view before' },
     { id: 'forward', key: 'Alt+ArrowRight', name: 'Forward again' },
+    { id: 'part-next', key: `${MOD}+F6`, name: 'Next part of the window' },
+    { id: 'part-prev', key: withShift('F6'), name: 'Previous part of the window' },
     { id: 'help', key: 'F1', name: 'Help' },
     { id: 'help-keys', key: withShift('KeyH'), name: 'Help, at the keys' },
     { id: 'terminal-report', key: withShift('KeyD'), name: 'Report on the terminal display' },
