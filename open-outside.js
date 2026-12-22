@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isLocalFolder } = require('./terminal-file-links');
+const folderAccess = require('./folder-access');
 
 const SHOWN_TYPES = new Set([
   '.txt', '.text', '.log', '.md', '.markdown', '.csv', '.tsv', '.json', '.yaml', '.yml',
@@ -31,7 +32,7 @@ const PROGRAM_STARTS = ['4d5a', '7f454c46', 'feedface', 'feedfacf', 'cefaedfe', 
 
 const NOT_OPENED = 'Switchboard does not open this kind of file, as it could start a program. Use "Show in folder".';
 
-function createOpenOutside({ shell, platform = process.platform, fsp = fs.promises }) {
+function createOpenOutside({ shell, platform = process.platform, fsp = folderAccess.fsp }) {
   const paths = platform === 'win32' ? path.win32 : path.posix;
 
   const isLocal = file => isLocalFolder(file, platform) && !(platform === 'win32' && file.slice(2).includes(':'));
@@ -60,14 +61,18 @@ function createOpenOutside({ shell, platform = process.platform, fsp = fs.promis
       if (!real || !SHOWN_TYPES.has(paths.extname(real).toLowerCase())) return null;
       if (!(await fsp.stat(real)).isFile() || await beginsLikeAProgram(real)) return null;
       return real;
-    } catch { return null; }
+    } catch (err) {
+      if (err.code === 'NOT_REACHABLE') throw err;
+      return null;
+    }
   }
 
   return {
-    canOpen: async filePath => !!await openable(filePath),
+    canOpen: async filePath => !!await openable(filePath).catch(() => null),
 
     async open(filePath) {
-      const real = await openable(filePath);
+      let real;
+      try { real = await openable(filePath); } catch (err) { return { ok: false, error: err.message }; }
       if (!real) return { ok: false, error: NOT_OPENED };
       const error = await shell.openPath(real);
       return error ? { ok: false, error } : { ok: true };

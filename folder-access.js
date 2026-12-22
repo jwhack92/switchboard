@@ -29,6 +29,9 @@ const TRUST_MS = 20000;    // a share that answered may be looked at directly fo
 const FRESH_MS = 2000;     // and by something the user asked for
 const RETRY_MS = 30000;    // one that did not is asked again after this, each time after twice as long
 const RETRY_MAX_MS = 5 * 60 * 1000;
+// Every asynchronous look of the app takes one of 4 threads (libuv), and one that hangs keeps it.
+// With all 4 on a dead share no file of any other folder is read.
+const AT_ONCE = 2;
 
 // The server is not there, or the way to it: Node has no name of its own for most of these.
 const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'EHOSTDOWN', 'ECONNREFUSED', 'ECONNRESET', 'ENOTCONN', 'ESTALE', 'EIO']);
@@ -46,7 +49,7 @@ function startTimer(fn, ms) {
 function createFolderAccess({
   platform = process.platform, home = os.homedir(), now = () => performance.now(), later = startTimer,
   realpathSync = fs.realpathSync, statSync = fs.statSync,
-  driveLook = createDriveLook(), behind = driveLook.behind,
+  driveLook = createDriveLook(), behind = driveLook.behind, promises = fs.promises,
 } = {}) {
   const roots = new Map();   // root -> { state, at, looking, since, turnedAway, refused, retryMs, cancel }
   const reals = new Map();   // folder on a share -> its real path, as last seen
@@ -144,6 +147,29 @@ function createFolderAccess({
     if (silent >= 0) throw new NotReachable(whyNot(paths[silent]));
   }
 
+  let busy = 0;
+  const queue = [];
+
+  /** One call of fs.promises. For a share it asks first, throws like mustAnswer(), and takes AT_ONCE threads at most. */
+  async function carefully(name, p, ...rest) {
+    const entry = entryOf(p);
+    if (!entry || entry.state === 'local') return promises[name](p, ...rest);
+    await mustAnswer(p);
+    const waits = busy >= AT_ONCE;
+    if (waits) await new Promise((resolve) => queue.push(resolve));
+    else busy++;
+    try {
+      // The one before may have been a look that hung.
+      if (waits) await mustAnswer(p);
+      return await promises[name](p, ...rest);
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else busy--;
+    }
+  }
+  const fsp = Object.fromEntries(['stat', 'lstat', 'realpath', 'readdir', 'readFile', 'open'].map((name) => [name, (...args) => carefully(name, ...args)]));
+
   /** For a list: those of the paths that main may look at, after a short wait for the others. One that was silent a moment ago is not asked again. */
   async function reachable(paths, waitMs = WAIT_MS) {
     const good = await Promise.all(paths.map((p) => {
@@ -205,7 +231,7 @@ function createFolderAccess({
   }
 
   return {
-    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, noAnswer, explain, realPath,
+    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, noAnswer, explain, realPath, fsp,
     /** For the end of the app. */
     end() {
       ended = true;

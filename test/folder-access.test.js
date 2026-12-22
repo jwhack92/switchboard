@@ -287,3 +287,29 @@ test('a folder that did not answer, or may not be opened, is never called gone',
   assert.equal(says('ENOENT', 'win32', '\\\\server\\share\\').whatIsWrong(DEAD), `This folder no longer exists: ${DEAD}`);
   assert.equal(says('ENOENT').noAnswer(DEAD), null);
 });
+
+test('asynchronous looks: a silent share is not looked at, and one that goes away meanwhile holds two threads, not all four', async () => {
+  const shares = { '\\\\server\\share\\': '\\\\server\\share\\' };
+  let clock = 0;
+  const out = [];
+  const access = createFolderAccess({
+    platform: 'win32', home: 'C:\\', now: () => clock, later: () => () => {},
+    behind: async (root) => { if (shares[root] === 'UNKNOWN') throw Object.assign(new Error('x'), { code: 'UNKNOWN' }); return shares[root] || 'D:\\'; },
+    promises: { stat: (p) => new Promise((resolve, reject) => out.push({ p, resolve, reject })) },
+  });
+  const said = Promise.allSettled([1, 2, 3, 4, 5].map((n) => access.fsp.stat(`${DEAD}\\${n}`)));
+  await settle();
+  assert.deepEqual(out.map(({ p }) => p), [`${DEAD}\\1`, `${DEAD}\\2`]);
+  for (const p of ['C:\\a', 'C:\\b']) access.fsp.stat(p);
+  assert.equal(out.length, 4, 'the drive of the home waits for no turn');
+  shares['\\\\server\\share\\'] = 'UNKNOWN';
+  clock += 27000;
+  for (const { reject } of out.slice(0, 2)) reject(Object.assign(new Error('UNKNOWN'), { code: 'UNKNOWN' }));
+  assert.deepEqual((await said).map(({ reason }) => reason.code), ['UNKNOWN', 'UNKNOWN', 'NOT_REACHABLE', 'NOT_REACHABLE', 'NOT_REACHABLE']);
+  assert.equal(out.length, 4, 'the others were asked again first');
+  shares['\\\\server\\share\\'] = '\\\\server\\share\\';
+  const back = access.fsp.stat(DEAD);
+  await settle();
+  out[4].resolve('stat');
+  assert.equal(await back, 'stat', 'the turns are given back');
+});

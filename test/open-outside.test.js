@@ -137,3 +137,12 @@ test('main opens a folder for the page through the same rule, and nothing that i
   assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'Not a folder');
   assert.deepEqual(asked, [dir]);
 });
+
+test('a file on a drive that does not answer: that is said, and not that it could start a program', async () => {
+  const error = 'Drive N: cannot be reached. Check the network and try again.';
+  const silent = async () => { throw Object.assign(new Error(error), { code: 'NOT_REACHABLE' }); };
+  const outside = createOpenOutside({ platform: 'win32', shell: {}, fsp: { realpath: silent, lstat: silent } });
+  assert.equal(await outside.canOpen('N:\\a.pdf'), false);
+  assert.deepEqual(await outside.open('N:\\a.pdf'), { ok: false, error });
+  assert.deepEqual(await outside.reveal('N:\\a.pdf'), { ok: false, error });
+});

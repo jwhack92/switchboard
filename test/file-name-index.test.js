@@ -430,3 +430,25 @@ test('main.js stops the index in before-quit', () => {
   const quit = main.slice(main.indexOf("app.on('before-quit', () => {"), main.indexOf("app.on('will-quit', () => {"));
   assert.match(quit, /try \{ fileNames\.stop\(\); \} catch/);
 });
+
+test('a share that does not answer is not walked, and the answer says that something may be missing', async (t) => {
+  const root = tree('beside-a-share', ['x.js']);
+  const share = path.join(outer, 'share');
+  const index = createFileNameIndex({ access: { mayLook: (r) => r !== share, reachable: async (roots) => roots.filter((r) => r !== share) } });
+  t.after(() => index.stop());
+  assert.deepEqual(await index.lookup([root, share], 'x.js'), { matches: [{ root, relative: 'x.js' }], total: 1, partial: true });
+  assert.deepEqual(await index.lookup([share], 'x.js'), { matches: [], total: 0, partial: true });
+});
+
+test('a walk that hangs holds three threads at most, and reads no more once it was given up', async () => {
+  const folders = Array.from({ length: 10 }, (_, i) => ({ name: 'd' + i, isSymbolicLink: () => false, isDirectory: () => true, isFile: () => false }));
+  const held = [];
+  const index = createNameIndex({ limits: { ms: 60 }, fsp: {
+    readdir: (dir) => (dir === '/r' ? Promise.resolve(folders) : new Promise((resolve) => held.push(resolve))),
+  } });
+  assert.equal((await index.lookup({ roots: ['/r'], name: 'x.js' })).partial, true);
+  assert.equal(held.length, 3);
+  held.forEach((resolve) => resolve([]));
+  await new Promise(setImmediate);
+  assert.equal(held.length, 3);
+});

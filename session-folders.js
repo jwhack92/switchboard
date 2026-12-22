@@ -4,10 +4,10 @@
 //
 // Every lookup is passed in, so this runs in Node without Electron.
 
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { isLocalFolder } = require('./terminal-file-links');
+const folderAccess = require('./folder-access');
 const { walkSkips } = require('./workers/index-file-names');
 
 const TAIL_STEPS = [64 * 1024, 256 * 1024, 1024 * 1024];
@@ -23,7 +23,7 @@ const CACHED_TRANSCRIPTS = 64;
 const DEADLINE_MS = 750;
 
 function createSessionFolders({
-  projectsDir, plansDir, platform = process.platform, fsp = fs.promises, home = os.homedir(), deadlineMs = DEADLINE_MS,
+  projectsDir, plansDir, platform = process.platform, fsp = folderAccess.fsp, home = os.homedir(), deadlineMs = DEADLINE_MS,
   getCachedFolder = () => null, getCachedSession = () => null,
   resolveLiveSession = id => ({ id, session: null }),
   getSessionProjectId = () => null, sessionProjectFolders = () => [],

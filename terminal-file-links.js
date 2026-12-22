@@ -19,10 +19,10 @@
 // Harness-neutral: nothing here reads a session, a harness id or a project
 // root — `resolveFileReferences` takes strings and folders and returns targets.
 
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const folderAccess = require('./folder-access');
 
 const EDITOR_SCHEMES = new Set(['vscode:', 'vscode-insiders:', 'cursor:', 'windsurf:']);
 const MAX_REFERENCES = 32;
@@ -179,8 +179,9 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
         if (found === TIMED_OUT) return TIMED_OUT;
         // A socket or a device is nothing to open.
         return found.isFile() ? 'file' : found.isDirectory?.() ? 'folder' : null;
-      } catch {
-        return null;
+      } catch (err) {
+        // Its drive does not answer: that is not "no such file".
+        return err.code === 'NOT_REACHABLE' ? TIMED_OUT : null;
       } finally {
         const next = waiting.shift();
         if (next) next(); else active--;
@@ -216,7 +217,7 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
  */
 async function resolveFileReferences(references, {
   bases, guesses, fromDir, rootDir, mode, names, indexRoots, worktrees, incomplete = false, platform = process.platform, home = os.homedir(),
-  deadlineMs = 1500, stat = fs.promises.stat, realpath = fs.promises.realpath,
+  deadlineMs = 1500, stat = folderAccess.fsp.stat, realpath = folderAccess.fsp.realpath,
 } = {}) {
   if (!Array.isArray(references) || references.length > MAX_REFERENCES) return [];
   const paths = platform === 'win32' ? path.win32 : path.posix;
