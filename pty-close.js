@@ -31,8 +31,10 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
   if (platform === 'win32' && agent && agent._useConpty === true && agent._useConptyDll !== true
       && typeof agent._getConsoleProcessList === 'function') {
     agent._getConsoleProcessList = () => new Promise((resolve) => {
+      // The pid is 0 while the program is still being created (pty-spawn.js), and
+      // process.kill(0) on Windows ends this app.
       // unref: a quit must not wait for it, as it never waited for the fork's timeout either.
-      const timer = setTimer(() => resolve([agent._innerPid]), FORCE_END_MS);
+      const timer = setTimer(() => resolve(agent._innerPid > 0 ? [agent._innerPid] : []), FORCE_END_MS);
       if (timer && typeof timer.unref === 'function') timer.unref();
     });
   }

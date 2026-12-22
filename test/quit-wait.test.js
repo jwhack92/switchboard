@@ -1,0 +1,154 @@
+'use strict';
+// quit-wait.js: the quit is held after the windows are closed until every
+// terminal's program has ended.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const { holdQuitForTerminals, QUIT_WAIT_MS, CREATE_WAIT_MS } = require('../quit-wait');
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** An app whose will-quit handlers run in order, as Electron's do. */
+function setUp({ live = 0 } = {}) {
+  const s = { live, creating: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
+  const handlers = [];
+  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { s.quits++; }, relaunch: () => { s.relaunches++; } };
+  const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
+  s.hold = holdQuitForTerminals({
+    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time,
+    launches: {
+      liveCount: () => s.live,
+      creatingCount: () => s.creating,
+      endStarting: () => s.steps.push('endStarting'),
+      whenAllEnded: (ms) => new Promise((resolve, reject) => { s.answer = (all) => { if (!all) s.time += ms; resolve(all); }; s.fail = reject; }),
+    },
+  });
+  app.on('will-quit', () => { if (!s.hold.holding()) s.steps.push('close databases'); });
+  /** Lets the time go by with nothing ending, until `until` or until the quit goes on. */
+  s.pass = async (until) => { while (s.time < until && !s.quits) { s.answer(false); await settle(); } };
+  s.willQuit = () => {
+    let prevented = false;
+    for (const fn of handlers) fn({ preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  return s;
+}
+
+test('no terminal: the quit is not held', () => {
+  const s = setUp();
+  assert.equal(s.willQuit(), false);
+  assert.deepEqual(s.steps, ['close databases']);
+  assert.equal(s.quits, 0);
+});
+
+test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
+  const s = setUp({ live: 3 });
+  assert.equal(s.willQuit(), true);
+  assert.equal(s.willQuit(), true, 'a second quit during the wait');
+  assert.deepEqual(s.steps, ['endStarting']);
+  await settle();
+  assert.equal(s.quits, 0);
+  s.live = 0;
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
+  assert.equal(s.hold.holding(), false);
+  assert.equal(s.willQuit(), false);
+  assert.deepEqual(s.steps, ['endStarting', 'close databases']);
+  assert.deepEqual(s.log, ['info [quit] 3 terminals ended in 0 ms']);
+});
+
+test('a program that does not end, or a wait that fails: the quit goes on all the same', async () => {
+  for (const [finish, line] of [[(s) => s.pass(Infinity), /^warn .* 2 of 2 terminals have not ended in 10000 ms/], [(s) => s.fail(new Error('x')), /^error /]]) {
+    const s = setUp({ live: 2 });
+    s.willQuit();
+    await finish(s);
+    await settle();
+    assert.equal(s.quits, 1);
+    assert.equal(s.willQuit(), false, 'not held again, although they are still there');
+    assert.equal(s.log.length, 1);
+    assert.match(s.log[0], line);
+  }
+});
+
+test('a program Windows is still creating keeps the quit back, up to a limit of its own', async () => {
+  const s = setUp({ live: 1 });
+  s.creating = 1;
+  s.willQuit();
+  await s.pass(40000);
+  assert.equal(s.quits, 0);
+  s.creating = 0; // there now; its end takes a moment
+  await s.pass(42000);
+  assert.equal(s.quits, 0);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
+  assert.match(s.log[0], /^info /);
+
+  const stuck = setUp({ live: 1 });
+  stuck.creating = 1;
+  stuck.willQuit();
+  await stuck.pass(Infinity);
+  assert.equal(stuck.quits, 1);
+  assert.ok(stuck.time >= CREATE_WAIT_MS && stuck.time <= CREATE_WAIT_MS + QUIT_WAIT_MS, String(stuck.time));
+});
+
+test('a second launch during the wait starts the app anew after it, once, and nothing outside it', async () => {
+  const s = setUp({ live: 1 });
+  assert.equal(s.hold.begun(), false);
+  assert.equal(s.hold.startAgain(), false);
+  s.willQuit();
+  assert.equal(s.hold.begun(), true);
+  assert.equal(s.hold.startAgain(), true);
+  assert.equal(s.hold.startAgain(), true);
+  assert.equal(s.relaunches, 1);
+});
+
+test('main.js: the databases are closed when the quit goes on, not while it is held', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const closed = [];
+  let held = true;
+  let willQuit = null;
+  load(cut('main.js', "app.on('will-quit', () => {", '// The last statement of the file'), {
+    file: 'main.js',
+    globals: {
+      app: { on: (_name, fn) => { willQuit = fn; } }, quitWait: { holding: () => held },
+      closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
+    },
+  });
+  willQuit();
+  assert.deepEqual(closed, []);
+  held = false;
+  willQuit();
+  assert.deepEqual(closed, ['db', 'tokens']);
+});
+
+test('main.js: a second launch asks the wait first, before it makes a window', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const made = [];
+  const handlers = {};
+  let held = true;
+  load(cut('main.js', "  app.on('second-instance', () => {", '  app.whenReady().then('), {
+    file: 'main.js',
+    globals: {
+      app: { on: (name, fn) => { handlers[name] = fn; } }, quitWait: { startAgain: () => held },
+      registry: { allWindows: () => [] }, createWindow: () => made.push('window'),
+    },
+  });
+  handlers['second-instance']();
+  assert.deepEqual(made, []);
+  held = false;
+  handlers['second-instance']();
+  assert.deepEqual(made, ['window']);
+});
+
+test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });");
+  const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
+  assert.ok(made > 0 && willQuit > made);
+  assert.ok(src.includes("app.on('before-quit', () => {\n  if (quitWait.begun()) return;\n"));
+});

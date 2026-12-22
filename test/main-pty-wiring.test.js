@@ -217,7 +217,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
-    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: () => () => {} },
+    ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -1881,6 +1882,7 @@ function quitFakes({ failing = [] } = {}) {
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },
+    quitWait: { begun: () => false },
     projects: { stopPlanWatchers: step('projects.stopPlanWatchers') },
     scheduleTickerStop: step('scheduleTickerStop'),
     custody: { reap: step('custody.reap', { degraded: false, survivors: [] }) },
@@ -3398,7 +3400,7 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
 test('main-pty-wiring: open-terminal tells the saved record which session runs again: after a start and after a reattach, not after a start that failed', async () => {
   const opened = [];
   const env = spawnFakes();
-  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => { opened.push(id); } };
+  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => { opened.push(id); return () => { opened.push('undo ' + id); }; } };
   const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRestore } });
   const a = h.window();
   await start(h, env, a, 's1', { isNew: false, options: { hasTranscript: true } });
@@ -3407,6 +3409,74 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
+});
+
+test('main-pty-wiring: a program that did not start is no reopened session and no run of its schedule; a stopped one is not offered again', async () => {
+  const said = [];
+  const tell = new Map();
+  const env = spawnFakes();
+  const h = boot({
+    blocks: ['resolve', 'open'],
+    globals: {
+      ...env.globals,
+      sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => () => { said.push('undo ' + id); } },
+      projects: { ...env.globals.projects, recordScheduleRun: (scheduleId, id) => { said.push(`run ${scheduleId} ${id}`); } },
+      ptyLaunches: { onStarted: (term, fn) => { tell.set(term, [...(tell.get(term) || []), fn]); } },
+    },
+  });
+  const a = h.window();
+  const answer = ({ proc }, started) => { for (const fn of tell.get(proc)) fn(started); };
+  const good = await start(h, env, a, 's1', { options: { scheduleId: 'n1' } });
+  const bad = await start(h, env, a, 's2', { options: { scheduleId: 'n2' } });
+  const stopped = await start(h, env, a, 's3');
+  assert.deepEqual(said, []);
+  answer(good, true);
+  answer(bad, false);
+  stopped.session.stopRequested = true;
+  answer(stopped, false);
+  assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+});
+
+test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {
+  const words = (win) => got(win, 'terminal-data').map((m) => m[2]);
+  const env = spawnFakes();
+  const spawn = env.globals.pty.spawn;
+  let pid = 0;
+  env.globals.pty.spawn = (...args) => Object.assign(spawn(...args), { pid });
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const a = h.window();
+  const b = h.window();
+  const slow = await start(h, env, a, 's1');
+  h.timers.advance(399);
+  assert.deepEqual(words(a), []);
+  h.registry.setOwner('s1', b.id);
+  h.timers.advance(1);
+  assert.deepEqual([words(a), words(b)], [[], ['\x1b[2mStarting...\x1b[0m']]);
+  assert.deepEqual([...slow.session.outputBuffer], []);
+
+  const quick = await start(h, env, a, 's2');
+  quick.proc.pid = 7;
+  const ended = await start(h, env, a, 's3');
+  ended.proc.emitExit({ exitCode: 1 });
+  pid = 8; // a system where the pid is there at once
+  await start(h, env, a, 's4');
+  h.timers.advance(60000);
+  assert.deepEqual(words(a), []);
+});
+
+test('main pty wiring: the before-quit that follows the wait for the terminals does nothing: no second kill, no second step', () => {
+  const q = quitFakes();
+  let over = false;
+  q.globals.quitWait = { begun: () => over };
+  const h = boot({ blocks: ['beforeQuit'], globals: q.globals });
+  const session = q.session(h, 's1');
+  q.quit();
+  const steps = [...q.steps];
+  over = true;
+  q.quit();
+  assert.deepEqual(q.steps, steps);
+  assert.equal(ptyCalls(session, 'kill').length, 1);
+  assert.deepEqual(h.globals.mainFaults.calls, [['flush']]);
 });
 
 test('main-pty-wiring: open-terminal notes a launch with --worktree on the record, and the transcripts its worktrees hold already', async () => {

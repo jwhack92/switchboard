@@ -133,13 +133,21 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     return () => { starting.delete(sessionId); };
   }
 
-  /** A session runs again, whoever opened it: it is no longer waiting. */
+  /**
+   * A session runs again, whoever opened it: it is no longer waiting. The
+   * returned function takes that back, for a program that did not start.
+   */
   function noteOpened(sessionId) {
-    const left = pending.filter((entry) => entry.sessionId !== sessionId);
-    if (left.length === pending.length) return;
-    pending = left;
+    const opened = pending.filter((entry) => entry.sessionId === sessionId);
+    if (!opened.length) return () => {};
+    pending = pending.filter((entry) => entry.sessionId !== sessionId);
     if (phase === 'waiting' && !pending.length) startSaving(); // nothing left to ask about
     else schedule();
+    return () => {
+      if (pending.some((entry) => entry.sessionId === sessionId)) return;
+      pending = [...pending, ...opened];
+      schedule();
+    };
   }
 
   /**

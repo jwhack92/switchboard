@@ -1,0 +1,79 @@
+'use strict';
+// quit-wait.js: a quit goes on only when the programs of the terminals have ended.
+//
+// The app's exit takes the threads of node-pty with it, and each of those waits
+// for one program. An exit that began while programs were still closing left
+// electron.exe in the background without a window in about half the tries, for
+// as long as anyone looked. Waiting first takes about 0.2 s for 14 terminals.
+//
+// It holds 'will-quit' and not 'before-quit': the windows are closed by then, so
+// nobody looks at terminals that end one by one, and the databases, which the
+// handler after this one closes, are still open for what an ending terminal
+// writes.
+
+/** A program that ignores the close is ended after 5 s. */
+const QUIT_WAIT_MS = 10000;
+/**
+ * While Windows is still creating a program the wait goes on, up to this. An
+ * exit in the middle of that call crashed, or left the process there for good,
+ * in every try; the call itself comes back (15 s and more after an update).
+ */
+const CREATE_WAIT_MS = 120000;
+const STEP_MS = 1000;
+
+/**
+ * holdQuitForTerminals({ app, launches, log })
+ *   app        Electron's; its 'will-quit' is listened to here, so this comes
+ *              before any handler that asks holding()
+ *   launches   pty-spawn.js: liveCount, creatingCount, endStarting, whenAllEnded
+ *   holding()  the quit is held back now: a will-quit handler does nothing
+ *   begun()    the wait has begun, and may be over: every step of before-quit
+ *              has been done, so another app.quit() does none again
+ *   startAgain()  for a second launch, which finds this app still there. true: the
+ *              quit is held, and the app starts anew after it; a window made now
+ *              would be closed with it. false: nothing was done
+ */
+function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
+  let state = 'none'; // 'none' | 'holding' | 'over'
+  let again = false;
+
+  async function allEnded(started) {
+    let until = started + QUIT_WAIT_MS;
+    for (;;) {
+      if (await launches.whenAllEnded(STEP_MS)) return true;
+      const at = now();
+      // One that has just been created is ended at once, and that takes a moment too.
+      if (launches.creatingCount() && at - started < CREATE_WAIT_MS) until = Math.max(until, at + QUIT_WAIT_MS / 2);
+      if (at >= until) return false;
+    }
+  }
+
+  app.on('will-quit', (event) => {
+    if (state === 'over' || (state === 'none' && launches.liveCount() === 0)) return;
+    event.preventDefault();
+    if (state === 'holding') return;
+    state = 'holding';
+    const count = launches.liveCount();
+    const started = now();
+    launches.endStarting();
+    allEnded(started).then((all) => {
+      if (all) log.info(`[quit] ${count} terminals ended in ${now() - started} ms`);
+      else log.warn(`[quit] ${launches.liveCount()} of ${count} terminals have not ended in ${now() - started} ms`);
+    }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).finally(() => {
+      state = 'over';
+      app.quit();
+    });
+  });
+
+  function startAgain() {
+    if (state === 'none') return false;
+    // Each call of relaunch() starts one more app.
+    if (!again) app.relaunch();
+    again = true;
+    return true;
+  }
+
+  return { holding: () => state === 'holding', begun: () => state !== 'none', startAgain };
+}
+
+module.exports = { holdQuitForTerminals, QUIT_WAIT_MS, CREATE_WAIT_MS };

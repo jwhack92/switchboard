@@ -37,39 +37,29 @@ function findGitBash(env = process.env, fsLike = fs) {
   return null;
 }
 
-function windowsEnvFacts(platform = process.platform, env = process.env, { fs: fsLike = fs, execFileSync = require('child_process').execFileSync, now = Date.now } = {}) {
+function windowsEnvFacts(platform = process.platform, env = process.env, { fs: fsLike = fs, readLocale = require('./launch-locale').readLocale, now = Date.now } = {}) {
   if (platform !== 'win32') return null;
+  const start = now();
   const git = findGitBash(env, fsLike);
   const localeSet = Object.keys(env).some((k) => ['LANG', 'LC_ALL', 'LC_CTYPE'].includes(k.toUpperCase()) && env[k]);
-  let locale = null;
-  let ms = 0;
-  if (git && !localeSet) {
-    const start = now();
-    try {
-      const out = execFileSync(path.win32.join(git.root, 'usr', 'bin', 'locale.exe'), ['-uU'], { encoding: 'utf8', timeout: 1500, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      locale = String(out).trim() || null;
-    } catch {
-      locale = null;
-    }
-    ms = now() - start;
-  }
+  // The program that names the locale; main.js asks it once the app is up. Null: nobody needs to ask.
+  const localeExe = git && !localeSet ? path.win32.join(git.root, 'usr', 'bin', 'locale.exe') : null;
+  const locale = localeExe ? readLocale(localeExe) : null;
   let intl = null;
   try {
     intl = Intl.DateTimeFormat().resolvedOptions().locale || null;
   } catch {
     intl = null;
   }
-  return { git, locale, intl, ms };
+  return { git, localeExe, locale, intl, ms: now() - start };
 }
 
-// Discover available shell profiles on this system.
+// Discover available shell profiles on this system, all but the WSL ones (refreshShellProfiles).
 // Returns an array of { id, name, path, args? } objects.
 function discoverShellProfiles() {
   const profiles = [];
 
   if (isWindows) {
-    const { execSync } = require('child_process');
-
     // CMD
     const comspec = process.env.COMSPEC || 'C:\\WINDOWS\\system32\\cmd.exe';
     if (fs.existsSync(comspec)) {
@@ -100,15 +90,6 @@ function discoverShellProfiles() {
     if (fs.existsSync('C:\\msys64\\usr\\bin\\bash.exe')) {
       profiles.push({ id: 'msys2', name: 'MSYS2', path: 'C:\\msys64\\usr\\bin\\bash.exe' });
     }
-
-    // WSL distributions
-    try {
-      const raw = execSync('wsl.exe --list --quiet', { timeout: 5000, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-      const distros = raw.replace(/\0/g, '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      for (const distro of distros) {
-        profiles.push({ id: 'wsl:' + distro, name: 'WSL — ' + distro, path: 'wsl.exe', args: ['-d', distro] });
-      }
-    } catch {}
   } else {
     // macOS / Linux: read /etc/shells for the canonical list
     const seen = new Set();
@@ -147,11 +128,49 @@ function discoverShellProfiles() {
   return profiles;
 }
 
-// Cache profiles (discovered once on startup, refreshed via IPC if needed)
+const WSL_PREFIX = 'wsl:';
+const wslProfile = (distro) => ({ id: WSL_PREFIX + distro, name: 'WSL — ' + distro, path: 'wsl.exe', args: ['-d', distro] });
+
+/** The names in `wsl.exe --list --quiet`, or null when it gives none (no WSL, no answer). It takes over half a second, so never on the main thread. */
+async function listWslDistros(exec = require('./exec-off-main').execOffMain) {
+  try {
+    const raw = String(await exec('wsl.exe', ['--list', '--quiet'], { timeout: 5000 }));
+    return raw.replace(/\0/g, '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+// The profiles as last discovered, and the WSL distributions as last listed
+// (null: not known). A launch reads them; get-shell-profiles renews them.
+const WSL_FRESH_MS = 60000;
 let _shellProfiles = null;
+let _wslDistros = null;
+let _wslListedAt = null; // also set by a listing without an answer
+let _wslListing = null;
+
 function getShellProfiles() {
   if (!_shellProfiles) _shellProfiles = discoverShellProfiles();
-  return _shellProfiles;
+  return [..._shellProfiles, ...(_wslDistros || []).map(wslProfile)];
+}
+
+/**
+ * Looks for the shells again and gives the whole list. Only the first call
+ * waits for WSL; a later one answers with the distributions it knows and, when
+ * those are over a minute old, lists them again for the next call.
+ */
+async function refreshShellProfiles({ platform = process.platform, listWsl = listWslDistros, now = Date.now } = {}) {
+  _shellProfiles = null;
+  if (platform === 'win32') {
+    if (!_wslListing && (_wslListedAt === null || now() - _wslListedAt > WSL_FRESH_MS)) {
+      _wslListing = listWsl().then((distros) => {
+        _wslDistros = distros || _wslDistros;
+        _wslListedAt = now();
+      }).finally(() => { _wslListing = null; });
+    }
+    if (_wslListedAt === null) await _wslListing;
+  }
+  return getShellProfiles();
 }
 
 function resolveShell(profileId) {
@@ -162,6 +181,8 @@ function resolveShell(profileId) {
     if (profile && (profile.path === 'wsl.exe' || fs.existsSync(profile.path) || (isWindows && exeExists(profile.path)))) {
       return profile;
     }
+    // Not listed yet, or wsl.exe gave no answer: the id says all a launch needs, so nothing waits for wsl.exe.
+    if (isWindows && _wslDistros === null && String(profileId).startsWith(WSL_PREFIX)) return wslProfile(profileId.slice(WSL_PREFIX.length));
   }
 
   // Auto: original detection logic
@@ -267,4 +288,4 @@ function shellArgs(shellPath, cmd, extraArgs, platform = process.platform) {
   return [];
 }
 
-module.exports = { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, isCmdShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };
+module.exports = { discoverShellProfiles, getShellProfiles, refreshShellProfiles, listWslDistros, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, isCmdShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };

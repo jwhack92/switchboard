@@ -492,7 +492,15 @@ function createTaskManager(options = {}) {
   // no input and no resize, until it is started again (resetRun).
   function endProcess(target) {
     if (!options.endQuiet || target.hasOutput) { target.process.kill(); return; }
-    options.endQuiet(target.process.pid, (error) => {
+    const { process: started } = target;
+    if (!(started.pid > 0)) { // its program is still being created (pty-spawn.js)
+      setTimeout(() => {
+        if (target.process !== started || target.state !== 'running') return;
+        try { endProcess(target); } catch (error) { logger.warn(`[task] stop ${target.label}: ${error.message}`); }
+      }, 100);
+      return;
+    }
+    options.endQuiet(started.pid, (error) => {
       if (!error || target.state !== 'running') return;
       logger.warn(`[task] stop ${target.label}: ${error.message}`);
       target.killSent = false; // a second Stop may try again

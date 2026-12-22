@@ -60,6 +60,17 @@ test('the console list is the shell pid, after 5000 ms on an unref\'d timer', as
   assert.deepEqual(await term.list, [42]);
 });
 
+test('no program yet (pid 0) at the 5 s mark: nobody is ended; a pid that came after the kill is the one used', async () => {
+  for (const [later, expected] of [[0, []], [43, [43]]]) {
+    const t = timers();
+    const { term } = conptyTerminal({ _innerPid: 0 });
+    closePty(term, { setTimer: t.setTimer, platform: 'win32' });
+    term._agent._innerPid = later;
+    t.made[0].fn();
+    assert.deepEqual(await term.list, expected);
+  }
+});
+
 test('a kill queued before the terminal is ready still skips the fork', async () => {
   const t = timers();
   const { term, original } = conptyTerminal();

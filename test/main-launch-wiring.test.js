@@ -22,7 +22,9 @@ const SCHEDULE_START = 'function runScheduleCommand(';
 const SCHEDULE_END = '// --- Global stop, process custody, shared usage poll';
 const ENV_START = "const { buildPtyEnv, TERMINAL_IDENTITY_ENV, statsPtyEnv } = require('./pty-env');";
 const ENV_END = '// The pty guard: the one gate for every terminal write, resize and kill';
-const PROFILES_START = "ipcMain.handle('get-shell-profiles', () => {";
+const PROFILES_START = "ipcMain.handle('get-shell-profiles', async () =>";
+const LOCALE_START = "    // Git's name for the locale, for later launches.";
+const LOCALE_END = '    // Token store: opened 3 s later';
 const PROFILES_END = "ipcMain.handle('get-effective-settings', (_event, projectPath) => {";
 
 const CLAUDE_EXE = 'C:\\bin\\claude.exe';
@@ -202,7 +204,7 @@ test('main-launch-wiring: the base environment of every child is buildPtyEnv(pro
   assert.equal(noFacts.log.lines.filter((line) => line.includes('[launch-env]')).length, 0, 'no line without facts');
 });
 
-test('main-launch-wiring: get-shell-profiles marks the profile Auto picks on Windows, and answers the profiles as they are elsewhere', async () => {
+test('main-launch-wiring: get-shell-profiles looks for the shells again, marks the profile Auto picks on Windows, and answers the profiles as they are elsewhere', async () => {
   once(PROFILES_START);
   once(PROFILES_END);
   const block = cut('main.js', PROFILES_START, PROFILES_END);
@@ -217,10 +219,9 @@ test('main-launch-wiring: get-shell-profiles marks the profile Auto picks on Win
       file: 'main.js',
       globals: {
         ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-        getShellProfiles: () => profiles,
+        refreshShellProfiles: async () => profiles,
         markAutoPick: launchPlan.markAutoPick,
         process: { platform, env: { COMSPEC: 'C:\\Windows\\System32\\cmd.exe' } },
-        _shellProfiles: 'a stale list',
       },
     });
     return handlers.get('get-shell-profiles');
@@ -233,4 +234,27 @@ test('main-launch-wiring: get-shell-profiles marks the profile Auto picks on Win
   const onLinux = await boot('linux')();
   assert.deepEqual([...onLinux], profiles);
   assert.equal(onLinux.some((p) => p.autoPick), false);
+});
+
+test('main-launch-wiring: the start asks for git\'s locale, and the answer is filled into cleanPtyEnv in place', () => {
+  once(LOCALE_START);
+  once(LOCALE_END);
+  const asked = [];
+  const launchFacts = { localeExe: 'C:\\Git\\usr\\bin\\locale.exe', locale: null };
+  const cleanPtyEnv = { LANG: 'en_US.UTF-8', Path: 'C:\\Windows\\System32' };
+  load(cut('main.js', LOCALE_START, LOCALE_END), {
+    file: 'main.js',
+    globals: {
+      launchFacts,
+      cleanPtyEnv,
+      renewLocaleAfterStart: (...args) => asked.push(args),
+      buildPtyEnv: (env, platform, facts) => ({ LANG: facts.locale, Path: env.Path }),
+      process: { platform: 'win32', env: { Path: 'C:\\Windows\\System32' } },
+      log: fakeLog(),
+    },
+  });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0][0], launchFacts);
+  asked[0][1].apply({ ...launchFacts, locale: 'nl_NL.UTF-8' });
+  assert.equal(cleanPtyEnv.LANG, 'nl_NL.UTF-8', 'the object the task manager holds is the one that changed');
 });

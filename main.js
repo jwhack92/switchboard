@@ -123,11 +123,15 @@ const ptyGuard = createPtyGuard({
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
-const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { refreshShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
+const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
+// Under it, pty-spawn.js creates the programs off this thread.
+const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
+const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -1584,6 +1588,8 @@ ipcMain.handle('refresh-stats', async () => {
       if (plan.how === 'none') return { error: plan.error };
       return runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
+        // 10 s for the page, 10 s for Windows to create the program, which spawn no longer waits for.
+        timeoutMs: 20000,
         shell: plan.file,
         args: plan.args,
         options: {
@@ -1903,10 +1909,7 @@ const SETTING_DEFAULTS = {
 // then stores — a value the app itself would not have used.
 ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
-ipcMain.handle('get-shell-profiles', () => {
-  _shellProfiles = null; // refresh on each request
-  return markAutoPick(getShellProfiles(), process.platform, process.env);
-});
+ipcMain.handle('get-shell-profiles', async () => markAutoPick(await refreshShellProfiles(), process.platform, process.env));
 
 ipcMain.handle('get-effective-settings', (_event, projectPath) => {
   const global = getSetting('global') || {};
@@ -2367,7 +2370,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
+      const planning = Date.now();
       const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
+      const planMs = Date.now() - planning;
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2382,6 +2387,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
+      if (planMs >= 100) log.info(`[launch] id=${sessionId} planned in ${planMs} ms`);
 
     }
   } catch (err) {
@@ -2438,10 +2444,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // guard (projects.js dueSchedules), and the in-memory half does not
   // survive a restart. Without this write, a restart inside the catch-up
   // window replays a run that already happened.
+  // It waits for the program (pty-spawn.js): a run that never started is not one,
+  // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
-      log.error('[schedule] could not record the run', err);
-    }
+    ptyLaunches.onStarted(ptyProcess, (started) => {
+      if (!started) return;
+      try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
+        log.error('[schedule] could not record the run', err);
+      }
+    });
   }
   // A resumed project session is a project session too, for the plan watcher.
   if (!isPlainTerminal && !session.projectId) {
@@ -2453,7 +2464,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
   registry.setOwner(sessionId, win.id);
-  sessionRestore.noteOpened(sessionId);
+  const undoOpened = sessionRestore.noteOpened(sessionId);
+  ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
   registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
 
   ptyProcess.onData(data => {
@@ -2615,6 +2627,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // A terminal's own connection can report an error. After a Stop or an exit
   // that is teardown noise; on a live terminal it goes on the fault list.
   ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
+  // Windows can take seconds to create the program; until then the pid is 0
+  // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
+  // go into the buffer a reattach replays.
+  setTimeout(() => {
+    if (session.exited || ptyProcess.pid !== 0) return;
+    const id = session.realSessionId || sessionId;
+    registry.sendToOwner(id, 'terminal-data', id, '\x1b[2mStarting...\x1b[0m');
+  }, 400);
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
@@ -3150,6 +3171,7 @@ if (!gotSingleInstanceLock) {
 } else {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
+    if (quitWait.startAgain()) return;
     const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -3184,6 +3206,13 @@ if (!gotSingleInstanceLock) {
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
+
+    // Git's name for the locale, for later launches. cleanPtyEnv is filled in
+    // place: the task manager holds the same object.
+    renewLocaleAfterStart(launchFacts, {
+      log,
+      apply: (facts) => Object.assign(cleanPtyEnv, buildPtyEnv(process.env, process.platform, facts)),
+    });
 
     // Token store: opened 3 s later so it does not compete with the first
     // window's project lists and with every session resuming after a relaunch.
@@ -3384,6 +3413,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (quitWait.begun()) return;
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
   // Before anything ends: the sessions open now are what the next start offers.
@@ -3456,6 +3486,7 @@ app.on('quit', () => pty.endLeft());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
+  if (quitWait.holding()) return;
   closeDb();
   try { tokenUsage.close(); } catch {}
 });
