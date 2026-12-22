@@ -263,8 +263,9 @@
         }
       });
 
-      state.textContent = view.paused ? `Paused. ${view.why}`
+      const says = view.paused ? `Paused. ${view.why}`
         : view.sending ? 'The next one is being sent.' : items.length ? view.state : 'No message waits.';
+      if (state.textContent !== says) state.textContent = says; // a screen reader reads it at every change
       state.classList.toggle('nm-is-paused', view.paused);
       toggle.textContent = view.paused ? 'Go on' : 'Pause';
       sentTitle.hidden = sent.hidden = !view.sent.length;
