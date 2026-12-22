@@ -62,6 +62,17 @@ async function checkLand({ page, run, out, tab, picture }) {
 
     // One that fits: what comes, then the merge in the main folder, with the hook.
     await press('Merge work/pier into another branch');
+    const version = git(repo, '--version');
+    const [, major, minor] = /(\d+)\.(\d+)/.exec(version).map(Number);
+    if (major < 2 || (major === 2 && minor < 38)) {
+      await says('why not', '.gl-dialog', 'takes Git 2.38 or newer');
+      if (await page.eval(`!document.querySelector('${goButton}').disabled`)) throw new Error('it offers a merge that this git cannot try');
+      await picture();
+      console.log(`  not tried any further: this computer has ${version}`);
+      await page.escape();
+      await page.waitFor('the dialog to be gone', `!document.querySelector('.gl-dialog')`);
+      return;
+    }
     await isReady('Merge');
     await says('what comes', '.gl-verdict', 'Fits: 2 commits, 3 files.');
     if (await page.eval(`document.querySelector('.gl-dialog select').value`) !== 'main') throw new Error('main is not chosen first');
