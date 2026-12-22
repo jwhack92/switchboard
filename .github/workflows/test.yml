@@ -176,12 +176,13 @@ jobs:
           cat first.log second.log
           exit $failed
 
-      # One notice with all the lines, because a step may only make ten.
+      # One notice with all the lines, because a step may only make ten. What
+      # failed comes first: GitHub cuts a notice after 4096 characters.
       - name: Smoke results
         if: always()
         shell: bash
         run: |
-          c=$(grep -hE '^(PASS|FAIL|NOTE) |checks passed' first.log second.log | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          c=$({ grep -hE '^(FAIL|NOTE) |checks passed' first.log second.log; grep -hE '^PASS ' first.log second.log; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
           echo "::notice title=Smoke (${{ matrix.os }})::${c:-no result lines found}"
 
       - name: Keep the screenshots
