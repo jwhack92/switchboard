@@ -1902,10 +1902,15 @@ const projectLists = require('./project-lists').createProjectLists({
   buildLists: sessionCache.buildProjectLists,
   buildTrees: projects.buildProjectTrees,
 });
+// As text: the bridge to the page copies an object value by value, which held the page up for 30 ms
+// with 3,000 sessions. Windows that ask at the same time get the same text.
+let listsSent = null; // { lists, oneRow, text }
 ipcMain.handle('get-project-lists', async () => {
   const lists = await projectLists.read();
   sessionLinks.listsRead(sessionCache.hasScanned());
-  return { ...lists, oneRow: isOneRow() };
+  const oneRow = isOneRow();
+  if (listsSent?.lists !== lists || listsSent.oneRow !== oneRow) listsSent = { lists, oneRow, text: JSON.stringify({ ...lists, oneRow }) };
+  return listsSent.text;
 });
 
 // Which session goes on from which, for one row for the whole work.

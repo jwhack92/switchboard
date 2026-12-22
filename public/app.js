@@ -1610,12 +1610,13 @@ async function loadProjectsNow({ resort, reason }) {
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [{ projects: defaultProjects, allProjects, tree, treeAll, oneRow }] = await Promise.all([
+  const [answer] = await Promise.all([
     window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
     typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
   ]);
+  const { projects: defaultProjects, allProjects, tree, treeAll, oneRow } = typeof answer === 'string' ? JSON.parse(answer) : answer;
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
   SessionChains.setOn(oneRow);
