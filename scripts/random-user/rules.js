@@ -38,7 +38,7 @@ const LOOK = `(() => {
     keys: Object.fromEntries(${JSON.stringify(OWN)}.map((id) => [id, AppKeys.label(id)])),
     groups: FolderGroups.all().map(({ name, folded, folders }) => name + (folded ? ' (folded)' : '') + ': ' + [...folders].sort().join(', ')).sort(),
     sessions: Object.fromEntries([...sessionMap].filter(([id]) => !pendingSessions.has(id)).map(([id, s]) => [id, { name: cleanDisplayName(s.name || s.aiTitle || s.summary) || '', archived: !!s.archived, pinned: !!s.starred, labels: (s.labels || []).join(', ') }])),
-    rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold') }])),
+    rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => el.closest('.project-group, #older-fold') && !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold') }])),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
     row: summary ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),

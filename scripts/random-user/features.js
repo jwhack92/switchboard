@@ -17,7 +17,7 @@ const DIALOG = '.app-dialog';
 const RIGHT = { button: 'right', clickCount: 1 };
 
 function createFeatures({ run, typing, promised, tools }) {
-  const { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, place, VIEW_MENU, MOST_OPEN } = tools;
+  const { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place, VIEW_MENU, MOST_OPEN } = tools;
 
   const isThere = (page, selector) => page.value(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
   /** Main has to answer first for most of these. False when it does not come. */
@@ -261,6 +261,9 @@ function createFeatures({ run, typing, promised, tools }) {
 
     /** The buttons of a question on its card, or in "Needs you". */
     async answer(page, { where, n }) {
+      if (where === 'grid' && !await page.value('gridViewActive')) return act(page, 'grid');
+      // Nobody asks: then one begins to, and a later step answers it.
+      if (!await page.value('idsNeedingYou().length')) { const id = runningOne(n); return !!id && sayTo(id, 'permit'); }
       const card = where === 'grid' ? '.grid-card' : '.ao-card';
       if (where !== 'grid' && !await isThere(page, '.ao-box') && !(await act(page, 'answers') && await comes(page, card, 10))) return false;
       if (!await isThere(page, `${card} .ao-choice`)) return false;

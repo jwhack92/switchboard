@@ -235,14 +235,19 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
         const onWindow = await page.send('Runtime.evaluate', { expression: 'window' })
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
-        const n = listeners.length + onWindow.length;
+        // By the place in the scripts: one that is loaded late adds some of its own, and what is never taken off comes from one place again and again.
+        const places = {};
+        for (const { type, scriptId, lineNumber } of [...listeners, ...onWindow]) { const place = `${type} of script ${scriptId}, line ${lineNumber + 1}`; places[place] = (places[place] || 0) + 1; }
         const layers = await page.value('document.querySelectorAll(KEY_LAYERS).length');
         if (layers) continue; // each has a few of its own
         // Kept in the page: after a reload both begin again.
         await preparePage(page);
         const timers = await page.value('smokeTimers.timeouts.size + smokeTimers.intervals.size');
-        const first = await page.value(`(window.randomUserFirst ||= ${JSON.stringify({ n, timers })})`);
-        if (n > first.n + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window, and ${first.n} before` });
+        const first = await page.value(`(window.randomUserFirst ||= ${JSON.stringify({ places, timers })})`);
+        for (const [place, n] of Object.entries(places)) {
+          const before = first.places[place] || 0;
+          if (n > before + wanted + 3) found.push({ rule: 'listeners grow', text: `${n} listeners for ${place}, and ${before} before` });
+        }
         if (timers > first.timers + 40) found.push({ rule: 'timers grow', text: `${timers} timers are set, and ${first.timers} before` });
       }
       // What was measured was work for main too.

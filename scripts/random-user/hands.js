@@ -88,10 +88,10 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
       const found = await page.value(`(() => {
         document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
         const find = () => [...document.querySelectorAll('.ctx-item:not(.disabled)')].find((el) => ${JSON.stringify(labels)}.some((label) => el.querySelector('.ctx-label').textContent.startsWith(label)));
-        // Behind an entry of the menu: under "More", or how the list is put together.
-        for (const behind of ['More', 'Group and order', 'Labels']) {
+        // Behind an entry of the menu: how the list is put together, or under "More", where the labels are one step further.
+        for (const behind of ['Group and order', 'More', 'Labels']) {
           if (find()) break;
-          [...document.querySelectorAll('.ctx-menu:not(.ctx-submenu) .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
+          [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
         }
         const item = find();
         item?.setAttribute('data-random-user', '');
@@ -392,7 +392,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
 
-  Object.assign(STEPS, createFeatures({ run, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, place: PLACE, VIEW_MENU, MOST_OPEN } }));
+  Object.assign(STEPS, createFeatures({ run, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN } }));
 
   /** What lies over the page keeps the mouse from it: who wanted something behind it closes it and tries again. */
   async function act(page, step) {
