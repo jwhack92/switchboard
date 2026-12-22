@@ -14,6 +14,7 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
+const { checkMeetings } = require('./meetings');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
@@ -720,6 +721,10 @@ async function runChecks(run, out, results) {
     clickNotification: () => fs.writeFileSync(path.join(outsideDir, 'click'), ''),
   }));
 
+  await check('one Escape closes one layer, and the menus and keys for a new session leave the right thing on screen', () => checkMeetings({
+    page, run, SESSIONS, open, sleep, picture,
+  }));
+
   await check('a new session starts with a saved prompt', async () => {
     await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
     await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("saved prompt")).id = "smoke-prompt"');
@@ -1082,8 +1087,9 @@ async function runChecks(run, out, results) {
     // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
     // Its buttons show for the keyboard, which is there once a key has been pressed in the list.
     await page.eval(`document.querySelector(${JSON.stringify(plus)}).parentElement.focus()`);
-    await page.key('ArrowUp', { keyCode: 38 });
+    // Down and back: the folder can be the first line of the list.
     await down();
+    await page.key('ArrowUp', { keyCode: 38 });
     if (!await page.tabTo(plus, 'the + of the header')) throw new Error('a terminal took the keyboard from the header');
     await page.enter();
     await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
