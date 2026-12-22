@@ -4,7 +4,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { scanLines } = require('./jsonl-scan');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
-const { fold } = require('./search-text');
+const { fold, isShort, quoted, bestMatch, snippetAt } = require('./search-text');
 const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
 
 /**
@@ -44,6 +44,15 @@ function isDamage(err) {
   return typeof err?.code === 'string' && /^(SQLITE_CORRUPT|SQLITE_NOTADB|SQLITE_IOERR|Z_)/.test(err.code);
 }
 
+const MOST_TRIGRAMS = 64;   // of a very long word; the check in the text sees the rest
+
+const trigrams = (word) => {
+  const chars = [...word];
+  return chars.slice(2, 2 + MOST_TRIGRAMS).map((_, i) => chars.slice(i, i + 3).join(''));
+};
+/** The FTS5 query for messages that hold every three characters in a row of these words. The words themselves may still be missing. */
+const mayHold = (words) => [...new Set(words.flatMap(trigrams))].map(quoted).join(' AND ');
+
 function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now }) {
   let db = null;
   let stmts = null;
@@ -76,6 +85,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       addWords: db.prepare('INSERT INTO words (rowid, text) VALUES (?, ?)'),
       dropMessages: db.prepare('DELETE FROM messages WHERE id BETWEEN ? AND ?'),
       dropWords: db.prepare('DELETE FROM words WHERE rowid BETWEEN ? AND ?'),
+      message: db.prepare('SELECT uuid, text FROM messages WHERE id = ?'),
+      holding: db.prepare('SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC').pluck(),
       setComplete: db.prepare('UPDATE info SET complete = 1'),
     };
     isComplete = db.prepare('SELECT complete FROM info').pluck().get() === 1;
@@ -225,7 +236,85 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
     };
   }
 
-  return { open, close, remove, changed, changedIn, readSome, finish, counts, complete: () => isComplete };
+  // --- Searching ---
+
+  function messageAt(id) {
+    const row = stmts.message.get(id);
+    if (!row) throw Object.assign(new Error('the index names a message that is not there'), { code: 'SQLITE_CORRUPT' });
+    return { uuid: row.uuid, text: zlib.inflateRawSync(row.text).toString('utf8') };
+  }
+
+  /** Every message of these sessions, the newest first. */
+  function* everyMessage(places, fileAt) {
+    for (const place of places) {
+      const file = fileAt.get(place);
+      for (let n = (file ? file.messages : 0) - 1; n >= 0; n--) yield file.id * PER_FILE + n;
+    }
+  }
+
+  /**
+   *   words     from wordsOf(), one at the least
+   *   paths     the sessions to look at, "folder/id"; a place is a position in this list
+   *   inTitle   for each word the places whose title holds it
+   *   passages  for how many of the matches, from the front, to say where the match is
+   * Answers { places, passages }. places: every session that holds all the words, each word in the
+   * title or in any message, in the order of `paths`. passages: for the first of them { uuid, find,
+   * snippet }: a message, what to look for in it, a line of it. Null when only the title matches.
+   */
+  function query({ words, paths, inTitle, passages = 0 }) {
+    const placeOf = new Map(paths.map((name, place) => [name, place]));
+    const placeAt = new Map();   // files.id → place
+    const fileAt = new Map();    // place → its row of files
+    for (const file of stmts.files.all()) {
+      const place = placeOf.get(file.path);
+      if (place === undefined) continue;
+      placeAt.set(file.id, place);
+      fileAt.set(place, file);
+    }
+    // A session's newest message comes first in both.
+    const candidates = (some, places) => {
+      const long = some.filter((w) => !isShort(w));
+      return long.length ? stmts.holding.all(mayHold(long)) : everyMessage(places, fileAt);
+    };
+
+    let left = new Set(paths.keys());
+    const hit = new Map();       // place → the newest message with the longest word that is in the text
+    const longestFirst = words.map((_, i) => i).sort((a, b) => words[b].length - words[a].length);
+    for (const i of longestFirst) {
+      const inText = new Set();
+      for (const id of candidates([words[i]], left)) {
+        const place = placeAt.get(Math.floor(id / PER_FILE));
+        if (place === undefined || inText.has(place) || !left.has(place)) continue;
+        if (!fold(messageAt(id).text).includes(words[i])) continue;
+        inText.add(place);
+        if (!hit.has(place)) hit.set(place, id);
+      }
+      const titled = new Set(inTitle[i]);
+      left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
+    }
+
+    const places = [...left].sort((a, b) => a - b);
+    const shown = new Set(places.slice(0, passages));
+    const together = new Map();  // place → the newest message that holds every word
+    if (words.length > 1 && shown.size) {
+      for (const id of candidates(words, shown)) {
+        const place = placeAt.get(Math.floor(id / PER_FILE));
+        if (place === undefined || together.has(place) || !shown.has(place)) continue;
+        const text = fold(messageAt(id).text);
+        if (words.every((w) => text.includes(w))) together.set(place, id);
+      }
+    }
+    const passageOf = (place) => {
+      const id = together.get(place) ?? hit.get(place);
+      if (id === undefined) return null;
+      const { uuid, text } = messageAt(id);
+      const { find, at } = bestMatch(text, words);
+      return { uuid, find, snippet: snippetAt(text, at) };
+    };
+    return { places, passages: [...shown].map(passageOf) };
+  }
+
+  return { open, close, remove, changed, changedIn, readSome, finish, counts, query, complete: () => isComplete };
 }
 
 module.exports = { createSearchIndex, isDamage };
