@@ -354,6 +354,14 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return marked.filter((_, i) => there[i]);
   }
 
+  /** What is not finished in the folder with this git directory: a key of OPERATIONS, or null. */
+  async function operationIn(gitDir) {
+    const operation = git.gitOperation(gitDir);
+    if (operation === 'rebase' && !(await isMissing(path.join(gitDir, 'rebase-apply', 'applying')))) return 'am';
+    // Between two commits of a series there is no CHERRY_PICK_HEAD, only the list of what is still to come.
+    return operation || (await isMissing(path.join(gitDir, 'sequencer', 'todo')) ? null : 'sequence');
+  }
+
   /** What reasonsToStay does not know: all that takes longer. */
   async function deepReasons(entry, entries, by, goOn) {
     const dir = entry.path;
@@ -365,10 +373,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const key = fileKey(dir);
     const inside = entries.filter((other) => other !== entry && !other.foreign && !other.gone && fileKey(other.path).startsWith(key + path.sep));
     if (inside.length) why.push(`${inside.length === 1 ? 'Another worktree is' : 'Other worktrees are'} inside it: ${named(inside.map((other) => path.relative(dir, other.path)))}.`);
-    let operation = git.gitOperation(own);
-    if (operation === 'rebase' && !(await isMissing(path.join(own, 'rebase-apply', 'applying')))) operation = 'am';
-    // Between two commits of a series there is no CHERRY_PICK_HEAD, only the list of what is still to come.
-    if (!operation && !(await isMissing(path.join(own, 'sequencer', 'todo')))) operation = 'sequence';
+    const operation = await operationIn(own);
     if (operation) why.push(`${OPERATIONS[operation]} is not finished in it.`);
     if (!(await isMissing(path.join(dir, '.gitmodules')))) why.push('It has submodules, and Git does not remove a worktree with those.');
     const unwatched = await unwatchedFiles(dir);
@@ -662,7 +667,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   return {
     list, finishAdd, details, size, check, remove, readyToGo, mergedOnes, prune, plan, add, undo, settle, stop, knows,
-    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, inTurn, // for git-land.js
+    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, operationIn, inTurn, // for git-land.js
   };
 }
 

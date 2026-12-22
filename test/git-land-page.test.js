@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const { Element } = require('../test-support/fake-page');
 
 global.samePathKey = require('../public/worktree-groups').samePathKey;
-const { verdictOf, promptFor, bringPrompt, sessionsIn, troubleOf } = require('../public/git-land');
+const { verdictOf, promptFor, bringPrompt, sessionsIn, troubleOf, undoText } = require('../public/git-land');
 
 const source = (more) => ({ branch: 'fix', fits: true, already: false, why: '', conflicts: [], clashes: [], commitCount: 1, fileCount: 2, ...more });
 
@@ -168,4 +168,11 @@ test('while a session works there, its list of next messages gets the message, a
     press('Show the list');
   }
   assert.deepEqual(shown, ['s', 's']);
+});
+
+test('what Undo would take back is said before, and where there is none', () => {
+  const main = { branch: 'origin/main', remote: true };
+  assert.match(undoText(main, 'one', true), /^Undo takes just this out of “one”/);
+  assert.match(undoText(main, 'main', false), /^Undo takes just this out of “main”/);
+  assert.match(undoText(main, 'main', true), /^There is no Undo here/);
 });

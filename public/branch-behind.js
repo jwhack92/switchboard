@@ -82,6 +82,7 @@
         said.className = 'bb-said bad';
         if (answer.output) said.textContent = `${answer.error}\n${answer.output.slice(-OUTPUT_TOLD)}`; // as git wrote it
         else tellIn(said, answer.error);
+        if (answer.partly) done();
         return;
       }
       said.textContent = 'Fetched.';
@@ -188,16 +189,17 @@
   function several({ place: at, main, items, places, done = () => {}, closed = () => {} }) {
     let state = 'asks'; // then 'runs', then 'over'
     let isStopped = false;
+    let canUndo = false; // the main branch itself has no Undo
     const results = items.map(({ branch }) => ({ branch, kind: undefined }));
     const box = root.WorktreeDialogs.openDialog(`Bring “${main.branch}” into ${count(items.length, 'branch', 'branches')}`, 'gl-dialog', () => { isStopped = true; closed(); });
     const { dialog, actions } = box;
-    const status = el('div', 'gl-status', 'One after the other, each with a merge commit where the branch has commits of its own. A branch that does not fit, or where a session works, is left as it is.');
+    const status = el('div', 'gl-status', 'One after the other, each with a merge commit where the branch has commits of its own. A branch that does not fit, or where a session works, is left as it is. The files in the folders below change. Undo is there for each branch afterwards, but not for the main branch itself.');
     status.setAttribute('role', 'status');
     const list = el('ul', 'bb-list');
-    const rows = items.map(({ branch, behind }) => {
+    const rows = items.map(({ branch, path, behind }) => {
       const row = el('li', 'gl-branch');
       const verdict = el('div', 'gl-verdict', behindText(behind, main));
-      row.append(el('div', 'gl-name mono', branch), verdict);
+      row.append(el('div', 'gl-name mono', branch), el('div', 'gl-note', path), verdict);
       list.append(row);
       return { row, verdict };
     });
@@ -230,6 +232,7 @@
         const [text, kind] = outcomeOf(answer);
         results[i].kind = kind;
         isChanged ||= !!answer.done?.length;
+        canUndo ||= !!answer.undo;
         verdict.className = `gl-verdict ${kind}`;
         tellIn(verdict, text);
         const output = (answer.failed || answer.hookFailed)?.output;
@@ -250,7 +253,7 @@
         if (results.some(({ kind }) => kind === 'no' || kind === undefined)) await alertDialog(end, { title: `Bring in “${main.branch}”` });
         return;
       }
-      status.textContent = isChanged ? `${end} Nothing was pushed. Undo is above the list of worktrees.` : end;
+      status.textContent = isChanged ? `${end} Nothing was pushed.${canUndo ? ' Undo is above the list of worktrees.' : ''}` : end;
       cancel.disabled = false;
       cancel.textContent = 'Close';
       if (!dialog.contains(document.activeElement)) cancel.focus();
