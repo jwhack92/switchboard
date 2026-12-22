@@ -1526,7 +1526,7 @@ body { display: flex; flex-direction: column; }
   font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
   white-space: nowrap;
   /* Gives way first: a name that is cut to make room for an id tells nobody anything. */
-  flex-shrink: 1000;
+  flex-shrink: 10000000; /* so many that the title beside it loses not even a part of a pixel, for that costs it three letters */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

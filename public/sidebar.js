@@ -17,7 +17,7 @@
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
-// toggleArchiveSession, copyIdItems (projects-view.js),
+// toggleArchiveSession, copyIdItems (projects-view.js), askSessionName (switcher-actions.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
@@ -832,6 +832,7 @@ function openSessionMenu(session, position) {
   const items = SidebarMenu.sessionItems(session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
+    rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
     fork: () => forkRow(session),
     viewMessages: () => showJsonlViewer(session),
     changedFiles: () => openSessionFiles(session.sessionId),

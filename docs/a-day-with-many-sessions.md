@@ -24,13 +24,13 @@ Pin the sessions you come back to all day with **Pin** in the menu of their row.
 - `Ctrl+Shift+[` and `Ctrl+Shift+]` go through the sessions open in this window. `Ctrl+Shift+G` shows all of them at once.
 - The side buttons of the mouse go back to what you looked at before, and forward again.
 
-Names help more than anything else here. Double-click a name in the list, or type **Rename this session** in the quick switcher.
+Names help more than anything else here. Choose **Rename…** in the menu of a row: the session stays where it is. Or type **Rename this session** in the quick switcher.
 
 ## Answer what waits
 
 You do not have to look through the windows for questions:
 
-- The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Waiting for you**: each question with its choices as buttons, the longest wait first.
+- The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Waiting for you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
 
