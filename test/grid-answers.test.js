@@ -108,3 +108,17 @@ test('main is asked nothing while no card waits, the grid is closed or the windo
   await settle();
   assert.equal(at.asked, 1, 'it is there again');
 });
+
+test('the same question asked once more is a new one, with its answers', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  at.rows = [question('a', 'k1', { answered: true })];
+  at.now += 2000;
+  await at.refresh();
+  assert.equal(at.bar('a').textContent, 'Sent: 1. Yes', 'the session has not gone on yet');
+  at.rows = [question('a')]; // main: no longer the one that was answered
+  await at.refresh();
+  assert.equal(at.buttons('a').length, 2);
+});

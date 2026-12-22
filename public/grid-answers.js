@@ -18,7 +18,7 @@
   const SHORT = 12;
 
   const grid = document.getElementById('terminals');
-  const bars = new Map(); // the card's element → { el, looks, busy, sentAt, sentKey, movedAt }
+  const bars = new Map(); // the card's element → { el, looks, busy, sentAt, movedAt }
   let reading = false;
   let old = false;
   let timer = 0;
@@ -72,7 +72,7 @@
   function build(cardEl, row, looks) {
     const el = document.createElement('div');
     el.className = 'grid-answers';
-    const bar = { el, looks, busy: false, sentAt: 0, sentKey: null, movedAt: Date.now() };
+    const bar = { el, looks, busy: false, sentAt: 0, movedAt: Date.now() };
     if (row.answered) el.textContent = 'Answered. The session has not gone on yet.';
     else {
       const choices = AnswerOutside.choicesOf(row, (choice) => send(bar, row, choice));

@@ -79,7 +79,7 @@
   }
 
   /**
-   * Sends a choice. card: { el, busy, sentAt, sentKey, movedAt }, kept by whoever
+   * Sends a choice. card: { el, busy, sentAt, movedAt }, kept by whoever
    * shows it. → { ok: true, what } or { ok: false, why }, or null when the card has
    * had its answer or is at it.
    */
@@ -94,15 +94,14 @@
     card.el.removeAttribute('aria-busy');
     if (!ok) return { ok, why };
     card.sentAt = Date.now();
-    card.sentKey = row.key;
     return { ok, what: `Sent: ${choice.n}. ${choice.label.split('\n')[0]}` };
   }
 
   /** So long "Sent" still has to stand. */
   const sentLeft = (card) => (card.sentAt ? Math.max(0, card.sentAt + SENT_MS - Date.now()) : 0);
 
-  /** Whether the card stays as it is for this row. looks: what it would show. The session may not have drawn anything since the answer: then "Sent" stays. */
-  const isCurrent = (card, row, looks) => card.looks === looks || card.busy || (!!card.sentAt && (row.answered || card.sentKey === row.key || sentLeft(card) > 0));
+  /** Whether the card stays as it is for this row. looks: what it would show. "Sent" stays while main says that the session has not gone on: after that the same box is a new question. */
+  const isCurrent = (card, row, looks) => card.busy || (card.sentAt ? row.answered || sentLeft(card) > 0 : card.looks === looks);
 
   // --- The list ---
 
@@ -241,7 +240,7 @@
       const el = buildCard(shown, row, name, where);
       if (card) card.el.replaceWith(el);
       else shown.cardsEl.append(el);
-      shown.cards.set(row.sessionId, { el, looks, sentAt: 0, sentKey: null, busy: false, movedAt: 0 });
+      shown.cards.set(row.sessionId, { el, looks, sentAt: 0, busy: false, movedAt: 0 });
     }
     for (const card of shown.cards.values()) if (before.get(card) !== at(card)) card.movedAt = Date.now();
     shown.empty.hidden = shown.cards.size > 0;
