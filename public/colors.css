@@ -129,11 +129,11 @@
   /* Diffs. */
   --c-added-29: #1e2e2b; --c-added-35: #26413a; --c-added-75: #69c47c; --c-added-76: #72c986; --c-added-84: #a3daa3;
   --c-added-84b: #8ce39d;
-  --c-added-tint: 58 155 76; --c-added-tint2: 70 190 95; --c-added-tint3: 62 207 90;
+  --c-added-tint: 58 155 76; --c-added-tint2: 70 190 95; --c-added-tint3: 62 207 90; --c-added-under: transparent;
   --c-removed-27: #2b2230; --c-removed-32: #43283a; --c-removed-68: #df7180; --c-removed-75: #ee8b99;
   --c-removed-82: #f0b3b3; --c-removed-82b: #f1afbd;
   --c-removed-tint: 200 63 82; --c-removed-tint2: 230 80 100; --c-removed-tint3: 248 81 73;
-  --c-removed-tint4: 224 80 112;
+  --c-removed-tint4: 224 80 112; --c-removed-under: transparent;
   /* Kinds of things, without a meaning of their own. */
   --c-violet-74: #c090e0; --c-violet-75: #b7a0df; --c-violet-77: #b9a2ff; --c-violet-78: #c9a2fb;
   --c-violet-85: #d9c0fc; --c-violet-86: #dbcbea; --c-violet-87: #d9ccff; --c-violet-92: #e6ddff;
@@ -278,11 +278,11 @@
     /* Diffs. */
     --c-added-29: #dff3e4; --c-added-35: #c6e8cf; --c-added-75: #066a2c; --c-added-76: #086a2f; --c-added-84: #075e16;
     --c-added-84b: #005d26;
-    --c-added-tint: 1 141 50; --c-added-tint2: 90 240 130; --c-added-tint3: 3 141 47;
+    --c-added-tint: 1 141 50; --c-added-tint2: 90 240 130; --c-added-tint3: 3 141 47; --c-added-under: #1f7a33;
     --c-removed-27: #fbe6ea; --c-removed-32: #f5ccd5; --c-removed-68: #b80442; --c-removed-75: #b11c48;
     --c-removed-82: #9f152f; --c-removed-82b: #9c154a;
     --c-removed-tint: 197 60 79; --c-removed-tint2: 255 165 178; --c-removed-tint3: 210 40 40;
-    --c-removed-tint4: 198 55 91;
+    --c-removed-tint4: 198 55 91; --c-removed-under: #c23b52;
     /* Kinds of things, without a meaning of their own. */
     --c-violet-74: #8437ad; --c-violet-75: #6e49a1; --c-violet-77: #6e3dc4; --c-violet-78: #7332b0;
     --c-violet-85: #643e8e; --c-violet-86: #693c8b; --c-violet-87: #5d4092; --c-violet-92: #5e4092;

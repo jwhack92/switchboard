@@ -71,22 +71,36 @@ test('text in light can be read on the ground and on a raised part', () => {
   assert.deepEqual(code, []);
 });
 
-test('code can be read in light on what marks it: a changed word of a diff, the selection, a match', () => {
+/** The grounds of a changed line and of a changed word in it, in a diff in light. */
+function diffGrounds(row, kind) {
   const over = (tint, alpha, ground) => tint.map((v, i) => v * alpha + ground[i] * (1 - alpha)).join(' ');
+  const alphaOf = (rule) => Number(new RegExp(`${rule} \\{ background: rgb\\([^/]+/ ([\\d.]+)`).exec(read('git-changes.css'))[1]);
+  const line = over(channels(light[`--c-${kind}-tint`]), alphaOf(`\\.gd-half\\.${row}`), channels(light['--c-raised-21']));
+  return { line, word: over(channels(light[`--c-${kind}-tint2`]), alphaOf(`\\.${row} > \\.gd-code \\.gd-word`), channels(line)) };
+}
+
+test('code can be read in light on what marks it: a changed word of a diff, the selection, a match', () => {
   const css = read('git-changes.css');
-  const alphaOf = (rule) => Number(new RegExp(`${rule} \\{ background: rgb\\([^/]+/ ([\\d.]+)`).exec(css)[1]);
   const tokens = [...new Set([...css.matchAll(/\.tok-[^{]*\{ color: var\((--c-[\w-]+)\)/g)].map((match) => match[1]))];
   assert.ok(tokens.length > 5);
   const weak = [];
   for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
-    const line = over(channels(light[`--c-${kind}-tint`]), alphaOf(`\\.gd-half\\.${row}`), channels(light['--c-raised-21']));
-    const word = over(channels(light[`--c-${kind}-tint2`]), alphaOf(`\\.${row} > \\.gd-code \\.gd-word`), channels(line));
+    const { word } = diffGrounds(row, kind);
     for (const name of tokens) if (contrast(light[name], word) < 4.5) weak.push(`${name} on a word that was ${kind}`);
   }
   for (const part of ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment']) {
     for (const mark of ['selection', 'find']) if (contrast(light[`--c-code-${part}`], light[`--c-code-${mark}`]) < 4.5) weak.push(`${part} on ${mark}`);
   }
   assert.deepEqual(weak, []);
+});
+
+test('a changed word of a diff can be told from its line in light: by the line under it', () => {
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    // The ground of the word is light, for the code on it: no more than 1.2 to 1 to its line.
+    const under = new RegExp(`\\.${row} > \\.gd-code \\.gd-word \\{[^}]*box-shadow: inset 0 -[1-9]\\d*px 0 var\\((--c-[\\w-]+)\\)`).exec(read('git-changes.css'))?.[1];
+    assert.ok(under, `a line under a word that was ${kind}`);
+    for (const [name, ground] of Object.entries(diffGrounds(row, kind))) assert.ok(contrast(light[under], ground) >= 3, `${under} on the ${name}`);
+  }
 });
 
 test('the time of a message can be read on the ground of a question, in both looks', () => {
