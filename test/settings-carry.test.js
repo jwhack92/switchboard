@@ -447,6 +447,25 @@ test('the page: what is ticked at first, and what is said', () => {
   assert.match(undoneText({ left: 1 }), /1 thing was changed again since, and left as it is/);
 });
 
+test('the page: Undo is there after an import and gone after an Undo, also in a form that is not made anew', async () => {
+  const vm = require('node:vm');
+  const el = () => ({ textContent: '', disabled: true, attrs: {}, on: {}, addEventListener(type, run) { this.on[type] = run; }, getAttribute(name) { return this.attrs[name] ?? null; }, setAttribute(name, value) { this.attrs[name] = value; }, removeAttribute(name) { delete this.attrs[name]; } });
+  const parts = Object.fromEntries(['says', 'export', 'import', 'undo', 'undo-text'].map((id) => [`sv-carry-${id}`, el()]));
+  let info = { file: 'a.json', at: '2026-01-01T00:00:00.000Z' };
+  const window = { api: { settingsCarry: async (action) => { if (action === 'undo-info') return info; info = null; return { back: 1, left: 0 }; } } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-carry.js'), 'utf8'), { window, document: { getElementById: (id) => parts[id] }, showStatusNote() {}, clearStatusNote() {}, requestAnimationFrame() {} });
+  const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+  window.SettingsCarry.attach({ querySelector: (id) => parts[id.slice(1)] }, { reload: async () => {} });
+  await settled();
+  const [back, about] = [parts['sv-carry-undo'], parts['sv-carry-undo-text']];
+  assert.equal(back.disabled, false);
+  assert.match(about.textContent, /before a\.json was imported/);
+  await back.on.click();
+  await settled();
+  assert.equal(back.disabled, true);
+  assert.match(about.textContent, /no import to undo/);
+});
+
 test('main.js gives it what it needs', () => {
   let deps = null;
   load(cut('main.js', "require('./settings-carry').registerSettingsCarry({", '/**\n * Which shell profile'), { file: 'main.js', globals: {
