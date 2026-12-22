@@ -3624,7 +3624,7 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   assert.equal((await h.invoke('open-terminal', a, 's9', 'C:\\no-such-folder', true, { scheduleRunId: 'r9' })).ok, false);
   const [name, run, why] = h.globals.scheduleRuns.calls.at(-1);
   assert.deepEqual([name, run], ['notStarted', 'r9']);
-  assert.match(why, /no-such-folder|director/i);
+  assert.equal(why, 'not there');
   assert.deepEqual(h.globals.mainFaults.calls, [], 'the window that shows it says so, with the name of the task (schedules.js)');
   unseen.session.rendererAttached = false; // its window closed, or loads its page again
   answer(unseen, false);

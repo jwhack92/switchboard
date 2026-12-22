@@ -348,7 +348,7 @@ test('a folder "app." does not show the repository of "app" beside it', { skip: 
   const [info] = (await projects.projectGitInfo('p1')).repositories;
   assert.equal(info.git, false);
   assert.match(info.problem, /ends with a dot or a space/);
-  assert.deepEqual(await projects.folderGitInfo(odd), { git: false });
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [odd]: { git: false } });
   const history = await require('../git-graph-service').createGitGraphService().log(odd);
   assert.match(history.problem, /ends with a dot or a space/);
 });
@@ -380,7 +380,8 @@ test('a repository that git refuses to open says why; a folder that is none does
   assert.match(String(repositories[0].error), /bad config/);
   assert.match(String(repositories[1].error), /version/);
   assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
-  assert.deepEqual(repositories.slice(2).map(repo => repo.missing), [undefined, 'no-folder']);
+  assert.ok(!repositories[2].problem);
+  assert.match(repositories[3].problem, /no longer exists/);
   assert.equal(await git.isGitRepo(damaged), false);
 });
 
