@@ -199,6 +199,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     mainFaults,
     sessionTransitions,
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
+    // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened() {} },
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -3266,4 +3268,18 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
   assert.equal(count('planTerminal('), 1);
   assert.equal(count('shellArgs('), 0);
   assert.equal(count('quoteArgvForShell('), 0);
+});
+
+test('main-pty-wiring: open-terminal tells the saved record which session runs again: after a start and after a reattach, not after a start that failed', async () => {
+  const opened = [];
+  const env = spawnFakes();
+  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => { opened.push(id); } };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRestore } });
+  const a = h.window();
+  await start(h, env, a, 's1', { isNew: false, options: { hasTranscript: true } });
+  assert.deepEqual(opened, ['s1']);
+  assert.equal((await h.invoke('open-terminal', a, 's1', PROJECT, false)).reattached, true);
+  assert.deepEqual(opened, ['s1', 's1']);
+  assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
+  assert.deepEqual(opened, ['s1', 's1']);
 });

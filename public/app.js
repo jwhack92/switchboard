@@ -82,6 +82,8 @@ function setActiveSession(id) {
   if (typeof switchPanel === 'function') switchPanel(id);
   // Context meter + Hand off button in the terminal header (ctx-handoff.js)
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
+  // Main records what each window shows, for the next start.
+  window.api.noteActiveSession(id);
 }
 // Persist slug group expand state across reloads
 function getExpandedSlugs() {
@@ -818,10 +820,12 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
   if (windowId == null) sessionOwners.delete(sessionId);
   else sessionOwners.set(sessionId, windowId);
   updateRunningIndicators();
+  sessionRestore.check();
 });
 
 window.api.onWindowsChanged((windows) => {
   knownWindows = Array.isArray(windows) ? windows : [];
+  sessionRestore.check();
 });
 
 // Highlight this window as a drop target while a session is dragged over it.
@@ -1690,8 +1694,13 @@ function onTaskLogShown() {
 
 // Terminal lifecycle (createTerminalEntry, destroySession, showSession, setupDragAndDrop) → terminal-manager.js
 
-async function openSession(session, customOptions) {
-  const { sessionId, projectPath } = session;
+/**
+ * focus: false opens it behind whatever is on screen. projectPath: start it
+ * there and not in the session's own directory.
+ * Resolves to main's refusal when the terminal could not be opened.
+ */
+async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath } = {}) {
+  const { sessionId } = session;
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
@@ -1703,7 +1712,7 @@ async function openSession(session, customOptions) {
         return;
       }
     } else {
-      showSession(sessionId);
+      if (focus) showSession(sessionId);
       return;
     }
   }
@@ -1717,7 +1726,7 @@ async function openSession(session, customOptions) {
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
-    return;
+    return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
@@ -1725,8 +1734,50 @@ async function openSession(session, customOptions) {
   const pending = pendingSessions.get(sessionId);
   if (pending) pending.exited = false;
 
-  showSession(sessionId);
+  if (focus) {
+    showSession(sessionId);
+  } else if (activeSessionId === sessionId || gridCards.has(sessionId)) {
+    // Shown while it was opening, so it was fitted before there was a PTY to
+    // tell, and xterm does not report the same size again.
+    window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
+  } else if (gridViewActive) {
+    wrapInGridCard(sessionId);
+    updateGridCount();
+    fitAndScroll(entry);
+  } else {
+    fitUnseen(entry);
+  }
   pollActiveSessions();
+}
+
+// --- The sessions of the last run ---
+
+/** Opens one of them behind whatever is on screen. Throws when it does not open. */
+async function openRestoredSession({ sessionId, projectPath }) {
+  // hasTranscript: main has seen the file. Without it a session that is not in
+  // the cache yet would be started new under an id that is taken.
+  const options = { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+  // Opened by hand in the meantime. Opening it here would take it away from
+  // the other window.
+  const entry = openSessions.get(sessionId);
+  if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
+  if (!sessionMap.has(sessionId)) {
+    sessionMap.set(sessionId, { sessionId, projectPath, modified: new Date().toISOString(), summary: '' });
+  }
+  // The recorded directory, not the row's: the row follows a session into a
+  // worktree, which may be gone by now.
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
+  if (refused) throw new Error(refused.error);
+}
+
+/** Shows the session this window showed last time, unless the user is on something else by now. */
+function showRestoredSession(sessionId) {
+  // Another window may have taken it, or it may have ended, while the rest opened.
+  const entry = openSessions.get(sessionId);
+  if (!entry || entry.closed) return;
+  const typing = document.activeElement && document.activeElement.matches('input, textarea, select');
+  if (typing || openSessions.has(activeSessionId) || activeTaskView || terminalArea.style.display === 'none') return;
+  showSession(sessionId);
 }
 
 // Handle window resize
@@ -2008,7 +2059,8 @@ const windowIdentityReady = (async () => {
 
 initSessionDrag();
 
-Promise.all([loadProjects(), windowIdentityReady]).then(() => {
+const initialViewReady = Promise.all([loadProjects(), windowIdentityReady]).then(() => {
+  let opening;
   updateRunningIndicators();
   // Restore grid view preference before opening sessions so they enter grid mode
   if (sessionStorage.getItem('gridViewActive') === '1') {
@@ -2021,7 +2073,7 @@ Promise.all([loadProjects(), windowIdentityReady]).then(() => {
       setActiveSession(null);
     } else {
       const session = sessionMap.get(activeSessionId);
-      if (session) openSession(session);
+      if (session) opening = openSession(session);
     }
   }
   // Reattach to the task log this window was showing before the reload. It runs
@@ -2032,6 +2084,18 @@ Promise.all([loadProjects(), windowIdentityReady]).then(() => {
   if (typeof restoreActiveTaskView === 'function') {
     Promise.resolve(restoreActiveTaskView()).catch(e => console.warn('[task] could not restore task log', e));
   }
+  return opening;
+});
+
+// The bar, and the list of what this window reopens (session-restore-runner.js).
+// After the view above, so that a session kept through a reload is back first.
+const sessionRestore = startSessionRestore({
+  api: window.api,
+  container: document.body,
+  ready: initialViewReady.catch(e => console.warn('[startup] the last view could not be restored', e)),
+  openOne: openRestoredSession,
+  showActive: showRestoredSession,
+  wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
 });
 
 // Live-reload sidebar when filesystem changes are detected

@@ -98,6 +98,7 @@
     const projectBaseValue = fieldValue('projectBaseDir', '');
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
     const shellProfileValue = fieldValue('shellProfile', 'auto');
+    const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
     const speakAlertsValue = fieldValue('speakAlerts', true);
     const speechVoiceValue = fieldValue('speechVoice', '');
@@ -123,6 +124,7 @@
       projectBaseDir: projectBaseValue,
       mcpEmulation: mcpEmulationValue,
       shellProfile: shellProfileValue,
+      restoreOnStartup: restoreValue,
       speakReplies: speakRepliesValue,
       speakAlerts: speakAlertsValue,
       speechVoice: speechVoiceValue,
@@ -338,6 +340,20 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Reopen last sessions at startup</span>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-restore-startup">
+              ${[['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']]
+                .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Speak Replies</span>
             <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarised to fit the window below.</div>
           </div>
@@ -505,6 +521,7 @@
         settings.projectBaseDir = settingsViewerBody.querySelector('#sv-project-base').value.trim();
         settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
         settings.shellProfile = settingsViewerBody.querySelector('#sv-shell-profile').value || 'auto';
+        settings.restoreOnStartup = settingsViewerBody.querySelector('#sv-restore-startup').value || 'ask';
         settings.speakReplies = settingsViewerBody.querySelector('#sv-speak-replies').value || 'off';
         settings.speakAlerts = settingsViewerBody.querySelector('#sv-speak-alerts').checked;
         settings.speechVoice = settingsViewerBody.querySelector('#sv-speech-voice').value || '';

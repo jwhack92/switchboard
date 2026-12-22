@@ -109,3 +109,26 @@ test('a released session is unowned, not gone — any window can adopt it', () =
     'adopting an unowned session asks nobody to release');
   assert.strictEqual(registry.ownerId('a'), 30);
 });
+
+test('onOwnersChanged is called after each change of ownership, once, and not when nothing changed', () => {
+  reset();
+  const seen = [];
+  const stop = registry.onOwnersChanged(() => { seen.push(registry.ownerId('s1')); });
+  const calls = (fn) => { seen.length = 0; fn(); return [...seen]; };
+
+  assert.deepStrictEqual(calls(() => registry.setOwner('s1', 10)), [10], 'told after the change, not before');
+  assert.deepStrictEqual(calls(() => registry.setOwner('s1', 10)), []);
+  assert.deepStrictEqual(calls(() => registry.setOwner('s1', 20)), [20]);
+  assert.deepStrictEqual(calls(() => registry.clearOwner('s1', 10)), [], 'a release that is ignored');
+  assert.deepStrictEqual(calls(() => registry.rekeyOwner('s1', 's1')), []);
+  assert.deepStrictEqual(calls(() => registry.rekeyOwner('hidden', 'hidden-2')), [20], 'a session no window shows has a new id too');
+  assert.deepStrictEqual(calls(() => registry.rekeyOwner('s1', 's2')), [null]);
+  registry.setOwner('s1', 20);
+  assert.deepStrictEqual(calls(() => registry.releaseWindow(99)), []);
+  assert.deepStrictEqual(calls(() => registry.releaseWindow(20)), [null], 'once for two sessions');
+  registry.setOwner('s1', 10);
+  assert.deepStrictEqual(calls(() => registry.clearOwner('s1')), [null]);
+
+  stop();
+  assert.deepStrictEqual(calls(() => registry.setOwner('s1', 10)), []);
+});

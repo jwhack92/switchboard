@@ -351,6 +351,40 @@ function flushWindowLayout() {
   if (layout.length) mergeSetting('global', { windowLayout: layout });
 }
 
+// The record of the open sessions, for the next start (session-restore.js).
+const { createRestoreController } = require('./session-restore');
+const sessionRestore = createRestoreController({
+  readSnapshot: () => getSetting('sessionRestore'),
+  writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
+  // Claude Code moves the transcript along when a session enters a worktree or
+  // changes its directory, so it can be under another project than the one the
+  // terminal was started in. --resume finds it there by its id, and so must this.
+  transcriptExists: (projectFolder, sessionId) => {
+    const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
+    if (isIn(projectFolder)) return true;
+    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return false; }
+  },
+  collect: () => ({
+    // Ids count up, so this is the order the windows were made in. A minimized
+    // window is kept (its sessions are open), at the place it restores to.
+    windows: registry.allWindows().sort((a, b) => a.id - b.id)
+      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
+    sessions: [...activeSessions].map(([id, session]) => ({
+      id,
+      projectPath: session.projectPath,
+      projectFolder: session.projectFolder,
+      ownerWindowId: registry.ownerId(id),
+      isPlainTerminal: session.isPlainTerminal,
+      exited: session.exited,
+      stopRequested: session.stopRequested,
+    })),
+  }),
+  setTimeout, clearTimeout,
+  nowIso: () => new Date().toISOString(),
+  onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
+});
+registry.onOwnersChanged(sessionRestore.schedule);
+
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
     const b = d.bounds;
@@ -536,7 +570,26 @@ function createWindow(opts = {}) {
 
   win.on('resize', saveWindowLayout);
   win.on('move', saveWindowLayout);
-  win.on('close', flushWindowLayout);
+  win.on('resize', sessionRestore.schedule);
+  win.on('move', sessionRestore.schedule);
+  win.on('close', () => {
+    // Closing the last window quits the app (window-all-closed). The record is
+    // made here, because 'closed' below takes this window's sessions from it.
+    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+      sessionRestore.flush();
+      sessionRestore.freeze();
+      // The drag ghost is a window too, hidden but alive after the first drag.
+      // With it window-all-closed never comes, and the app would live on with
+      // no window and a frozen record.
+      dragProxy.destroy();
+    }
+    flushWindowLayout();
+  });
+  // Windows is shutting down or logging off: no quit event follows.
+  win.on('session-end', () => {
+    sessionRestore.flush();
+    sessionRestore.freeze();
+  });
 
   win.on('closed', () => {
     // Sessions this window was showing keep running with no view; any window can
@@ -1981,6 +2034,8 @@ const SETTING_DEFAULTS = {
   projectBaseDir: '',
   mcpEmulation: false,
   shellProfile: 'auto',
+  // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
+  restoreOnStartup: 'ask',
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -2256,6 +2311,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // window is told to drop its view — this is what makes a session visible in
     // exactly one place, so two renderers can never fight over the PTY size.
     const previousOwner = registry.setOwner(sessionId, win.id);
+    sessionRestore.noteOpened(sessionId);
     if (previousOwner != null) {
       registry.sendTo(previousOwner, 'release-session', sessionId);
     }
@@ -2463,6 +2519,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
       if (sessionOptions?.mcpEmulation !== false) {
+        // The only wait between the checks above and the terminal: what follows
+        // it either gets to noteOpened or fails, with no other call in between.
+        const started = sessionRestore.noteStarting(sessionId);
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -2470,6 +2529,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           flags.push('--ide');
         } catch (err) {
           log.error(`[mcp] Failed to start MCP server for ${sessionId}: ${err.message}`);
+        } finally {
+          started();
         }
       }
 
@@ -2568,6 +2629,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
   registry.setOwner(sessionId, win.id);
+  sessionRestore.noteOpened(sessionId);
   registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
 
   ptyProcess.onData(data => {
@@ -2717,6 +2779,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
     shutdownMcpServer(mcpId);
@@ -2773,6 +2836,44 @@ ipcMain.handle('list-windows', () => registry.describeWindows());
 ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };
+});
+
+// ── The sessions of the last run (session-restore.js) ────────────────
+
+/** createWindow options for a saved place. One that is on no display any more gets the usual place. */
+function savedPlace(bounds) {
+  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds } : {};
+}
+
+/** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
+function reopenLastRun(firstWindowId) {
+  for (const { windowIndex, bounds } of sessionRestore.accept(firstWindowId)) {
+    sessionRestore.assign(windowIndex, createWindow(savedPlace(bounds)).id);
+  }
+}
+
+ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
+
+// Only the window that is asked can answer: status() is null for every other sender.
+ipcMain.handle('restore-accept', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (sessionRestore.status(windowId)) reopenLastRun(windowId);
+});
+
+ipcMain.handle('restore-dismiss', (event) => {
+  if (sessionRestore.status(registry.windowIdOf(event))) sessionRestore.dismiss();
+});
+
+ipcMain.handle('restore-forget', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (windowId != null) sessionRestore.forget(windowId);
+});
+
+ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
+
+ipcMain.on('restore-note-active', (event, sessionId) => {
+  const windowId = registry.windowIdOf(event);
+  if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
 });
 
 // Metadata a destination window needs to build a view for a session it may
@@ -3225,6 +3326,8 @@ if (!gotSingleInstanceLock) {
   // This process is a second app instance that lost the single-instance lock and quits at once. The mark keeps
   // the next start from taking its few lines in the fault file for the previous run.
   mainFaults.noteExitPath('second-instance');
+  // It has no sessions, and its quit must not write that over the record of the app that is running.
+  sessionRestore.freeze();
   app.quit();
 } else {
   // Focus the existing window when a second launch is attempted.
@@ -3257,7 +3360,11 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
-    createWindow();
+    // Before the first window: it takes the place of the last run's first one.
+    const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
+    const { plan: lastRun } = sessionRestore.startup(restoreMode);
+    const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
 
     // Token store: opened 3 s later so it does not compete with the first
@@ -3460,6 +3567,9 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
+  // Before anything ends: the sessions open now are what the next start offers.
+  sessionRestore.flush();
+  sessionRestore.freeze();
   // Shut down all MCP servers
   shutdownAllMcp();
 

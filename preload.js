@@ -193,6 +193,18 @@ contextBridge.exposeInMainWorld('api', {
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),
   newWindow: () => ipcRenderer.invoke('new-window'),
+
+  // ── The sessions of the last run ─────────────────────────────────────
+  // { sessions, windows }: how many there are to reopen. Null: nothing to ask here.
+  restoreStatus: () => ipcRenderer.invoke('restore-status'),
+  restoreAccept: () => ipcRenderer.invoke('restore-accept'),
+  restoreDismiss: () => ipcRenderer.invoke('restore-dismiss'),
+  // What this window has yet to reopen, { sessions, activeSessionId }, or null.
+  restoreTake: () => ipcRenderer.invoke('restore-take'),
+  // Drops what did not reopen in this window.
+  restoreForget: () => ipcRenderer.invoke('restore-forget'),
+  noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),
+
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),
   getSessionMeta: (sessionId) => ipcRenderer.invoke('get-session-meta', sessionId),
   // targetWindowId null → tear off into a new window.

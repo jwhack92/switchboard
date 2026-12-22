@@ -271,3 +271,25 @@ test('a pane sized for a bigger window is shrunk when it is shown again', () => 
   assert.ok(screenBottom <= shown.containerBottom,
     'and nothing may straddle the clip edge afterwards');
 });
+
+// xterm puts off redrawing a pane that is hidden, and catches up a moment after
+// it is shown. Until then .xterm-screen keeps the height of the old row count.
+// Two fits in that moment (showSession's and the ResizeObserver's) divided that
+// height by the new count, took rows for taller than they are, and each cut
+// more of them off: 47 rows, 39, 28, in a pane with room for 39.
+test('a second fit before xterm has redrawn does not take more rows away', () => {
+  const { entry } = makeEntry({ rows: 47, parentHeight: 39 * CELL + 5 });
+  const stale = 47 * CELL;
+  const real = entry.terminal.element.querySelector;
+  entry.terminal.element.querySelector = (sel) => {
+    const screen = real(sel);
+    return screen && { getBoundingClientRect: () => ({ ...screen.getBoundingClientRect(), height: stale }) };
+  };
+  entry.terminal._core = { _renderService: { dimensions: { css: { cell: { height: CELL } } } } };
+  safeFit(entry);
+  const { rows } = entry.terminal;
+  assert.ok(rows === 39 || rows === 38, `fits the pane, got ${rows}`);
+  safeFit(entry);
+  safeFit(entry);
+  assert.equal(entry.terminal.rows, rows);
+});

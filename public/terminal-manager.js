@@ -253,8 +253,13 @@ function measurePaneRows(entry, proposedRows) {
 
   const currentRows = entry.terminal.rows;
   const screenRect = screen.getBoundingClientRect();
-  const cellHeight = currentRows > 0 ? screenRect.height / currentRows : 0;
-  if (!(cellHeight > 0)) return unmeasured;        // not rendered yet
+  const drawnHeight = currentRows > 0 ? screenRect.height / currentRows : 0;
+  if (!(drawnHeight > 0)) return unmeasured;       // not rendered yet
+  // xterm's own row height first (FitAddon reads it from the same place). After
+  // a resize the screen element keeps its old height until the next redraw, and
+  // xterm puts that off for a pane that was hidden: a second fit in between
+  // would divide by the new row count and cut rows off that do fit.
+  const cellHeight = entry.terminal._core?._renderService?.dimensions?.css?.cell?.height || drawnHeight;
 
   // The screen's top edge does not move with the row count; the clip edge is the
   // container's border box, where overflow:hidden cuts.
@@ -283,6 +288,18 @@ function fitAndScroll(entry) {
     // so whatever the renderer last drew can survive into the new view.
     forceRepaint(entry);
   });
+}
+
+// Give a session that was opened behind the one on screen the size of the pane,
+// without showing it. Until a first fit the view and its PTY keep the sizes they
+// were made with, which differ, and what the program prints meanwhile stays
+// wrapped wrong. Only after the PTY exists: xterm reports a size once. The
+// ResizeObserver does the fit when the pane gets its layout.
+const UNSEEN_FIT_MS = 1000;
+
+function fitUnseen(entry) {
+  entry.element.classList.add('laid-out');
+  setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
 }
 
 // --- Stale-row repaint -----------------------------------------------------
