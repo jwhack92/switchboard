@@ -14,6 +14,7 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
+const { checkMeetings } = require('./meetings');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
@@ -718,6 +719,10 @@ async function runChecks(run, out, results) {
     page, run, SESSIONS, open, waitFor, sleep, headerOf, picture,
     outsideShown: () => JSON.stringify(outside().filter((entry) => entry.what === 'shown')),
     clickNotification: () => fs.writeFileSync(path.join(outsideDir, 'click'), ''),
+  }));
+
+  await check('one Escape closes one layer, and the menus and keys for a new session leave the right thing on screen', () => checkMeetings({
+    page, run, SESSIONS, open, sleep, picture,
   }));
 
   await check('a new session starts with a saved prompt', async () => {

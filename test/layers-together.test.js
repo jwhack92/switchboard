@@ -62,6 +62,14 @@ test('a notification takes the list of recent files away with the session it is 
   assert.ok(calls.includes('open b'));
 });
 
+test('a notification takes Waiting for you and the New session field away too', () => {
+  const { app, window, calls } = boot();
+  window.AnswerOutside = { close: () => calls.push('answers') };
+  window.StartBox = { close: () => calls.push('start box') };
+  app.showFocusedSession('b');
+  assert.deepEqual(calls.filter((call) => ['answers', 'start box', 'open b'].includes(call)), ['start box', 'answers', 'open b']);
+});
+
 test('the keys of the quick switcher work in the list of recent files, which makes room', () => {
   for (const [code, does] of [['KeyP', 'switcher'], ['KeyJ', 'next']]) {
     const { window, press, list, calls, document, terminal } = boot();

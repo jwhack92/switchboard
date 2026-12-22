@@ -1114,6 +1114,9 @@ function startRename(summaryEl, session) {
 
   input.addEventListener('blur', save);
   input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    // The terminal has the keyboard before the key is over: its Enter would send what stands at the prompt.
+    e.preventDefault();
     if (e.key === 'Enter') { input.blur(); keyboardBack(); }
     if (e.key === 'Escape') {
       input.removeEventListener('blur', save);

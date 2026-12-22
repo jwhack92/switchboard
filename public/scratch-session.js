@@ -4,7 +4,7 @@
 // "Scratch".
 // Depends on: projectRootLabel (projects-view.js), shortProjectPath (utils.js),
 // resolveDefaultSessionOptions, launchTerminalSession, alertDialog (dialogs.js),
-// launchNewSession (app.js)
+// launchNewSession (app.js), launchInView (switcher-actions.js)
 
 const SCRATCH_LABEL = 'Scratch';
 let scratchFolderKey = null;
@@ -44,7 +44,9 @@ async function startScratchSession() {
   // A default meant for repositories; this folder is none, and git would refuse.
   delete options.worktree;
   delete options.worktreeName;
-  return launchNewSession(project, options, { focus: true });
+  let id = null;
+  await launchInView(async () => { id = await launchNewSession(project, options, { focus: true }); });
+  return id;
 }
 
 /** A terminal that belongs to no project opens there too. */

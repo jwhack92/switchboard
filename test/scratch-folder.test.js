@@ -63,6 +63,7 @@ async function page({ ensured = { ok: true, path: SCRATCH }, options = { chrome:
       projectRootLabel: (p) => (p.endsWith('site') ? 'Shop · site' : null),
       resolveDefaultSessionOptions: async (project) => { calls.optionsFor = project.projectPath; return { ...options }; },
       launchNewSession: async (...args) => { calls.launches.push(JSON.parse(JSON.stringify(args))); return 'new-id'; },
+      launchInView: async (launch) => { calls.inView = (calls.inView || 0) + 1; await launch(); },
       launchTerminalSession: async (project) => { calls.terminals.push(project.projectPath); },
       alertDialog: async (message, { title }) => { calls.alerts.push([title, message]); },
     },
@@ -76,6 +77,7 @@ test('startScratchSession starts one in the folder with the usual options and fo
   assert.equal(await ctx.startScratchSession(), 'new-id');
   assert.equal(calls.optionsFor, SCRATCH);
   assert.deepEqual(calls.launches, [[{ projectPath: SCRATCH }, { chrome: true }, { focus: true }]]);
+  assert.equal(calls.inView, 1, 'from Stats or Settings too it is what comes on screen');
   assert.deepEqual(calls.alerts, []);
 });
 

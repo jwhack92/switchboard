@@ -79,7 +79,7 @@ async function runChecks(run, out, results) {
     note(name, await where.eval('seen', WAIT_MS));
   };
   const onScreen = ({ id }) => `activeSessionId === '${id}' && openSessions.get('${id}')?.element.getClientRects().length > 0`;
-  const go = (where, session, name = 'switch to an open session') => timed(where, name, onScreen(session), () => where.click(`${row(session)} .session-time`, 'the row'));
+  const go = (where, session, name = 'switch to an open session') => timed(where, name, onScreen(session), () => where.click(`${row(session)} .session-summary`, 'the row'));
   /** The time is that of the choice, without opening the menu. */
   const fromMenu = async (session, label, name, cond) => {
     await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');

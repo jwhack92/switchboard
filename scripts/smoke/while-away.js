@@ -48,7 +48,7 @@ async function checkWhileAway({ run, page, second, open, picture, here, done, as
   appendTurn(run.home, run, done, [changedFile], 'toolu_smoke_away', 'done', '**All** gates are `red` <b>now</b>.');
   await sleep(Math.max(0, typedAt + STAYED_MS - Date.now())); // until then the user counts as still in front of it
   await type(second, asks.id, 'permit');
-  await page.waitFor('the question', `document.getElementById('waiting-count-btn').textContent === '1 waiting'`);
+  await page.waitFor('the question', `document.getElementById('waiting-count-btn').textContent === '1 needs you'`);
 
   await comesBack(page);
   await page.waitFor('the line in the status bar', `(${note}) === '1 session finished, 1 waits'`);
