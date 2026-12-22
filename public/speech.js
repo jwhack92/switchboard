@@ -232,7 +232,8 @@
    * 26 of 28 turns exceed 30, so the summarizer is the normal path rather than
    * an exception. A reply that already fits is spoken verbatim.
    *
-   * whenOff, if given, is called when the settings say replies are not read.
+   * whenOff, if given, is called when nothing is read: the settings say so, or
+   * there are no words in the reply.
    */
   async function speakReply(sessionId, whenOff) {
     if (!shouldSpeakFor(sessionId)) return;
@@ -248,18 +249,19 @@
     try {
       await marking.get(sessionId);
       res = await window.api.speechNewText(sessionId, spokenBytes.get(sessionId));
-    } catch { return; }
-    if (!res || res.error) return;
+    } catch { res = null; }
+    if (!res || res.error) { if (whenOff) whenOff(); return; }
 
     spokenBytes.set(sessionId, res.bytes);
-    if (res.baseline || !res.text) return;   // first sighting, or a tools-only turn
     if (stale()) return;
+    if (res.baseline || !res.text) { if (whenOff) whenOff(); return; }   // first sighting, or a tools-only turn
 
     const maxWords = window.speechText.wordsForSeconds(Number(settings.speechWindowSec) || 30);
     const fit = window.speechText.fitOrSummarize(res.text, maxWords);
 
     if (!fit.needsSummary) {
       if (fit.speak) sayReply(sessionId, fit.speak, settings);
+      else if (whenOff) whenOff();
       return;
     }
 

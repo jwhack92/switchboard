@@ -196,3 +196,12 @@ test('a session that goes on under a new id in its turn is read as well', async 
   await settle();
   assert.deepEqual(pc.said, ['The build passed.']);
 });
+
+test('a turn without a word to read is announced when nobody was looking', async () => {
+  const pc = computer();
+  const { speech } = await openWindow(pc, { api: { speechNewText: async () => ({ bytes: 9, text: '' }) } });
+  let told = 0;
+  await speech.speakReply('front', () => { told++; });
+  await speech.speakReply('front');
+  assert.equal(told, 1);
+});
