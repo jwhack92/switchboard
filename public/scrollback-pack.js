@@ -223,15 +223,20 @@
 
   /**
    * Once the buffer is full, xterm writes the next line into the one that has
-   * gone out at the top. That is a packed one, so it gets one of its own.
+   * gone out at the top. That is a packed one, so it gets one of its own: one
+   * that was packed since. New memory for each line cost more than all the
+   * packing. With more output than work() keeps up with, the lines that have
+   * just left the screen are packed here.
    */
-  function handOutFreshLines(lines) {
+  function handOutFreshLines(buffer) {
+    const { lines } = buffer;
     if (Object.hasOwn(lines, 'recycle')) return;
     const { recycle } = lines;
     lines.recycle = function () {
       const line = recycle.call(this);
       if (!(line instanceof PackedLine)) return line;
       awake.delete(line);
+      if (!spare.length) packNew(buffer, LINES_AT_ONCE);
       const fresh = spare.pop() || new Line(0);
       this.set(this.length - 1, fresh);
       return fresh;
@@ -250,7 +255,7 @@
     const { from, to } = unpacked(buffer);
     if (to - from < MIN_LINES) return 0;
     const { lines } = buffer;
-    handOutFreshLines(lines);
+    handOutFreshLines(buffer);
     const count = Math.min(most, to - from);
     const places = new Array(count);
     size = 0;
