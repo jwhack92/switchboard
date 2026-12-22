@@ -3,6 +3,8 @@
 //
 //   const view = createGitGraphView(source);   { sessionId } or { projectId, folderPath }
 //   view.mount(host);  view.focus();  view.destroy();
+//   { openNewest: true } opens the first row at once: the files that are not committed, if there are any
+//   watchOnScreen(element, tell)   for git-worktrees-view.js too
 //
 // Follows doctly/switchboard fedffd5 (public/project-git-graph-view.js) in
 // what it shows. It is written anew: upstream paints HTML strings over the
@@ -68,7 +70,7 @@
     window.api.onGitGraphChanged((viewId, stamp) => { const changed = views.get(viewId); if (changed) changed(stamp); });
   }
 
-  function createGitGraphView(source, { onScreen = watchOnScreen } = {}) {
+  function createGitGraphView(source, { onScreen = watchOnScreen, openNewest = false } = {}) {
     const id = nextId++;
     const prefs = loadPrefs();
     const show = { ref: '', remotes: prefs.remotes !== false, tags: prefs.tags !== false };
@@ -300,6 +302,8 @@
       if (mode === 'first') { listTop = 0; list.scrollTop = 0; }
       paintList();
       if (mode === 'refresh') readOpenChanges();
+      // The first row is the files on disk when they differ from the last commit.
+      if (openNewest) { openNewest = false; choose(0); }
     }
 
     /** Read the pane again when it shows the files on disk: they change without a trace in the list. A commit never does. */
@@ -690,4 +694,5 @@
   }
 
   root.createGitGraphView = createGitGraphView;
+  root.watchOnScreen = watchOnScreen;
 })(typeof window !== 'undefined' ? window : globalThis);

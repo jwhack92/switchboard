@@ -73,6 +73,13 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   }
 
   /** needs: what has to be there first, or ''. run: opens the place, once Help is closed. inside: it is in Help. */
+  function showGitView(view) {
+    const project = gitProject();
+    clickTab('projects');
+    setProjectGitView(project, view);
+    selectProject(project.id, { tab: 'git' });
+  }
+
   const SHOW = {
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
@@ -90,12 +97,11 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     },
     'git-changes': {
       needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
-      run() {
-        const project = gitProject();
-        clickTab('projects');
-        setProjectGitView(project, 'changes');
-        selectProject(project.id, { tab: 'git' });
-      },
+      run: () => showGitView('changes'),
+    },
+    'git-worktrees': {
+      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
+      run: () => showGitView('worktrees'),
     },
   };
 

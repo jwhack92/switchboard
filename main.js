@@ -1088,12 +1088,20 @@ require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModu
 // --- Bookmarks in the message history ---
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule });
 
+// --- The worktrees of a repository (git-worktrees.js) ---
+const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
+  ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
+  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
+  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath })),
+  withoutWatches: (top, act) => fileWatchers.without(top, act),
+});
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
 require('./git-graph-ipc').registerGitGraphIpc({
   ipcMain, log, registry,
-  projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
+  projectFolder: (id, folderPath) => gitWorktrees.folderOf(id, folderPath),
   sessionFolders: (id) => [getCachedSession(id), resolveLiveSession(id).session].map(s => s && s.projectPath).filter(Boolean),
 });
 

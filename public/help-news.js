@@ -50,6 +50,7 @@ const HELP_NEWS = [
     { id: 'changed-by', group: 'git', text: 'See which session changed each file, and group the changes by session.', where: 'Git tab of a project, Changes', show: 'git-changes' },
     { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes' },
     { id: 'stage', group: 'git', text: 'Stage files, one or all of the list, and see the list as a tree of folders.', where: 'Git tab of a project, Changes', key: 'stage', show: 'git-changes' },
+    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees' },
     { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'History in the terminal header, or in the Git tab of a project', show: 'action:git' },
 
     { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search' },
