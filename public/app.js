@@ -509,37 +509,6 @@ function rekeySessionMaps(oldId, newId) {
   if (typeof historyPanel !== 'undefined' && historyPanel) historyPanel.rekey(oldId, newId);
 }
 
-window.api.onSessionDetected((tempId, realId) => {
-  const entry = openSessions.get(tempId);
-  if (!entry) return;
-
-  entry.session.sessionId = realId;
-  if (activeSessionId === tempId) setActiveSession(realId);
-
-  // Re-key in openSessions
-  openSessions.delete(tempId);
-  openSessions.set(realId, entry);
-  rekeySessionMaps(tempId, realId);
-
-  // The header and the highlight belong to the session on screen, not to one
-  // that got its id in the background.
-  if (activeSessionId === realId) {
-    terminalHeaderId.textContent = realId;
-    terminalHeaderName.textContent = 'New session';
-  }
-
-  // Refresh sidebar to show the new session, then select it
-  loadProjects().then(() => {
-    if (activeSessionId !== realId) return;
-    const item = document.querySelector(`[data-session-id="${realId}"]`);
-    if (item) {
-      document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
-      item.classList.add('active');
-    }
-  });
-  pollActiveSessions();
-});
-
 window.api.onSessionForked((oldId, newId, reason, info) => {
   const entry = openSessions.get(oldId);
   if (!entry) return;
@@ -571,7 +540,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  // As in onSessionDetected: the header shows the active session's id.
+  // The header shows the active session's id.
   if (activeSessionId === newId) terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
@@ -1396,7 +1365,7 @@ terminalStopBtn.addEventListener('click', () => {
 // --- Poll for active PTY sessions ---
 // Adaptive cadence: poll fast (3s) only while PTYs are running; when idle, back
 // off to 30s. Every renderer path that starts a session (launchNewSession,
-// openSession, launchTerminalSession, onSessionDetected/Forked) calls
+// openSession, launchTerminalSession, onSessionForked) calls
 // pollActiveSessions() explicitly, which re-arms the fast cadence immediately.
 // The 30s idle floor still catches sessions started outside the renderer
 // (scheduler-spawned PTYs, other windows) within at most 30s.
@@ -1785,11 +1754,6 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   if (focus) placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
-}
-
-// Legacy alias
-function openNewSession(project) {
-  return launchNewSession(project);
 }
 
 async function showTerminalHeader(session) {

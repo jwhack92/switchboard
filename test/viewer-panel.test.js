@@ -15,7 +15,7 @@ const source = name => fs.readFileSync(path.join(__dirname, '..', 'public', name
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function viewerPage({ files = {}, fileRefs = true } = {}) {
-  const page = { files, reads: [], saves: [], editors: [], watched: watchList(), refs: [], refreshed: 0, headings: 0,
+  const page = { copied: [], copyWorks: true, files, reads: [], saves: [], editors: [], watched: watchList(), refs: [], refreshed: 0, headings: 0,
     images: [], anchors: [], opened: [] };
   const storage = new Map();
   const view = (parent, content, options) => {
@@ -51,7 +51,8 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
   const context = vm.createContext({
     window,
     document: { createElement: tag => new Element(tag), addEventListener() {} },
-    navigator: { platform: 'Win32', clipboard: { writeText() {} } },
+    navigator: { platform: 'Win32' },
+    copyText: async (text) => { page.copied.push(text); return page.copyWorks; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
     renderMarkdownDocument: text => `<p>${text}</p>`,
     setTimeout: fn => fn(),
@@ -702,4 +703,20 @@ test('the toolbar tells the two copy buttons apart, and says in full what it cut
   const { copyPathBtn, copyContentBtn, titleEl, pathEl } = panel.toolbar;
   assert.notEqual(copyPathBtn.innerHTML.replace(/\d+/g, ''), copyContentBtn.innerHTML.replace(/\d+/g, ''));
   assert.deepEqual([titleEl.title, pathEl.title], ['A long title', '/work/a.md']);
+});
+
+test('the copy buttons go through copyText, and only say Copied when it is true', async () => {
+  const page = viewerPage();
+  const panel = page.panel({ copyPath: true, copyContent: true });
+  panel.open('a.md', '/work/a.md', 'one');
+  const flashes = [];
+  panel.toolbar.flashCopyPath = () => flashes.push('path');
+  panel.toolbar.flashCopyContent = () => flashes.push('content');
+  const { copyPathBtn, copyContentBtn } = panel.toolbar;
+  const both = async () => { copyPathBtn.click(); copyContentBtn.click(); await null; await null; };
+  await both();
+  assert.deepEqual([page.copied, flashes], [['/work/a.md', 'one'], ['path', 'content']]);
+  page.copyWorks = false;
+  await both();
+  assert.deepEqual([page.copied.length, flashes.length], [4, 2]);
 });

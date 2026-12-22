@@ -30,7 +30,7 @@
 const QUIT_WAIT_MS = 5000;
 const STEP_MS = 25;
 
-const pauseThread = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const { pauseThread } = require('./write-whole');
 
 function createPtyKeeper({
   pty, closePty, releasePty = () => {}, log,

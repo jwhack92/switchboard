@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { waitFor, sleep } = require('./app');
-const { isAlive, programs } = require('./run-folder');
+const { isAlive, programs, running } = require('./run-folder');
 
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
 const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
@@ -62,7 +62,7 @@ async function openOlder(page) {
 }
 
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
-  () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
+  () => running(run).find((p) => p.sessionId === sessionId));
 
 const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
 
@@ -138,4 +138,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };

@@ -66,12 +66,10 @@ test('main.js: the three channels read, sync and move the stored order, and Scra
     },
     modules: { './project-order': null },
   });
-  assert.deepEqual(Object.keys(handlers).sort(), ['get-project-order', 'move-project', 'sync-project-order']);
-  assert.deepEqual(handlers['get-project-order']({}), []);
+  assert.deepEqual(Object.keys(handlers).sort(), ['move-project', 'sync-project-order']);
   handlers['sync-project-order']({}, ['a']);
   assert.deepEqual(handlers['sync-project-order']({}, [scratch, 'a', 'b']), ['b', 'a', scratch]);
   assert.deepEqual(handlers['move-project']({}, scratch, 'b'), [scratch, 'b', 'a']);
-  assert.deepEqual(handlers['get-project-order']({}), [scratch, 'b', 'a']);
   assert.deepEqual(rows.sidebarProjectOrder, { v: 1, order: [scratch, 'b', 'a'] });
   assert.equal(sent.length, 3);
 });

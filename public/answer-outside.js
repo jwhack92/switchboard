@@ -213,7 +213,7 @@
   function describe(row, items) {
     const item = items.find(({ session }) => session.sessionId === row.sessionId);
     const place = item ? [item.project, item.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
-    const at = row.since ? `Since ${new Date(row.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+    const at = row.since ? `Since ${ScheduleRunText.clockTime(new Date(row.since))}` : '';
     const elsewhere = row.windowId != null && row.windowId !== myWindowId ? 'Other window' : '';
     return { name: item?.name || 'New session', where: [...place, at, elsewhere].filter(Boolean).join(' \u00b7 ') };
   }

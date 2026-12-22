@@ -88,4 +88,4 @@ function scheduleRunsStore(db, { ensureColumns, requireShape }) {
   };
 }
 
-module.exports = { scheduleRunsStore, KEEP_RUNS };
+module.exports = { scheduleRunsStore };

@@ -399,7 +399,7 @@
 
   const api = {
     createFocusWatch, keyClass, callSite,
-    CONFIRM_MS, MAX_LOGGED_EPISODES, MAX_NOTICES, DIALOG_SAMPLE_MS,
+    CONFIRM_MS, MAX_LOGGED_EPISODES, MAX_NOTICES,
   };
 
   // Expose globally. Guarded, and mirrored onto module.exports, so this file

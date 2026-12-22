@@ -7,6 +7,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { running } = require('../scripts/smoke/run-folder');
 const { realFolders, refuseFolders, smokeEnv } = require('../scripts/smoke/folders');
 const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
 const { createChecks } = require('../scripts/smoke/checks');
@@ -114,4 +118,15 @@ test('smoke endurance: the report is about the last half, and names a list only 
   assert.deepEqual(grown, ['window 1.list sessionMap']);
   assert.match(lines[0], /round 1 +round 7 +round 12/);
   assert.equal(lines.length, 3, lines.join('\n'));
+});
+
+test('smoke programs: one that has ended is not taken for the program that got its pid', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-smoke-'));
+  try {
+    const record = path.join(runDir, `${process.pid}.json`);
+    fs.writeFileSync(record, JSON.stringify({ pid: process.pid, sessionId: 'a' }));
+    assert.deepEqual(running({ runDir }).map((p) => p.sessionId), ['a']);
+    fs.utimesSync(record, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+    assert.deepEqual(running({ runDir }), [], 'no sign of life for a minute');
+  } finally { fs.rmSync(runDir, { recursive: true, force: true }); }
 });

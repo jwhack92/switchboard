@@ -19,10 +19,9 @@
 //       The answer is remembered against a fingerprint of what runs, so the
 //       same label asks again once its command, cwd or env changes.
 //
-// FORK NOTES -- three globals upstream's copy calls unconditionally do not
+// FORK NOTES -- two things upstream's copy uses unconditionally do not
 // exist in this fork, so each is guarded rather than assumed:
 //   * hideViewerPanels()            -- absent here (no such function in public/).
-//   * pathBasename()                -- absent here; taskPathBasename is local.
 //   * #terminal-restart-task-btn    -- the harvest's own note said this was
 //     absent from index.html. It is NOT: index.html:106 carries it, hidden, and
 //     names updateTaskHeader/leaveTaskLogView as the pair that toggles it. The
@@ -50,14 +49,6 @@ const tasksByPath = new Map();
 
 function taskViewKey(projectPath, label) {
   return `${projectPath}\0${label}`;
-}
-
-// Local, not a global named pathBasename: this fork has no such helper, and
-// claiming that name would collide with anyone who later adds one.
-function taskPathBasename(value) {
-  if (!value) return '';
-  const parts = String(value).split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || String(value);
 }
 
 function findProject(projectPath) {
@@ -396,11 +387,11 @@ function renderTaskPopover(project, popover) {
     if ((task.groupLabel || source?.inherited) && taskPath !== lastGroup) {
       const group = document.createElement('div');
       group.className = 'task-popover-group';
-      group.textContent = task.groupLabel || taskPathBasename(taskPath);
+      group.textContent = task.groupLabel || pathBasename(taskPath);
       if (source?.inherited) {
         const inherited = document.createElement('div');
         inherited.className = 'task-popover-inherited';
-        inherited.textContent = `Inherited from ${taskPathBasename(source.parentPath)}`;
+        inherited.textContent = `Inherited from ${pathBasename(source.parentPath)}`;
         inherited.title = source.filePath;
         group.appendChild(inherited);
       }

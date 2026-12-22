@@ -176,7 +176,6 @@
   }
 
   const api = {
-    WORDS_PER_SECOND,
     wordsForSeconds,
     speakableFromEntry,
     extractSpeakable,

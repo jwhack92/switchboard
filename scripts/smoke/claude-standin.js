@@ -73,7 +73,9 @@ if (process.env.SMOKE_HEARD && sessionId) {
   process.stdin.on('data', (chunk) => note(String(chunk)));
 }
 process.stdin.resume(); // stays until it is stopped, or until the run has cleaned up
-setInterval(() => { if (!fs.existsSync(record)) process.exit(0); }, 500).unref();
+setInterval(() => {
+  try { fs.utimesSync(record, new Date(), new Date()); } catch { if (!fs.existsSync(record)) process.exit(0); }
+}, 500).unref();
 
 if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.

@@ -212,7 +212,7 @@ function scheduleChipHtml(session, { compact = false } = {}) {
   const schedule = scheduleById(session.scheduleId);
   const name = schedule ? schedule.name : 'Scheduled';
   const at = Date.parse(session.scheduledAt || '');
-  const when = Number.isFinite(at) ? new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+  const when = Number.isFinite(at) ? ScheduleRunText.clockTime(new Date(at)) : '';
   const title = `Started by the scheduled task “${name}”` + (Number.isFinite(at) ? ` at ${new Date(at).toLocaleString()}` : '');
   if (compact) return `<span class="pane-tag pane-tag--schedule pane-tag--compact" title="${escapeHtml(title)}">${PICONS.clock(11)}<span class="mark-label">${escapeHtml(name)}</span></span>`;
   return `<span class="pane-tag pane-tag--schedule" title="${escapeHtml(title)}">${PICONS.clock(9)}${escapeHtml(name)}${when ? ` · ${escapeHtml(when)}` : ''}</span>`;

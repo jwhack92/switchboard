@@ -289,7 +289,7 @@
     };
   }
 
-  const api = { findFileReferences, logicalLine, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
+  const api = { findFileReferences, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TerminalFileLinks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -216,5 +216,5 @@ function findSwitcherExtras(query, { projects, actions, settings = () => [] }, p
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { typedFolder, findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS, SWITCHER_MAX_SETTINGS };
+  module.exports = { typedFolder, findSwitcherExtras, readPicks, rememberPick, SWITCHER_MAX_SETTINGS };
 }

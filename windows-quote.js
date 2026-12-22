@@ -100,4 +100,52 @@ function cmdProgram(text) {
   return word.replace(/"([^"]*)"?|\^(.)/gs, '$1$2');
 }
 
-module.exports = { windowsCommandLine, quoteCmdArg, quoteCmdProgram, cmdCommandLine, cmdProgram };
+/**
+ * The same for a PowerShell command: the program that gets what is written
+ * behind it. Empty when the text is over with its last word ("$env:A=1;"), null
+ * when the program is not written there as a plain name or path.
+ */
+function powerShellProgram(text) {
+  let from = 0;
+  for (const part of text.matchAll(/'[^']*'?|"[^"]*"?|`.|(&&?|[;|{(\n])/gs)) {
+    // A single & before a program calls it, one behind a command ends that.
+    if (part[1] && (part[1] !== '&' || /[^\s=]\s*$/.test(text.slice(from, part.index)))) from = part.index + part[0].length;
+  }
+  const rest = text.slice(from).trim().replace(/^\$[\w:]+\s*=\s*/, '').replace(/^[&.]\s*(?=['"\w$])/, '');
+  if (!rest) return '';
+  if (rest === '&') return null; // calls whatever is written next
+  const [, single, double, bare] = /^(?:'([^']*)'|"([^"$`]*)"|([^\s'"$`@]+))(?=\s|$)/.exec(rest) || [];
+  return single ?? double ?? bare ?? null;
+}
+
+/**
+ * One argument as Windows PowerShell 5.1 has to be given it for a program. It
+ * puts quotes around one with a blank in it, and leaves those inside as they
+ * are. One that has its own quotes goes on unchanged, but only where the number
+ * of quotes before each blank is odd: so a quote inside is "" and not \".
+ */
+function powerShell51Arg(value) {
+  if (value !== '' && !value.includes('"') && !/\s.*\\$/s.test(value)) return value;
+  return '"' + value.replace(/(\\*)"/g, '$1$1""').replace(/\\+$/, '$&$&') + '"';
+}
+
+// A line of the .cmd that npm writes for a program, without its last one.
+const SHIM_LINE = /^(?:@echo off|goto start|:find_dp0|set dp0=%~dp0|exit \/b|:start|setlocal|call :find_dp0|if exist "%dp0%\\node\.exe" \(|set "_prog=%dp0%\\node\.exe"|\) else \(|set "_prog=node"|set pathext=%pathext:;\.js;=;%|\)|)$/i;
+const SHIM_START = /^(?:endlocal & goto #_undefined_# 2>nul \|\| title %comspec% & )?(?:("%_prog%")((?: +--[\w-]+(?:=[\w.-]+)?)*) +)?"%(?:~dp0|dp0%)\\?([^"%]+)" +%\*$/i;
+
+/**
+ * What the .cmd that npm writes for a program starts: { node, options, script },
+ * or null for any other .cmd. node: whether node runs the script, with these
+ * options, or the script is a program itself. script is relative to the .cmd.
+ */
+function npmShim(text) {
+  const lines = String(text).split(/\r?\n/).map((line) => line.trim());
+  while (lines.length && !lines.at(-1)) lines.pop();
+  const start = SHIM_START.exec(lines.pop() || '');
+  if (!start || !lines.every((line) => SHIM_LINE.test(line))) return null;
+  const [, node, options, script] = start;
+  if (!node && !/\.exe$/i.test(script)) return null;
+  return { node: !!node, options: (options || '').split(' ').filter(Boolean), script };
+}
+
+module.exports = { windowsCommandLine, quoteCmdArg, quoteCmdProgram, cmdCommandLine, cmdProgram, powerShellProgram, powerShell51Arg, npmShim };

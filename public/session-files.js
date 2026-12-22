@@ -66,13 +66,7 @@ function sessionFilesNoteText(shared, nameOf) {
   };
 }
 
-function sessionFilesEl(tag, className, text) {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (tag === 'button') el.type = 'button';
-  if (text) el.textContent = text;
-  return el;
-}
+const sessionFilesEl = (...args) => makeEl(...args); // utils.js
 
 // --- The panel ---
 

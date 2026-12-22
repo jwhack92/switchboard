@@ -36,7 +36,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
-const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
@@ -596,8 +596,8 @@ async function runChecks(run, out, results) {
   async function quit() {
     await picture();
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
-    const pids = programs(run).map((p) => p.pid);
-    if (!pids.some(isAlive)) throw new Error('no program is running, so the quit has nothing to end');
+    const pids = running(run).map((p) => p.pid);
+    if (!pids.length) throw new Error('no program is running, so the quit has nothing to end');
     for (const window of [...app.pages].reverse()) await app.closeWindow(window);
     await waitFor('the process of the app to end', () => app.exit, QUIT_MS);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);

@@ -12,7 +12,7 @@ const { cut, load, peek } = require('../test-support/source-cut');
 const MANAGER = 'public/terminal-manager.js';
 const BUFFERING = cut(MANAGER, '// --- Terminal write buffering ---', '// --- Raw output recorder');
 const SCHEDULING = cut(MANAGER, 'function windowIsHidden()', '// --- Terminal lifecycle helpers ---');
-const LISTENER = cut('public/app.js', 'window.api.onTerminalData(', 'window.api.onSessionDetected(');
+const LISTENER = cut('public/app.js', 'window.api.onTerminalData(', 'window.api.onSessionForked(');
 
 const START = '\x1b[?2026h';
 const END = '\x1b[?2026l';
@@ -72,7 +72,7 @@ function boot({ hidden = false, grid = null } = {}) {
     delay: peek(ctx, 'HIDDEN_FLUSH_MS'),
     waiting: () => peek(ctx, 'terminalWriteBuffers').size,
     receive: (data, id = 's1') => receive(id, data),
-    /** What onSessionDetected and onSessionForked do with the maps. */
+    /** What onSessionForked does with the maps. */
     rekey(oldId, newId) {
       openSessions.set(newId, openSessions.get(oldId));
       openSessions.delete(oldId);
