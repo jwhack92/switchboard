@@ -225,6 +225,7 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
     // Again for each: the one before may have taken a while.
     const { root, dir } = folderAt(projectPath, relativePath);
     let to = null;
+    let failed = name;
     try {
       if (!name) throw new Refusal('A whole disk is not copied in. Choose the folders in it.', 'name');
       const from = await fs.promises.realpath(source);
@@ -241,12 +242,17 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
           break;
         } catch (err) {
           // Inside the folder that was just made nothing can be taken but by a session.
-          if (err.code !== 'EEXIST' || (err.dest || err.path) !== to) throw Object.assign(err, { partly: isFolder && isThere(to) });
+          if (err.code !== 'EEXIST' || (err.dest || err.path) !== to) {
+            // The file in the folder that it broke off at. A folder that could not be made is named by where it goes.
+            const base = [from, to].find((one) => isFolder && err.path && isBelow(err.path, one));
+            if (base) failed = path.join(name, path.relative(base, err.path));
+            throw Object.assign(err, { partly: isFolder && isThere(to) });
+          }
           if (!keepBoth) { answer.taken.push(source); break; }
         }
       }
     } catch (err) {
-      const { message } = inWords(err, name);
+      const { message } = inWords(err, failed);
       answer.errors.push(err.partly ? `${message} Only a part of the folder was copied.` : message);
     }
   }

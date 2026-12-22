@@ -302,3 +302,21 @@ test('a folder does not go into itself under another spelling of its path, and a
   t.mock.method(fs.promises, 'realpath', async (file) => (file === p.root ? path.join(other, 'project') : realpath(file)));
   assert.match((await p.act('in', 'copy-in', { sources: [p.root] })).errors.join(), /into itself/);
 });
+
+test('a copy that breaks off names the file, and says that a part is there', async (t) => {
+  const p = project({ 'in/': '' });
+  const box = path.join(p.outside, 'box');
+  fs.mkdirSync(path.join(box, 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(box, 'deep', 'locked.db'), 'x');
+  const { copyFile } = fs.promises;
+  let code = 'EBUSY';
+  t.mock.method(fs.promises, 'copyFile', async (from, to, mode) => {
+    if (path.basename(from) === 'locked.db') throw Object.assign(new Error(code), { code, path: from, dest: to });
+    return copyFile(from, to, mode);
+  });
+  const { copied, errors } = await p.act('in', 'copy-in', { sources: [box] });
+  assert.deepEqual(copied, []);
+  assert.deepEqual(errors, [`“${path.join('box', 'deep', 'locked.db')}”: another program has it open. Only a part of the folder was copied.`]);
+  code = 'ENOENT'; // a file that went while its folder was copied: the folder is still there
+  assert.match((await p.act('in', 'copy-in', { sources: [box], keepBoth: true })).errors[0], /locked\.db” is not there any more/);
+});
