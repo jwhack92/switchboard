@@ -60,6 +60,8 @@ const WHY = {
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
 
+const cutText = (text) => `Switchboard ended while it sent “${text.replace(/\s+/g, ' ').trim().slice(0, 60)}”. It may have been sent: look at the session, and delete it here if so.`;
+
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 
 function validText(value) {
@@ -76,6 +78,7 @@ function readSaved(saved) {
   return {
     items: saved.items.filter((one) => isText(one) && typeof one.id === 'string'),
     sent: (Array.isArray(saved.sent) ? saved.sent : []).filter((one) => isText(one) && Number.isFinite(one.atMs)).slice(0, SENT_KEPT),
+    sending: typeof saved.sending === 'string' ? saved.sending : null,
     paused: saved.paused === true,
     why: typeof saved.why === 'string' ? saved.why : '',
   };
@@ -120,8 +123,9 @@ function createNextMessages({
   const writeIndex = () => setSetting(INDEX, [...lists.keys()]);
 
   function write(id, list) {
-    const { items, sent, paused, why } = list;
-    setSetting(keyOf(id), { items, sent, paused, why });
+    const { items, sent, paused, why, job } = list;
+    // sending: the message whose Enter goes to the terminal now. Ended before anybody can say that it is sent, the next start knows.
+    setSetting(keyOf(id), { items, sent, paused, why, ...(job?.entered && { sending: job.itemId }) });
   }
 
   /** For changes that a failed write must not undo: the message is sent, the session has ended. */
@@ -134,8 +138,10 @@ function createNextMessages({
     for (const id of Array.isArray(ids) ? ids : []) {
       const saved = readSaved(getSetting(keyOf(id)));
       if (!saved || (!saved.items.length && !(now() - saved.sent[0]?.atMs < KEEP_SENT_MS))) { deleteSetting(keyOf(id)); continue; }
-      const list = freshList(saved);
-      if (list.items.length && !list.paused) Object.assign(list, { paused: true, why: WHY.start });
+      const { sending, ...kept } = saved;
+      const list = freshList(kept);
+      const cut = list.items.find((one) => one.id === sending);
+      if (cut || (list.items.length && !list.paused)) Object.assign(list, { paused: true, why: cut ? cutText(cut.text) : WHY.start });
       if (!list.items.length) Object.assign(list, { paused: false, why: '' });
       lists.set(id, list);
     }
@@ -294,6 +300,7 @@ function createNextMessages({
         list.waits = why;
         if (!list.paused && list.retries < RETRY_MS.length) { list.looks++; list.timer = setTimer(() => look(id, list, 0), RETRY_MS[list.retries++]); }
       } else look(id, list);
+      if (job.entered) keep(id, list);
       tell(id, list);
     }
     job.resolve?.({ sent: outcome === 'sent', why });
@@ -526,7 +533,7 @@ function createNextMessages({
         const isEnter = data === '\r' && job.pasted;
         if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
         if (isPaste) job.pasted = true;
-        if (isEnter) job.entered = true;
+        if (isEnter) { job.entered = true; keep(id, list); }
       }
       if (list?.items.length && !list.paused && STOP_KEYS[data] && turnOf(signalsOf(id)).running) list.stop = { key: STOP_KEYS[data], atMs: now() };
       return true;

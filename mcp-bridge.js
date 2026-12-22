@@ -333,6 +333,22 @@ async function handleGetDiagnostics(entry, rpcId) {
 // ── Public API ───────────────────────────────────────────────────────
 
 /**
+ * For the start of the app: the lock files of runs that were killed, by which Claude Code
+ * would look for an editor that is not there. Only our own, and only of a process that is gone.
+ */
+async function removeDeadLocks() {
+  const names = await fs.promises.readdir(IDE_DIR).catch(() => []);
+  for (const name of names.filter((one) => one.endsWith('.lock'))) {
+    const file = path.join(IDE_DIR, name);
+    try {
+      const { ideName, pid } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      if (ideName !== 'Switchboard' || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') await fs.promises.unlink(file); }
+    } catch {} // it is being written, or gone
+  }
+}
+
+/**
  * Start an MCP WebSocket server for a session.
  * @returns {{ port: number, authToken: string }}
  */
@@ -542,6 +558,7 @@ function setMcpWindow(sessionId, win) {
 }
 
 module.exports = {
+  removeDeadLocks,
   startMcpServer,
   shutdownMcpServer,
   shutdownAll,

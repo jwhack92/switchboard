@@ -13,6 +13,7 @@ const git = require('../git');
 const { createGitWorktrees, parseList } = require('../git-worktrees');
 const { registerGitWorktreesIpc } = require('../git-worktrees-ipc');
 const networkLink = require('../network-link');
+const { fileKey } = require('../file-identity');
 const { walk } = require('../workers/walk-folder');
 const { branchNameProblem, folderNameOf } = require('../public/branch-name');
 const { gitIn, configure, initRepo, commitAll, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
@@ -86,6 +87,33 @@ test('before a checkout of a project goes on Windows: what runs in it and what a
   linkTo(path.join(base, 'mine'), path.join(place, 'node_modules', 'out'));
   await assert.rejects(ready(), /leads out of it: node_modules.out/);
   await ready('linux'); // git there takes a link for a link
+});
+
+test('one that was being made when the app ended is taken back with its branch, and a whole one stays', async (t) => {
+  const { repo, at, trees } = setUp(t);
+  const start = hashOf(repo, 'HEAD');
+  const made = (name) => ({ main: repo, place: at(name), key: fileKey(at(name)), name, start, folders: [] });
+  const gitDir = (name) => path.join(repo, '.git', 'worktrees', name);
+  const add = (name) => gitIn(repo, 'worktree', 'add', '-q', '--lock', '--reason', 'initializing', '-b', name, at(name));
+
+  add('half'); // as Git leaves it: locked, without its index, some files there
+  fs.renameSync(path.join(gitDir('half'), 'index'), path.join(gitDir('half'), 'index.lock'));
+  fs.unlinkSync(path.join(at('half'), 'a.txt'));
+  gitIn(repo, 'branch', 'only-the-branch');
+  add('whole');
+  for (const name of ['half', 'only-the-branch', 'whole']) await trees.finishAdd(made(name));
+  assert.deepEqual(gitIn(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split(/\r?\n/).sort(), ['main', 'whole']);
+  assert.deepEqual([fs.existsSync(at('half')), fs.existsSync(gitDir('half')), fs.existsSync(path.join(at('whole'), 'a.txt'))], [false, false, true]);
+  assert.equal((await trees.list(repo)).find((entry) => entry.branch === 'whole').locked, null);
+
+  // Somebody has gone on with the name since: their commit stays.
+  gitIn(repo, 'branch', 'later');
+  gitIn(repo, 'update-ref', 'refs/heads/later', gitIn(repo, 'commit-tree', '-p', 'HEAD', '-m', 'theirs', 'HEAD^{tree}').trim());
+  await trees.finishAdd(made('later')).catch(() => {});
+  assert.ok(hashOf(repo, 'refs/heads/later'));
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'moved', at('another place'));
+  await trees.finishAdd(made('moved'));
+  assert.equal(hashOf(repo, 'refs/heads/moved'), start);
 });
 
 test('the main folder stays', async (t) => {

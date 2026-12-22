@@ -24,7 +24,9 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const git = require('./git');
+const { begin } = require('./unfinished');
 const { changedSince } = require('./git-stamps');
 const { unlessCommitting, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
 const { gitDiscardKind } = require('./public/git-discard');
@@ -117,11 +119,12 @@ async function copyToBin(root, names, { trash, now }) {
   for (const name of names) if (await statOf(path.join(root, name))) there.push(name);
   if (!there.length) return '';
   const base = path.join((await git.placeOf(root)).gitDir, 'switchboard-discarded');
-  await fsp.mkdir(base, { recursive: true });
-  const own = await fsp.mkdtemp(path.join(base, 'copy-'));
+  const own = path.join(base, `copy-${randomUUID()}`);
+  const end = begin([own]);
   const { name, ext } = path.parse(there[0]);
   const label = there.length === 1 ? `${name} (discarded ${timeText(now)})${ext}` : `${path.basename(root)} (discarded ${timeText(now)})`;
   try {
+    await fsp.mkdir(own, { recursive: true });
     const item = path.join(own, label);
     for (const file of there) await copyOf(path.join(root, file), there.length === 1 ? item : path.join(item, file));
     await trash(item);
@@ -131,6 +134,7 @@ async function copyToBin(root, names, { trash, now }) {
   } finally {
     await fsp.rm(own, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     await fsp.rmdir(base).catch(() => {}); // another one may be at work in it
+    end();
   }
 }
 
