@@ -73,8 +73,17 @@ const MORE_SESSIONS = {
   special: { id: '77777777-7777-4777-8777-777777777777', project: 'special', title: 'Weigh the parts' },
   spaced: { id: '88888888-8888-4888-8888-888888888888', project: 'spaced', title: 'Count the spaces' },
   dashed: { id: '99999999-9999-4999-8999-999999999999', project: 'dashed', title: 'Count the dashes' },
+  read: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', project: 'lighthouse', title: 'Mend the old lamp' },
   gone: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', project: 'gone', title: 'Look for the old pier' },
 };
+// What there is to copy, to fold and to jump over in the history of `read`.
+const READ_BLOCKS = [
+  ['assistant', [{ type: 'text', text: 'So:\n\n```sh\n$ mend lamp\n```' }]],
+  ['assistant', [{ type: 'tool_use', id: 'toolu_smoke_02', name: 'Bash', input: { command: 'count lamps' } }]],
+  ['user', [{ type: 'tool_result', tool_use_id: 'toolu_smoke_02', content: Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n') }]],
+  ['user', 'And **now**?'],
+  ['assistant', [{ type: 'text', text: 'It is lit.' }]],
+];
 const RARE_WORD = 'zephyrine'; // once, in the text of one session
 
 function writeMoreTranscripts(home, projects, nowMs) {
@@ -84,6 +93,7 @@ function writeMoreTranscripts(home, projects, nowMs) {
     fs.mkdirSync(dir, { recursive: true });
     const text = makeTranscript({
       sessionId: session.id, cwd, title: session.title, startMs: nowMs - 6 * 3600 * 1000, minBytes: session === MORE_SESSIONS.words ? 1024 * 1024 : 0,
+      blocks: session === MORE_SESSIONS.read ? READ_BLOCKS : [],
     });
     fs.writeFileSync(path.join(dir, session.id + '.jsonl'), session === MORE_SESSIONS.words ? text.replace('Answer 1.', `Answer 1, ${RARE_WORD}.`) : text);
   }

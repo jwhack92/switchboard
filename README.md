@@ -21,7 +21,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front.
-- **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns.
+- **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file.
 
 ## Several Windows
 
@@ -109,6 +109,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
 | `Ctrl+F` | | Find | Terminal, editors, diffs, message history |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `Shift+Enter` | same | New line | Terminal |
 | `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |

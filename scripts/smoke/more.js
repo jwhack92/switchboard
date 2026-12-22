@@ -153,6 +153,72 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, SESSIONS.special.id);
   });
 
+  await check('the message history is copied, unfolded and walked through', async () => {
+    await page.click(`${row(SESSIONS.read)} .session-jsonl-btn`, 'View messages');
+    await page.waitFor('the history', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-mine').length === 3`);
+    // Not over the clipboard: it is the one of whoever runs this.
+    await page.eval('window.smokeCopy = copyText; copyText = async (text) => { window.smokeCopied = text; return true; }; 0');
+    const copied = (what, text) => page.waitFor(`${what} to be copied`, `window.smokeCopied === ${JSON.stringify(text)}`);
+    await page.click('.jsonl-text .jsonl-code > .jsonl-copy', 'Copy code');
+    await copied('the code without its prompt', 'mend lamp');
+    await page.eval('[...document.querySelectorAll(".jsonl-mine > .jsonl-copy")].at(-1).id = "smoke-copy"');
+    await page.click('#smoke-copy', 'Copy message');
+    await copied('the Markdown of the message', 'And **now**?');
+    await page.eval('copyText = window.smokeCopy; 0');
+    await picture();
+    await page.click('.jsonl-folded .jsonl-fold-btn', 'Show all');
+    await page.waitFor('the long result to be unfolded', '!document.querySelector(".jsonl-folded") && document.querySelector(".jsonl-fold-btn").textContent === "Show less"');
+
+    const up = (modifiers) => page.key('ArrowUp', { keyCode: 38, modifiers });
+    const at = (text) => page.waitFor(`the message "${text}" to have the keyboard`, `document.activeElement.matches('.jsonl-mine') && document.activeElement.textContent.includes(${JSON.stringify(text)})`);
+    await page.eval('document.getElementById("jsonl-viewer-body").focus()');
+    await page.key('End', { keyCode: 35 });
+    await up(1);
+    await waitFor('the first message', async () => {
+      if (await page.eval(`document.activeElement.textContent.includes(${JSON.stringify(SESSIONS.read.title)})`)) return true;
+      await up(1);
+      return false;
+    });
+    await page.key('ArrowDown', { keyCode: 40, modifiers: 1 });
+    await at('Question 2');
+    await page.key('ArrowDown', { keyCode: 40, modifiers: 9 }); // Shift too: selects
+    await at('And now?');
+    const text = await page.eval(`(() => {
+      const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(event);
+      return event.clipboardData.getData('text/plain');
+    })()`);
+    const wanted = `Question 2 about the harbor\n\nAnswer 2.\n\nSo:\n\n$ mend lamp\n\nBash\n\ncount lamps\n\n${Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n')}\n\nAnd now?`;
+    if (text !== wanted) throw new Error(`the selection was copied as ${JSON.stringify(text)}`);
+
+    await page.click('#history-save-btn', 'Export');
+    await page.waitFor('the choice of the selected part', `${shown('.history-save-go')} && document.querySelector('.history-panel:not([hidden])').textContent.includes('The selected part (5 messages)')`);
+    // The system's dialog cannot be answered here. A session that is not there gets no dialog.
+    const refused = await page.eval('window.api.exportHistory("no such session", {})');
+    if (!/no longer there/.test(refused.error)) throw new Error(`the export answered ${JSON.stringify(refused)}`);
+    await page.escape();
+    await page.click('#history-mine-btn', 'My messages');
+    await page.waitFor('the list of the own messages', 'document.querySelectorAll(".history-mine-list button").length === 3');
+    await page.key('Home', { keyCode: 36 });
+    await page.enter();
+    await at(SESSIONS.read.title);
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await hasKeyboard(page, SESSIONS.special.id);
+  });
+
+  await check('a line that the terminal wrapped is copied as one line', async () => {
+    const { id } = SESSIONS.special;
+    const line = 'the rope is long and '.repeat(16) + 'ends';
+    await page.typeLine(line);
+    await page.waitFor('it whole in a copy', `(() => {
+      const { terminal } = window._openSessions.get(${JSON.stringify(id)});
+      terminal.selectAll();
+      const text = terminal.getSelection();
+      terminal.clearSelection();
+      return terminal.cols < ${line.length} && text.split(/\\r?\\n/).includes(${JSON.stringify(`heard: ${line}`)});
+    })()`);
+  });
+
   await check('a plan is saved, and a newer one on disk is not overwritten unasked', async () => {
     const onDisk = () => fs.readFileSync(run.plan, 'utf8');
     const notice = (text) => page.waitFor(`the notice "${text}"`, `document.querySelector('#plan-viewer .viewer-notice')?.textContent.includes(${JSON.stringify(text)})`);
