@@ -14,13 +14,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, suite]
+        tree: [before, after]
+        part: [launch, git, rest]
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       TZ: America/Los_Angeles
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - shell: bash
+        run: |
+          cp scripts/flakes.js "$RUNNER_TEMP/flakes.js"
+          if [ "${{ matrix.tree }}" = before ]; then git checkout -q 34b8ec7; fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -38,11 +45,12 @@ jobs:
         env:
           JOBS: max
         run: python -m pip install setuptools && npm ci
-      - name: The slowest of the whole suite
-        if: matrix.part == 'suite'
-        shell: bash
-        run: node scripts/flakes.js 2
       - name: Again and again
-        if: matrix.part != 'suite'
         shell: bash
-        run: node scripts/flakes.js 7 test/launch-quoting.test.js test/search-worker.test.js test/git-filters-lfs.test.js test/git-config-commands.test.js test/git-child.test.js test/project-git-changes.test.js test/db-trouble.test.js test/pty-env.test.js test/task-stop-quiet.test.js
+        run: |
+          case "${{ matrix.part }}" in
+            launch) files="launch-quoting pty-env task-stop-quiet";;
+            git) files="git-filters-lfs git-config-commands git-child git-program project-git-changes";;
+            rest) files="search-worker db-trouble exec-off-main projects-disk session-cache-refresh main-stall cli-status app-build token-usage-e2e projects-watcher file-watch";;
+          esac
+          node "$RUNNER_TEMP/flakes.js" 20 $(printf 'test/%s.test.js ' $files)

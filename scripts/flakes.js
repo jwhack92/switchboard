@@ -6,11 +6,11 @@ const { spawn, spawnSync } = require('child_process');
 const os = require('os');
 
 const [rounds, ...files] = process.argv.slice(2);
-const busy = Array.from({ length: files.length ? os.availableParallelism() : 0 }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' }));
+const busy = Array.from({ length: files.length ? 2 : 0 }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' }));
 const failed = new Map();
 const took = [];
 const slow = new Map();
-const until = Date.now() + 22 * 60_000;
+const until = Date.now() + 25 * 60_000;
 let done = 0;
 for (let i = 0; i < Number(rounds) && Date.now() < until; i++) {
   const from = Date.now();
@@ -18,6 +18,7 @@ for (let i = 0; i < Number(rounds) && Date.now() < until; i++) {
   took.push(Math.round((Date.now() - from) / 1000));
   done++;
   console.log(r.stdout);
+  if (!/^# fail \d+/m.test(r.stdout)) failed.set('(the run ended without a summary)', [...(failed.get('(the run ended without a summary)') || []), r.stdout.slice(-300)]);
   const lines = r.stdout.split('\n');
   lines.forEach((line, at) => {
     const ms = Number(/^\s*duration_ms: ([\d.]+)/.exec(lines[at + 2] || '')?.[1]);
