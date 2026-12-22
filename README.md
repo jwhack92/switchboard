@@ -106,7 +106,7 @@ npm install
 npm start
 ```
 
-`npm start` bundles CodeMirror and launches Electron. For faster iteration after the first run:
+`npm start` bundles CodeMirror and Mermaid and launches Electron. For faster iteration after the first run:
 
 ```bash
 npm run electron
@@ -114,7 +114,7 @@ npm run electron
 
 ## Building
 
-All build commands bundle CodeMirror first, then invoke electron-builder.
+All build commands bundle CodeMirror and Mermaid first, then invoke electron-builder.
 
 ```bash
 # Current platform

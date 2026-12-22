@@ -59,6 +59,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     // markdown-sanitize.js. The document being previewed is whatever file the
     // user clicked, including a README from a repository they merely cloned.
     previewEl.innerHTML = renderMarkdownSafe(content);
+    window.renderDiagrams?.(previewEl);
     editorEl.style.display = 'none';
     previewEl.style.display = 'block';
     toggleBtn.classList.add('active');

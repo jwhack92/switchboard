@@ -89,10 +89,10 @@ function historyBlockOf(node) {
 }
 
 function historyIndexOf(root) {
-  // The time of a message is only shown under the pointer.
+  // The time of a message is only shown under the pointer, and the bar of a diagram is not text of the message.
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
-    return node.classList.contains('jsonl-ts-msg') || node.classList.contains('jsonl-earlier') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return ['jsonl-ts-msg', 'jsonl-earlier', 'md-diagram-bar'].some((name) => node.classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -257,6 +257,8 @@ const historyFind = (() => {
     historyLayOut(inside);
     const folded = inside.closest('.jsonl-tool-body');
     if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
+    const drawn = inside.closest('.md-diagram');
+    if (drawn) window.showDiagramSource(drawn, true);
     for (let box = inside; box && box !== jsonlViewer; box = box.parentElement) {
       const tall = box.scrollHeight > box.clientHeight, wide = box.scrollWidth > box.clientWidth;
       if ((!tall && !wide) || !/auto|scroll/.test(getComputedStyle(box).overflow)) continue;

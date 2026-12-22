@@ -686,6 +686,7 @@ class ViewerPanel {
         // event, so it re-renders whatever was just written to disk without
         // anyone clicking anything. renderMarkdownSafe: markdown-sanitize.js.
         this.previewEl.innerHTML = renderMarkdownSafe(text);
+        window.renderDiagrams?.(this.previewEl);
       }
     }
   }
