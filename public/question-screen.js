@@ -44,7 +44,7 @@
   const CHOSEN = new RegExp(`^(?: +${POINTER} |${POINTER} \\d{1,2}\\. )`);
   const OPTION = /^( *)(\d{1,2})\. +(\S.*)$/;
   // These want text after the number. The number alone is no answer.
-  const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|(?:yes|no), and tell claude\b)/i;
+  const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|tell claude\b|(?:yes|no), and tell claude\b)/i;
   const CHECKBOX = /^(?:\[.?\]|[☐☑☒◯◉◻◼✔] )/u;
   const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
   const PANEL = '│';

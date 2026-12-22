@@ -359,3 +359,8 @@ test('more characters that cannot be seen; a joined emoji and a word in Persian 
   }
   for (const text of ['👨‍👩‍👧', '⚓️', '1️⃣', 'می‌خواهم']) assert.equal(readQuestion(screen(bash({ command: [`echo ${text}`] }))).choices.length, 3, text);
 });
+
+test('2.1.355: "Tell Claude what to change" wants text, and is no button', () => {
+  const found = readQuestion(screen(bash({ choices: [' ❯ 1. Yes, manually approve edits', '   2. No', `   ${REAL.plan.rows.find((row) => /3\. /.test(row)).trim()}`] })));
+  assert.deepEqual([found.choices.map(({ n }) => n), found.rest], [[1, 2], true]);
+});
