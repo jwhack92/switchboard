@@ -1,0 +1,254 @@
+'use strict';
+// What main knows about each session that every window has to show: needs you,
+// busy and busy-since, the kept exit, stop state, fault link, spawn time,
+// workflow counts and the hook's turn marker.
+//
+// A live session's signals sit on its record (session.sig), so a re-key, which
+// moves the record to the new id, carries them. A kept exit has no record any
+// more and is held here by id.
+
+const path = require('path');
+
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The hook's reader contract: read its state file 500 ms apart or slower. */
+const READ_FLOOR_MS = 500;
+const ENTER_READ_MS = 1500;
+
+/** Same rule as wasIntentionalExit in public/terminal-manager.js. */
+function isIntentionalExit({ exitCode, signal, stopRequested }) {
+  if (stopRequested) return true;
+  return exitCode === 0 && !signal;
+}
+
+/** The hook's state file as ms, or null when it does not say when the last turn stopped. */
+function parseTurnMarker(json) {
+  if (!json || typeof json !== 'object') return null;
+  const { last_prompt_at: prompt, last_stop_at: stop } = json;
+  if (!Number.isFinite(stop) || !(prompt === null || Number.isFinite(prompt))) return null;
+  return { promptAtMs: prompt === null ? null : Math.round(prompt * 1000), stopAtMs: Math.round(stop * 1000) };
+}
+
+/**
+ * { ok: true, marker } when the file answered (no file, or no usable fields, is
+ * marker null); { ok: false } when it could not be read just now.
+ */
+function readTurnMarkerFile(dir, id, { fs = require('fs'), idRe = ID_RE } = {}) {
+  if (typeof id !== 'string' || !idRe.test(id)) return { ok: true, marker: null };
+  try {
+    const json = JSON.parse(fs.readFileSync(path.join(dir, id + '.state.json'), 'utf8'));
+    return { ok: true, marker: parseTurnMarker(json) };
+  } catch (err) {
+    return { ok: !!err && err.code === 'ENOENT', marker: null };
+  }
+}
+
+// public/session-state.js holds the value, so main and every window use one.
+function turnLagMs() {
+  try { return require('./public/session-state.js').TURN_LAG_MS || 2000; } catch { return 2000; }
+}
+
+function sigOf(session) {
+  if (!session.sig) {
+    session.sig = { busy: false, busySinceMs: null, needsYou: false, turn: null, lastReadAtMs: null, enterTimer: null };
+  }
+  return session.sig;
+}
+
+/** The id the session has now: the key, until a re-key gives the record another. */
+const currentId = (session, key) => session.realSessionId || key;
+
+function createSessionSignals({
+  activeSessions, stopStateOf, faults,
+  workflowsOf = () => null,
+  onChange = () => {},
+  readTurnMarker = () => ({ ok: true, marker: null }),
+  now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  // id -> { exit, priorIds, spawnedAtMs }. One object under several ids is one exit.
+  const exits = new Map();
+
+  function faultList() {
+    try { return faults().filter((f) => !f.dismissed && f.sessionId); } catch { return []; }
+  }
+
+  /** The newest undismissed fault naming one of the ids; faults() is newest first. */
+  function faultIdFor(ids, list) {
+    const found = list.find((f) => ids.includes(f.sessionId));
+    return found ? found.id : null;
+  }
+
+  function heldByLiveRecord(id) {
+    for (const session of activeSessions.values()) {
+      if (session.realSessionId === id || (session.priorIds || []).includes(id)) return true;
+    }
+    return false;
+  }
+
+  function entryFrom(key, list) {
+    if (typeof key !== 'string' || !key) return null;
+    const session = activeSessions.get(key);
+    const resting = {
+      live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
+      spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null,
+    };
+    if (!session) {
+      const kept = exits.get(key);
+      if (kept) {
+        return {
+          ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
+          faultId: faultIdFor([key, ...kept.priorIds], list),
+        };
+      }
+      // An id a live record had before shows on that record, not on its own.
+      const faultId = heldByLiveRecord(key) ? null : faultIdFor([key], list);
+      return faultId === null ? null : { ...resting, faultId };
+    }
+    const sig = session.sig || {};
+    const stop = stopStateOf(session);
+    const turn = sig.turn && sig.turn.id === currentId(session, key) ? sig.turn : null;
+    return {
+      ...resting,
+      live: !session.exited,
+      busy: !!sig.busy,
+      busySinceMs: sig.busy ? sig.busySinceMs : null,
+      needsYou: !!sig.needsYou,
+      stop: stop === 'stalled' || stop === 'failed' ? stop : null,
+      faultId: faultIdFor([key, session.realSessionId, ...(session.priorIds || [])], list),
+      spawnedAtMs: session._openedAt ?? null,
+      isTerminal: !!session.isPlainTerminal,
+      priorIds: [...(session.priorIds || [])],
+      workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
+      turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
+    };
+  }
+
+  const entry = (key) => entryFrom(key, faultList());
+
+  function snapshot() {
+    const list = faultList();
+    const ids = new Set([...activeSessions.keys(), ...exits.keys(), ...list.map((f) => f.sessionId)]);
+    const pairs = [];
+    for (const id of ids) {
+      const e = entryFrom(id, list);
+      if (e) pairs.push([id, e]);
+    }
+    return Object.fromEntries(pairs);
+  }
+
+  const changed = (sessionId) => { onChange(sessionId, entry(sessionId)); };
+
+  /** Removes the exit kept under id, and under every other id it was kept under. */
+  function dropExit(id) {
+    const kept = exits.get(id);
+    if (!kept) return [];
+    const ids = [...exits.keys()].filter((key) => exits.get(key) === kept);
+    for (const key of ids) exits.delete(key);
+    return ids;
+  }
+
+  /** Reads one record's turn marker. True when what the windows would show from it changed. */
+  function refreshTurn(key, session) {
+    const sig = sigOf(session);
+    const since = sig.lastReadAtMs === null ? null : now() - sig.lastReadAtMs;
+    if (since !== null && since >= 0 && since < READ_FLOOR_MS) return false;
+    const id = currentId(session, key);
+    let read;
+    try { read = readTurnMarker(id); } catch { read = { ok: false }; }
+    const at = now();
+    sig.lastReadAtMs = at;
+    if (!read.ok) return false;                    // keep the last good marker
+    const before = sig.turn;
+    const marker = read.marker;
+    sig.turn = marker ? { id, promptAtMs: marker.promptAtMs, stopAtMs: marker.stopAtMs, readAtMs: at } : null;
+    if (!before || !sig.turn) return !!before !== !!sig.turn;
+    if (before.id !== id || before.promptAtMs !== marker.promptAtMs || before.stopAtMs !== marker.stopAtMs) return true;
+    // Nothing new in the marker, but this read is the first one late enough to
+    // overrule a title that went busy after the last stop.
+    if (!sig.busy || !(sig.busySinceMs > marker.stopAtMs)) return false;
+    const settledAt = sig.busySinceMs + turnLagMs();
+    return before.readAtMs < settledAt && at >= settledAt;
+  }
+
+  const readable = (session) => !session.isPlainTerminal && !session.exited;
+
+  function refreshTurns() {
+    for (const [key, session] of activeSessions) {
+      if (readable(session) && refreshTurn(key, session)) changed(key);
+    }
+  }
+
+  function keyOfRecord(session) {
+    for (const [key, held] of activeSessions) if (held === session) return key;
+    return null;
+  }
+
+  function noteSpawn(sessionId) {
+    const dropped = dropExit(sessionId);
+    changed(sessionId);
+    for (const id of dropped) if (id !== sessionId) changed(id);
+  }
+
+  function noteBusy(session, sessionId, busy) {
+    const sig = sigOf(session);
+    if (sig.busy === !!busy) return;
+    sig.busy = !!busy;
+    sig.busySinceMs = sig.busy ? now() : null;
+    if (sig.busy) sig.needsYou = false;            // only a new turn of the spinner answers it
+    if (readable(session)) refreshTurn(sessionId, session);
+    changed(sessionId);
+  }
+
+  function noteNeedsYou(session, sessionId) {
+    if (!readable(session)) return;
+    sigOf(session).needsYou = true;
+    changed(sessionId);
+  }
+
+  // The screen-read fallback fills this in.
+  function noteScreen(_sessionId, _state) {}
+
+  /** An Enter is only a reason to read the marker soon, never a state of its own. */
+  function noteInput(session, _sessionId, data) {
+    if (!readable(session) || typeof data !== 'string' || !data.includes('\r')) return;
+    const sig = sigOf(session);
+    if (sig.enterTimer) return;
+    sig.enterTimer = setTimer(() => {
+      sig.enterTimer = null;
+      const key = keyOfRecord(session);
+      if (key !== null && readable(session) && refreshTurn(key, session)) changed(key);
+    }, ENTER_READ_MS);
+  }
+
+  /** ids: every id the ended session was known by; main has deleted its record. */
+  function noteExit(session, ids, { exitCode, signal, stopRequested }) {
+    if (session.sig && session.sig.enterTimer) {
+      clearTimer(session.sig.enterTimer);
+      session.sig.enterTimer = null;
+    }
+    const keep = !session.isPlainTerminal && !isIntentionalExit({ exitCode, signal, stopRequested });
+    const kept = keep && {
+      exit: { code: exitCode ?? null, signal: signal ?? null, atMs: now() },
+      priorIds: [...(session.priorIds || [])],
+      spawnedAtMs: session._openedAt ?? null,
+    };
+    const touched = new Set(ids);
+    for (const id of ids) for (const dropped of dropExit(id)) touched.add(dropped);
+    if (kept) for (const id of ids) exits.set(id, kept);
+    for (const id of touched) changed(id);
+  }
+
+  function dismissExit(sessionId) {
+    const dropped = dropExit(sessionId);
+    for (const id of dropped) changed(id);
+    return dropped.length > 0;
+  }
+
+  return {
+    noteSpawn, noteBusy, noteNeedsYou, noteScreen, noteInput, noteExit, dismissExit,
+    refreshTurns, changed, entry, snapshot,
+  };
+}
+
+module.exports = { createSessionSignals, isIntentionalExit, parseTurnMarker, readTurnMarkerFile };
