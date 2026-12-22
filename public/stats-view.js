@@ -234,7 +234,7 @@ function buildUsageSection(usage) {
     const statsNotice = statsViewerBody.querySelector('.stats-notice');
     if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
     else statsViewerBody.appendChild(container);
-    if (hadKeys) refreshBtn.focus();
+    if (hadKeys && document.activeElement === document.body) refreshBtn.focus(); // not if the user went on
     return;
   }
 
@@ -283,7 +283,7 @@ function buildUsageSection(usage) {
   const statsNotice = statsViewerBody.querySelector('.stats-notice');
   if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
   else statsViewerBody.appendChild(container);
-  if (hadKeys) refreshBtn.focus();
+  if (hadKeys && document.activeElement === document.body) refreshBtn.focus(); // not if the user went on
 }
 
 function buildDailyBarChart(stats) {
