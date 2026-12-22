@@ -82,12 +82,19 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     return groups;
   }
 
-  const membersOf = (group, order) => order.filter((path) => group.folders.some((own) => samePathKey(own) === samePathKey(path)));
+  const isIn = (group, path) => group.folders.some((own) => samePathKey(own) === samePathKey(path));
+  const membersOf = (group, order) => order.filter((path) => isIn(group, path));
 
-  /** The place beside `next` in an order that what moves is not in; null when it is not there. */
-  function besides(next, groups, rest) {
-    const group = next.group && groups.find(({ id }) => id === next.group);
-    const there = group ? membersOf(group, rest) : rest.filter((path) => path === next.path);
+  /**
+   * The place beside `next` in an order that what moves is not in; null when it is not there.
+   * No group is torn: beside a folder of another group is beside that group, and with others of
+   * `target` still in the order, only a place among those will do.
+   */
+  function besides(next, groups, rest, target) {
+    const inOne = (path) => groups.find((group) => isIn(group, path));
+    const group = next.group ? groups.find(({ id }) => id === next.group) : isPath(next.path) && inOne(next.path);
+    if (target && group !== target && membersOf(target, rest).length) return null;
+    const there = group && (next.group || group !== target) ? membersOf(group, rest) : rest.filter((path) => path === next.path);
     if (!there.length) return null;
     return next.after ? rest.indexOf(there.at(-1)) + 1 : rest.indexOf(there[0]);
   }
@@ -105,13 +112,13 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     // One that no window has listed yet has no place in the order.
     const order = together(projectOrder.merge(paths), groups);
     const keys = new Set(paths.map(samePathKey));
-    const left = groups.find((group) => group !== target && group.folders.some((path) => samePathKey(path) === samePathKey(paths[0])));
+    const left = groups.find((group) => group !== target && isIn(group, paths[0]));
     for (const group of groups) if (group !== target) group.folders = group.folders.filter((path) => !keys.has(samePathKey(path)));
     const had = new Set(target?.folders.map(samePathKey));
     target?.folders.push(...paths.filter((path) => !had.has(samePathKey(path))));
 
     projectOrder.set(moveTogether(order, paths, (rest) => {
-      const beside = next && besides(next, groups, rest);
+      const beside = next && besides(next, groups, rest, target);
       if (Number.isInteger(beside)) return beside;
       // Never into the middle of the group it left.
       const nearby = membersOf((isNew ? left : target || left) || { folders: [] }, rest);

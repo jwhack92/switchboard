@@ -139,6 +139,18 @@ test('folders of a group that were moved apart, after dissolving it or in an old
   assert.equal(s.order(), 'abecdf');
 });
 
+test('beside what is not of the group, a worktree with a place of its own or a folder that joined another group meanwhile, no group is torn', () => {
+  const s = store(['w', 'a', 'b', 'c', 'd', 'e']);
+  s.put(['c', 'd'], { name: 'Shop' });
+  s.put(['a'], { id: 'g1' }, { path: 'w', after: true });
+  assert.equal(s.order(), 'wbcdae');
+  s.put(['b'], null, { path: 'd', after: false });
+  assert.equal(s.order(), 'wbcdae');
+  s.put(['e'], null, { path: 'c', after: true });
+  assert.equal(s.order(), 'wbcdae');
+  assert.equal(s.has(), 'Shop: acd');
+});
+
 test('a name is cut between two characters and has something to see, and the same letters are the same name', () => {
   const s = store();
   const name = (text) => s.put(['a'], { name: text }).groups[0]?.name;
