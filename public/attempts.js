@@ -163,13 +163,17 @@ const Attempts = (() => {
 
   // --- Keep one ---
 
+  const decided = new Set(); // the tasks of which one was kept here
+  /** False once one was kept, or the attempt is gone: then attempts-start.js starts no session for it any more. */
+  const isWanted = (id, n) => !decided.has(id) && !!byId(id)?.attempts.some((attempt) => attempt.n === n);
+
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
   /** The question, the stop of the others, and what becomes of their worktrees. Answers whether it was kept. */
   async function keep(id, n) {
     const task = byId(id);
     if (!task?.attempts.some((attempt) => attempt.n === n)) return false;
-    const rest = task.attempts.filter((attempt) => attempt.n !== n);
+    let rest = task.attempts.filter((attempt) => attempt.n !== n);
     const running = () => rest.flatMap(sessionsOf).filter((session) => isSessionRunning(session.sessionId));
     const now = running();
     const busy = now.filter((session) => ['running', 'long'].includes(stateForSession(session).state)).length;
@@ -180,6 +184,14 @@ const Attempts = (() => {
     ].filter(Boolean).join('\n\n');
     const title = `Keep attempt ${n} of “${task.name}”?`;
     if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;
+    // Another window can have decided meanwhile, and the one that was kept there must not be stopped.
+    const still = byId(id);
+    if (!still?.attempts.some((attempt) => attempt.n === n)) {
+      await alertDialog('Another window has decided about these attempts meanwhile. Nothing was stopped here.', { title: 'Keep this one' });
+      return false;
+    }
+    rest = still.attempts.filter((attempt) => attempt.n !== n);
+    decided.add(id);
 
     // Asked again: one can have started, or have another id, while the question was open.
     const failed = [];
@@ -221,7 +233,7 @@ const Attempts = (() => {
   window.api.onSessionAttempts?.(taken);
   ask('list').then((answer) => { if (answer?.ok) taken(answer.tasks); });
 
-  return Object.assign(api, { ask, taken, sessionOf, sessionsOf, nowText, takeOut, holds, keep, dissolve });
+  return Object.assign(api, { ask, taken, sessionOf, sessionsOf, nowText, takeOut, holds, keep, isWanted, dissolve });
 })();
 
 if (typeof window !== 'undefined') window.Attempts = Attempts;

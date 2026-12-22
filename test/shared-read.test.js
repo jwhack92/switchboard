@@ -66,7 +66,7 @@ test('shared read: a failure is told to those who asked for it, and the next one
   await assert.rejects(thrown('p1'), /at once/);
 });
 
-test('shared read: main reads the Git tab of a project through it', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /handle\('get-project-git-info', guarded\(readGitInfo\)\)/);
+test('shared read: the Git tab of a project is read through it', () => {
+  const projects = fs.readFileSync(path.join(__dirname, '..', 'projects.js'), 'utf8');
+  assert.match(projects, /const projectGitInfo = require\('\.\/shared-read'\)\.createSharedRead\(/);
 });

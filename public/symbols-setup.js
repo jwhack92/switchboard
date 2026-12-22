@@ -63,7 +63,7 @@ const KINDS = {
   PropertyDeclaration: { kind: 'method', at: assigned },
   Property: { kind: 'method', at: (node) => (node.getChild('PropertyName') && keyDepth(node) < 2 && isJson(node) ? node.getChild('PropertyName') : assigned(node)), kindOf: (node) => (isJson(node) ? 'key' : 'method') },
   // Python, PHP
-  FunctionDefinition: { kind: 'function', at: (node) => nameOf(node) || declared(node) }, ClassDefinition: named('class'),
+  FunctionDefinition: { kind: 'function', at: (node) => declared(node) || nameOf(node) }, ClassDefinition: named('class'),
   TraitDeclaration: named('trait'), NamespaceDefinition: named('namespace'),
   // Rust
   FunctionItem: named('function'), StructItem: named('struct'), EnumItem: named('enum'), TraitItem: named('trait'), ModItem: named('module'), TypeItem: named('type'),
@@ -118,17 +118,22 @@ const definitions = tagHighlighter([
 
 /**
  * { symbols: [{ name, kind, from, depth }], line }, in the order of the file. line: only what is
- * above that line was read in time; undefined for all of it.
+ * above that line was read in time, or is in the list; undefined for all of it.
  */
 export function symbolsOf(state) {
   const { doc } = state;
   const whole = ensureSyntaxTree(state, doc.length, PARSE_MS);
   const tree = whole || syntaxTree(state);
   const symbols = [];
+  let full = false;
   const add = (name, kind, from, depth) => {
     const shown = name.replace(/\s+/g, ' ').trim().slice(0, NAME_CHARS);
-    if (shown && symbols.length < MOST) symbols.push({ name: shown, kind, from, depth });
+    if (!shown) return;
+    if (symbols.length < MOST) symbols.push({ name: shown, kind, from, depth }); else full = true;
   };
+
+  const lineAt = (place) => ({ line: doc.lineAt(Math.min(place, doc.length)).number });
+  const upTo = () => (full ? lineAt(symbols.at(-1).from) : whole ? {} : lineAt(tree.length));
 
   const byLine = LINES[state.facet(language)?.name];
   if (byLine) {
@@ -138,7 +143,7 @@ export function symbolsOf(state) {
       if (found) add(found[1] ?? found[2], byLine.kind, from + found[0].lastIndexOf(found[1] ?? found[2]), 0);
       from += line.length + 1;
     }
-    return { symbols };
+    return { symbols, ...upTo() };
   }
 
   // By a parser that only colors words the tree is flat.
@@ -189,7 +194,7 @@ export function symbolsOf(state) {
       },
     });
   }
-  return { symbols, ...(whole ? {} : { line: doc.lineAt(Math.min(tree.length, doc.length)).number }) };
+  return { symbols, ...upTo() };
 }
 
 function hasKinds(tree) {

@@ -24,7 +24,7 @@
 // limit is over (public/after-limit.js): also those from before a start of the app.
 
 const { readingOf, cleanReadings, addReading, paceOf, KEEP_MS } = require('./plan-pace');
-const { createGoOnQueue } = require('./go-on-queue');
+const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
 
 const SETTING = 'planUse';
@@ -52,13 +52,13 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
  * noteLimit(session, id, limit)   keeps it with the session's signals and tells the windows (session-signals.js)
- * readLimit(id)     { limit, atMs } of session-limit.js, or null
+ * readLimit(id)     { limit, atMs, isOpen } of session-limit.js, or null
  * lastUsage()       the last reading of usage-source.js, without a request
  * recent(q)         token-usage.js: who used the tokens
  * noticeOn()        the setting
  * halted()          why everything automatic is stopped now, or ''
  * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
- * isAside(id)       the user set it aside (session-aside.js)
+ * isAside(id)       the user set it aside (session-aside.js) or archived it
  * autoOn()          the setting goOnAfterLimit
  * lastDone(id)      what it was at before the limit, or '' (session-limit.js)
  * turns             typing-turns.js: no other part of the app types into the session at the same time
@@ -81,6 +81,7 @@ function createPlanUse({
   const toldOver = new WeakSet(); // the windows know that its limit is over
   const seen = new WeakSet();
   const said = new WeakMap();    // record -> { ok, why, atMs } of the last try
+  const sentAt = new WeakMap();  // record -> when it got the message
   const asked = new Map();       // number -> resolve
   let asks = 0;
   const sending = new Set();     // the records whose message is on its way
@@ -166,7 +167,7 @@ function createPlanUse({
 
   // --- The sessions that stopped ---
 
-  const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal && session.sig?.limit);
+  const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.stopRequested && !session.isPlainTerminal && session.sig?.limit);
 
   /** The time in the words of the message, or the better one of the service. Later when another limit is used up too. */
   function untilOf({ which, atMs, textMs }, knownMs = null) {
@@ -188,6 +189,9 @@ function createPlanUse({
     lastLimit.set(session, { which: limit.which, atMs: limit.atMs, untilMs });
     noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs, goOn: isWaiting(session) });
   }
+
+  /** It got the message a moment ago, and has not begun: a second one would be sent with it. */
+  const isJustSent = (session) => Math.abs(now() - (sentAt.get(session) ?? -Infinity)) < NO_ANSWER_MS;
 
   /** It has a tick, or its turn comes in a moment. */
   const isWaiting = (session) => goOn.has(session) || queue.has(session);
@@ -243,7 +247,7 @@ function createPlanUse({
       let end = null;
       try { end = await readLimit(lookedAt); } catch (err) { log.warn('[plan] not read:', err.message); }
       if (!end || end.error || !isRest()) return;
-      if (end.limit && end.limit.atMs < sinceMs && i < tries.length - 1) continue; // the one before this turn
+      if ((end.isOpen || (end.limit && end.limit.atMs < sinceMs)) && i < tries.length - 1) continue; // its last line is not written yet, or it is the one before this turn
       if (end.limit) {
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
@@ -253,7 +257,7 @@ function createPlanUse({
         setLimit(session, lookedAt, { which, atMs, textMs: textMsOf(session, { which, atMs, untilMs }) });
         tickAgain(session, atMs);
         tickByItself(session);
-        if (isWatched && session.sig?.limit) queue.limited(session.sig.limit);
+        if (isWatched && session.sig?.limit && !end.limit.isOfModel) queue.limited(session.sig.limit);
         keep();
         arm();
         changed();
@@ -274,6 +278,7 @@ function createPlanUse({
   }
 
   function forget(session, isOther) {
+    sentAt.delete(session); // it began, so the next limit is another matter
     listed.delete(session);
     if (goOn.has(session) && !isOther && !session.exited) heldTicks.set(session, { atMs: lastLimit.get(session)?.atMs, windowId: goOn.get(session) });
     else heldTicks.delete(session);
@@ -464,7 +469,7 @@ function createPlanUse({
     const at = now();
     return Promise.all(stopped().map(async ([id, session]) => ({
       sessionId: id, title: titleOf(id), projectPath: session.projectPath, untilMs: session.sig.limit.untilMs,
-      isOver: dueOf(session) <= at, isAside: isAside(id), isWaiting: isWaiting(session) || sending.has(session),
+      isOver: dueOf(session) <= at, isAside: isAside(id), isWaiting: isWaiting(session) || sending.has(session) || isJustSent(session),
       doing: await Promise.resolve(lastDone(id)).catch(() => '') || '',
     })));
   }
@@ -474,7 +479,7 @@ function createPlanUse({
     const stop = halted();
     if (stop) return { ok: false, error: `Everything automatic is stopped: ${stop}` };
     const list = (ids === null ? overNow() : ids).map((id) => findSession(id).session)
-      .filter((session) => session?.sig?.limit && !session.exited && !isAside(findId(session)) && !queue.has(session) && !sending.has(session));
+      .filter((session) => session?.sig?.limit && !session.exited && !isAside(findId(session)) && !queue.has(session) && !sending.has(session) && !isJustSent(session));
     if (!list.length) return { ok: false, error: 'None of them waits any more.' };
     for (const session of list) { goOn.delete(session); said.delete(session); }
     startQueue(list.map((session) => ({ session, windowId: registry.ownerId(findId(session)), byHand: true })));
@@ -513,7 +518,6 @@ function createPlanUse({
   /** tickedIn: the window that showed it when the user ticked it. byHand: the user said now. True when it was sent. */
   async function send(session, tickedIn, byHand) {
     sending.add(session);
-    if (session.sig?.limit) handled.set(session, session.sig.limit.atMs);
     try { return await trySend(session, tickedIn, byHand) === true; } finally {
       sending.delete(session);
       tellRow(session);
@@ -521,16 +525,36 @@ function createPlanUse({
     }
   }
 
-  async function trySend(session, tickedIn, byHand) {
-    // One of its next messages may be on its way, or a message to all: then it goes on with that, and gets no second one.
-    while (turns.isTaken(session, ME)) await turns.whenFree(session, ME);
+  /** Whether its transcript ends with something newer than the limit: it is held in another program too, and went on there. */
+  async function wentOn(session) {
     const id = findId(session);
+    const limit = session.sig?.limit;
+    if (id === null || !limit) return false;
+    let end = null;
+    try { end = await readLimit(id); } catch (err) { log.warn('[plan] not read:', err.message); }
+    return !!end && !end.error && end.atMs > limit.atMs && session.sig?.limit?.atMs === limit.atMs && findId(session) === id;
+  }
+
+  async function trySend(session, tickedIn, byHand) {
+    // Both first: nothing is awaited between the looks below and the typing.
+    let isElsewhere;
+    do {
+      // One of its next messages may be on its way, or a message to all: then it goes on with that, and gets no second one.
+      while (turns.isTaken(session, ME)) await turns.whenFree(session, ME);
+      isElsewhere = await wentOn(session);
+    } while (turns.isTaken(session, ME));
+    const id = findId(session);
+    if (isElsewhere) {
+      log.info(`[plan] session=${id} go on: not sent, it went on in another program`);
+      noteLimit(session, id, null);
+      return;
+    }
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
-    else if (isAside(id)) return; // it can wait: that is what the user said last
+    else if (session.stopRequested || isAside(id)) return; // it can wait: that is what the user said last
     else if (!byHand && dueOf(session) > now()) { // another limit is used up since, or the clock was set back
       goOn.set(session, tickedIn);
       keep();
@@ -544,11 +568,13 @@ function createPlanUse({
     else if (![null, id, session.realSessionId].includes(programId(session))) answer = { ok: false, why: 'There is another conversation in its terminal now.' };
     else {
       turns.take(session, ME);
+      handled.set(session, session.sig.limit.atMs);
       answer = await typeInto(windowId, id, words);
       turns.give(session, ME, { sent: answer.ok });
     }
     if (!answer.ok) { refuse(session, answer.why); return; }
     log.info(`[plan] session=${id} go on: sent`);
+    sentAt.set(session, now());
     said.set(session, { ...answer, atMs: now() });
     changed();
     return true;
@@ -591,7 +617,8 @@ function createPlanUse({
     const { session } = findSession(id);
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
     if (on && session.sig.limit.untilMs === null) return { ok: false, error: 'Nobody has said yet when it can go on.' };
-    if (on && sending.has(session)) return { ok: false, error: 'The message is on its way.' };
+    if (sending.has(session)) return { ok: false, error: 'The message is on its way.' };
+    if (on && isJustSent(session)) return { ok: false, error: 'It got the message a moment ago.' };
     if (on && queue.has(session)) return { ok: true };
     if (on) goOn.set(session, registry.ownerId(findId(session)));
     else { goOn.delete(session); queue.remove(session); }

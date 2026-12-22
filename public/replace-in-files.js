@@ -13,7 +13,7 @@
   const REASONS = {
     changed: 'changed since the search', gone: 'not there any more', large: 'over 2 MB', binary: 'not text', encoding: 'not UTF-8 text',
     outside: 'a link, or outside the folder', protected: 'write-protected', owner: 'belongs to another user',
-    several: 'unsaved text in two places', grown: 'would become too large', failed: 'could not be written',
+    several: 'unsaved text in two places', grown: 'would become too large', halved: 'a letter would be cut in two', failed: 'could not be written',
   };
 
   // What can be taken back, by folder: the field of a project is made anew when the
@@ -55,9 +55,10 @@
     const changed = done.reduce((sum, file) => sum + file.count, 0);
     const why = new Map();
     for (const { path, state } of files) if (REASONS[state]) why.set(state, [...(why.get(state) || []), path]);
+    const reason = (state) => (back && state === 'changed' ? 'changed since the replace' : REASONS[state]);
     const leftAlone = (most) => [...why].map(([state, paths]) => {
       const names = paths.slice(0, most).join(', ') + (paths.length > most ? ` and ${count(paths.length - most, 'more', 'more')}` : '');
-      return `${names} (${REASONS[state]})`;
+      return `${names} (${reason(state)})`;
     }).join('; ');
     const say = (most) => [
       changed ? `${back ? 'Took back' : 'Replaced'} ${matchesIn(changed, done.length)}.` : `Nothing was ${back ? 'taken back' : 'replaced'}.`,
@@ -85,6 +86,7 @@
     const mac = api.platform === 'darwin';
     let open = false;
     let working = 0;           // the number of the job that runs, or 0
+    let stopId = 0;            // what main knows it by
     let late = false;          // the search ran out of time
     const files = new Map();   // path -> { sum, matches, listed, editor }, also those without a row
 
@@ -159,7 +161,7 @@
     // ── Replace ───────────────────────────────────────────────────────────
 
     async function work(act) {
-      working = ++lastJob;
+      working = stopId = ++lastJob;
       input.readOnly = by.readOnly = true;
       finder.busy(true);
       const from = folder();
@@ -204,17 +206,22 @@
       // What was put in can have the words again: it is behind us.
       const next = same.find((other) => other.place.line > place.line || (other.place.line === place.line && other.place.column >= place.column + put.length));
       const other = after && finder.rows().find((one) => one.path === after.path);
-      finder.select(answer.files[0]?.state === 'done' ? next || other || finder.rows()[0] : same[0] || finder.rows()[0]);
+      // 'same': "Boat" for "boat" is found again, and Enter has to get past it.
+      const behind = answer.files[0]?.state === 'same' ? rows[rows.indexOf(row) + 1] : null;
+      finder.select(behind || (['done', 'same'].includes(answer.files[0]?.state) ? next || other || finder.rows()[0] : same[0] || finder.rows()[0]));
     }
 
     async function several(paths) {
       if (working || !finder.isSettled() || !paths.length) return;
-      const { words } = finder.request();
+      const asked = finder.request();
+      const { words } = asked;
       const chosen = paths.map((path) => ({ path, ...files.get(path) }));
       const sum = (field) => chosen.reduce((total, file) => total + file[field], 0);
       const text = question({ words, by: by.value, files: chosen.length, matches: sum('matches'), listed: sum('listed'), editors: chosen.filter(({ editor }) => editor).length, late });
       if (!await confirmDialog(text, { title: 'Replace in files', confirm: 'Replace' })) return;
-      if (working || !finder.isSettled()) return;
+      // Another session can be on screen by now, with the same files in another folder.
+      const now = finder.request();
+      if (working || !finder.isSettled() || Object.keys(asked).some((name) => asked[name] !== now[name])) return;
       await replace(chosen.map(({ path, sum: one }) => ({ path, sum: one })));
       if (!finder.selected()) finder.select(finder.rows()[0]);
     }
@@ -227,6 +234,7 @@
       if (working || !id) return;
       const answer = await work(() => {
         finder.say('Taking it back…');
+        stopId = `undo ${id}`;
         return api.undoReplaceInFiles(id);
       });
       if (!answer.undo) undos.set(answer.from, (undos.get(answer.from) || []).filter((one) => one !== id));
@@ -238,7 +246,7 @@
       finder.search({ fresh: true, told });
     }
 
-    const stop = () => { if (working) api.stopReplaceInFiles(working); };
+    const stop = () => { if (working) api.stopReplaceInFiles(stopId); };
 
     // ── The field ─────────────────────────────────────────────────────────
 

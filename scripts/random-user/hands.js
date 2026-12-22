@@ -368,7 +368,9 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     },
     async key(page, { key }) {
       if (/Shift\+[NO]$/.test(key) && windows().length > 2) return false;
-      return press(page, key);
+      await press(page, key);
+      if (key.startsWith('Ctrl+Shift+')) await sleep(150); // what it opens is read first, and is seen before anybody types on
+      return true;
     },
     async tab(page, { times, back }) {
       for (let i = 0; i < times; i++) await press(page, back ? 'Shift+Tab' : 'Tab');
@@ -402,6 +404,9 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     if (await page.value('!!document.querySelector(".app-dialog, .quit-question")')) await sleep(DIALOG_GUARD_MS);
     await page.escape();
     await sleep(50);
+    // What lay there can have gone by itself: a session that starts takes the place of its field.
+    const now = (await keyboard(page)).terminal;
+    if (now) typing.anything.set(now, Date.now());
     return STEPS[step.kind](page, step);
   }
 

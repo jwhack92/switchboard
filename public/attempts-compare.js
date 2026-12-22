@@ -95,7 +95,7 @@
     root.append(bar, heads, filesTitle, files, diffTitle, diffs);
     diffTitle.hidden = true;
 
-    let columns = []; // { attempt, node, parts, facts, state, request, stale }
+    let columns = []; // { attempt, node, parts, facts, state, request, stale, reading }
     let chosen = null; // the path whose diffs are shown
     let diffRequest = 0;
     let gone = false;
@@ -121,10 +121,11 @@
       parts.said.setAttribute('role', 'region');
       parts.said.setAttribute('aria-label', `Last answer of attempt ${attempt.n}`);
       parts.open = button('at-btn', 'Open session', `Open the session of attempt ${attempt.n}`, () => openSessionOf(attempt));
+      parts.keep = button('at-btn at-keep', 'Keep this one…', `Keep attempt ${attempt.n}`, () => keep(attempt));
       const actions = el('div', 'at-actions');
       actions.append(parts.open,
         button('at-btn', 'Terminal', `Open a terminal in the folder of attempt ${attempt.n}`, () => leave(() => launchTerminalSession({ projectPath: attempt.folder }))),
-        button('at-btn at-keep', 'Keep this one…', `Keep attempt ${attempt.n}`, () => keep(attempt)));
+        parts.keep);
       const head = el('div', 'at-head');
       head.append(el('h4', 'at-name', `Attempt ${attempt.n}`), el('span', 'at-how', Attempts.howText(attempt) || 'as the settings say'));
       const branch = el('div', 'at-branch mono', attempt.branch);
@@ -133,9 +134,11 @@
       return { attempt, node, parts, facts: null, state: '', request: 0, stale: true };
     }
 
+    const stateOf = (session) => (session ? stateForSession(session).state : 'none');
+
     function paintState(column) {
       const session = Attempts.sessionOf(column.attempt);
-      const { state } = session ? stateForSession(session) : { state: 'none' };
+      const state = stateOf(session);
       const { parts } = column;
       parts.state.textContent = Attempts.nowText(session);
       parts.state.dataset.state = state;
@@ -164,14 +167,16 @@
     async function read(column) {
       if (document.hidden) { column.stale = true; return; }
       column.stale = false;
+      column.reading = true;
       const request = ++column.request;
       column.node.setAttribute('aria-busy', 'true');
       const facts = await Attempts.ask('look', id, column.attempt.n);
       if (gone || request !== column.request) return;
+      column.reading = false;
       column.node.removeAttribute('aria-busy');
       column.facts = facts.ok ? facts : { text: '', workedMs: null, tokens: null, commits: null, open: null, error: facts.error };
       paintFacts(column);
-      if (columns.some((one) => !one.facts)) return; // the list of files comes once, for all of them
+      if (columns.some((one) => !one.facts || one.reading)) return; // the list of files comes once for all of them, and with it the diffs
       paintFiles();
     }
 
@@ -209,7 +214,7 @@
       if (at) [...files.children].find((line) => line.dataset.path === at)?.focus({ preventScroll: true });
       const row = rows.find((one) => one.path === chosen) || rows[0];
       if (row) choose(row, { quiet: row.path === chosen });
-      else { chosen = null; diffTitle.hidden = true; diffs.replaceChildren(); }
+      else { chosen = null; diffRequest += 1; diffTitle.hidden = true; diffs.replaceChildren(); }
     }
 
     /** quiet: the diffs on screen are older ones of this file, and stay until the new ones are there. */
@@ -226,6 +231,8 @@
       if (!quiet) diffs.replaceChildren(...columns.map(({ attempt }, i) => diffColumn(attempt, row.by[i] ? 'Reading…' : 'Not changed in this attempt.')));
       const answers = await Promise.all(columns.map(({ attempt }, i) => row.by[i] && Attempts.ask('diff', id, attempt.n, { path: row.path, oldPath: row.by[i].oldPath })));
       if (gone || request !== diffRequest) return;
+      // The user can be in the middle of one, with the keyboard in it.
+      const places = quiet ? [...diffs.children].map((node) => ({ name: node.dataset.name, top: node.scrollTop, left: node.scrollLeft, focused: node === document.activeElement })) : [];
       diffs.replaceChildren(...columns.map(({ attempt }, i) => {
         const answer = answers[i];
         if (!answer) return diffColumn(attempt, 'Not changed in this attempt.');
@@ -233,10 +240,18 @@
         if (!answer.diff || /^Binary files /m.test(answer.diff.slice(0, 2000))) return diffColumn(attempt, 'There is no text to compare.');
         return diffColumn(attempt, '', answer);
       }));
+      for (const { name, top, left, focused } of places) {
+        const node = [...diffs.children].find((one) => one.dataset.name === name);
+        if (!node) continue;
+        if (focused) node.focus({ preventScroll: true });
+        node.scrollTop = top;
+        node.scrollLeft = left;
+      }
     }
 
     function diffColumn(attempt, text, answer) {
       const node = el('div', 'at-diff');
+      node.dataset.name = String(attempt.n);
       node.tabIndex = 0; // it scrolls
       node.setAttribute('role', 'region');
       node.setAttribute('aria-label', `Changes of attempt ${attempt.n}`);
@@ -286,7 +301,11 @@
     /** main's list changed: a worktree can be gone, or all of it. */
     function changed() {
       const task = Attempts.byId(id);
-      if (!task) { about.textContent = 'These attempts do not stand together any more.'; again.hidden = true; return; }
+      if (!task) {
+        about.textContent = 'These attempts do not stand together any more.';
+        for (const btn of [again, ...columns.map(({ parts }) => parts.keep)]) btn.hidden = true; // main has nothing to say of them
+        return;
+      }
       if (task.attempts.map(({ n }) => n).join() === columns.map(({ attempt }) => attempt.n).join()) return;
       columns = task.attempts.map((attempt) => columns.find((one) => one.attempt.n === attempt.n) || makeColumn(attempt));
       root.style.setProperty('--attempts', String(columns.length));
@@ -297,16 +316,23 @@
       for (const column of columns) if (!column.facts) read(column);
     }
 
+    /** Takes note of what it does now. Answers whether it has come to rest: then there is something new to read. */
+    function cameToRest(column, state) {
+      const was = column.state;
+      column.state = state;
+      return was !== state && !['running', 'long'].includes(state);
+    }
+
     function touched() {
-      if (timer || document.hidden) return;
+      if (document.hidden) {
+        // Only noted, and read when the window is seen again.
+        for (const column of columns) if (cameToRest(column, stateOf(Attempts.sessionOf(column.attempt)))) column.stale = true;
+        return;
+      }
+      if (timer) return;
       timer = setTimeout(() => {
         timer = 0;
-        for (const column of columns) {
-          const was = column.state;
-          column.state = paintState(column);
-          // At rest again: now there is something new to read.
-          if (was !== column.state && !['running', 'long'].includes(column.state)) read(column);
-        }
+        for (const column of columns) if (cameToRest(column, paintState(column))) read(column);
       }, SETTLE_MS);
     }
 

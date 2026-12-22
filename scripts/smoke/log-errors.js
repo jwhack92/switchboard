@@ -4,7 +4,7 @@
 // with an error that the page may swallow, and a promise nobody waits for says
 // nothing at all: no check of the screen sees either. No Electron.
 
-const FAULTS = [/Error occurred in handler for/, /unhandled ?rejection|origin=uncaughtException/i, /is not a function\b/];
+const FAULTS = [/Error occurred in handler for/, /unhandled ?rejection|origin=uncaughtException/i, /is not a function\b/, /MaxListenersExceededWarning/];
 // What a page says comes a second time in the log. Its console is listened to already (app.js).
 const FROM_PAGE = /\[renderer:\d+\]/;
 const CODES = /\x1b\[[\d;]*m/g;

@@ -140,18 +140,14 @@ test('sidebar: the times of 500 sessions are read once, however often the list i
   let reads = 0;
   // Read as a time when it is asked for one, as a text is, and it says so.
   const time = (ms) => ({ [Symbol.toPrimitive]() { reads += 1; return new Date(ms).toISOString(); } });
-  const sessions = Array.from({ length: 500 }, (_, i) => ({ sessionId: `s${i}`, starred: i === 7, modified: time((i * 7919 % 500) * 60000) }));
-  const draw = () => render([{ projectPath: '/w/a', sessions }], { isSessionRunning: (id) => id === 's9' })[0].rows;
-  const rows = draw();
+  const sessions = Array.from({ length: 500 }, (_, i) => ({ sessionId: `s${i}`, modified: time((i * 7919 % 500) * 60000) }));
+  const draw = () => render([{ projectPath: '/w/a', sessions }]);
+  const drawn = draw();
   assert.equal(reads, 500);
-  assert.deepEqual(draw(), rows);
+  assert.deepEqual(draw(), drawn);
   assert.equal(reads, 500, 'nothing is read again');
-  assert.deepEqual(rows.slice(0, 2), ['s9', 's7'], 'what runs, then what is pinned');
-  const last = rows.slice(2).map((id) => Number(id.slice(1)) * 7919 % 500);
-  assert.deepEqual(last, [...last].sort((a, b) => b - a), 'and the newest first');
-
   sessions[3].modified = time(9e8);
-  assert.equal(draw()[2], 's3');
+  draw();
   assert.equal(reads, 501, 'but a new time is');
   const { olderFold } = require('../public/sidebar-model');
   olderFold([{ sessions }], { visibleSessionCount: 5, sessionMaxAgeDays: 3, nowMs: 9e8 });

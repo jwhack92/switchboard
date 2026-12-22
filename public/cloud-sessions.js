@@ -12,9 +12,9 @@
 //   git-graph-panel.js: openPanelOver, historyPanel; dialog-keys.js: holdDialogKeys, isTopLayer
 //   quick-switcher.js: closeCoveringViews, ignoreHeldKey; open-menus.js: closeOpenMenus
 //   switcher-actions.js: launchInView; dialogs.js: launchTerminalSession, resolveDefaultSessionOptions
-//   app.js: launchNewSession, openSession, sessionMap, activeSessionId, activePtyIds, cachedAllProjects
+//   app.js: launchNewSession, openSession, adoptSession, sessionMap, activeSessionId, activePtyIds, cachedAllProjects
 //   sidebar.js: listedFolderName; copy-text.js: copyText, showCopyNote
-//   utils.js: makeEl, shortProjectPath, formatDate; cloud-link.js: CloudLink
+//   utils.js: makeEl, shortProjectPath; cloud-link.js: CloudLink
 
 (function () {
   'use strict';
@@ -77,7 +77,8 @@
   /**
    * A dialog that stays until submit() answers without a problem. It is over the page
    * of the list, or over nothing.
-   *   submit()   resolves to a sentence that says what is wrong, or to nothing: then the dialog closes
+   *   submit(close)   resolves to a sentence that says what is wrong, or to nothing: then the dialog closes
+   *              close() answers false when the user has closed it: then nothing is to start
    *   leaves     the user goes on to a terminal, not back to where the keyboard was
    */
   function showDialog({ title, hint, fields, confirm, submit, start, leaves = false }) {
@@ -98,9 +99,11 @@
 
     let busy = false;
     function close(back) {
+      if (!overlay.isConnected) return false;
       document.removeEventListener('keydown', onKey);
       overlay.remove();
       keys.release(back);
+      return true;
     }
     async function press() {
       if (busy) return; // a second press would be a second session
@@ -145,8 +148,8 @@
       confirm: 'Start in the cloud', start: text, leaves: true,
       async submit(close) {
         const start = text.value.trim();
-        if (!start) return 'Write what the cloud session is to do.';
-        if (CloudLink.idTyped(start)) return 'This is the link of a session. Add it on the page Cloud sessions instead.';
+        const problem = CloudLink.whyNotStart(start);
+        if (problem) return problem;
         const projectPath = place.value();
         if (!projectPath) return 'Choose the folder of the repository.';
         close();
@@ -184,16 +187,24 @@
     return launchTerminalSession({ projectPath }, { cloud });
   });
 
-  /** The terminal that is attached to it already, or null. */
-  const terminalOf = (id) => [...sessionMap.values()].find((session) => session.cloud?.attach === id && activePtyIds.has(session.sessionId)) || null;
+  /** Shows the terminal that is attached to it already, if there is one. */
+  async function showAttached(id) {
+    const here = [...sessionMap.values()].find((session) => session.cloud?.attach === id && activePtyIds.has(session.sessionId));
+    if (here) { closeCoveringViews({ focus: false }); await openSession(here); return true; }
+    // One that another window has started is in no list of this one yet: main knows it, now and not when the page was drawn.
+    const terminal = (await window.api.cloudSessions().catch(() => [])).find((one) => one.id === id)?.terminal;
+    if (!terminal) return false;
+    closeCoveringViews({ focus: false });
+    await adoptSession({ sessionId: terminal, isPlainTerminal: true });
+    return true;
+  }
+
+  let looking = false; // a second click while main is asked would be a second terminal
 
   async function attach(one) {
-    const there = terminalOf(one.id);
-    if (there) {
-      closeCoveringViews({ focus: false });
-      await openSession(there);
-      return;
-    }
+    if (looking) return;
+    looking = true;
+    try { if (await showAttached(one.id)) return; } finally { looking = false; }
     const cloud = { attach: one.id, name: one.name };
     if (one.folder) { await inTerminal(one.folder, cloud); return; }
     const place = folderField(null);
@@ -222,7 +233,7 @@
         const options = await resolveDefaultSessionOptions({ projectPath });
         delete options.worktree;
         delete options.worktreeName;
-        close();
+        if (!close()) return;
         await launchInView(() => {
           closeCoveringViews({ focus: false });
           return launchNewSession({ projectPath }, { ...options, cloud: { takeOver: one.id } });
@@ -242,6 +253,8 @@
   // --- The page ---
 
   const nameOf = (one) => one.name || `Session ${one.id.slice('session_'.length, 'session_'.length + 10)}…`;
+  // Not "5m ago": nothing draws the page again while it stays open, and after a night that is wrong.
+  const times = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
   const FROM = { started: 'Started from here', attached: 'Attached from here', linked: 'Named in a session', added: 'Added by its link' };
 
   function createView() {
@@ -274,8 +287,10 @@
     async function remove(one) {
       if (!await window.api.removeCloudSession(one.id).catch(() => false)) { note.textContent = 'It could not be removed.'; return; }
       const undo = button('Undo', `removing ${nameOf(one)}`, async () => {
-        await window.api.putBackCloudSession(one.id).catch(() => {});
-        note.textContent = '';
+        let problem = '';
+        try { await window.api.putBackCloudSession(one.id); } catch { problem = 'It could not be put back. Add it by its link.'; }
+        if (gone) return;
+        note.textContent = problem;
         closestPanel().focus();
       });
       note.replaceChildren(`Removed from this list: ${nameOf(one)}. The session itself is still there. `, undo);
@@ -289,7 +304,7 @@
       const where = el('span', 'cs-where', one.folder ? shortProjectPath(one.folder) : 'Folder not known');
       if (one.folder) where.title = one.folder;
       title.append(el('h3', 'cs-name', name), where);
-      const seen = one.lookedAt ? `Last looked at here: ${formatDate(new Date(one.lookedAt))}` : 'Not looked at here yet';
+      const seen = one.lookedAt ? `Last looked at here: ${times.format(one.lookedAt)}` : 'Not looked at here yet';
       const actions = el('div', 'cs-actions');
       actions.append(
         button('Attach', name, () => attach(one)),

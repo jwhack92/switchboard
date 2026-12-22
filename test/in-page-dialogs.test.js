@@ -405,8 +405,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor the reasons why a part of a start set is not open.
   // Nor a change that was not taken back, or whose Undo found another file.
   // The Worktrees view reads its list again after four of its six.
-  // Of several attempts at one task: worktrees that were not made, and three on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(3).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
+  // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

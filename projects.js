@@ -2104,8 +2104,11 @@ async function folderSnapshot(folderPath) {
   return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
 }
 
-/** Detailed, read-only Git information for the repositories attached to a project. */
-async function projectGitInfo(projectId) {
+/**
+ * Detailed, read-only Git information for the repositories attached to a project. One read of
+ * a project at a time: every change of its sessions asks for this again (shared-read.js).
+ */
+const projectGitInfo = require('./shared-read').createSharedRead(async (projectId) => {
   if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folders = db.listProjectFolders(projectId);
   const repositories = await Promise.all(folders.map(async (folder) => ({
@@ -2119,7 +2122,7 @@ async function projectGitInfo(projectId) {
     })),
   })));
   return { ok: true, repositories };
-}
+});
 
 /** The project's row for a folder attached to it. Throws for any other folder. */
 function attachedFolder(projectId, folderPath) {

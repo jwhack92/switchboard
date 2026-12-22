@@ -19,6 +19,8 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   const answer = path.join(run.home, 'gh-answer.json'), asked = path.join(run.home, 'gh-asked.txt');
   const says = (more) => fs.writeFileSync(answer, JSON.stringify({ state: 'OPEN', isDraft: false, reviewDecision: '', head: 'a'.repeat(40), author: 'me', checks: [], comments: [], reviews: [], ...more }));
   const looks = () => (fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').trim().split('\n') : []);
+  // Sessions of other checks have pull requests too, and are looked at once they come into view.
+  const looksAtMine = () => looks().filter((line) => line.startsWith('41 ')).length;
   const mark = `${row(session)} .session-pull`;
   const isMarked = (kind) => page.waitFor(`the mark "${kind}"`, `document.querySelector(${JSON.stringify(mark)})?.dataset.kind === '${kind}'`, 20000);
   const set = (on) => page.eval(`window.api.mergeSetting('global', { pullChecks: ${on} })`);
@@ -57,7 +59,7 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   await isMarked('failed');
   await page.waitFor('the line to go', `${line}.textContent === ''`);
   await page.escape();
-  if (looks().at(-1) !== '41 --repo github.com/acme/harbor') throw new Error(`gh was asked for: ${looks().at(-1)}`);
+  if (!looks().includes('41 --repo github.com/acme/harbor')) throw new Error(`gh was asked for: ${looks().join(', ')}`);
   try {
     for (const [width, scale] of [[1280, 1], [800, 2]]) {
       await at('row', width, scale);
@@ -86,11 +88,11 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   // Turned off and on, it is looked at when it is due and not before; off, nothing is left of it.
   await set(false);
   await page.waitFor('the mark to go', `!document.querySelector(${JSON.stringify(mark)}) && !document.querySelector('#header-pull .pull-sign')`);
-  const times = looks().length;
+  const times = looksAtMine();
   await set(true);
   await isMarked('failed');
   await sleep(4000);
-  if (looks().length !== times) throw new Error('gh was asked again within five minutes');
+  if (looksAtMine() !== times) throw new Error('gh was asked again within five minutes');
 
   await set(false);
 }

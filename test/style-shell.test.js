@@ -21,7 +21,7 @@ test('session and project states run no endless CSS animation', () => {
 });
 
 test('the busy ring is an animated PNG that loops for ever', () => {
-  assert.equal(css.match(/url\("busy-spinner\.png"\)/g)?.length, 2, 'project pane, project dot');
+  assert.equal(css.match(/url\("busy-spinner\.png"\)/g)?.length, 3, 'project pane, project dot, card of the grid');
   const png = fs.readFileSync(path.join(PUBLIC, 'busy-spinner.png'));
   const at = png.indexOf('acTL');
   assert.ok(at !== -1, 'animated');

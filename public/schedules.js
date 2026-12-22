@@ -18,12 +18,15 @@
 // (public/schedule-time.js).
 
 let cachedSchedules = [];
+let schedulesRead = false; // whether that is what main said last, or main did not answer
 
 async function loadSchedules() {
   try {
     const list = await window.api.listSchedules();
-    cachedSchedules = Array.isArray(list) ? list : [];
-  } catch { cachedSchedules = []; }
+    schedulesRead = Array.isArray(list);
+    cachedSchedules = schedulesRead ? list : [];
+  } catch { cachedSchedules = []; schedulesRead = false; }
+  if (typeof schedulesToStopChanged === 'function') schedulesToStopChanged();
   window.SchedulesPage?.schedulesChanged();
   return cachedSchedules;
 }

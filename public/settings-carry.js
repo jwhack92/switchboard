@@ -367,7 +367,7 @@
       requestAnimationFrame(() => line.scrollIntoView({ block: 'center' }));
     }
     last = '';
-    const again = async () => { last = document.getElementById('sv-carry-says')?.textContent || ''; await reload(); last = ''; };
+    const again = async () => { last = document.getElementById('sv-carry-says')?.textContent || ''; await reload(); last = ''; know(); };
     const busy = (el, run) => el.addEventListener('click', async () => {
       if (el.getAttribute('aria-busy') === 'true') return; // a second dialog of the system
       el.setAttribute('aria-busy', 'true');
@@ -376,10 +376,12 @@
     busy(form.querySelector('#sv-carry-export'), () => openExport(say));
     busy(form.querySelector('#sv-carry-import'), () => openImport(say, again));
     busy(back, () => undo(say, again));
-    call('undo-info').then((info) => {
+    // Asked again after an import and an Undo: a form with something typed in it is not made anew.
+    const know = () => call('undo-info').then((info) => {
       back.disabled = !info || !!info.error;
-      if (!back.disabled) about.textContent = `Puts back what was here before ${info.file} was imported, ${new Date(info.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. What you changed since stays.`;
+      about.textContent = back.disabled ? 'There is no import to undo.' : `Puts back what was here before ${info.file} was imported, ${new Date(info.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. What you changed since stays.`;
     });
+    know();
   }
 
   window.SettingsCarry = { attach };

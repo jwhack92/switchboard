@@ -19,6 +19,7 @@ function boot() {
   const note = (name, answer = { ok: true }) => (...args) => { called.push([name, ...args]); return answer; };
   load(cut('main.js', 'function guarded(fn) {', '// --- IPC: harnesses ---'), {
     file: 'main.js',
+    modules: { './shared-read': require('../shared-read') },
     globals: {
       ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {} },
       folderAccess: createFolderAccess({
@@ -116,6 +117,7 @@ test('tasks of a worktree: the folder of its repository, whose tasks it has, mus
   const silent = (p) => String(p).startsWith(SHARE);
   load(cut('main.js', '// A share that does not answer is left out.', "ipcMain.handle('stop-task'"), {
     file: 'main.js',
+    modules: { './shared-read': require('../shared-read') },
     globals: {
       ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
       folderAccess: {

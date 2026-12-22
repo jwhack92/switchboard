@@ -43,7 +43,7 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {}, focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, updateGridColumns() {}, fitAndScroll: (entry) => log.push('fit ' + entry.session.sessionId), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
       takeViewTurn: () => () => true,
     },
   });
@@ -151,4 +151,26 @@ test('the headings of the projects are shown unless they cost a row of cards', (
   assert.equal(headingsFit([4, 2], 2), true);
   assert.equal(headingsFit([3, 3], 2), false);
   assert.equal(headingsFit([], 3), true);
+});
+
+test('the grid opens at the card with the keyboard, without a slide and before the terminals are fitted', () => {
+  const { page, log } = boot();
+  page.activeSessionId = 'b';
+  page.document.createElement = () => {
+    const el = element();
+    el.scrollIntoView = ({ behavior }) => log.push(`${behavior} to ${el.dataset.sessionId}`);
+    return el;
+  };
+  page.showGridView();
+  assert.deepEqual(log.filter((entry) => /^(fit|instant|smooth)/.test(entry)), ['instant to b', 'fit a', 'fit b', 'smooth to b']);
+});
+
+test('the grid opens with the marks of all cards brought up to date once, after the last of them', () => {
+  const { page, log } = boot();
+  page.showGridView();
+  assert.deepEqual([...page.gridCardIds()], ['a', 'b']);
+  assert.equal(log.filter((entry) => entry === 'marks of all cards').length, 1);
+  page.unwrapGridCards();
+  page.wrapInGridCard('a');
+  assert.equal(log.filter((entry) => entry === 'marks of all cards').length, 2, 'one card by itself does it for itself');
 });

@@ -43,7 +43,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the dialog', 'document.activeElement.id === "add-project-path"');
     await page.send('Input.insertText', { text: path.join(run.harbor, 'nowhere') });
     await page.enter();
-    await page.waitFor('the reason', 'document.getElementById("add-project-error").textContent.includes("nowhere")');
+    await page.waitFor('the reason', 'document.getElementById("add-project-error").textContent === "There is no folder at this path."');
     await page.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
     await page.send('Input.insertText', { text: run.harbor });
     await page.enter();

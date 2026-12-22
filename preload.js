@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('api', {
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
   // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
   sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
+  onSessionModelChanged: (callback) => { ipcRenderer.on('session-model-changed', (_event, id) => callback(id)); },
   sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
   sessionModelChoose: (choice, ids) => ipcRenderer.invoke('session-model-choose', choice, ids),
   // Remote Control of a session (remote-link.js). remote: { address, cols } or null

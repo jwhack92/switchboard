@@ -79,10 +79,11 @@ async function measureWindow({ app, page, numbers, sessions, options, phase }) {
   await page.value(`(() => { for (const id of ${quoted(sessions.map(({ id }) => id))}) window.api.sendInput(id, '\\x13'); })()`); // Ctrl+S (claude-printer.js)
   await sleep(1000);
   await watch('the grid in view, nothing printed');
-  await page.value(`(() => { for (const id of ${quoted(sessions.map(({ id }) => id))}) sessionBusyState.set(id, true); updateRunningIndicators(); })()`);
+  await page.value(`void (stateForId = () => ({ state: 'running' }), updateRunningIndicators())`); // or the next signal says otherwise
   if (await page.value("document.querySelectorAll('.grid-card-dot.busy').length") !== sessions.length) throw new Error('the cards do not show that they work');
   await watch('the grid in view, nothing printed, all at work');
   await page.value(`(() => { for (const id of ${quoted(sessions.map(({ id }) => id))}) window.api.sendInput(id, '\\x11'); })()`);
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: false }); // with it a page is never hidden
   await app.main.value(`void ${MAIN_WINDOW}.hide()`);
   await page.waitFor('the page to know that it is hidden', 'document.hidden');
   await watch('the grid in a hidden window');

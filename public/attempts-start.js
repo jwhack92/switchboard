@@ -197,17 +197,20 @@
       } catch (err) { problem.textContent = err.message; return; }
       busy = true;
       paintGo();
+      // Not when they are made: the dialog can be closed and opened again before that, and would start them twice.
+      if (draft.text === words) draft.text = '';
       note.textContent = 'In a large repository this takes a while. It goes on when you close this.';
       const made = await Attempts.ask('make', place.projectPath, { name: nameFrom(words), from: from.value, attempts });
       busy = false;
       if (!made.ok) {
+        if (!closed) draft.text = text.value;
+        else draft.text = draft.text.trim() ? `${words}\n\n${draft.text}` : words;
         if (closed) { await alertDialog(`${made.error}\n\nYour text is still in “Several attempts…”.`, { title: 'The worktrees were not made' }); return; }
         note.textContent = '';
         problem.textContent = made.error;
         paintGo();
         return;
       }
-      if (draft.text === words) draft.text = '';
       close();
       await start(made.task, place, words);
     }
@@ -240,7 +243,10 @@
     Attempts.taken([...Attempts.all().filter((one) => one.id !== task.id), task]); // main tells it too, maybe after the first row
     const settings = await resolveDefaultSessionOptions(target);
     let failed = 0;
-    for (const attempt of task.attempts) if (!await startOne(task, attempt, target, settings, words)) failed += 1;
+    for (const attempt of task.attempts) {
+      if (!Attempts.isWanted(task.id, attempt.n)) return; // the user has decided while they start
+      if (!await startOne(task, attempt, target, settings, words)) failed += 1;
+    }
     showStatusNote({
       key: `attempts-${task.id}`, error: failed > 0, ms: failed ? 0 : 10000, action: { label: 'Compare', run: () => window.AttemptsCompare.open(task.id) },
       text: failed ? `${failed} of ${task.attempts.length} attempts at “${task.name}” did not start. The row in the list shows why.` : `${task.attempts.length} attempts at “${task.name}” started. They are at the top of the list.`,
@@ -255,6 +261,7 @@
     if (attempt.model) options.model = attempt.model;
     if (attempt.effort) options.effort = attempt.effort;
     if (words) window.SavedPrompts.putFirstMessage(options, words);
+    window.SidebarMotion?.letGo(); // for each: the pointer over the list holds the next row back again
     try {
       return await launchNewSession({ ...target, projectPath: attempt.folder }, options, { focus: false, name: Attempts.sessionName(task.name, attempt.n) });
     } catch (err) {

@@ -32,6 +32,7 @@ function boot() {
     window: {
       ModelWords: require('../public/model-words'),
       api: {
+        onSessionModelChanged: (fn) => { h.changedByHand = fn; },
         sessionModelUse: async (id) => { h.reads.push(id); return h.use; },
         sessionModelNames: async () => ['claude-opus-5-5', 'claude-haiku-4-5'],
         sessionModelChoose: async (choice, ids) => { h.chosen.push([choice.what, choice.value, ...ids]); return h.reply; },
@@ -175,4 +176,25 @@ test('the choice for several sessions needs a session and a choice', () => {
   assert.deepEqual(sent, [['effort', 'high']]);
   update(0);
   assert.equal(go.disabled, true);
+});
+
+test('a model in use whose name cannot be typed is said, and not offered', async () => {
+  const h = boot();
+  h.use = { ...USE, model: 'anthropic/claude-opus-5:0' };
+  await h.show('a');
+  assert.match(h.button().textContent, /^anthropic\/claude-opus-5:0/);
+  await h.choice.open('a', {});
+  assert.equal(h.item('anthropic/claude-opus-5:0'), undefined);
+});
+
+test('a change made by hand is read again, for the session on screen only', async () => {
+  const h = boot();
+  await h.show('a');
+  h.use = { ...USE, set: 'Haiku 5.5' };
+  h.changedByHand('b');
+  await settle();
+  assert.equal(h.reads.length, 1);
+  h.changedByHand('a');
+  await settle();
+  assert.equal(h.button().textContent, 'Haiku 5.5 \u00b7 High');
 });
