@@ -25,6 +25,7 @@ import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
 import { editorKeys } from './editor-keys-setup.js';
+import { symbolsOf } from './symbols-setup.js';
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: 'calc(12.5px * var(--read-scale, 1))' }, // reading-size.js
@@ -581,5 +582,6 @@ window.DiffColors = DiffColors;
 window.cmOpenSearch = openCMSearch;
 // Of a diff: the view of the new side, or the one of an inline diff.
 window.cmGoToChange = (view, way) => (way > 0 ? goToNextChunk : goToPreviousChunk)(view);
+window.cmSymbols = (view) => symbolsOf(view.state);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;

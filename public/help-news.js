@@ -56,6 +56,8 @@ const HELP_NEWS = [
     { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'Open… beside a file, and in the changes of the Git tab' },
     { id: 'files-by-hand', group: 'files', text: 'Make, rename and move files and folders, copy some in, put one in the recycle bin, and undo a move.', where: 'Files tab of a project: keys, menu, or drag', key: 'file-rename' },
     { id: 'session-work', group: 'files', text: 'See what a session left behind: its commits, open files, pull requests and tasks, and copy it as text.', where: 'Work in the terminal header, and the menu of a session', show: 'action:work' },
+    { id: 'replace-files', group: 'files', text: 'Replace a word in all files of a folder, or in one, with the new text shown beside the old one, and undo it.', where: 'The arrows beside the find field over a list of files', key: 'replace-open', show: 'folder' },
+    { id: 'symbols', group: 'files', text: 'Go to a function, class or heading of an open file by typing a part of its name.', where: 'The button beside Find over a file', key: 'go-to-symbol' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },

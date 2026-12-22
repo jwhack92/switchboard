@@ -590,6 +590,12 @@ contextBridge.exposeInMainWorld('api', {
   findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
   stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
+  // Replace what was found there (replace-in-files.js), and take it back by the number in the answer.
+  replaceInFiles: (request) => ipcRenderer.invoke('replace-in-files', request),
+  undoReplaceInFiles: (undo) => ipcRenderer.invoke('replace-in-files-undo', undo),
+  stopReplaceInFiles: (id) => ipcRenderer.send('replace-in-files-stop', id),
+  onReplaceInEditors: (callback) => ipcRenderer.on('replace-in-editors', (_event, what, token, data) => callback(what, token, data)),
+  answerReplaceInEditors: (token, answer) => ipcRenderer.send('replace-in-editors-answer', token, answer),
   // open-folder and reveal (file-management.js), and what file-by-hand.js does;
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>

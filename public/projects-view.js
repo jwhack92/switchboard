@@ -2440,6 +2440,7 @@ async function renderFilesTab(project, body) {
   finder.setFolder(project.root);
   finder.mount(list.parentElement, list);
   window.FindInFiles.onFindKey(list, finder.focus);
+  window.FindInFiles.onReplaceKey(list, finder.replace);
   window.FilesByHand?.bind(project, list, body.querySelector('#ws-files-open'));
   body.querySelector('#ws-files-open').onclick = async () => {
     const result = await window.api.openPath(project.root);

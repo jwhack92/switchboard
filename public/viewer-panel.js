@@ -6,7 +6,7 @@
  * Watches files for external changes and reloads automatically.
  *
  * Toolbar buttons are shown/hidden automatically based on file type:
- *   - Find: shown for text
+ *   - Find, Go to symbol: shown for text
  *   - Preview: shown for markdown files; it opens where the editor was, and the
  *     editor where the preview was (preview-place.js)
  *   - Headings: shown for markdown files
@@ -124,6 +124,7 @@ class ViewerPanel {
       wrap: true,
       gotoLine: true,
       find: true,
+      symbols: true,
       save: !!opts.onSave,
       close: !!opts.onClose,
       back: true,
@@ -195,9 +196,11 @@ class ViewerPanel {
     // The editor binds Ctrl+F itself; this is for everywhere else in the viewer.
     container.addEventListener('keydown', (e) => {
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-      if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f' || this._mediaMode) return;
+      if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || this._mediaMode) return;
+      if (e.key?.toLowerCase() === 'f') this.find();
+      else if (e.key?.toLowerCase() === 'j') this.goToSymbol();
+      else return;
       e.preventDefault();
-      this.find();
     });
 
     // Listen for file changes from main process
@@ -249,6 +252,9 @@ class ViewerPanel {
     toolbar.findBtn?.addEventListener('click', () => this.find());
     toolbar.outlineBtn?.addEventListener('click', () => this._openOutline(toolbar.outlineBtn));
     toolbar.openBtn?.addEventListener('click', () => window.FileMenu.showOpenMenu(this.filePath, toolbar.openBtn, this.lineInView()));
+    toolbar.symbolBtn?.addEventListener('click', () => this.goToSymbol());
+    // The field of the open list keeps the keyboard, so that the click can close it.
+    toolbar.symbolBtn?.addEventListener('mousedown', (e) => e.preventDefault());
     toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
@@ -415,6 +421,13 @@ class ViewerPanel {
     }
   }
 
+  /** The list of functions, headings and so on over the text (symbol-picker.js); a second time closes it. */
+  goToSymbol() {
+    if (this._mediaMode || !this.filePath || !this.editorView) return;
+    if (this._symbols?.isOpen) { this._symbols.close(); return; }
+    this._symbols = window.SymbolPicker?.open(this);
+  }
+
   /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
   viewItems() {
     if (this._mediaMode || !this.editorView) return [];
@@ -422,6 +435,7 @@ class ViewerPanel {
     return [
       { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
       ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
+      { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
         ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
@@ -431,6 +445,7 @@ class ViewerPanel {
   }
 
   _closeFind() {
+    this._symbols?.leave();
     this._findBar?.close({ focus: false });
     this.editorEl._cmSearchBar?.close({ focus: false });
   }
@@ -886,7 +901,7 @@ class ViewerPanel {
     this._mediaMode = true;
 
     // None of the text controls mean anything here.
-    for (const btn of [toolbar.previewBtn, toolbar.outlineBtn, toolbar.findBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
+    for (const btn of [toolbar.previewBtn, toolbar.outlineBtn, toolbar.findBtn, toolbar.symbolBtn, toolbar.wrapBtn, toolbar.gotoLineBtn, toolbar.saveBtn]) {
       if (btn) btn.style.display = 'none';
     }
 
@@ -997,6 +1012,7 @@ class ViewerPanel {
     }
     if (toolbar.outlineBtn) toolbar.outlineBtn.style.display = this._isMarkdown(this.filePath) ? '' : 'none';
     if (toolbar.findBtn) toolbar.findBtn.style.display = '';
+    if (toolbar.symbolBtn) toolbar.symbolBtn.style.display = '';
     if (toolbar.wrapBtn) toolbar.wrapBtn.style.display = '';
     if (toolbar.gotoLineBtn) toolbar.gotoLineBtn.style.display = '';
     if (toolbar.saveBtn) toolbar.saveBtn.style.display = opts.onSave && !this._readOnly ? '' : 'none';

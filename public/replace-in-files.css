@@ -1,0 +1,35 @@
+/* Replace in the files of a folder (replace-in-files.js), under the field of
+   find-in-files.js. Loaded after find-in-files.css. */
+
+.ff-switch { width: 24px; font-size: 12px; }
+.ff-case { font-weight: 600; }
+.ff-whole { text-decoration: underline; text-underline-offset: 3px; }
+.ff-switch[aria-pressed="true"], .ff-replace[aria-expanded="true"] { background: rgb(var(--c-accent-tint2) / 0.26); border-color: rgb(var(--c-accent-tint2) / 0.6); color: var(--c-text-92); }
+.ff-bar { gap: 2px; }
+.ff-bar .ff-input { margin-right: 3px; }
+/* Without words the field needs the room. */
+.ff:not(.finding) .ff-case, .ff:not(.finding) .ff-whole { display: none; }
+
+.ff-with { display: flex; flex: none; align-items: center; gap: 5px; padding: 0 8px 6px; }
+.ff-text-btn { flex: none; height: 28px; padding: 0 9px; background: rgb(var(--c-veil) / 0.05); border: 1px solid rgb(var(--c-veil) / 0.16); border-radius: 6px; color: var(--c-text-86); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.ff-text-btn:hover:not(:disabled) { background: rgb(var(--c-veil) / 0.12); color: var(--c-text-92); }
+.ff-text-btn:disabled { color: var(--c-quiet-69); cursor: default; }
+.ff-input:read-only { color: var(--c-quiet-69); }
+.ff.ff-says:not(.finding) .ff-status { display: block; }
+
+.ff-text del { background: rgb(var(--c-failed-tint) / 0.24); border-radius: 2px; color: var(--c-failed-82); text-decoration: line-through; }
+.ff-text ins { margin-left: 2px; background: rgb(var(--c-running-tint2) / 0.26); border-radius: 2px; color: var(--c-running-84b); text-decoration: none; }
+.ff-text ins:empty { display: none; }
+.ff-note { flex: none; padding: 0 5px; border: 1px solid rgb(var(--c-waiting-tint3) / 0.5); border-radius: 4px; color: var(--c-waiting-92); font-size: 10.5px; font-weight: 400; }
+
+/* It lies over the end of the line: a row must not change its width under the pointer. */
+.ff-row, .ff-head { position: relative; }
+.ff-row-btn { position: absolute; top: 50%; right: 6px; height: 20px; padding: 0 7px; background: var(--c-raised-24c); border: 1px solid rgb(var(--c-veil) / 0.3); border-radius: 5px; color: var(--c-text-91); font-family: inherit; font-size: 11px; opacity: 0; cursor: pointer; transform: translateY(-50%); }
+.ff-row:hover .ff-row-btn, .ff-row.selected .ff-row-btn, .ff-group:hover .ff-head .ff-row-btn { opacity: 1; }
+.ff-row-btn:hover { border-color: rgb(var(--c-accent-tint2) / 0.8); }
+.ff.ff-working .ff-row-btn { display: none; }
+
+@media (forced-colors: active) {
+  .ff-switch[aria-pressed="true"], .ff-replace[aria-expanded="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ff-text ins { text-decoration: underline; }
+}

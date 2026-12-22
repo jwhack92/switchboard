@@ -10,7 +10,7 @@
 
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { LIMITS } = require('./workers/find-in-files');
+const { LIMITS } = require('./workers/find-in-files-limits');
 
 const GRACE_MS = 300;       // for the thread to say that it has heard
 const LATE_MS = 1500;       // over its own time limit
@@ -19,15 +19,16 @@ const MAX_WORDS = 1000;
 
 /** The request of a page as it goes to the thread, or null. */
 function cleanRequest(request) {
-  const { id, root, words, regex, fresh } = request || {};
+  const { id, root, words, regex, matchCase, whole, fresh, replace } = request || {};
   if (!Number.isSafeInteger(id) || typeof root !== 'string' || !path.isAbsolute(root) || root.includes('\0')) return null;
   if (typeof words !== 'string' || !words.trim() || words.length > MAX_WORDS || /[\0\r\n]/.test(words)) return null;
-  return { type: 'find', id, root, words, regex: regex === true, fresh: fresh === true };
+  return { type: 'find', id, root, words, regex: regex === true, matchCase: matchCase === true, whole: whole === true, fresh: fresh === true, replace: replace === true };
 }
 
 function createFindInFiles({
   log = console, createWorker = () => new Worker(path.join(__dirname, 'workers', 'find-in-files.js')),
   kill = (pid) => process.kill(pid, 'SIGKILL'), setTimer = setTimeout, clearTimer = clearTimeout, limitMs = LIMITS.ms,
+  unsavedTexts = async () => [], // what is typed in the windows and not saved: a list for a replace has it
 }) {
   const boxes = new Map();     // page -> { worker, request, waits, late, idle, children }
   const heard = new WeakSet(); // the pages whose end we hear of
@@ -121,7 +122,11 @@ function createFindInFiles({
       discard(page);
       send(page, { type: 'done', id: request.id, limits: ['time'], large: 0 });
     }, limitMs + LATE_MS);
-    tell(page, box, request, () => { discard(page); find(page, asked); });
+    const begin = (message) => tell(page, box, message, () => { discard(page); find(page, asked); });
+    if (!request.replace) { begin(request); return; }
+    unsavedTexts().catch(() => []).then((unsaved) => {
+      if (boxes.get(page) === box && box.request === request) begin({ ...request, unsaved });
+    });
   }
 
   /** The page has closed the search `id`, or changes its words. */

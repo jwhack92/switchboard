@@ -39,6 +39,7 @@ const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages'
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
@@ -434,6 +435,10 @@ async function runChecks(run, out, results) {
 
   await check('a word is found in the files of a folder, and the list stays for the next one', () => checkFind({
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
+  }));
+
+  await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({
+    page, tab, picture,
   }));
 
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
