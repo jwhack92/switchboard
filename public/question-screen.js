@@ -212,6 +212,9 @@
 
     const about = rows.slice(top + 1, first);
     const lines = about.filter((row) => row && !DASHES.test(row));
+    // Older versions draw the text of a question from the left edge on. A line in
+    // it looks like the first one of the box then, and hides what stands above it.
+    if (lines.some((row) => row[0] !== ' ') && rows.slice(0, top).some(isEdge)) return unsure();
     if (!lines.length || lines.length > MAX_LINES) return unsure();
     // A second box in it, or a part that Claude Code does not show.
     if (lines.some((row) => row.includes(POINTER) || /esc to cancel/i.test(row) || HIDDEN_PART.test(row))) return unsure();

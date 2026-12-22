@@ -327,3 +327,10 @@ test('a terminal made narrower, and the box not drawn again: a command that is c
   await new Promise((done) => terminal.write(`\x1b[H${rows(100).map((row) => `${row}\x1b[K`).join('\r\n')}`, done));
   assert.equal(readQuestion(look()).choices.length, 4);
 });
+
+test('the text of a question cannot bring the first line of the box: what stands above it would be left out', () => {
+  const read = (text) => screen([...TALK, EDGE, ' ☐ Color', '', ...text, '', '❯ 1. Red', '  2. Blue', '', 'Enter to select · Esc to cancel']);
+  unsure(read(['Delete the harbor?', EDGE, 'Which color does the gate get?']));
+  unsure(read(['Delete the harbor?', 'Esc to cancel', EDGE, 'Which color does the gate get?']));
+  assert.equal(readQuestion(read(['Which color does the gate get?'])).choices.length, 2);
+});
