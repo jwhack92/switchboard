@@ -51,7 +51,7 @@ function fill(run) {
 
 async function runChecks(run, out) {
   let failed = 0;
-  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'graph-app.log'), more: [`--force-device-scale-factor=${SCALE}`] });
+  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'graph-app.log'), extraArgs: [`--force-device-scale-factor=${SCALE}`] });
   const [page] = await app.windows(1);
   async function check(name, body) {
     const errors = [];
@@ -116,7 +116,8 @@ async function runChecks(run, out) {
     for (let i = 0; i < 40; i++) await mouse('mouseMoved', x + i * 4, y + i, { button: 'left', buttons: 1 });
     await mouse('mouseReleased', x + 160, y + 40, { button: 'left', clickCount: 1 });
     await sleep(200);
-    await report('hover, zoom and drag');
+    const { frame } = await report('hover, zoom and drag');
+    if (frame > 100) throw new Error(`a frame took ${Math.round(frame)} ms`); // 50 is the aim; another program can take one
     if (!await page.eval('!!noteGraph')) throw new Error('a drag was taken for a click');
     await button('Fit');
     await sleep(300);

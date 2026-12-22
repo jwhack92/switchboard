@@ -133,6 +133,26 @@ test('the button opens it, Escape closes it, the keyboard goes back and nothing 
   assert.equal(page.asked, 1, 'closed, it asks for nothing');
 });
 
+test('left and opened again it is as it was: range, filter, list, the dot and the part of the picture', async () => {
+  const page = setup({ open: { kind: 'memory', path: '/a.md' } });
+  const state = () => JSON.parse(JSON.stringify(vm.runInContext('noteGraph.place()', page.globals)));
+  await page.open();
+  page.places();
+  button(page, 'Everything').click();
+  page.places();
+  page.press('ArrowRight');
+  page.press('+');
+  page.find('.note-graph-filter').value = 'app';
+  const left = state();
+  assert.ok(left.view && left.dot && !left.isNear);
+  page.globals.closeNoteGraph();
+  page.globals.openNoteGraph(left);
+  page.observers.at(-2).fn([{ devicePixelContentBoxSize: [{ inlineSize: 1000, blockSize: 750 }] }]);
+  await page.settle();
+  page.places();
+  assert.deepEqual(state(), left);
+});
+
 test('Escape empties the filter first, and is left to a dialog over it', async () => {
   const page = setup();
   await page.open();

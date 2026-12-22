@@ -468,9 +468,10 @@ function openNoteGraph(place = null) {
     const [exact] = entry.devicePixelContentBoxSize;
     canvas.width = exact.inlineSize;
     canvas.height = exact.blockSize;
-    const middle = [view.x - box.width / 2, view.y - box.height / 2];
+    const old = box;
     box = { width, height, scale: exact.inlineSize / width };
-    if (isFitted) fit(); else view = { ...view, x: middle[0] + width / 2, y: middle[1] + height / 2 };
+    if (isFitted) fit();
+    else if (old.width) view = { ...view, x: view.x + (width - old.width) / 2, y: view.y + (height - old.height) / 2 };
     cancelAnimationFrame(frame);
     drawNow(); // a canvas that got a new size is black until then
   });

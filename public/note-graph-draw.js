@@ -86,8 +86,11 @@
           c.stroke();
         }
       };
-      stroke(lines[0], colors.line, isDense ? 0.18 : 0.3, 1);
-      stroke(lines[1], colors.line, isDense && view.k < 0.8 ? 0.35 : 1, 1);
+      // One pixel of the screen, however it is scaled. Ten thousand wider lines took 90 ms a frame at 200 percent, these 20.
+      const thin = isDense ? 1 / scale : 1;
+      const strong = isDense ? Math.min(2, scale) ** 0.5 : 1; // thinner lines look fainter
+      stroke(lines[0], colors.line, isDense ? 0.18 * strong : 0.3, thin);
+      stroke(lines[1], colors.line, isDense && view.k < 0.8 ? 0.35 * strong : 1, thin);
       stroke(lines[2], colors.accent, 1, 1.5);
 
       // --- Dots, by look ---
