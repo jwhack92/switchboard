@@ -2007,7 +2007,7 @@ window.api.onProjectPlanChanged?.((projectId) => {
 // than being rebuilt, so an unsaved edit survives the re-render that every
 // projects-changed event triggers, and the file is not reloaded underneath
 // the cursor. Saving CLAUDE.md or AGENTS.md goes through save-project-brief,
-// which writes both files and every worktree's bridge copy.
+// which writes both files as long as they have the same text.
 
 const FILES_LIST_TTL_MS = 10 * 1000;
 // Files the brief names and the agent creates on demand; opening one from a
@@ -2060,7 +2060,7 @@ async function saveProjectEditorFile(filePath, content, base) {
   }
   // The brief comes back with its folder block restored when the user had
   // removed it; the panel shows what is on disk now.
-  return { ok: true, content: saved };
+  return { ok: true, content: saved, note: result.note };
 }
 
 async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {

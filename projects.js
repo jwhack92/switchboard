@@ -459,6 +459,22 @@ async function addProjectFiles(projectId, sourcePaths) {
   return { ok: true, ...addedFilesAtRoot(project.root), added, errors };
 }
 
+/** Where the managed block is in a brief ("\n" line ends): [start, end], or null without its markers. */
+function managedRange(text) {
+  const start = text.indexOf(MANAGED_START);
+  const end = text.indexOf(MANAGED_END);
+  return start !== -1 && end > start ? [start, end + MANAGED_END.length] : null;
+}
+
+/** The user's part of a brief: without the managed block and the blank lines beside it. */
+function ownText(content) {
+  const text = plainText(content);
+  const [start, end] = managedRange(text) || [0, 0];
+  return [text.slice(0, start), text.slice(end)]
+    .map(part => part.replace(/^\n+|\n+$/g, ''))
+    .filter(Boolean).join('\n\n');
+}
+
 /**
  * Replace the managed block in one brief file. When the markers are missing —
  * the user deleted them — the block goes back at the top, where a new brief
@@ -471,10 +487,9 @@ function syncBriefFile(filePath, block) {
   // Compared and cut with "\n" line ends, like the block itself; written back
   // with the file's own.
   const text = plainText(disk.content);
-  const start = text.indexOf(MANAGED_START);
-  const end = text.indexOf(MANAGED_END);
-  const next = start !== -1 && end !== -1 && end > start
-    ? text.slice(0, start) + block.trimEnd() + '\n' + text.slice(end + MANAGED_END.length).replace(/^\n+/, '')
+  const range = managedRange(text);
+  const next = range
+    ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
   if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
   return true;
@@ -517,9 +532,12 @@ async function syncAllProjectBriefs() {
 }
 
 /**
- * Save the brief from the project page. CLAUDE.md and AGENTS.md always carry
- * the same text in the project root. The managed folder block is re-synced, which
- * puts it back if the user deleted it. Returns the text as written.
+ * Save the brief from the project page. CLAUDE.md and AGENTS.md start with the
+ * same text, and a save goes to both as long as they have it. A session often
+ * writes in only one of them. From then on they are two texts: only the open one
+ * is saved, and `note` in the answer says that the other was left alone. The
+ * managed folder block is re-synced, which puts it back if the user deleted it.
+ * Returns the text as written.
  *
  * `file` is the one of the two that was open in the editor, `base` the text it
  * held then: a newer one is not overwritten (text-file.js).
@@ -530,10 +548,10 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
   if (typeof content !== 'string') return { error: 'Brief must be text' };
   if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
+  let note;
   try {
     // Asked for both files first, so that a refusal leaves both as they were.
-    // The other file was not open, so it has no base: it gets this text whatever
-    // it holds, as long as it is UTF-8.
+    // The other file was not open, so its base is what it holds.
     const saves = BRIEF_FILES.map((name) => {
       const filePath = path.join(project.root, name);
       return { name, filePath, base: name === file ? base : readTextOrEmpty(filePath) };
@@ -542,13 +560,17 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
       const refused = refuseTextSave(s.filePath, text, s.base);
       if (refused) return { ...refused, error: `${s.name}: ${refused.error}` };
     }
-    for (const s of saves) saveTextFile(s.filePath, text, s.base);
+    for (const s of saves) {
+      const known = s.name === file || !fs.existsSync(s.filePath) || [base, text].some(t => ownText(t) === ownText(s.base));
+      if (known) saveTextFile(s.filePath, text, s.base);
+      else note = `${s.name} has different text and was left as it is.`;
+    }
   } catch (err) {
     return { error: `Could not write the brief: ${err.message}` };
   }
   await syncProjectBrief(projectId);
   const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
-  return { ok: true, content: saved };
+  return { ok: true, content: saved, note };
 }
 
 // --- Validation helpers ---

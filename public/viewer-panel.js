@@ -30,8 +30,8 @@ class ViewerPanel {
    * @param {Function}  opts.onSave       - async (filePath, content, base) => { ok }
    *   or { ok: false, error }. `base` is the text the edit started from. In the
    *   result, `disk` is the file's text when the save was refused because that
-   *   is newer, and `content` is it when the save wrote something other than
-   *   what it was given.
+   *   is newer, `content` is it when the save wrote something other than what it
+   *   was given, and `note` is something the user has to know about the save.
    * @param {Function}  opts.onClose      - () => void
    * @param {boolean}   opts.copyPath     - Show copy-path button
    * @param {boolean}   opts.copyContent  - Show copy-content button
@@ -539,6 +539,7 @@ class ViewerPanel {
     this.notice.hide();
     this.toolbar.flashSave();
     if (typeof result.content === 'string') this._diskHolds(result.content);
+    if (result.note && !this.notice.kind) this.notice.show('saved', result.note);
   }
 
   /** A save failed while its file was away. That the file has changed is worth more: it has to be answered. */

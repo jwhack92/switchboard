@@ -142,6 +142,24 @@ test('the brief comes back with its folder block, and the editor shows it', asyn
   assert.equal(page.window.projectsUi.files.get('p1:CLAUDE.md').content, 'block\n# brief\nx');
 });
 
+test('a brief that was saved in one file only says so, until the next save', async () => {
+  const page = filesTab();
+  let note = 'AGENTS.md has different text and was left as it is.';
+  page.api.saveProjectBrief = async (_id, content) => ({ ok: true, content, note });
+  await page.render();
+  await page.open('CLAUDE.md');
+  const { panel } = page.editor();
+  type(panel, 'x');
+  await panel._save();
+  assert.equal(notice(panel), 'saved');
+  assert.equal(panel.notice.el.textContent, 'Saved. ' + note);
+  assert.equal(panel.isDirty(), false);
+  note = undefined;
+  type(panel, 'y');
+  await panel._save();
+  assert.equal(notice(panel), null);
+});
+
 test('a save says which file it was and what it started from', async () => {
   const page = filesTab();
   const briefs = [];
