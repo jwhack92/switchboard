@@ -6,14 +6,14 @@
 // limit of the search over sessions alone: the other tabs do not show it, and without
 // a text in the box the list is whole.
 //
-// Reads when called: searchInput, searchBar, activeTab, runSearch, cachedAllProjects
+// Reads when called: searchInput, searchBar, activeTab, runSearch, cachedAllProjects, cachedProjectTreeAll
 // (app.js), listedFolderName (sidebar.js), SidebarModel, projectForSession (projects-view.js),
 // samePathKey, WORKTREE_PATH (worktree-groups.js)
 
 (function () {
   'use strict';
 
-  let scope = null; // { name, title, has(session) }
+  let scope = null; // { name, title, has(session), now() }, now: { name, title } as they are now, or null when it is gone
   let word = null;
 
   /** Whether a session ran in the folder or in a worktree of it. */
@@ -58,6 +58,14 @@
     if (activeTab === 'sessions' && searchInput.value.trim()) runSearch();
   }
 
+  /** After the lists were read: it may have another name, or be gone, and then nothing would be found. */
+  function refresh() {
+    if (!scope || !cachedAllProjects.length) return; // empty while the index is built
+    const now = scope.now();
+    if (!now) set(null);
+    else if (now.name !== scope.name) { Object.assign(scope, now); paint(); }
+  }
+
   /** Answers whether there was a limit. */
   function clear() {
     if (!scope) return false;
@@ -81,9 +89,16 @@
   new ResizeObserver(() => { if (word && !word.hidden) searchInput.style.paddingLeft = `${word.offsetWidth + 8}px`; }).observe(searchBar);
 
   window.SearchIn = {
-    folder: (path) => start({ name: SidebarModel.splitFolderLabel(listedFolderName(path)).leaf, title: path, has: (session) => isUnder(session.projectPath, path) }),
-    project: ({ id, name }) => start({ name, title: name, has: (session) => projectForSession(session)?.project.id === id }),
+    folder(path) {
+      const now = () => (cachedAllProjects.some((one) => isUnder(one.projectPath, path)) ? { name: SidebarModel.splitFolderLabel(listedFolderName(path)).leaf, title: path } : null);
+      start({ name: SidebarModel.splitFolderLabel(listedFolderName(path)).leaf, title: path, has: (session) => isUnder(session.projectPath, path), now });
+    },
+    project({ id, name }) {
+      const now = () => { const project = cachedProjectTreeAll?.projects.find((one) => one.id === id); return project ? { name: project.name, title: project.name } : null; };
+      start({ name, title: name, has: (session) => projectForSession(session)?.project.id === id, now });
+    },
     paint,
+    refresh,
     clear,
     /** The sessions that may be found, for main, or null without a limit. */
     sessionIds: () => (scope && activeTab === 'sessions'

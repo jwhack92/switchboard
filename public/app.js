@@ -1669,6 +1669,7 @@ async function loadProjectsNow({ resort, reason }) {
   }
   if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
   refreshSidebar({ resort, reason });
+  window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
