@@ -429,10 +429,11 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+E, G, H, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+A, E, G, H, N and O (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
+  KeyA: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
   KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   KeyG: () => toggleGridView(),
   KeyH: () => { ignoreHeldKey(); window.KeyboardHelp.open(); },

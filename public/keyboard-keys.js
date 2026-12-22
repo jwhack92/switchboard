@@ -16,6 +16,7 @@
     { place: 'Sessions and windows', keys: [
       ['`Ctrl+Shift+P`', '', 'Open or close the quick switcher', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+J`', '', 'Go to the next session that needs you', NOT_OVER_A_DIALOG],
+      ['`Ctrl+Shift+A`', '', 'Open or close **Waiting for you**: answer the open questions of all sessions', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+E`', '', 'Open the saved prompts; close them again', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+G`', '', 'Show or leave the grid', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+N`', '', 'New window', NOT_OVER_A_DIALOG],
@@ -72,12 +73,13 @@
       ['`Up`, `Down`', 'same', 'Choose a row', 'Quick switcher, saved prompts'],
       ['`Enter`', 'same', 'Open or run the chosen row; confirm; save a name', 'Quick switcher; dialogs; name fields'],
       ['`Ctrl+Enter`', '', 'On **New session in …**: set the options first', 'Quick switcher'],
+      ['`Up`, `Down`', 'same', 'Previous, next session. `Tab` goes to its choices', 'Waiting for you'],
       ['`Enter`', 'same', 'Put the prompt at the prompt of the session, into the field, or start with it', 'Saved prompts'],
       ['`Ctrl+Enter`', 'same, or `Cmd+Enter`', 'Send it too. In the New Session list: show the options first', 'Saved prompts'],
       ['`Ctrl+Enter`', 'same, or `Cmd+Enter`', 'Save', 'Scheduled task dialog, a saved prompt you edit'],
       ['`Enter`, `Space`', 'same', 'Show the context of a session', 'Session table on the Tokens page'],
       ['`Menu`, `Shift+F10`', 'same', 'Open the file menu', 'Files tab of a project'],
-      ['`Esc`', 'same', 'Close or cancel', 'Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, this list, dragging a session'],
+      ['`Esc`', 'same', 'Close or cancel', 'Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, Waiting for you, this list, dragging a session'],
     ] },
   ];
 
