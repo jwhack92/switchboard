@@ -106,10 +106,10 @@ function createWorkLines(file) {
   function worked(line, ms) {
     const typed = line.includes(USER) && !line.includes(RESULT);
     if (!typed && !line.includes(ASSISTANT) && !line.includes(USER)) return;
-    if (ms < last) return;
+    if (ms < last && last - ms <= PAUSE_MS) return; // written a little late; more than that, and the clock was set back
     const { spans } = reader;
     // What came before a message of the user's was waiting for it.
-    if (!typed && spans.length && ms - last <= PAUSE_MS) spans.at(-1)[1] = ms; else spans.push([ms, ms]);
+    if (!typed && spans.length && ms >= last && ms - last <= PAUSE_MS) spans.at(-1)[1] = ms; else spans.push([ms, ms]);
     last = ms;
   }
 

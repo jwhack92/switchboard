@@ -11,6 +11,7 @@ const { row, shown, rowMenu, hasKeyboard } = require('./checks');
 const { appendTurn } = require('./transcripts');
 const { encodeProjectPath } = require('../../encode-project-path');
 
+const IGNORED = 'keys-of-the-pier.secret';
 const LONG = 'a-very-long-name-of-a-file-about-all-the-lamps-of-the-pier-and-who-lights-them.txt';
 
 async function checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git }) {
@@ -43,12 +44,17 @@ async function checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git
   };
 
   const before = git('rev-parse', 'HEAD');
+  const exclude = path.join(run.harbor, '.git', 'info', 'exclude');
+  const rules = fs.existsSync(exclude) ? fs.readFileSync(exclude) : null;
   let project = null;
   await open(main);
   // Earlier checks may have left changes of this session: the newest file stands first.
   try {
-    appendTurn(run.home, run, main, [path.join(run.harbor, LONG)], 'toolu_work', 'done', 'The **pier** is <b>painted</b>.');
+    appendTurn(run.home, run, main, [path.join(run.harbor, LONG), path.join(run.harbor, IGNORED)], 'toolu_work', 'done', 'The **pier** is <b>painted</b>.');
     fs.writeFileSync(path.join(run.harbor, LONG), 'lamp\nlamp\nlamp\n');
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.appendFileSync(exclude, '\n*.secret\n');
+    fs.writeFileSync(path.join(run.harbor, IGNORED), 'lamp\n');
     commit('pier.txt', 'Paint the <b>pier</b>');
     write({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Sand it', status: 'completed' }, { content: 'Second coat', status: 'in_progress' }] } }] } });
     result('toolu_todo', 'ok');
@@ -59,6 +65,7 @@ async function checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git
     await page.waitFor('the commit, the file, the task and the pull request', `${text('.wp-subject')} === 'Paint the <b>pier</b>' && ${text('button.wp-file')}.includes('+3 \u22120')
       && ${text('.wp-task')} === 'Second coat' && ${text('.wp-right')}.includes('#12') && ${text('.wp-said')}.includes('The pier is')`);
     if (await page.eval(`!!document.querySelector('.wp-view b')`)) throw new Error('the words of a commit became markup');
+    if (!await page.eval(`${text('.wp-only')}.includes('1 file that git ignores') && ${text('.wp-left')}.includes(${JSON.stringify(IGNORED)})`)) throw new Error('the file that git ignores is not named');
     await picture();
     await narrow();
 
@@ -88,7 +95,8 @@ async function checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git
     await page.eval('historyPanel?.close(); 1');
     if (project) await page.eval(`window.api.deleteProject(${JSON.stringify(project)}).then(() => loadProjects())`);
     git('reset', '-q', before);
-    for (const name of [LONG, 'pier.txt', 'rail.txt']) fs.rmSync(path.join(run.harbor, name), { force: true });
+    if (rules) fs.writeFileSync(exclude, rules); else fs.rmSync(exclude, { force: true });
+    for (const name of [LONG, IGNORED, 'pier.txt', 'rail.txt']) fs.rmSync(path.join(run.harbor, name), { force: true });
     await tab('sessions');
   }
 
