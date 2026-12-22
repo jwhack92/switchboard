@@ -125,6 +125,42 @@ test('a file opened in a background session leaves the one on screen alone', asy
   assert.equal(page.viewer.getContent(), 'other\n');
 });
 
+test('a file opened in a background session and written since is shown as it is now', async () => {
+  const page = await panelPage();
+  page.mcp.onMcpOpenFile('s2', { filePath: OTHER, content: 'other\n' });
+  page.disk.set(OTHER, 'agent\n');
+  await page.go('s2');
+  assert.equal(page.viewer.getContent(), 'agent\n');
+  type(page.viewer, 'typed');
+  await page.viewer._save();
+  assert.equal(page.disk.get(OTHER), 'agent\ntyped');
+});
+
+test('a picture drawn again while its tab was away is the new one', async () => {
+  const page = await panelPage();
+  const P = 'C:\\w\\chart.png';
+  let base64 = 'AAAA';
+  const read = page.api.readFileForPanel;
+  page.api.readFileForPanel = async (filePath) => (filePath === P
+    ? { ok: true, filePath, previewType: 'image', mimeType: 'image/png', base64 } : read(filePath));
+  const src = () => page.viewer.mediaEl.children[0].src;
+  await page.openIn('s2', P);
+  base64 = 'BBBB';
+  await page.go('s2');
+  assert.equal(src(), 'data:image/png;base64,BBBB', 'opened in the background');
+  await page.openIn('s1', FILE);
+  await page.go('s1');
+  base64 = 'CCCC';
+  await page.go('s2');
+  assert.equal(src(), 'data:image/png;base64,CCCC', 'shown before');
+
+  // Claude's openFile knows text only. What the tab shows is not made empty by an answer of another kind.
+  page.mcp.onMcpOpenFile('s1', { filePath: P, content: '\uFFFDPNG', notUtf8: true });
+  await page.go('s1');
+  assert.equal(page.viewer.getContent(), '\uFFFDPNG');
+  assert.equal(notice(page.viewer), 'readOnly');
+});
+
 test('typed text outlives the close button, and says so when the file is opened again', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');

@@ -327,6 +327,8 @@ function openFileTab(sessionId, data) {
     notUtf8: data.notUtf8,
     // Where to land: { line, column } from a terminal link or the file tree.
     target: data.target,
+    // Nobody sees it yet, and nothing watches it: read it when it is shown.
+    reread: currentPanelSessionId !== sessionId,
     // The folder to reopen the browser at, when this file came from it.
     browserPath: data.browserPath,
   };
@@ -685,16 +687,21 @@ function renderTabContent(sessionId, tab) {
  *
  * tab.content is the file as it was when the tab was opened. Showing that again
  * hid what was saved or written since, and the next save put it back on disk.
- * So a tab that is still in the viewer is left alone, and one that comes back
- * is read from disk. What was typed in it, the viewer has kept.
+ * So a tab that is still in the viewer is left alone, and one that comes back,
+ * or was opened while another session was on screen, is read from disk. What was
+ * typed in it, the viewer has kept.
  */
 async function showFileTab(tab, vpContainer) {
-  if (fpShownTab !== tab && tab.shown && typeof tab.content === 'string' && (tab.previewType || 'text') === 'text') {
+  if (fpShownTab !== tab && tab.reread && !tab.unavailable) {
     vpContainer.style.display = 'none';   // it holds another session's file
     const result = await window.api.readFileForPanel(tab.filePath).catch(() => null);
     if (filePanelState.get(currentPanelSessionId)?.currentTab !== tab) return;
-    // Deleted, or too large to be read here: the text this tab last had.
-    if (result?.ok && typeof result.content === 'string') {
+    // Deleted, or too large to be read here: what this tab last had. The tab
+    // stays what it was, a picture or text: Claude opens an HTML page as text,
+    // the file list opens it as a page.
+    if (result?.ok && typeof tab.base64 === 'string') {
+      tab.base64 = result.base64;
+    } else if (result?.ok && typeof result.content === 'string') {
       tab.content = result.content;
       tab.notUtf8 = result.notUtf8;
     }
@@ -713,7 +720,7 @@ async function showFileTab(tab, vpContainer) {
     returning: tab.shown,
     target: tab.target,
   });
-  tab.shown = true;
+  tab.shown = tab.reread = true;
   // One-shot: a session switch back must not yank the cursor to where the
   // link pointed.
   tab.target = null;
