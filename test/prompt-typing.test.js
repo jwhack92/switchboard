@@ -315,3 +315,25 @@ test('a session that ends before it shows its prompt gets nothing, and that is s
   assert.deepEqual({ ...await typed }, { typed: false, why: 'The session has ended.' });
   assert.deepEqual(page.sent, []);
 });
+
+test('a session just started gets no text into what the user types there meanwhile: their Enter would send both', async () => {
+  const page = setup({ screen: { rows: ['starting'], cursorY: 0 } });
+  const heard = new Set();
+  page.one.terminal.onWriteParsed = (fn) => { heard.add(fn); return { dispose: () => heard.delete(fn) }; };
+  const draw = async (screen) => { page.one.screen = screen; for (const fn of [...heard]) fn(); await new Promise((resolve) => setTimeout(resolve, 20)); };
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  await draw(BOX('yes'));
+  assert.deepEqual(page.sent, []);
+  await draw(BOX(''));
+  assert.equal((await typed).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('fix it')]]);
+});
+
+test('typing that begins between the two looks at the screen keeps the text out too', async () => {
+  const page = setup();
+  page.one.terminal.onWriteParsed = () => ({ dispose() {} });
+  let looks = 0;
+  page.flushed = () => { looks += 1; if (looks === 2) page.one.screen = BOX('yes'); if (looks === 3) page.one.closed = true; };
+  assert.equal((await page.typing.typeWhenReady(page.target, 'fix it')).typed, false);
+  assert.deepEqual(page.sent, []);
+});

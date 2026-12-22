@@ -3932,6 +3932,8 @@ async function removeProjectFlow(project) {
   if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
   const tracks = (project.tracks || []).length;
   if (tracks) goes.push(`Its ${tracks === 1 ? 'track is' : `${tracks} tracks are`} deleted.`);
+  const folders = (project.folders || []).length;
+  if (folders) goes.push(folders === 1 ? 'Its attached folder is detached, and stays on disk.' : `Its ${folders} attached folders are detached, and stay on disk.`);
   if (goes.length && !await confirmDialog([`Remove ${project.name} from Switchboard?`, goes.join('\n'), `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { sayFailure(`“${project.name}” was not removed`, result.error, TRY_AGAIN); return; }

@@ -10,7 +10,8 @@
 //   stay    the end of its terminal no longer ends it
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   permit  asks for a permission in a box as Claude Code draws it; "permit twice" asks
-//           a second thing after it, "permit long" shows more than a list has room for.
+//           a second thing after it, "permit long" shows more than a list has room for,
+//           "permit many" has seven short choices.
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
@@ -135,6 +136,10 @@ function askPermission(kind, done) {
     [' \u2610 Color', '', 'Which color does the gate get?', '', '\u276f 1. Red', '     Like the old one', '  2. Blue', '     Like the sea',
       '  3. Type something.', null, '  4. Chat about this', '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'],
   ].slice(0, kind === 'twice' ? 2 : 1);
+  if (kind === 'many') {
+    questions[0] = [' \u2610 Harbor', '', 'Which harbor is next?', '',
+      ...['Hamburg', 'Rotterdam', 'Antwerp', 'Lisbon', 'Genoa', 'Piraeus', 'Valencia'].map((name, i) => `${i ? ' ' : '\u276f'} ${i + 1}. ${name}`), '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'];
+  }
   const keys = [];
   // The program breaks its lines itself, and keeps the indent (for a choice: that of its text).
   const wrapped = (row) => {

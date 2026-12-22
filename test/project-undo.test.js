@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { load } = require('../test-support/source-cut');
 const { createThreadHost } = require('../test-support/thread-host');
 
 const ROOT = path.join(__dirname, '..');
@@ -99,4 +100,21 @@ test('a detached folder comes back, with the places sessions started in unless t
   assert.deepEqual([gone.folders, gone.projects[0].defaultCwd, gone.tracks[0].cwd], [[], null, null]);
   assert.deepEqual(after, before);
   assert.equal(kept, '/w/new');
+});
+
+test('Undo of a detach leaves the folder alone that was attached again since', async () => {
+  const { folders } = await run(`
+    const { undo } = await projects.detachFolder('p', '/w/api', {});
+    db.upsertProjectFolder({ projectId: 'p', path: '/w/api', mode: 'in-place', sortOrder: 7 });
+    await projects.undoRemoval(undo);
+    return all();`);
+  assert.deepEqual(folders.map(({ mode, sortOrder }) => [mode, sortOrder]), [['in-place', 7]]);
+});
+
+test('of two removals one after the other each keeps its Undo', () => {
+  const notes = [];
+  const page = load(fs.readFileSync(path.join(ROOT, 'public/project-undo.js'), 'utf8'), { file: 'public/project-undo.js', globals: { showStatusNote: (note) => notes.push(note) } });
+  page.noteRemoved('one', 'u1');
+  page.noteRemoved('two', 'u2');
+  assert.ok(!notes[0].key || notes[0].key !== notes[1].key, 'a later line with the same key takes the place of the earlier one');
 });

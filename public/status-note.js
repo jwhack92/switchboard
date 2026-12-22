@@ -1,9 +1,9 @@
 // status-note.js: one line in the status bar with at most one button, for what
 // just happened and can be undone or looked at.
 //
-// A note with `ms` goes away by itself, but not while the mouse is on it. One
-// without stays until it is clicked away. The newest note is the one shown; when
-// it goes, the one before it is back.
+// A note with `ms` goes away by itself, but not while the mouse or the keyboard
+// is on it. One without stays until it is clicked away. The newest note is the
+// one shown; when it goes, the one before it is back.
 
 const statusNotes = [];
 const statusNoteUi = { el: null, hover: false };
@@ -30,7 +30,10 @@ function clearStatusNote(key) {
 
 function armStatusNote(note) {
   clearTimeout(note.timer);
-  if (note.ms > 0) note.timer = setTimeout(() => { if (!statusNoteUi.hover) dropStatusNote(note); }, note.ms);
+  if (note.ms > 0) note.timer = setTimeout(() => {
+    if (statusNoteUi.el?.contains(document.activeElement)) armStatusNote(note); // nobody says when the keyboard leaves
+    else if (!statusNoteUi.hover) dropStatusNote(note);
+  }, note.ms);
 }
 
 function dropStatusNote(note) {

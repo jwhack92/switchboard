@@ -155,6 +155,36 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await key(page, 'G');
       await page.waitFor('the grid to close', '!gridViewActive');
     }],
+
+    ['at 800 pixels all of many answers are in the card, and the keyboard stays in it after one', async (picture) => {
+      const page = now();
+      const { id } = SESSIONS.spaced;
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
+      try {
+        await open(SESSIONS.spaced);
+        await page.typeLine('permit many');
+        await says(page, id, 'Which harbor is next?');
+        await key(page, 'G');
+        const card = `.grid-card[data-session-id="${id}"]`;
+        await page.waitFor('the seven answers', `document.querySelectorAll('${card} .grid-answers .ao-choice').length === 7`);
+        await page.eval(`document.querySelector('${card}').scrollIntoView({ block: 'nearest' })`);
+        await sleep(SETTLE_MS);
+        await picture();
+        const out = await page.eval(`(() => {
+          const box = document.querySelector('${card}').getBoundingClientRect();
+          return [...document.querySelectorAll('${card} .ao-choice')].filter((el) => { const at = el.getBoundingClientRect(); return at.right > box.right || at.width < 30; }).map((el) => el.textContent);
+        })()`);
+        if (out.length) throw new Error(`cut off: ${out}`);
+        await page.eval(`document.querySelector('${card} .ao-choice[data-n="6"]').focus()`);
+        await page.enter();
+        await says(page, id, 'answered: 6');
+        if (!await page.eval(`document.querySelector('${card}').contains(document.activeElement)`)) throw new Error('the keyboard left the card');
+        await page.waitFor('the answers to go', `!document.querySelector('.grid-answers')`);
+        if (!await page.eval(`document.activeElement === document.querySelector('${card}')`)) throw new Error('the keyboard left the card with the answers');
+        await key(page, 'G');
+        await page.waitFor('the grid to close', '!gridViewActive');
+      } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
+    }],
   ];
 }
 

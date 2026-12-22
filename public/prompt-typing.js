@@ -34,6 +34,8 @@
   const READY_MS = 120000;
   const READY_LOOK_MS = 2000;
 
+  const TEXT_THERE = 'There is text at the prompt already.';
+
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /** The session on screen, to be typed into later, or null. */
@@ -98,9 +100,10 @@
   /**
    * Pastes the text at the prompt; what is there stays. wanted(): asked last,
    * whether the user still wants it. onScreen: false for a session that was
-   * chosen by its name and need not be the one on screen. → { typed, why, before }
+   * chosen by its name and need not be the one on screen. atEmpty: only at an
+   * empty prompt. → { typed, why, before }
    */
-  async function typeText(target, text, { wanted = () => true, onScreen = true } = {}) {
+  async function typeText(target, text, { wanted = () => true, onScreen = true, atEmpty = false } = {}) {
     const still = await settled(target);
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
@@ -110,6 +113,7 @@
     if (why) return { typed: false, why };
     const id = liveIdOf(target);
     const before = boxOf(id);
+    if (atEmpty && before !== '') return { typed: false, why: TEXT_THERE };
     window.api.sendInput(id, window.PromptText.bracketedPaste(text));
     return { typed: true, why: '', before };
   }
@@ -126,18 +130,20 @@
   /**
    * typeText for a session that has just been started: as soon as it shows its
    * prompt, by the same rules. It may ask something first (whether the folder is
-   * trusted), so there is time to answer. → { typed, why }
+   * trusted), so there is time to answer. Never into a text the user types there
+   * meanwhile: the Enter for their own would send this one too. → { typed, why }
    */
   async function typeWhenReady(target, text) {
     const until = Date.now() + READY_MS;
+    const whyNotYet = () => whyNot(target, { onScreen: false }) || (boxOf(liveIdOf(target)) === '' ? '' : TEXT_THERE);
     for (;;) {
-      const why = await settled(target) ? whyNot(target, { onScreen: false }) : 'The screen of the session does not come to rest.';
+      const why = await settled(target) ? whyNotYet() : 'The screen of the session does not come to rest.';
       if (!why) {
-        const result = await typeText(target, text, { onScreen: false });
+        const result = await typeText(target, text, { onScreen: false, atEmpty: true });
         // Something came between the two looks: wait on. Else the text itself is at fault.
-        if (result.typed || !whyNot(target, { onScreen: false })) return result;
+        if (result.typed || !whyNotYet()) return result;
       }
-      if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why: why || whyNot(target, { onScreen: false }) };
+      if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why: why || whyNotYet() };
       await drawnAnew(target, READY_LOOK_MS);
     }
   }
@@ -184,7 +190,7 @@
     const why = stop() || (still ? whyNot(target, { onScreen, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.');
     if (why) return { typed: false, why };
     const id = liveIdOf(target);
-    if (boxOf(id) !== '') return { typed: false, why: 'There is text at the prompt already. Send it or delete it first.' };
+    if (boxOf(id) !== '') return { typed: false, why: `${TEXT_THERE} Send it or delete it first.` };
     const text = window.PromptText.cleanPromptText(command);
     if (text !== command || !text.trim() || text.includes('\n')) return { typed: false, why: 'This is not one line of text.' };
     window.api.sendInput(id, key + window.PromptText.bracketedPaste(text));

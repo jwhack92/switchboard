@@ -10,8 +10,8 @@
 //
 // Rows live in their own tables (db.js: projects, project_folders, tracks) and
 // the session ↔ project link is session_meta.projectId / trackId. Nothing here
-// is keyed on the `project:<path>` settings blob, which is deleted when a folder
-// is hidden.
+// is keyed on the `project:<path>` settings blob, which belongs to a folder of the
+// Sessions list.
 //
 // Like session-cache.js this is a singleton initialised with init(ctx) so tests
 // can hand it a fake db and a fake session list.
@@ -929,8 +929,8 @@ async function detachFolder(id, folderPath, opts = {}) {
   // A checkout that was removed is not made again.
   const undo = folder && !worktreeRemoved ? keepRemoval(() => {
     if (!db.getProject(id)) throw new Error('Its project is gone.');
-    db.upsertProjectFolder({ ...folder, projectId: id });
-    // Not what was chosen since.
+    // Not what was attached or chosen since.
+    if (!db.listProjectFolders(id).some(f => f.path === folder.path)) db.upsertProjectFolder({ ...folder, projectId: id });
     if (startedThere && !db.getProject(id).defaultCwd) db.updateProject(id, { defaultCwd: row.defaultCwd });
     for (const track of tracksThere) if (db.getTrack(track.id) && !db.getTrack(track.id).cwd) db.updateTrack(track.id, { cwd: track.cwd });
     return { projectId: id };

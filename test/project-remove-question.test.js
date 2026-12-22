@@ -8,7 +8,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 const VIEW = 'public/projects-view.js';
 
-async function asked({ schedules = [], tracks = [], panel = null, openIn = 'p1' }) {
+async function asked({ schedules = [], tracks = [], folders = [], panel = null, openIn = 'p1' }) {
   let question = null;
   const page = load([
     cut(VIEW, 'function pathBasename(p) {', '/**\n * Label for a Folder'),
@@ -21,7 +21,7 @@ async function asked({ schedules = [], tracks = [], panel = null, openIn = 'p1' 
       confirmDialog: async (text) => { question = text; return false; },
     },
   });
-  await page.removeProjectFlow({ id: 'p1', name: 'Harbor', root: 'C:\\sw\\harbor', tracks });
+  await page.removeProjectFlow({ id: 'p1', name: 'Harbor', root: 'C:\\sw\\harbor', tracks, folders });
   return question;
 }
 const panel = (filePath, dirty, drafts = []) => ({ filePath, isDirty: () => dirty, _drafts: new Map(drafts.map((d) => [d, {}])) });
@@ -41,4 +41,9 @@ test('nothing is asked when nothing is lost, or it is of another project: it has
   assert.deepEqual(await asked({}), done);
   assert.deepEqual(await asked({ panel: panel('C:\\sw\\harbor\\plan.md', false) }), done);
   assert.deepEqual(await asked({ panel: panel('C:\\sw\\other\\plan.md', true), openIn: 'p2' }), done);
+});
+
+test('the folders attached to it are named: that list is nowhere else', async () => {
+  assert.match(await asked({ folders: [{}] }), /Its attached folder is detached, and stays on disk\./);
+  assert.match(await asked({ folders: [{}, {}] }), /Its 2 attached folders are detached, and stay on disk\./);
 });

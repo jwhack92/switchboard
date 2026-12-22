@@ -11,14 +11,14 @@
 //
 // Reads when called: gridViewActive (app.js), gridCards (grid-view.js),
 // sessionNeedsYou, isSessionSetAside (signals-client.js), AnswerOutside,
-// showStatusNote (status-note.js)
+// showStatusNote, clearStatusNote (status-note.js)
 (function () {
   'use strict';
 
   const SHORT = 12;
 
   const grid = document.getElementById('terminals');
-  const bars = new Map(); // the card's element → { el, looks, busy, sentAt, sentKey, movedAt }
+  const bars = new Map(); // the card's element → { el, looks, busy, sentAt, movedAt }
   let reading = false;
   let old = false;
   let timer = 0;
@@ -61,28 +61,36 @@
         timer = setTimeout(refresh, AnswerOutside.sentLeft(bar));
         continue;
       }
-      if (!row?.choices || !waits(id)) { drop(cardEl); continue; }
-      const looks = JSON.stringify([row.key, row.answered]);
-      if (bar && AnswerOutside.isCurrent(bar, row, looks)) continue;
+      const asks = !!row?.choices && waits(id);
+      const looks = asks && JSON.stringify([row.key, row.answered]);
+      if (asks && bar && AnswerOutside.isCurrent(bar, row, looks)) continue;
+      const hadKeyboard = !!bar?.el.contains(document.activeElement);
       drop(cardEl);
-      bars.set(cardEl, build(cardEl, row, looks));
+      if (asks) bars.set(cardEl, build(cardEl, row, looks));
+      // Not to a button, nor to the terminal: an Enter would answer what nobody has read.
+      if (hadKeyboard) keyboardTo(bars.get(cardEl)?.el || cardEl);
     }
+  }
+
+  function keyboardTo(el) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
   }
 
   function build(cardEl, row, looks) {
     const el = document.createElement('div');
     el.className = 'grid-answers';
-    const bar = { el, looks, busy: false, sentAt: 0, sentKey: null, movedAt: Date.now() };
+    const bar = { el, looks, busy: false, sentAt: 0, movedAt: Date.now() };
     if (row.answered) el.textContent = 'Answered. The session has not gone on yet.';
     else {
       const choices = AnswerOutside.choicesOf(row, (choice) => send(bar, row, choice));
-      choices.setAttribute('aria-label', 'Answer');
+      choices.setAttribute('aria-label', row.text ? `Answer: ${row.text}` : 'Answer');
       // A long one is cut off here: whole in the terminal above, and in these two.
       for (const [i, button] of [...choices.children].entries()) {
         const { n, label } = row.choices[i];
         button.title = `${n}. ${label}`;
         button.setAttribute('aria-label', button.title);
-        // "Yes" and "No" stay whole; the long ones share what is left.
+        // "Yes" and "No" stay whole as long as there is room; the long ones give way first.
         if (label.length > SHORT) button.classList.add('long');
       }
       el.append(choices);
@@ -98,9 +106,12 @@
     const answer = await AnswerOutside.sendChoice(bar, row, choice);
     if (!answer) return;
     if (answer.ok) {
+      clearStatusNote('grid-answer'); // "Nothing was sent", of the press before
+      const hadKeyboard = bar.el.contains(document.activeElement);
       bar.el.classList.add('sent');
       bar.el.setAttribute('role', 'status');
       bar.el.textContent = answer.what;
+      if (hadKeyboard) keyboardTo(bar.el);
     } else {
       showStatusNote({ key: 'grid-answer', text: `Nothing was sent. ${answer.why}`, error: true });
       if (!answer.early) bar.looks = ''; // it is drawn anew
@@ -108,9 +119,16 @@
     refresh();
   }
 
-  // Another page lay over it and went.
+  /** The buttons can be under the pointer in another place, or be those of another session. */
+  function moved() {
+    for (const bar of bars.values()) bar.movedAt = Date.now();
+  }
+  new MutationObserver(moved).observe(grid, { childList: true }); // a card came or went
+
+  // Other columns, or another page lay over it and went.
   let isShown = false;
   new ResizeObserver(() => {
+    moved();
     const now = grid.clientHeight > 0;
     if (now && !isShown) refresh();
     isShown = now;

@@ -33,11 +33,12 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
     answerQuestion: async (wanted) => { at.sent.push(wanted); return reply; }, onQuestionsChanged: (fn) => { at.changed = fn; },
   };
   const globals = {
-    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, gridCards: cards,
-    sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note),
+    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, MutationObserver: class { constructor(fn) { at.cardsMoved = fn; } observe() {} }, gridCards: cards,
+    sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note), clearStatusNote: (key) => { at.notes = at.notes.filter((note) => note.key !== key); },
   };
   const shared = load(`const SETTLE_MS = 600; const SENT_MS = 1500;\n${MAKE}\n${SHARED}\nthis.shared = { choicesOf, sendChoice, sentLeft, isCurrent };`, { file: 'public/answer-outside.js', globals }).shared;
   at.context = load(fs.readFileSync(path.join(ROOT, 'public/grid-answers.js'), 'utf8'), { file: 'public/grid-answers.js', globals: { ...globals, AnswerOutside: shared, gridViewActive: true } });
+  at.card = (id) => cards.get(id);
   at.bar = (id) => cards.get(id).querySelector('.grid-answers');
   at.buttons = (id) => [...(at.bar(id)?.querySelectorAll('.ao-choice') || [])];
   at.refresh = async () => { window.GridAnswers.refresh(); await settle(); };
@@ -107,4 +108,68 @@ test('main is asked nothing while no card waits, the grid is closed or the windo
   at.resized();
   await settle();
   assert.equal(at.asked, 1, 'it is there again');
+});
+
+test('the same question asked once more is a new one, with its answers', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  at.rows = [question('a', 'k1', { answered: true })];
+  at.now += 2000;
+  await at.refresh();
+  assert.equal(at.bar('a').textContent, 'Sent: 1. Yes', 'the session has not gone on yet');
+  at.rows = [question('a')]; // main: no longer the one that was answered
+  await at.refresh();
+  assert.equal(at.buttons('a').length, 2);
+});
+
+test('when the cards have moved, a press on what came under the pointer counts only after a moment', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 5000;
+  at.cardsMoved(); // a card came or went
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.sent, []);
+  at.now += 700;
+  at.resized(); // other columns
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.sent, []);
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  assert.equal(at.sent.length, 1);
+});
+
+test('"Nothing was sent" goes when the next press is sent', async () => {
+  const at = boot();
+  await at.refresh();
+  await at.press(at.buttons('a')[0]);
+  assert.equal(at.notes.length, 1);
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.notes, []);
+});
+
+test('the keyboard stays in the card when its button goes, and is on no button of the next question', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 700;
+  at.buttons('a')[0].focus();
+  await at.press(at.buttons('a')[0]);
+  const { document } = at.page;
+  assert.equal(document.activeElement, at.bar('a'));
+  at.now += 2000;
+  at.rows = [question('a', 'k2')];
+  await at.refresh();
+  assert.equal(document.activeElement, at.bar('a'));
+  assert.equal(at.buttons('a').length, 2);
+  at.waiting.clear();
+  await at.refresh();
+  assert.equal(document.activeElement, at.card('a'));
+});
+
+test('a screen reader is told what the answers are to', async () => {
+  const at = boot({ rows: [question('a', 'k1', { text: 'Bash command\n  npm test' })] });
+  await at.refresh();
+  assert.equal(at.bar('a').querySelector('.ao-choices').getAttribute('aria-label'), 'Answer: Bash command\n  npm test');
 });

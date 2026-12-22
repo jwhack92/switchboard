@@ -7,9 +7,9 @@
 
 const REMOVED_UNDO_MS = 10000;
 
-/** undo: the number from main; without one the line has no button. */
+/** undo: the number from main; without one the line has no button. No key: a second removal must not take Undo from the first. */
 function noteRemoved(text, undo) {
-  showStatusNote({ key: 'removed', text, ms: REMOVED_UNDO_MS, action: undo ? { label: 'Undo', run: () => undoRemoved(undo) } : null });
+  showStatusNote({ text, ms: REMOVED_UNDO_MS, action: undo ? { label: 'Undo', run: () => undoRemoved(undo) } : null });
 }
 
 async function undoRemoved(undo) {
