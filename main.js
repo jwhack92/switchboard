@@ -2034,14 +2034,23 @@ const taskManager = createTaskManager({
 });
 
 // A share that does not answer is left out. When it does, the lists are read again (folderAccess.onAnswer).
-const listTasksThere = async (projectPaths) => taskManager.listTasksForProjects(await folderAccess.reachable(projectPaths, 500));
+// A worktree has the tasks of its repository, which can be on another drive.
+const listTasksThere = async (projectPaths) => {
+  const folders = projectPaths.map((p) => [p, projects.worktreeParentFor(p) || p]);
+  const there = new Set(await folderAccess.reachable(folders.flat(), 500));
+  return taskManager.listTasksForProjects(folders.filter((f) => f.every((p) => there.has(p))).map(([p]) => p));
+};
 ipcMain.handle('list-project-tasks', async (_event, projectPath) => (await listTasksThere([projectPath]))[projectPath] || { tasks: [], error: null, hasTaskFile: false });
 ipcMain.handle('list-tasks-for-projects', (_event, projectPaths) => listTasksThere(projectPaths));
 ipcMain.handle('get-task-run', (_event, projectPath, label) => taskManager.getRun(projectPath, label));
 // `options` carries { confirmed, fingerprint } from the (c) dialog. Dropping it
 // would make every run re-prompt forever, since the grant could never arrive.
 const ifThere = (fn) => async (_event, projectPath, ...rest) => {
-  const refused = await folderAccess.answers(projectPath) ? folderAccess.whatIsWrong(projectPath) : folderAccess.whyNot(projectPath);
+  let refused;
+  try {
+    await folderAccess.mustAnswer(projectPath, projects.worktreeParentFor(projectPath));
+    refused = folderAccess.whatIsWrong(projectPath);
+  } catch (err) { refused = err.message; }
   return refused ? { refused } : fn(projectPath, ...rest);
 };
 ipcMain.handle('start-task', ifThere(taskManager.startTask));

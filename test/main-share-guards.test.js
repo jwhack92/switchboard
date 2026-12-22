@@ -69,3 +69,29 @@ test('what needs no look at the folder still works: a project on such a share ca
     assert.equal(called.length, 1);
   }
 });
+
+test('tasks of a worktree: the folder of its repository, whose tasks it has, must answer too', async () => {
+  const handlers = new Map();
+  const looked = [];
+  const silent = (p) => String(p).startsWith(SHARE);
+  load(cut('main.js', '// A share that does not answer is left out.', "ipcMain.handle('stop-task'"), {
+    file: 'main.js',
+    globals: {
+      ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
+      folderAccess: {
+        reachable: async (paths) => paths.filter((p) => !silent(p)), whatIsWrong: () => null,
+        mustAnswer: async (...paths) => { if (paths.some(silent)) throw new Error('cannot be reached'); },
+      },
+      projects: { worktreeParentFor: (p) => (p === 'C:\\tree' ? SHARE : null) },
+      taskManager: {
+        listTasksForProjects: (paths) => { looked.push(...paths); return Object.fromEntries(paths.map((p) => [p, { tasks: ['t'] }])); },
+        startTask: (p) => { looked.push(p); return { ok: true }; }, restartTask() {}, getRun() {},
+      },
+    },
+  });
+  assert.deepEqual(Object.keys(await handlers.get('list-tasks-for-projects')({}, ['C:\\tree', LOCAL, SHARE])), [LOCAL]);
+  assert.equal((await handlers.get('list-project-tasks')({}, 'C:\\tree')).hasTaskFile, false);
+  assert.match((await handlers.get('start-task')({}, 'C:\\tree', 'build')).refused, /cannot be reached/);
+  assert.deepEqual(looked, [LOCAL]);
+  assert.equal((await handlers.get('start-task')({}, LOCAL, 'build')).ok, true);
+});

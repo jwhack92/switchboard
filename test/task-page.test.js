@@ -40,7 +40,8 @@ test('a task that main does not start, because of its folder, says why', async (
     file: 'main.js',
     globals: {
       ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, taskManager: { startTask: (...args) => args, restartTask: (...args) => args },
-      folderAccess: { answers: async (p) => p !== 'silent', whyNot: () => 'no answer', whatIsWrong: (p) => (p === 'gone' ? 'it is gone' : null) },
+      projects: { worktreeParentFor: () => null },
+      folderAccess: { mustAnswer: async (p) => { if (p === 'silent') throw new Error('no answer'); }, whatIsWrong: (p) => (p === 'gone' ? 'it is gone' : null) },
     },
   });
   for (const name of ['start-task', 'restart-task']) {
