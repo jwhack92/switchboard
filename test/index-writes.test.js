@@ -150,3 +150,17 @@ test('a transcript dated next year, from a wrong clock, does not hide what chang
   p.list();
   assert.equal(opened.mock.calls.filter((call) => String(call.arguments[0]).endsWith(FOLDER)).length, 1, 'only the look at its times: it is not refreshed at every check');
 });
+
+test('sessions an older version left in the list that way leave it after the update, one whose transcript is there stays', async (t) => {
+  const p = projectsFolder(t);
+  p.session(FOLDER, 'gone', CWD);
+  p.append(FOLDER, 'here', { type: 'user', message: { content: 'names no directory' } });
+  p.list();
+  assert.ok(p.db.rows.has('here') && p.db.rows.has('gone'));
+  fs.unlinkSync(p.file(FOLDER, 'gone'));
+  p.db.setFolderMeta(FOLDER, null, Date.now() + 3600000); // as the older version left it
+  p.reboot();
+  await p.scan();
+  assert.deepEqual([...p.db.rows.keys()], ['here']);
+  assert.deepEqual([...p.db.search.keys()], ['here']);
+});

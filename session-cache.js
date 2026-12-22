@@ -110,6 +110,10 @@ function forgetSession(sessionId) {
   deleteCachedSession(sessionId);
 }
 
+/** Rows without a transcript, in a folder of no known project. Older versions left them there, and nothing changes in it any more. */
+const holdsGone = (folder) => getCachedByFolder(folder)
+  .some(({ sessionId }) => !fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl')));
+
 /** What the sidebar shows of a cached row. */
 const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle'];
 const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b[field] || null));
@@ -358,7 +362,8 @@ function* reconcileSteps({ recheck = false } = {}) {
         const meta = metaMap.get(folder);
         const newest = getFolderIndexMtimeMs(path.join(PROJECTS_DIR, folder));
         // No index time: the rows were removed (remove-project) or never made, whatever was checked before.
-        if (!meta?.indexMtimeMs || newest > Math.max(notAhead(meta.indexMtimeMs), checkedTimes.get(folder) || 0)) {
+        if (!meta?.indexMtimeMs || newest > Math.max(notAhead(meta.indexMtimeMs), checkedTimes.get(folder) || 0)
+          || (!meta.projectPath && holdsGone(folder))) {
           refresh(folder);
         } else if (!checkedTimes.has(folder)) {
           checkedTimes.set(folder, newest);
