@@ -155,6 +155,8 @@
     [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
+  // In the menu of a session: Archive is last, and above it is what stops it or takes it off.
+  const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub();
@@ -298,7 +300,7 @@
         { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
         { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
-        { ...text('.ctx-menu .ctx-item', 'Stop'),
+        { ...text(ENDS_IT, 'Stop'),
           before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
         { ...visible('#sidebar-details-card', { equals: 1 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
         { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }, { action: 'hover', selector: '#search-input' }] },
@@ -489,8 +491,8 @@
         count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin', 2),
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
         { check: 'noScroll' },
-        after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
-        after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
+        after(rightClick(1), text(ENDS_IT, 'Stop')),
+        after(rightClick(15), text(ENDS_IT, 'Dismiss')),
         { ...visible(`#si-${sid(15)} .session-dismiss-btn`, { equals: 1 }), before: hoverRow(15) },
         // Its exit was kept by main, so main is told.
         { ...text('#told', sid(15)), before: [
@@ -558,7 +560,7 @@
         data.inject = () => {
           applySessionsElsewhere(data.elsewhere);
           markUnread(ids[0]);
-          openSessions.set(ids[6], { closed: true, openFailure: {}, session: {}, terminal: {}, element: {} });
+          openSessions.set(ids[6], { closed: true, openFailure: {}, session: {}, terminal: {}, element: document.createElement('div') });
           refreshSidebar();
         };
         return data;
@@ -573,7 +575,7 @@
         { check: 'px', selector: `#si-${sid(3)} .session-summary`, prop: 'width', min: 32 },
         { ...text('#said', 'Runs in the background service of Claude Code. It waits for your answer'),
           before: [...hoverRow(6), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
-        after(rightClick(7), text('.ctx-menu .ctx-item', 'Dismiss')),
+        after(rightClick(7), text(ENDS_IT, 'Dismiss')),
         count('#__pageErrors li', 0),
       ],
     },
@@ -993,7 +995,7 @@
         return data;
       },
       expect: [
-        visible('.project-header button', { equals: 3 }),
+        visible('.project-header button', { equals: 11 }),
         visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
         visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
         text(`${header(2)} .project-schedule-btn`, '2'),
@@ -1003,7 +1005,7 @@
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
         ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'New sessionTasks…New scheduled task…Search in this folderStar: keep at the topGroup…Folder settings…Open folderCopy pathArchive all sessions…')]),
           // The button is off the page by the time the task list opens.
-          [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
+          [...MENU_WAYS[0], { action: 'inject', code: "[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent === 'Tasks…').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
         ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),
         // Neither the menu nor its button closes the group.
         { ...count('.project-header.collapsed', 0), before: MENU_WAYS[0] },

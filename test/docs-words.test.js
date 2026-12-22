@@ -50,6 +50,11 @@ test('a key that the text names is a key of the app', () => {
   assert.deepEqual(named.filter(({ key }) => !known.has(key)), []);
 });
 
+test('what is behind "More" in a menu is looked for there', () => {
+  const wrong = FILES.flatMap((file) => [...read(file).matchAll(/\*\*(Mute|Copy session ID|Copy resume command|Turn on Remote Control|Attach folder…)\*\*(?! under \*\*More\*\*) in the menu/g)].map(([text]) => `${file}: ${text}`));
+  assert.deepEqual(wrong, []);
+});
+
 test('a link inside the repository leads to a file, and to a heading that is there', () => {
   const broken = [];
   let links = 0;

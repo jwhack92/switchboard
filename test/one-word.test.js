@@ -26,6 +26,7 @@ const GONE = [
   [/\bUnified\b|\bSide-by-Side\b/, 'Inline, Side by side'],
   [/\bRe-sort\b/, 'Sort the list now'],
   [/\b(spawn|spawning|PTY|CLI)\b/, 'start; terminal; program'],
+  [/\bin Finder\b/, 'Open folder; Show in folder: most run this on Windows'],
   [/\bReveal in\b|\bdefault application\b/, 'Show in; default program'],
   [/\w\.\.\.$/, 'the one character …'],
 ];

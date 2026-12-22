@@ -11,7 +11,7 @@ const { keyPage } = require('../test-support/key-page');
 const KEYS = cut('public/menu-keys.js', 'function holdMenuKeys(');
 const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**\n * Every folder a terminal can open in');
 
-function boot() {
+function boot({ later = (cb) => cb() } = {}) {
   const page = keyPage();
   const calls = [];
   // The label of a row is all of its markup that counts here.
@@ -21,11 +21,12 @@ function boot() {
     Object.defineProperty(el, 'innerHTML', { set(html) { el.text = /ctx-label">([^<]*)/.exec(html)?.[1] || ''; } });
     return el;
   };
-  const app = load(`let openCtxMenu = null;\n${KEYS}\n${MENUS}`, {
+  const app = load(`let openCtxMenu = null, submenuTimer = 0;\n${KEYS}\n${MENUS}`, {
     file: 'public/projects-view.js',
     globals: {
       ...page.globals,
-      setTimeout: (cb) => cb(),
+      setTimeout: later,
+      clearTimeout: () => {},
       escapeHtml: String,
       PICONS: { chevronRight: () => '' },
       ignoreHeldKey: () => {},
@@ -149,6 +150,13 @@ test('a screen reader hears a menu with its items', () => {
   assert.equal(menu.children[2].getAttribute('aria-disabled'), 'true');
 });
 
+test('a screen reader hears whether an entry is ticked', () => {
+  const { app, document } = boot();
+  app.showContextMenu([{ label: 'Running', checked: true }, { label: 'Pinned', checked: false }, { label: 'New window' }], { x: 1, y: 1 });
+  assert.deepEqual(document.querySelector('.ctx-menu').children.map((el) => [el.getAttribute('role'), el.getAttribute('aria-checked')]),
+    [['menuitemcheckbox', 'true'], ['menuitemcheckbox', 'false'], ['menuitem', null]]);
+});
+
 test('a list or dialog that opens over the menu gets the keys, and the menu is gone', () => {
   const { button, open, press, make, document, calls } = boot();
   button.focus();
@@ -182,4 +190,32 @@ test('going to another session closes the menu, and that session keeps the keybo
   terminal.focus();
   assert.equal(document.querySelector('.ctx-menu'), null);
   assert.equal(document.activeElement, terminal);
+});
+
+test('a submenu stays while the pointer passes over the rows between, and goes when it rests on one', () => {
+  const waiting = [];
+  const { open, document } = boot({ later: (cb) => waiting.push(cb) });
+  open();
+  waiting.length = 0;
+  const [, , , withSub, last] = document.querySelector('.ctx-menu').children;
+  const subs = () => document.querySelectorAll('.ctx-submenu').length;
+  withSub.onmouseenter();
+  assert.equal(subs(), 1, 'with nothing open there is nothing to wait for');
+  last.onmouseenter();
+  assert.equal(subs(), 1);
+  assert.equal(waiting.length, 1);
+  waiting[0]();
+  assert.equal(subs(), 0);
+});
+
+test('a submenu is inside the window and not over its row', () => {
+  const { app } = boot();
+  const view = { innerWidth: 600, innerHeight: 500 };
+  const row = (left, right, top = 100) => ({ left, right, top, bottom: top + 30 });
+  const place = (...args) => ({ ...app.submenuPlace(...args, view) });
+  assert.deepEqual(place(row(10, 200), 150, 100), { left: 202, top: 95, height: 484 }, 'right of it');
+  assert.deepEqual(place(row(400, 560), 150, 100), { left: 248, top: 95, height: 484 }, 'left of it');
+  assert.deepEqual(place(row(210, 410), 320, 100), { left: 272, top: 132, height: 360 }, 'under it');
+  assert.deepEqual(place(row(210, 410, 420), 320, 100), { left: 272, top: 318, height: 410 }, 'above it');
+  assert.deepEqual(place(row(210, 410, 300), 320, 900), { left: 272, top: 8, height: 290 }, 'too long: it scrolls');
 });
