@@ -91,7 +91,7 @@ test('a color shows only with a pin, and is named wherever it shows', () => {
 test('the menu: the eight and none, the one in use is ticked, and a click hands on its id', () => {
   const picked = [];
   const item = Pin.menuItem('blue', (id) => picked.push(id));
-  assert.equal(item.label, 'Color: Blue');
+  assert.deepEqual([item.label, item.hint], ['Color', 'Blue']);
   assert.deepEqual(item.submenu.map((one) => one.label), ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Brown', 'Gray']);
   assert.deepEqual(item.submenu.filter((one) => one.checked).map((one) => one.label), ['Blue']);
   item.submenu[0].onClick(); item.submenu[1].onClick();
