@@ -452,23 +452,20 @@ window.api.onSessionDetected((tempId, realId) => {
   if (!entry) return;
 
   entry.session.sessionId = realId;
-  const onScreen = activeSessionId === tempId;
-  if (onScreen) setActiveSession(realId);
+  if (activeSessionId === tempId) setActiveSession(realId);
 
   // Re-key in openSessions
   openSessions.delete(tempId);
   openSessions.set(realId, entry);
   rekeySessionMaps(tempId, realId);
 
-  if (onScreen) {
-    terminalHeaderId.textContent = realId;
-    terminalHeaderName.textContent = 'New session';
-  }
+  terminalHeaderId.textContent = realId;
+  terminalHeaderName.textContent = 'New session';
 
   // Refresh sidebar to show the new session, then select it
   loadProjects().then(() => {
     const item = document.querySelector(`[data-session-id="${realId}"]`);
-    if (item && activeSessionId === realId) {
+    if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
       item.classList.add('active');
     }
@@ -488,8 +485,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   entry.session.sessionId = newId;
-  const onScreen = activeSessionId === oldId;
-  if (onScreen) setActiveSession(newId);
+  if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
   openSessions.set(newId, entry);
@@ -508,8 +504,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  // The header belongs to what is on screen, and that may be another session.
-  if (onScreen) terminalHeaderId.textContent = newId;
+  terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
   //   main (session-transitions.js rekey): everything that is a database row or
@@ -545,7 +540,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
 
   loadProjects().then(() => {
     const item = document.querySelector(`[data-session-id="${newId}"]`);
-    if (item && activeSessionId === newId) {
+    if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
       item.classList.add('active');
     }

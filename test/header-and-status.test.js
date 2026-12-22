@@ -1295,7 +1295,7 @@ test('header-and-status: the session-forked listener writes no header title itse
       pendingSessions: new Map(),
       sessionMap: new Map([['old-id', record]]),
       activeSessionId: 'old-id',
-      setActiveSession: (id) => { ctx.activeSessionId = id; order.push('active ' + id); },
+      setActiveSession: (id) => { order.push('active ' + id); },
       rekeySessionMaps: () => {},
       terminalHeaderId: { textContent: '' },
       terminalHeaderName: { get textContent() { return ''; }, set textContent(value) { titles.push(value); } },
@@ -1375,7 +1375,7 @@ function bootForkOn(page, rowEl) {
       pendingSessions: page.app.pendingSessions,
       sessionMap: peek(page.app, 'sessionMap'),
       activeSessionId: null, // set from the page at the moment of the event, below
-      setActiveSession: (id) => { page.app.activeSessionId = id; ctx.activeSessionId = id; },
+      setActiveSession: (id) => { page.app.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: page.headerId,
       terminalHeaderName: page.headerName,
