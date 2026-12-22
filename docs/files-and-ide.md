@@ -22,7 +22,7 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 
 ## Plans and agent files
 
-- **Plans** — View and edit the plan files in `~/.claude/plans`.
+- **Plans** — View and edit the plan files in `~/.claude/plans`. **Back to its session** opens the session that wrote the plan. If you changed it, it is saved first, and the prompt says that the plan is to be read again; you send it.
 - **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
 
 ## Use Switchboard as an IDE for Claude

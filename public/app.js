@@ -20,7 +20,7 @@ const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content, base) => window.api.savePlan(filePath, content, base),
+  onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
