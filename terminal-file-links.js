@@ -89,6 +89,8 @@ function parseTerminalFileReference(reference, { platform = process.platform, ho
   }
   if (/[\x00-\x1f\x7f]/.test(value) || /^[/\\]{2}/.test(value)) return [];
   if (value.startsWith('~/') || (platform === 'win32' && value.startsWith('~\\'))) value = paths.join(home, value.slice(2));
+  // Git Bash writes C:\work as /c/work (file-identity.js too).
+  if (platform === 'win32') value = value.replace(/^\/([a-z])(?=\/)/i, '$1:');
   const location = splitFileLocation(value);
   // Prefer an existing literal filename, e.g. "notes#L10", over interpreting
   // its suffix as a location. The second candidate handles actual citations.

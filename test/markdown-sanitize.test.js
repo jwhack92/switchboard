@@ -556,3 +556,8 @@ test('index.html loads markdown-sanitize.js before every consumer', () => {
     assert.ok(sanitiser < consumer, `${name} is loaded before the sanitiser it needs`);
   }
 });
+
+test('links and pictures by a Windows path keep it; a letter alone is no drive', () => {
+  for (const kept of ['C:/dev/a.md#L3', 'c:\\dev\\a.md', 'C:%5Cdev%5Ca.png']) assert.equal(safeUrlValue(kept), kept);
+  for (const gone of ['c:alert(1)', 'x:', 'jc:/x', '\\\\host\\a.png']) assert.equal(safeUrlValue(gone), null, gone);
+});

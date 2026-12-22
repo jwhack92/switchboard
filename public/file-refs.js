@@ -90,7 +90,8 @@
   // large tree also reads the tree.
   const LOOK_AGAIN_MS = [2000, 4000, 8000];
   const HEADINGS = 'h1, h2, h3, h4, h5, h6';
-  const SCHEME = /^(?:[a-z][a-z\d+.-]*:|[\\/]{2})/i;
+  // A drive letter is a path; marked writes its backslash as %5C.
+  const SCHEME = /^(?:(?![a-z]:(?:[\\/]|%5c))[a-z][a-z\d+.-]*:|[\\/]{2})/i;
   // An absolute path may hold spaces, so it is read the way a quoted one is.
   const ABSOLUTE = /^(?:[a-z]:[\\/]|\/|~[\\/])/i;
 
