@@ -9,6 +9,7 @@
     "start": "npm run bundle:codemirror && electron .",
     "test": "node --test",
     "smoke": "npm run bundle:codemirror && node scripts/smoke/run.js",
+    "bench": "npm run bundle:codemirror && node scripts/bench/run.js",
     "electron": "npm run bundle:codemirror && electron .",
     "electron-dev": "npm run bundle:codemirror && SWITCHBOARD_DATA_DIR=\"$HOME/.switchboard-dev\" electron .",
     "bundle:codemirror": "esbuild public/codemirror-setup.js --bundle --outfile=public/codemirror-bundle.js --format=iife --platform=browser --minify",

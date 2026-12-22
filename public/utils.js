@@ -56,6 +56,8 @@ function cleanDisplayName(name) {
   return name;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function formatDate(date) {
   const now = new Date();
   const diff = now - date;
@@ -67,7 +69,9 @@ function formatDate(date) {
   if (mins < 60) return `${mins}m ago`;
   if (hours < 24) return `${hours}h ago`;
   if (days < 7) return `${days}d ago`;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  if (Number.isNaN(diff)) return 'Invalid Date';
+  // Not toLocaleDateString: it sets up the format anew each time, and the list asks for a thousand dates per render.
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
 function escapeHtml(str) {

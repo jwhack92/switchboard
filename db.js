@@ -628,10 +628,12 @@ const stmts = {
   // Every hit, in no order: the lists use the ids as a filter and sort by
   // themselves. ORDER BY rank would score each hit first, which for a common
   // word takes many times as long as finding them.
+  // CROSS JOIN keeps this order of the tables: SQLite would begin with search_map and
+  // ask the full-text index once for every session, over a second for a common word.
   searchQuery: db.prepare(`
     SELECT search_map.id
     FROM search_fts
-    JOIN search_map ON search_fts.rowid = search_map.rowid
+    CROSS JOIN search_map ON search_fts.rowid = search_map.rowid
     WHERE search_map.type = ? AND search_fts MATCH ?
   `),
   // Scope a session search to a known id set. Kept separate from searchQuery

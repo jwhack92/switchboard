@@ -74,3 +74,17 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.end, ['plan']);
   assert.deepEqual(out.counts, [1, 1]);
 });
+
+test('searchByType: the full-text index is asked once for all rows, not once for each row of that type', () => {
+  // With search_map first, SQLite runs one MATCH per session: over a second for a common word in 1200 sessions.
+  const sql = /searchQuery: db\.prepare\(`([^`]+)`\)/.exec(fs.readFileSync(path.join(APP_DIR, 'db.js'), 'utf8'))[1];
+  const out = inDb(`
+    const row = (id, type, title, body) => ({ id, type, folder: null, title, body });
+    db.upsertSearchEntries([row('far', 'session', 'x', 'one boat among many other words of the harbor log'), row('near', 'session', 'boat', 'boat boat'),
+      row('none', 'session', 'x', 'nothing here'), row('note', 'memory', 'boat', 'boat')]);
+    return { plan: raw.prepare('EXPLAIN QUERY PLAN ' + ${JSON.stringify(sql)}).all('session', '"boat"').map((step) => step.detail),
+      hits: db.searchByType('session', 'boat').map((r) => r.id).sort(),
+      notes: db.searchByType('memory', 'boat').map((r) => r.id) };`);
+  assert.match(out.plan[0], /search_fts/);
+  assert.deepEqual([out.hits, out.notes], [['far', 'near'], ['note']], 'every hit, of one type only');
+});
