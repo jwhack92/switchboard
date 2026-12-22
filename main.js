@@ -3327,7 +3327,7 @@ function scheduleHostWindow() {
   const windows = registry.allWindows().filter(w => {
     // A crashed renderer leaves the BrowserWindow alive with a dead
     // webContents; anything sent at it is dropped in silence.
-    try { return !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    try { return !w.webContents.isDestroyed() && !w.webContents.isCrashed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
