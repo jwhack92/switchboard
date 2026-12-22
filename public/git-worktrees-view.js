@@ -180,10 +180,11 @@
   function questionFor(check) {
     const only = check.only ? `, with ${check.only} commit${check.only === 1 ? '' : 's'} that ${check.only === 1 ? 'is' : 'are'} nowhere else` : '';
     return [
-      `This folder is deleted: ${check.path}`,
+      `This folder is deleted, and does not go to the recycle bin: ${check.path}`,
       check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and a branch or a tag has all of its commits.',
       WorktreeDialogs.lostText(check),
       WorktreeDialogs.ignoredText(check),
+      check.sessions ? `${count(check.sessions, 'session')} worked in it. You can still read ${check.sessions === 1 ? 'its conversation' : 'their conversations'}, but ${check.sessions === 1 ? 'it' : 'they'} can go on only when there is a folder at this path again.` : '',
       check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',
     ].filter(Boolean).join('\n\n');
   }

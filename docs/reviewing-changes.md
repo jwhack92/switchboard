@@ -63,7 +63,9 @@ Looking changes nothing in the repository. Staging, committing, discarding and m
 - **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch or tag, is in the middle of a merge, a rebase or a series of cherry-picks, has submodules, or has another repository, another worktree, a mounted disk or a link that leads out of it. A scheduled task that starts in it has to be turned off first. The row or the answer to **Remove…** says which it is.
 - Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them, those that nobody can make again first.
 - Commits that only the history of that folder still has, such as one made on no branch before you changed to another, go with it too. The question names them.
-- **Remove worktree…** in the menu of a worktree in the list of sessions does the same, also for a folder in no project. A session that rests in it at an empty prompt is stopped first; its conversation stays.
+- It stays, too, while text that you typed into one of its files in Switchboard is not saved.
+- The folder does not go to the recycle bin. You can still read the conversations of the sessions that worked in it, but they can go on only when there is a folder at the same path again.
+- **Remove worktree…** in the menu of a worktree in the list of sessions does the same, also for a folder in no project. A session that rests in it at an empty prompt is stopped first: the question names it, and it is stopped only when nothing else is against removing the worktree. One that works, asks something, has text at its prompt, or is not open in this window keeps the worktree, and the answer says which it is.
 - **Clean up…** lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
 - **New worktree…** makes a new branch and its folder, and starts a session in it.
 
