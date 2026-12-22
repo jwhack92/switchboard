@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { resolveManagedEntry } = require('../file-management');
+const { resolveManagedEntry, manageProjectEntry } = require('../file-management');
 
 function scratch() {
   // realpath: on macOS os.tmpdir() is a /var -> /private/var symlink, and
@@ -110,4 +110,23 @@ test('a link whose PARENT escapes the project is still refused', (t) => {
 test('a missing entry throws rather than resolving to nothing', () => {
   const { project } = scratch();
   assert.throws(() => resolveManagedEntry(project, 'does-not-exist.txt'));
+});
+
+// Windows and macOS find README.md when readme.md is asked for. This disk may
+// not, so the one look at the new name is answered as they answer it.
+test('a name can change only in its capital letters, unless another item has the new one', async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-case-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const file = path.join(dir, 'readme.md');
+  fs.writeFileSync(file, 'text');
+  const { lstatSync } = fs;
+  t.mock.method(fs, 'lstatSync', (p, ...rest) => lstatSync(path.basename(String(p)) === 'README.md' ? file : p, ...rest));
+  const result = await manageProjectEntry(dir, 'readme.md', 'rename', 'README.md', {});
+  assert.equal(result.newRelativePath, 'README.md');
+  assert.deepEqual(fs.readdirSync(dir), ['README.md']);
+
+  t.mock.restoreAll();
+  fs.writeFileSync(file, 'another');
+  if (fs.readdirSync(dir).length === 1) return;   // this disk does not tell them apart
+  await assert.rejects(manageProjectEntry(dir, 'readme.md', 'rename', 'README.md', {}), /already exists/);
 });

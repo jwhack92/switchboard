@@ -36,6 +36,11 @@ const owners = new Map();
 // broadcasts, show up in the "move to window" list, and win drag hit-testing.
 const appWindowIds = new Set();
 
+// Windows that were asked to close and are still there. A window outlives its
+// 'close' event until its page has gone, so counting windows does not say
+// whether one of them stays.
+const closingIds = new Set();
+
 let log = console;
 
 // Told after every change of who shows what: the saved record of the open
@@ -95,6 +100,20 @@ function windowIdOf(event) {
 
 function windowCount() {
   return allWindows().length;
+}
+
+/** The window was asked to close. Taken back by cancelClosing when its page keeps it open. */
+function noteClosing(windowId) {
+  closingIds.add(windowId);
+}
+
+function cancelClosing(windowId) {
+  closingIds.delete(windowId);
+}
+
+/** Whether every window there is was asked to close. */
+function allClosing() {
+  return allWindows().every((w) => closingIds.has(w.id));
 }
 
 // --- routing -------------------------------------------------------------
@@ -191,6 +210,7 @@ function releaseWindow(windowId) {
   const released = sessionsOwnedBy(windowId);
   for (const sessionId of released) owners.delete(sessionId);
   appWindowIds.delete(windowId);
+  closingIds.delete(windowId);
   if (released.length) {
     log.info(`[windows] window ${windowId} closed, released ${released.length} session(s): ${released.join(', ')}`);
     ownersChanged();
@@ -244,6 +264,7 @@ module.exports = {
   init,
   register, unregister, isAppWindow,
   allWindows, windowById, windowOf, windowIdOf, windowCount,
+  noteClosing, cancelClosing, allClosing,
   broadcast, sendTo, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
   sessionsOwnedBy, releaseWindow, onOwnersChanged, focusSession,

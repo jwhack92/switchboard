@@ -1,4 +1,4 @@
-// Looks at the time of every transcript, which takes a third of a second for 3000 (folder-scan.js folderTimes).
+// The time of the newest transcript of every folder, for session-cache.js folderTimes.
 const { parentPort, workerData: { projectsDir } } = require('worker_threads');
 const fs = require('fs');
 const path = require('path');

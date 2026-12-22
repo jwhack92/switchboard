@@ -125,11 +125,16 @@ function stateFrom(prev, folder) {
   };
 }
 
+const isText = (value) => typeof value === 'string' && value !== '';
+
 function applyLine(line, st, folder) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
+  if (!entry || typeof entry !== 'object') return;
 
-  if (entry.timestamp) {
+  // Only texts are taken from a record. The database refuses anything else, and
+  // it refuses the whole folder with it: one odd record hid every session there.
+  if (isText(entry.timestamp)) {
     if (!st.firstTimestamp || entry.timestamp < st.firstTimestamp) st.firstTimestamp = entry.timestamp;
     if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
   }
@@ -138,9 +143,9 @@ function applyLine(line, st, folder) {
   // later one is only a cd. An earlier one that does not fit is where it was
   // before a fork or a move into a worktree.
   if (!st.cwd && typeof entry.cwd === 'string' && belongsToFolder(entry.cwd, folder)) st.cwd = entry.cwd;
-  if (entry.slug && !st.slug) st.slug = entry.slug;
-  if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
-  if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
+  if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
+  if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
+  if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
 
   if (entry.type === 'user' || entry.type === 'assistant' ||
       (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'))) {
@@ -152,9 +157,9 @@ function applyLine(line, st, folder) {
   // corpus, which would need a new head-hash tag (see hashHead) and another
   // re-index to make old and new rows consistent.
   const msg = entry.message;
-  const text = typeof msg === 'string' ? msg :
-    (typeof msg?.content === 'string' ? msg.content :
-    (msg?.content?.[0]?.text || ''));
+  const found = typeof msg === 'string' ? msg :
+    (typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text);
+  const text = isText(found) ? found : '';
 
   if (!st.summary && (entry.type === 'user' || (entry.type === 'message' && entry.role === 'user'))) {
     // Skip local command messages (! prefix) — use the next real user message
@@ -189,8 +194,12 @@ function messageText(entry) {
  * Head changes, replacement, truncation, or a changed file with no growth reset
  * the accumulator. In-place edits beyond the head while also growing the file
  * are outside this append-only contract; a full re-index is needed for those.
+ *
+ * Null is also the answer for a transcript without a conversation. onUnread() is
+ * called when it means that the file is there and could not be read, because
+ * another program holds it for one or rewrote it meanwhile: then it has to be looked at again.
  */
-function readSessionFile(filePath, folder, projectPath, prev = null) {
+function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = () => {}) {
   const sessionId = path.basename(filePath, '.jsonl');
   let fd = null;
   try {
@@ -211,7 +220,10 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
     const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
     if (tail) applyLine(tail, st, folder);
     const after = fs.fstatSync(fd);
-    if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) return null;
+    if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
+      onUnread();
+      return null;
+    }
     if (!st.summary || st.messageCount < 1) return null;
     return {
       sessionId, folder, projectPath, cwd: st.cwd,
@@ -228,7 +240,8 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       indexedBytes: tail ? 0 : consumed,
       bytesRead: read + Math.min(HEAD_BYTES, stat.size),
     };
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') onUnread();
     return null;
   } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch {} }
@@ -427,8 +440,13 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
 
   // A first prompt, as the positional argument. Only for a brand-new session:
   // a resume continues where it was, and a fork carries its parent's prompt.
+  // One that starts with '-' ("- fix the tests") would be read as an option and
+  // the launch refused, so a '--' goes before it. launch-plan.js puts main's own
+  // flags ahead of that '--'.
   if (startFresh && !options?.forkFrom && options?.initialPrompt) {
-    args.push(String(options.initialPrompt));
+    const prompt = String(options.initialPrompt);
+    if (prompt.startsWith('-')) args.push('--');
+    args.push(prompt);
   }
 
   return args;

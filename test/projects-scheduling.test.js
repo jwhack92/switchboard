@@ -315,9 +315,29 @@ test('a time that passed while the schedule was off, or had another time, was no
   assert.deepEqual(missedAfter([row()], { name: 'b', every: 'day', atHour: 0, atMinute: 0, weekday: null, cron: null, enabled: true, catchUp: true }), ['sched']);
 });
 
+test('a run recorded while the clock was a year ahead does not stop the schedule for a year', () => {
+  const day = 24 * 60 * MIN;
+  const ahead = (ms) => new Date(HALF_PAST + ms).toISOString();
+  const row = (lastRunAt, armedAt = null) => ({ ...catchUpRow(), lastRunAt, armedAt });
+  withRows([row(ahead(365 * day))]);
+  assert.deepEqual(projects.dueSchedules(new Date(HALF_PAST)), ['catch-me']);
+  withRows([row(ahead(365 * day))]);
+  assert.deepEqual(projects.missedSchedules(new Date(HALF_PAST)), ['catch-me']);
+  withRows([row(ahead(-2 * 60 * MIN), ahead(365 * day))]);
+  assert.deepEqual(projects.missedSchedules(new Date(HALF_PAST)), ['catch-me'], 'turned on while the clock was ahead');
+  withRows([row(ahead(60 * MIN))]);
+  assert.deepEqual(projects.dueSchedules(new Date(HALF_PAST)), [], 'a clock put back by an hour starts nothing twice');
+});
+
 test('a schedule whose folder is gone is refused with its name', () => {
   withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
   const launch = projects.resolveScheduleLaunch('sched');
   assert.equal(launch.name, 'Digest');
-  assert.match(launch.error, /Not a directory/);
+  assert.match(launch.error, /folder is not there: .*Bring the folder back, or turn the task off/, 'it says what to do');
+});
+
+test('a minute that does not exist is refused in words of the dialog', () => {
+  withRows([mkRow({})]);
+  const { error } = projects.updateSchedule('sched', { every: 'hour', atMinute: 75 });
+  assert.equal(error, 'The minute must be between 0 and 59');
 });

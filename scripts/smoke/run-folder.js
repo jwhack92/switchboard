@@ -1,0 +1,48 @@
+'use strict';
+
+// The temporary folder of a run that starts the real app: made, asked about
+// the programs in it, and taken away. For the smoke check and the bench.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { waitFor } = require('./app');
+const { realFolders, refuseFolders, accountHomes } = require('./folders');
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
+
+/**
+ * Makes the folder and the ones in it: layout(at) names them. Refuses before it writes anything
+ * into it. Answers { root, ...them }.
+ */
+function makeRunFolder(prefix, layout) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), prefix));
+  const folders = layout((...parts) => path.join(root, ...parts));
+  const why = refuseFolders(root, folders, realFolders(process.env, accountHomes()));
+  if (why) {
+    fs.rmdirSync(root);
+    throw new Error(`refused: ${why}`);
+  }
+  for (const dir of Object.values(folders)) fs.mkdirSync(dir, { recursive: true });
+  return { root, ...folders };
+}
+
+/** What the stand-in left behind for each start (claude-standin.js). */
+const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.json'))
+  .map((f) => JSON.parse(fs.readFileSync(path.join(run.runDir, f), 'utf8')));
+
+async function cleanUp(run) {
+  run.over = true;
+  if (run.app) await run.app.kill().catch((err) => console.log(`NOTE ${err.message}`));
+  // A stand-in that is left ends when its record goes. No kill by pid: Windows gives those out again soon.
+  fs.rmSync(run.runDir, { recursive: true, force: true });
+  // A program that has just ended can still hold a file (Windows) or write one.
+  await waitFor('the temporary folder to be removable', () => {
+    fs.rmSync(run.root, { recursive: true, force: true });
+    return !fs.existsSync(run.root);
+  }).catch((err) => console.log(`NOTE ${err.message}: ${run.root}`));
+}
+
+module.exports = { makeRunFolder, isAlive, programs, cleanUp };

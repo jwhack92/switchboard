@@ -21,6 +21,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
     file: 'public/grid-view.js',
     globals: {
       isMac: mac,
+      takeViewTurn: () => () => true,
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',
@@ -44,7 +45,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
   let onTerminalKey = null;
   context.setupTerminalKeyBindings(
     { attachCustomKeyEventHandler: cb => { onTerminalKey = cb; }, hasSelection: () => false },
-    { querySelector: () => null }, () => 's1');
+    { querySelector: () => null });
 
   /** Press in a session's terminal: its handler first, then the document's. Returns whether xterm keeps the key. */
   const inTerminal = (e) => {
@@ -132,6 +133,24 @@ test('Ctrl+Shift+G, N and O act once, in a terminal and elsewhere, with the capi
     b.elsewhere(chord(letter, { target: { tagName: 'BODY' } }));
     b.elsewhere(chord(letter.toLowerCase(), { code: `Key${letter}`, target: { tagName: 'BODY' } }));
     assert.deepEqual(b.log, [DONE[letter], DONE[letter]], 'Caps Lock makes no difference');
+  }
+});
+
+test('Ctrl+V and Ctrl+F work with Caps Lock on', () => {
+  for (const letter of ['V', 'F']) {
+    const { log, inTerminal } = boot();
+    assert.equal(inTerminal(key(letter, { code: `Key${letter}` })), false, `${letter}: not sent to the session as a control character`);
+    assert.equal(inTerminal(key(letter, { code: `Key${letter}`, shiftKey: true })), true);
+    assert.deepEqual(log, []);
+  }
+});
+
+test('behind an open dialog no key switches the session: its terminal would get what is typed', () => {
+  for (const grid of [false, true]) {
+    const { log, elsewhere } = boot({ dialog: true, grid });
+    elsewhere(key(']', { code: 'BracketRight', shiftKey: true, target: { tagName: 'INPUT' } }));
+    elsewhere(key('ArrowDown', { target: { tagName: 'BUTTON' } }));
+    assert.deepEqual(log, []);
   }
 });
 

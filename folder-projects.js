@@ -7,7 +7,8 @@
 // Used by session-cache.js on the main thread and by workers/scan-projects.js.
 const fs = require('fs');
 const path = require('path');
-const { firstCwd } = require('./derive-project-path');
+const { notAhead } = require('./folder-index-state');
+const { deriveProjectPath, firstCwd } = require('./derive-project-path');
 const { belongsToFolder } = require('./encode-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
@@ -34,14 +35,63 @@ function projectPathPicker(folder, folderPath, known = [], platform = process.pl
  * The project of a transcript that holds no conversation, or null: a project
  * that was added and not used yet has only its seed.
  */
-const emptyProjectPath = (filePath, folder, pick) => projectOfEmpty(firstCwd(filePath), folder, pick);
-/** The same for one whose directory was read already. */
-const projectOfEmpty = (cwd, folder, pick) => (belongsToFolder(cwd, folder) ? pick(cwd) : null);
+function emptyProjectPath(filePath, folder, pick) {
+  const cwd = firstCwd(filePath);
+  return belongsToFolder(cwd, folder) ? pick(cwd) : null;
+}
 
-/** One transcript as folder-scan.js wants it: { session, emptyCwd }. session: null when it holds no conversation. */
-function readTranscript(filePath, folder) {
-  const session = readSessionFile(filePath, folder, null);
-  return { session, emptyCwd: session ? null : firstCwd(filePath) };
+/** The transcripts in one folder, for the scan of all of them. Null when none names a directory. */
+function listFolder(projectsDir, folder) {
+  const folderPath = path.join(projectsDir, folder);
+  const projectPath = deriveProjectPath(folderPath);
+  if (!projectPath) return null;
+  try {
+    const folderMtimeMs = fs.statSync(folderPath).mtimeMs; // before readdir: a transcript that comes later makes it newer
+    return { folder, projectPath, folderMtimeMs, files: fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl')) };
+  } catch { return { folder, projectPath, folderMtimeMs: 0, files: [] }; } // the folder is read again
+}
+
+/** What the threads of a scan share, for that many files. */
+const sharedScan = (count) => ({
+  times: new Float64Array(new SharedArrayBuffer(8 * count)), // of each file
+  counts: new Int32Array(new SharedArrayBuffer(12)),         // files taken to be looked at, looked at, taken to be read
+});
+
+/**
+ * One thread's part of a scan: yields [index in files, { session, emptyCwd, notAfter }]. Each file is
+ * taken by one thread. The time of every file is known before the first one is read, never after:
+ * see refreshFolder in session-cache.js.
+ */
+function* readShared({ projectsDir, files, times, counts }) {
+  const pathOf = (n) => path.join(projectsDir, files[n].folder, files[n].file);
+  for (let n; (n = Atomics.add(counts, 0, 1)) < files.length;) {
+    try { times[n] = fs.statSync(pathOf(n)).mtimeMs; } catch {}
+    if (Atomics.add(counts, 1, 1) + 1 === files.length) Atomics.notify(counts, 1);
+  }
+  for (let n; (n = Atomics.load(counts, 1)) < files.length;) Atomics.wait(counts, 1, n);
+
+  for (let n; (n = Atomics.add(counts, 2, 1)) < files.length;) {
+    // Not read: the folder stays older than this transcript, so that the next check comes back to it.
+    let notAfter = Infinity;
+    const session = readSessionFile(pathOf(n), files[n].folder, null, null, () => {
+      try { notAfter = fs.statSync(pathOf(n)).mtimeMs - 1; } catch { notAfter = 0; }
+    });
+    yield [n, { session, emptyCwd: session ? null : firstCwd(pathOf(n)), notAfter }];
+  }
+}
+
+/** Everything the cache keeps of one folder. times: those of its files; transcripts: what readShared yielded. */
+function folderResult({ folder, projectPath, folderMtimeMs }, times, transcripts) {
+  const pick = projectPathPicker(folder, projectPath);
+  const sessions = [];
+  const emptyPaths = new Set();
+  let indexMtimeMs = times.reduce((newest, ms) => Math.max(newest, notAhead(ms)), notAhead(folderMtimeMs));
+  for (const { session, emptyCwd, notAfter } of transcripts) {
+    indexMtimeMs = Math.min(indexMtimeMs, notAfter);
+    if (session) sessions.push({ ...session, projectPath: pick(session.cwd) });
+    else if (belongsToFolder(emptyCwd, folder)) emptyPaths.add(pick(emptyCwd));
+  }
+  return { folder, projectPath, sessions, indexMtimeMs, emptyPaths: [...emptyPaths] };
 }
 
 /** Whether a transcript in this folder started in the project `isThisProject` tells. */
@@ -52,4 +102,4 @@ function folderHasProject(folderPath, isThisProject) {
   } catch { return false; }
 }
 
-module.exports = { projectPathPicker, emptyProjectPath, projectOfEmpty, readTranscript, folderHasProject };
+module.exports = { projectPathPicker, emptyProjectPath, listFolder, sharedScan, readShared, folderResult, folderHasProject };

@@ -65,7 +65,13 @@
   <link rel="stylesheet" href="quick-switcher.css">
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="viewer-notice.css">
+  <link rel="stylesheet" href="program-notice.css">
+  <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
+  <link rel="stylesheet" href="keyboard-focus.css">
+  <link rel="stylesheet" href="readable.css">
+  <link rel="stylesheet" href="narrow.css">
+  <link rel="stylesheet" href="forced-colors.css">
 </head>
 <body>
   <div id="app-container">
@@ -179,7 +185,7 @@
   <div id="session-drop-overlay" aria-hidden="true">
     <div id="session-drop-overlay-inner">Drop to move the session here</div>
   </div>
-  <div id="update-toast" class="hidden">
+  <div id="update-toast" class="hidden" role="status">
     <span id="update-toast-msg">Update ready — restart to apply</span>
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
@@ -195,6 +201,7 @@
        window keeps its scrollback; main's replay buffer is only a 256KB tail. -->
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
+  <script src="morph-same.js"></script>
   <script src="codemirror-bundle.js"></script>
   <script src="icons.js"></script>
   <!-- Must precede viewer-toolbar.js, viewer-panel.js and jsonl-viewer.js: all
@@ -231,6 +238,10 @@
   <script src="json-reader.js"></script>
   <script src="text-base.js"></script>
   <script src="viewer-notice.js"></script>
+  <script src="text-changes.js"></script>
+  <script src="viewer-follow.js"></script>
+  <script src="find-matches.js"></script>
+  <script src="find-in-view.js"></script>
   <script src="viewer-panel.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
        file browser. Declarations only at load; its calls back into
@@ -244,6 +255,10 @@
   <script src="file-actions.js"></script>
   <script src="diff-draft.js"></script>
   <script src="file-renames.js"></script>
+  <script src="panel-tabs.js"></script>
+  <script src="file-browser.js"></script>
+  <script src="file-menu.js"></script>
+  <script src="recent-files.js"></script>
   <script src="file-panel.js"></script>
   <script src="view-return.js"></script>
   <script src="settings-panel.js"></script>
@@ -255,6 +270,7 @@
   <script src="session-marks.js"></script>
   <script src="terminal-themes.js"></script>
   <script src="terminal-links.js"></script>
+  <script src="file-refs.js"></script>
   <!-- Before terminal-diagnostics.js, which wires window.FocusWatch into its
        key and focus listeners when it starts (and runs without it if absent). -->
   <script src="focus-watch.js"></script>
@@ -276,7 +292,17 @@
   <script src="history-find.js"></script>
   <script src="history-agents.js"></script>
   <script src="jsonl-viewer.js"></script>
+  <script src="dialog-keys.js"></script>
+  <script src="menu-keys.js"></script>
+  <script src="press-keys.js"></script>
+  <script src="field-names.js"></script>
+  <script src="status-note.js"></script>
+  <script src="view-turn.js"></script>
+  <script src="unsaved-reload.js"></script>
+  <script src="open-failure.js"></script>
+  <script src="archive-undo.js"></script>
   <script src="dialogs.js"></script>
+  <script src="program-notice.js"></script>
   <script src="waiting-mark.js"></script>
   <script src="quick-switcher.js"></script>
   <script src="process-view.js"></script>
@@ -349,6 +375,7 @@
   <script src="plans-memory-view.js"></script>
   <script src="speech-text.js"></script>
   <script src="tts.js"></script>
+  <script src="voice-queue.js"></script>
   <script src="speech.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to
        call the new session (and starts it unnamed if this is absent).
@@ -361,6 +388,7 @@
   <script src="project-reload.js"></script>
   <script src="session-restore-runner.js"></script>
   <script src="relaunch-options.js"></script>
+  <script src="released-sessions.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

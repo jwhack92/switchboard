@@ -20,18 +20,6 @@
 // rather than at load time, so a missing script shows up as a broken preview
 // rather than a blank window — which is precisely why it needs saying here.
 
-const SAVE_ICON = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M433.941 129.941l-83.882-83.882A48 48 0 0 0 316.118 32H48C21.49 32 0 53.49 0 80v352c0 26.51 21.49 48 48 48h352c26.51 0 48-21.49 48-48V163.882a48 48 0 0 0-14.059-33.941zM272 80v80H144V80h128zm122 352H54a6 6 0 0 1-6-6V86a6 6 0 0 1 6-6h42v104c0 13.255 10.745 24 24 24h176c13.255 0 24-10.745 24-24V83.882l78.243 78.243a6 6 0 0 1 1.757 4.243V426a6 6 0 0 1-6 6zM224 232c-48.523 0-88 39.477-88 88s39.477 88 88 88 88-39.477 88-88-39.477-88-88-88zm0 128c-22.056 0-40-17.944-40-40s17.944-40 40-40 40 17.944 40 40-17.944 40-40 40z"></path></svg>';
-
-const WRAP_ICON = '<svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M4 6l16 0"></path><path d="M4 18l5 0"></path><path d="M4 12h13a3 3 0 0 1 0 6h-4l2 -2m0 4l-2 -2"></path></svg>';
-
-const COPY_ICON = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 24 24" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"></path></svg>';
-
-const PREVIEW_ICON = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 24 24" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path fill="none" d="M0 0h24v24H0z"></path><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5a2 2 0 0 0-2-2zm0 16H5V7h14v12zm-5.5-6c0 .83-.67 1.5-1.5 1.5s-1.5-.67-1.5-1.5.67-1.5 1.5-1.5 1.5.67 1.5 1.5zM12 9c-2.73 0-5.06 1.66-6 4 .94 2.34 3.27 4 6 4s5.06-1.66 6-4c-.94-2.34-3.27-4-6-4zm0 6.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"></path></svg>';
-
-const GOTO_LINE_ICON = '<svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3"></path><path d="m9 18-1.5-1.5"></path><circle cx="5" cy="14" r="3"></circle><g stroke="currentColor" stroke-width="1" text-anchor="middle" font-family="monospace" font-size="8"><text x="10" y="10">1</text><text x="14" y="18">2</text></g></svg>';
-
-const CLOSE_ICON = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 512 512" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49z"></path></svg>';
-
 /**
  * Flash a button with a brief color change to indicate success.
  * For icon buttons: flashes green. For text buttons: replaces text temporarily.
@@ -50,6 +38,123 @@ function flashButtonText(btn, text, duration = 1200) {
 }
 
 /**
+ * A file's Markdown as safe HTML. In a file a line break is where the writer
+ * wrapped; the app's `breaks: true` is for messages.
+ */
+function renderFilePreview(text) {
+  return renderMarkdownSafe(text,
+    window.marked && (source => window.marked.parse(source, { breaks: false })));
+}
+
+// ── Code blocks of rendered Markdown ────────────────────────────────
+
+const codeWaiting = [];
+const codeWatchers = new WeakMap(); // container → its IntersectionObserver
+let codeBusy = false;
+
+const fenceLanguage = code => /(?:^|\s)language-([\w#+.-]+)/.exec(code.className || '')?.[1] || '';
+
+/** Color one `pre > code` of rendered Markdown. False when it stays plain. */
+async function colorCodeBlock(code) {
+  // Missing with an old bundle.
+  const highlight = window.highlightCodeBlock;
+  const language = fenceLanguage(code);
+  if (!highlight || !language || code.dataset.colored) return false;
+  const text = code.textContent;
+  let pieces;
+  try { pieces = await highlight(text, language); } catch { return false; }
+  // Drawn again while the language loaded.
+  if (!pieces || code.isConnected === false || code.textContent !== text) return false;
+  code.replaceChildren(...pieces.map(([part, className]) => {
+    const span = document.createElement('span');
+    if (className) span.className = className;
+    span.textContent = part;
+    return span;
+  }));
+  code.dataset.colored = 'true';
+  // The text nodes are new: a find bar has to look again.
+  code.dispatchEvent(new CustomEvent('code-colored', { bubbles: true }));
+  return true;
+}
+
+// One block per idle slot, so a long document never holds up typing.
+function colorNextBlock() {
+  if (codeBusy || !codeWaiting.length) return;
+  codeBusy = true;
+  const idle = window.requestIdleCallback
+    ? run => window.requestIdleCallback(run, { timeout: 500 }) : run => setTimeout(run, 1);
+  idle(async () => {
+    try { await colorCodeBlock(codeWaiting.shift()); }
+    finally {
+      codeBusy = false;
+      colorNextBlock();
+    }
+  });
+}
+
+// The language's name and the button are drawn from data and an icon, so that
+// neither is found by a search nor taken along when the text is selected.
+function frameCodeBlock(code) {
+  const pre = code.parentElement;
+  const frame = document.createElement('div');
+  frame.className = fenceLanguage(code) ? 'code-block' : 'code-block code-block-plain';
+  const head = document.createElement('div');
+  head.className = 'code-block-head';
+  const language = document.createElement('span');
+  language.className = 'code-block-lang';
+  language.dataset.lang = fenceLanguage(code);
+  head.appendChild(language);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'code-block-copy';
+  copy.title = 'Copy code';
+  copy.innerHTML = window.ICONS.copy(12);
+  copy.addEventListener('click', async () => {
+    if (!await copyText(code.textContent.replace(/\n$/, ''))) return;
+    copy.classList.add('copied');
+    setTimeout(() => copy.classList.remove('copied'), 1200);
+  });
+  head.appendChild(copy);
+  pre.parentElement.insertBefore(frame, pre);
+  frame.appendChild(head);
+  frame.appendChild(pre);
+}
+
+// A cell with more text than this gets a minimum width.
+const LONG_CELL = 24;
+
+/**
+ * What rendered Markdown under `container` gets on top: each code block its
+ * language and a Copy button, colored when it comes into view, and long table
+ * cells a mark. Call again when the content is replaced.
+ */
+function decorateRendered(container) {
+  for (const cell of container.querySelectorAll('td')) {
+    if (cell.textContent.length > LONG_CELL) cell.classList.add('long-cell');
+  }
+  codeWatchers.get(container)?.disconnect();
+  codeWatchers.delete(container);
+  const plain = [];
+  for (const code of container.querySelectorAll('pre > code')) {
+    if (!code.parentElement.parentElement.classList.contains('code-block')) frameCodeBlock(code);
+    if (!code.dataset.colored && fenceLanguage(code)) plain.push(code.parentElement);
+  }
+  const Observer = window.IntersectionObserver;
+  // A long message history comes here in many parts, most of them without code.
+  if (!Observer || !plain.length) return;
+  const watcher = new Observer(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      watcher.unobserve(target);
+      codeWaiting.push(target.querySelector('code'));
+    }
+    colorNextBlock();
+  });
+  codeWatchers.set(container, watcher);
+  for (const pre of plain) watcher.observe(pre);
+}
+
+/**
  * Toggle markdown preview for a viewer.
  */
 function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isPreview, storageKey }) {
@@ -58,7 +163,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     // Never window.marked.parse() straight into innerHTML — see
     // markdown-sanitize.js. The document being previewed is whatever file the
     // user clicked, including a README from a repository they merely cloned.
-    previewEl.innerHTML = renderMarkdownSafe(content);
+    previewEl.innerHTML = renderFilePreview(content);
     editorEl.style.display = 'none';
     previewEl.style.display = 'block';
     toggleBtn.classList.add('active');
@@ -86,6 +191,12 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.save         - Show save button
  * @param {boolean} opts.close        - Show close button
  * @param {boolean} opts.diffToggle   - Show diff mode toggle
+ * @param {boolean} opts.back         - Make a back button, hidden until wanted
+ * @param {boolean} opts.forward      - Make a forward button, hidden until wanted
+ * @param {boolean} opts.folder       - Make a button for the file's folder
+ * @param {boolean} opts.find         - Show a find button
+ * @param {boolean} opts.refresh      - Show a refresh button
+ * @param {boolean} opts.more         - Show a "..." button for a menu
  *
  * @returns {Object} toolbar API:
  *   .el           - The toolbar DOM element
@@ -98,6 +209,13 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .copyPathBtn  - Copy path button (or null)
  *   .copyContentBtn - Copy content button (or null)
  *   .diffToggleBtn - Diff toggle button (or null)
+ *   .backBtn      - Back button (or null)
+ *   .forwardBtn   - Forward button (or null)
+ *   .folderBtn    - Folder button (or null)
+ *   .findBtn      - Find button (or null)
+ *   .refreshBtn   - Refresh button (or null)
+ *   .moreBtn      - Menu button (or null)
+ *   .setNav({ back, forward, folder })
  *   .setTitle(text)
  *   .setPath(text)
  *   .setPreviewMode(active)
@@ -112,6 +230,29 @@ function createViewerToolbar(opts = {}) {
   const infoEl = document.createElement('div');
   infoEl.className = 'viewer-toolbar-info';
 
+  // In the order drawn: history and folder, path, view, then save and close.
+  const group = (parent, className) => {
+    const element = document.createElement('div');
+    element.className = `viewer-toolbar-group ${className}`;
+    parent.appendChild(element);
+    return element;
+  };
+  const historyEl = opts.back || opts.forward || opts.folder ? group(infoEl, 'viewer-toolbar-history') : null;
+
+  const navButton = (wanted, className, title, icon) => {
+    if (!wanted) return null;
+    const button = document.createElement('button');
+    button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
+    button.title = title;
+    button.innerHTML = icon(14);
+    button.style.display = 'none';
+    historyEl.appendChild(button);
+    return button;
+  };
+  const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back);
+  const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward);
+  const folderBtn = navButton(opts.folder, 'viewer-folder-btn', 'Open this folder', window.ICONS.folder);
+
   const titleEl = document.createElement('span');
   titleEl.className = 'viewer-toolbar-title';
   infoEl.appendChild(titleEl);
@@ -125,7 +266,7 @@ function createViewerToolbar(opts = {}) {
     copyPathBtn = document.createElement('button');
     copyPathBtn.className = 'viewer-toolbar-copy-path';
     copyPathBtn.title = 'Copy file path';
-    copyPathBtn.innerHTML = COPY_ICON;
+    copyPathBtn.innerHTML = window.ICONS.copyPath(14);
     infoEl.appendChild(copyPathBtn);
   }
 
@@ -133,49 +274,63 @@ function createViewerToolbar(opts = {}) {
 
   const controlsEl = document.createElement('div');
   controlsEl.className = 'viewer-toolbar-controls';
+  const viewEl = group(controlsEl, 'viewer-toolbar-view');
+  const endEl = group(controlsEl, 'viewer-toolbar-end');
 
   let diffToggleBtn = null;
   if (opts.diffToggle) {
     diffToggleBtn = document.createElement('button');
     diffToggleBtn.className = 'fp-toolbar-btn';
     diffToggleBtn.style.display = 'none';
-    controlsEl.appendChild(diffToggleBtn);
+    viewEl.appendChild(diffToggleBtn);
   }
 
   let previewBtn = null;
   if (opts.preview) {
     previewBtn = document.createElement('button');
     previewBtn.className = 'fp-toolbar-btn fp-icon-btn';
-    previewBtn.innerHTML = PREVIEW_ICON;
+    previewBtn.innerHTML = window.ICONS.preview(14);
     previewBtn.title = 'Toggle markdown preview';
-    controlsEl.appendChild(previewBtn);
+    viewEl.appendChild(previewBtn);
   }
 
   let copyContentBtn = null;
   if (opts.copyContent) {
     copyContentBtn = document.createElement('button');
     copyContentBtn.className = 'fp-toolbar-btn fp-icon-btn';
-    copyContentBtn.innerHTML = COPY_ICON;
+    copyContentBtn.innerHTML = window.ICONS.copy(14);
     copyContentBtn.title = 'Copy raw content';
-    controlsEl.appendChild(copyContentBtn);
+    viewEl.appendChild(copyContentBtn);
   }
+
+  const iconButton = (wanted, className, title, icon) => {
+    if (!wanted) return null;
+    const button = document.createElement('button');
+    button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
+    button.title = title;
+    button.innerHTML = icon(14);
+    viewEl.appendChild(button);
+    return button;
+  };
+  const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find (Ctrl+F)', window.ICONS.find);
+  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh (F5)', window.ICONS.refresh);
 
   let wrapBtn = null;
   if (opts.wrap) {
     wrapBtn = document.createElement('button');
-    wrapBtn.className = 'fp-toolbar-btn fp-icon-btn';
+    wrapBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-wrap-btn';
     wrapBtn.title = 'Toggle line wrapping';
-    wrapBtn.innerHTML = WRAP_ICON;
-    controlsEl.appendChild(wrapBtn);
+    wrapBtn.innerHTML = window.ICONS.wrap(14);
+    viewEl.appendChild(wrapBtn);
   }
 
   let gotoLineBtn = null;
   if (opts.gotoLine) {
     gotoLineBtn = document.createElement('button');
-    gotoLineBtn.className = 'fp-toolbar-btn fp-icon-btn';
+    gotoLineBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-goto-btn';
     gotoLineBtn.title = 'Go to line (Cmd+G)';
-    gotoLineBtn.innerHTML = GOTO_LINE_ICON;
-    controlsEl.appendChild(gotoLineBtn);
+    gotoLineBtn.innerHTML = window.ICONS.gotoLine(14);
+    viewEl.appendChild(gotoLineBtn);
   }
 
   let saveBtn = null;
@@ -183,17 +338,27 @@ function createViewerToolbar(opts = {}) {
     saveBtn = document.createElement('button');
     saveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
     saveBtn.title = 'Save changes';
-    saveBtn.innerHTML = SAVE_ICON;
-    controlsEl.appendChild(saveBtn);
+    saveBtn.innerHTML = window.ICONS.save(14);
+    endEl.appendChild(saveBtn);
+  }
+
+  let moreBtn = null;
+  if (opts.more) {
+    moreBtn = document.createElement('button');
+    moreBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-more-btn';
+    moreBtn.title = 'More actions';
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.innerHTML = window.ICONS.more(14);
+    endEl.appendChild(moreBtn);
   }
 
   let closeBtn = null;
   if (opts.close) {
     closeBtn = document.createElement('button');
     closeBtn.className = 'fp-toolbar-btn fp-close-btn fp-icon-btn';
-    closeBtn.innerHTML = CLOSE_ICON;
+    closeBtn.innerHTML = window.ICONS.close(14);
     closeBtn.title = 'Close panel';
-    controlsEl.appendChild(closeBtn);
+    endEl.appendChild(closeBtn);
   }
 
   el.appendChild(controlsEl);
@@ -211,9 +376,30 @@ function createViewerToolbar(opts = {}) {
     copyContentBtn,
     diffToggleBtn,
     gotoLineBtn,
+    backBtn,
+    forwardBtn,
+    folderBtn,
+    findBtn,
+    refreshBtn,
+    moreBtn,
 
-    setTitle(text) { titleEl.textContent = text; },
-    setPath(text) { pathEl.textContent = text; },
+    /** For an owner with a history: what can be done now. */
+    setNav({ back, forward, folder }) {
+      for (const [button, on] of [[backBtn, back], [forwardBtn, forward]]) {
+        if (!button) continue;
+        button.style.display = '';
+        button.disabled = !on;
+      }
+      if (folderBtn) folderBtn.style.display = folder ? '' : 'none';
+    },
+
+    setTitle(text) { titleEl.textContent = titleEl.title = text; },
+    /** A plain path; it takes the place of a breadcrumb. */
+    setPath(text) {
+      pathEl.textContent = pathEl.title = text;
+      pathEl.classList.remove('crumbs', 'crumbs-tight');
+      el.classList.remove('has-crumbs');
+    },
 
     setPreviewMode(active) {
       if (!previewBtn) return;
@@ -249,7 +435,7 @@ function createViewerToolbar(opts = {}) {
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', (e) => {
     const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-    if (e.key === 's' && mod && !e.shiftKey && !e.altKey) {
+    if (e.key?.toLowerCase() === 's' && mod && !e.shiftKey && !e.altKey) {
       e.preventDefault();
     }
   });
@@ -263,7 +449,11 @@ if (typeof window !== 'undefined') {
   window.createViewerToolbar = createViewerToolbar;
   window.flashButtonText = flashButtonText;
   window.toggleMarkdownPreview = toggleMarkdownPreview;
+  window.renderFilePreview = renderFilePreview;
+  window.decorateRendered = decorateRendered;
+  window.colorCodeBlock = colorCodeBlock;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  Object.assign(module.exports, { createViewerToolbar, flashButtonText, toggleMarkdownPreview });
+  Object.assign(module.exports, { createViewerToolbar, flashButtonText, toggleMarkdownPreview,
+    renderFilePreview, decorateRendered, colorCodeBlock });
 }

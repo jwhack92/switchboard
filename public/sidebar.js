@@ -515,9 +515,13 @@ function renderProjects(projects, resort) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay'));
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open')
+    // A button reached with the Tab key: its Enter would send what stands in the prompt.
+    || ae.matches?.(':focus-visible')
+    // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
+    || (ae === document.body && document.getSelection().isCollapsed === false));
   if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
-    openSessions.get(activeSessionId).terminal.focus();
+    focusSessionView(openSessions.get(activeSessionId));
   }
 }
 
@@ -526,11 +530,16 @@ function renderProjects(projects, resort) {
  * before archiving it: the question says so, and is a red one, only when
  * there is one to stop.
  *   lead   the question itself ('Archive all 3 sessions in tools?')
+ * asked: the sessions as they are now, for archiveSessionList. A record gets
+ * another id when its terminal moves on while the box is open.
  */
 function archiveQuestion(sessions, lead) {
   const running = sessions.filter(s => activePtyIds.has(s.sessionId)).length;
-  const stops = running ? `\n\n${running} running session${running > 1 ? 's' : ''} will be stopped first.` : '';
-  return { message: lead + stops, danger: running > 0 };
+  const working = typeof sessionBusyState === 'undefined' ? 0
+    : sessions.filter(s => activePtyIds.has(s.sessionId) && sessionBusyState.get(s.sessionId) === true).length;
+  const stops = running ? `\n\n${running} running session${running > 1 ? 's' : ''} will be stopped first.`
+    + (working ? ` ${working} of them ${working > 1 ? 'are' : 'is'} working right now, and what ${working > 1 ? 'they are' : 'it is'} doing ends unfinished.` : '') : '';
+  return { message: lead + stops, danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
 }
 
 function rebindSidebarEvents(projects) {
@@ -572,7 +581,7 @@ function rebindSidebarEvents(projects) {
         const shortName = shortProjectPath(project.projectPath);
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
         if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
-        await archiveSessionList(sessions);
+        await archiveSessionList(question.asked);
       };
     }
     header.onclick = (e) => {
@@ -617,8 +626,13 @@ function rebindSidebarEvents(projects) {
       archiveBtn.onclick = async (e) => {
         e.stopPropagation();
         const group = header.parentElement;
-        const sessionItems = group.querySelectorAll('.session-item');
-        await archiveSessionList([...sessionItems].map((item) => sessionMap.get(item.dataset.sessionId)));
+        const sessions = [...group.querySelectorAll('.session-item')]
+          .map((item) => sessionMap.get(item.dataset.sessionId))
+          .filter((session) => session && !session.archived);
+        // Asked only when something would be stopped; the rest has Undo.
+        const question = archiveQuestion(sessions, `Archive the ${sessions.length} session${sessions.length > 1 ? 's' : ''} of this group?`);
+        if (question.danger && !await confirmDialog(question.message, { confirm: 'Archive', danger: true })) return;
+        await archiveSessionList(question.asked);
       };
     }
     header.onclick = (e) => {
@@ -661,7 +675,7 @@ function rebindSidebarEvents(projects) {
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
         if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
-        await archiveSessionList(sessions);
+        await archiveSessionList(question.asked);
       };
     }
   });
@@ -686,9 +700,7 @@ function rebindSidebarEvents(projects) {
     //    it has already run and preventDefault()ed by the time this bubble
     //    handler fires; without the check both menus would open and the
     //    second would replace the first.
-    //  - a raw terminal is skipped, as upstream skips it: moving one calls
-    //    persistTerminalSession, which this fork's terminal-manager.js does
-    //    not have yet (see needsWiring).
+    //  - a raw terminal is skipped, as upstream skips it.
     //  - no projects-view.js loaded → leave the native menu alone.
     item.oncontextmenu = (e) => {
       if (e.defaultPrevented) return;
@@ -715,7 +727,7 @@ function rebindSidebarEvents(projects) {
         e.stopPropagation();
         if (!window.speech) return;
         window.speech.toggleMuted(session.sessionId);
-        refreshSidebar();
+        drawMute(mute, session.sessionId, cleanDisplayName(session.name || session.aiTitle || session.summary));
       };
     }
 
@@ -781,17 +793,9 @@ function rebindSidebarEvents(projects) {
 
     const archiveBtn = item.querySelector('.session-archive-btn');
     if (archiveBtn) {
-      archiveBtn.onclick = async (e) => {
+      archiveBtn.onclick = (e) => {
         e.stopPropagation();
-        const newVal = session.archived ? 0 : 1;
-        if (newVal && activePtyIds.has(session.sessionId)) {
-          const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-          pollActiveSessions();
-          if (!mayArchive) return;
-        }
-        await window.api.archiveSession(session.sessionId, newVal);
-        session.archived = newVal;
-        loadProjects();
+        return toggleArchiveSession(session);
       };
     }
   });
@@ -808,11 +812,17 @@ function rebindSidebarEvents(projects) {
 }
 
 async function archiveSessionList(sessions) {
+  const done = [];
+  const stopped = [];
+  let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
     if (activePtyIds.has(session.sessionId)) {
+      const onScreen = activeSessionId === session.sessionId;
       const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
       if (!mayArchive) continue;
+      stopped.push(session);
+      if (onScreen) shown = session;
     }
     try {
       await window.api.archiveSession(session.sessionId, 1);
@@ -820,10 +830,23 @@ async function archiveSessionList(sessions) {
       console.error('[archive] not archived:', session.sessionId, err);
       continue;
     }
-    session.archived = 1;
+    const row = sessionMap.get(session.sessionId);
+    if (row) row.archived = 1;
+    done.push(session);
   }
   pollActiveSessions();
   loadProjects();
+  noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+}
+
+/** The mute sign of a row, as it is now. In place: a redrawn list would give the keyboard to the terminal. */
+function drawMute(el, sessionId, name) {
+  const muted = !!(window.speech && window.speech.isMuted(sessionId));
+  el.className = 'session-mute' + (muted ? ' muted' : '');
+  el.title = muted ? 'Muted — click to let this session speak' : 'Mute this session';
+  el.innerHTML = muted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
+  if (typeof pressable === 'function') pressable(el, { label: `Mute ${name || 'this session'}` });
+  el.setAttribute('aria-pressed', String(muted));
 }
 
 function buildSessionItem(session) {
@@ -855,11 +878,8 @@ function buildSessionItem(session) {
   // Speech mute. Rendered only when muted so the row is unchanged in the normal
   // case, and re-derived here rather than toggled imperatively because morphdom
   // rebuilds this element on every sidebar render.
-  const speechMuted = !!(window.speech && window.speech.isMuted(session.sessionId));
   const mute = document.createElement('span');
-  mute.className = 'session-mute' + (speechMuted ? ' muted' : '');
-  mute.title = speechMuted ? 'Muted — click to let this session speak' : 'Mute this session';
-  mute.innerHTML = speechMuted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
+  drawMute(mute, session.sessionId, displayName);
 
   // Running status dot
   const dot = document.createElement('span');
@@ -1067,9 +1087,15 @@ function startRename(summaryEl, session) {
     input.replaceWith(newSummary);
   };
 
+  // The box goes, and the keyboard with it. Held, the key would go on into the session.
+  const keyboardBack = () => {
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(null);
+  };
+
   input.addEventListener('blur', save);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') input.blur();
+    if (e.key === 'Enter') { input.blur(); keyboardBack(); }
     if (e.key === 'Escape') {
       input.removeEventListener('blur', save);
       const restored = document.createElement('div');
@@ -1080,6 +1106,7 @@ function startRename(summaryEl, session) {
         startRename(restored, session);
       });
       input.replaceWith(restored);
+      keyboardBack();
     }
   });
 }

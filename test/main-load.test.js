@@ -167,10 +167,12 @@ function childMain() {
     const bare = request.replace(/^node:/, '');
     if (request === './token-usage') return origLoad.apply(this, arguments);     // the real one
     if (request === './pty-guard') return origLoad.apply(this, arguments);       // the real one: it is pure
+    if (request === './quit-wait') return origLoad.apply(this, arguments);       // as well: a stand-in would say the quit is over
     if (request === './projects-watcher') {                                      // the real one, on the captured watch
       const { watchProjects } = origLoad.apply(this, arguments);
       return { watchProjects: (options) => watchProjects({ ...options, watch: guardedFs.watch }) };
     }
+    if (request === './main-stall') return origLoad.apply(this, arguments);      // the real one: it wraps every handler
     if (bare === 'fs') return guardedFs;
     if (bare === 'fs/promises') return guardedFs.promises;
     if (bare === 'electron') return electron;
@@ -328,7 +330,7 @@ function parentMain() {
       cached.dataFiles = fs.readdirSync(path.join(root, 'data')).sort();
       return cached;
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 

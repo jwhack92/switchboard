@@ -15,7 +15,7 @@ const line = (record) => JSON.stringify(record) + '\n';
 /** A transcript folder with these files, removed after the test. */
 function folder(t, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-derive-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), text);

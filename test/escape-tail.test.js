@@ -30,9 +30,10 @@ test('cut at any character, the rest shows as it does without a cut', async () =
     return terminal.buffer.active.getLine(0).translateToString(true);
   };
   assert.equal(await shown(text), 'abcdefghi');
-  for (let at = 0; at <= text.length; at++) {
+  // All at once: a terminal shows what it was given at its next timer, and they can share one.
+  await Promise.all(Array.from({ length: text.length + 1 }, async (_, at) => {
     const first = text.slice(0, at);
     // The first terminal hands over what it shows, as a snapshot does.
     assert.equal(await shown(await shown(first), unfinishedEscape(first), text.slice(at)), 'abcdefghi', JSON.stringify(first));
-  }
+  }));
 });

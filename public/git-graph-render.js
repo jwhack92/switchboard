@@ -50,14 +50,29 @@
         authorDate: stash.date, commitDate: stash.date, stashIndex: stash.index,
       });
     }
-    // On another branch's list the open changes have no place.
+    // On another branch's list the open changes have no place. Where only the
+    // page with HEAD is missing, gitGraphNotes says so.
     if (uncommitted && (!head || at(head) >= 0)) {
       rows.unshift({
         kind: 'uncommitted', hash: '', parents: head ? [head] : [], authorName: '', authorDate: '',
-        subject: `Uncommitted changes (${uncommitted.count}${uncommitted.more ? '+' : ''})`,
+        subject: uncommittedText(uncommitted),
       });
     }
     return rows;
+  }
+
+  const uncommittedText = ({ count, more }) => `Uncommitted changes (${count}${more ? '+' : ''})`;
+
+  /** What the list does not show, a line each. all: it is the list of all branches, where HEAD has a place. */
+  function gitGraphNotes({ commits, head, uncommitted, refs, statusUnknown, refsUnknown, refsTruncated }, all) {
+    const notes = [];
+    if (all && uncommitted && head && !commits.some(commit => commit.hash === head)) {
+      notes.push(`${uncommittedText(uncommitted)} have no row in this list: the commit they were made on is further down and not loaded.`);
+    }
+    if (statusUnknown) notes.push('Uncommitted changes are not shown: git could not list them.');
+    if (refsUnknown) notes.push('The names of the branches and tags are missing: git could not list them.');
+    if (refsTruncated) notes.push(`Only ${refs.length.toLocaleString()} of the names of branches and tags are shown: this repository has more.`);
+    return notes;
   }
 
   // --- The lanes ---
@@ -163,7 +178,7 @@
     });
   }
 
-  const api = { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
+  const api = { gitGraphDate, gitGraphRows, gitGraphNotes, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

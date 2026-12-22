@@ -137,9 +137,8 @@ process.stdout.write(JSON.stringify({
     mineSecond: st.localSlotKey(new Date(SECOND)),
   },
   springForward: {
-    // 2026-03-08: local 02:00-02:59 never happens, so a 02:30 daily never
-    // fires that day. Standard cron behaviour, asserted so a change to the
-    // fire key cannot quietly alter it.
+    // 2026-03-08: local 02:00-02:59 never happens. A 02:30 daily runs right
+    // after it, at 03:00.
     fired: tickThrough({ id: 'daily-0230', every: 'day', atHour: 2, atMinute: 30 },
       '2026-03-08T09:00:00Z', '2026-03-08T12:00:00Z'),
   },
@@ -245,9 +244,8 @@ test('localSlotKey here is the same function as schedule-runner 2837596', () => 
     'and it still collapses the repeated minute');
 });
 
-test('a spring-forward skipped hour simply never fires — documented, not fixed', () => {
-  assert.deepEqual(probe.springForward.fired, [],
-    '2026-03-08 has no local 02:30, so a 02:30 daily does not run that day');
+test('a time in the hour that is skipped in spring fires once, right after it', () => {
+  assert.deepEqual(probe.springForward.fired.map((at) => new Date(at).toISOString()), ['2026-03-08T10:00:00.000Z']);
 });
 
 // --- The rule itself, independent of any zone ---

@@ -50,9 +50,10 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
-const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile, writeTextInPlace } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -196,7 +197,7 @@ function briefRules(root) {
 
 function writeIfMissing(filePath, content) {
   if (fs.existsSync(filePath)) return false;
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   return true;
 }
 
@@ -323,9 +324,12 @@ function createProjectFile(projectId, name, content) {
   if (fs.existsSync(filePath)) return { ok: true, filePath, created: false };
   const label = name.replace(/\.md$/, '').replace(/-/g, ' ');
   const text = typeof content === 'string' ? content : `# ${project.name} ${label}\n\n`;
-  try { fs.writeFileSync(filePath, text, 'utf8'); } catch (err) { return { error: err.message }; }
+  try { writeTextInPlace(filePath, text); } catch (err) { return { error: err.message }; }
   return { ok: true, filePath, created: true };
 }
+
+// One for all: localeCompare with options makes a new one for every comparison.
+const BY_NAME = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** Files the user has dropped into this project's durable context folder. */
 function addedFilesAtRoot(root) {
@@ -338,20 +342,16 @@ function addedFilesAtRoot(root) {
   const files = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
-    const filePath = path.join(dirPath, entry.name);
-    let stat;
-    try { stat = fs.lstatSync(filePath); } catch { continue; }
-    files.push({
-      name: entry.name,
-      relativePath: path.join(ADDED_FILES_DIR, entry.name),
-      type: 'file',
-      size: stat.size,
-      modified: stat.mtime.toISOString(),
-    });
+    // Names only. A look at each file cost more than all the rest of the tree,
+    // and nothing shows its size or date.
+    files.push({ name: entry.name, relativePath: path.join(ADDED_FILES_DIR, entry.name), type: 'file' });
   }
-  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  files.sort((a, b) => BY_NAME.compare(a.name, b.name));
   return { dirPath, files };
 }
+
+/** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
+const folderGone = (project) => `The project folder is not there: ${project.root}`;
 
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
@@ -367,20 +367,25 @@ const RECENT_FILES_MAX_ENTRIES = 5000;
 function listRecentProjectFiles(projectId, limit = 5) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  if (!isDirectory(project.root)) return { error: folderGone(project) };
   const count = Math.max(1, Math.min(50, Number(limit) || 5));
   const root = project.root;
   const found = [];
   let visited = 0;
-  const walk = (rel, depth) => {
+  // Level by level: when the bound is reached, what was not looked at is deep
+  // down, and not the files that happen to come after a folder full of data.
+  const pending = [['', 0]];
+  while (pending.length && visited <= RECENT_FILES_MAX_ENTRIES) {
+    const [rel, depth] = pending.shift();
     let entries;
-    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
     for (const entry of entries) {
-      if (++visited > RECENT_FILES_MAX_ENTRIES) return;
+      if (++visited > RECENT_FILES_MAX_ENTRIES) break;
       if (entry.name.startsWith('.')) continue;
       const childRel = rel ? path.join(rel, entry.name) : entry.name;
       if (entry.isDirectory()) {
         if ((!rel && entry.name === REPOS_DIR) || ENV_SKIP_DIRS.has(entry.name) || depth >= RECENT_FILES_MAX_DEPTH) continue;
-        walk(childRel, depth + 1);
+        pending.push([childRel, depth + 1]);
       } else if (entry.isFile() && !(!rel && BRIEF_FILES.includes(entry.name))) {
         let stat;
         try { stat = fs.lstatSync(path.join(root, childRel)); } catch { continue; }
@@ -389,8 +394,7 @@ function listRecentProjectFiles(projectId, limit = 5) {
         found.push({ name: entry.name, relativePath: childRel, added: new Date(addedMs).toISOString(), size: stat.size, addedMs });
       }
     }
-  };
-  walk('', 0);
+  }
   found.sort((a, b) => b.addedMs - a.addedMs || a.relativePath.localeCompare(b.relativePath));
   return { ok: true, files: found.slice(0, count).map(({ addedMs, ...file }) => file) };
 }
@@ -422,6 +426,8 @@ async function addProjectFiles(projectId, sourcePaths) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'No files were dropped' };
+  // Not made anew for them: it would stand where the real one has to come back to.
+  if (!isDirectory(project.root)) return { error: folderGone(project) };
 
   const dirPath = path.join(project.root, ADDED_FILES_DIR);
   const added = [];
@@ -490,7 +496,7 @@ function syncBriefFile(filePath, block) {
   const next = range
     ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
+  if (next !== text) writeTextInPlace(filePath, keepFileFormat(next, disk.content));
   return true;
 }
 
@@ -641,8 +647,7 @@ function scheduleNode(row) {
   };
 }
 
-function projectNode(row, folderRows = [], trackRows = [], scheduleRows = []) {
-  const added = addedFilesAtRoot(row.root);
+function projectNode(row, folderRows = [], trackRows = [], scheduleRows = [], added = addedFilesAtRoot(row.root)) {
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
@@ -703,14 +708,6 @@ async function createProject(spec) {
   // are added after the row exists, since their path is only known once the
   // checkout is made.
   const inPlace = folders.filter(f => f.mode === 'in-place');
-  try {
-    fs.mkdirSync(root, { recursive: true });
-    const header = template ? applyTemplate(template, root, { name, slug, root }) : null;
-    writeProjectFiles(root, name, inPlace.map(f => f.path), header);
-  } catch (err) {
-    return { error: `Could not create ${root}: ${err.message}` };
-  }
-
   const now = new Date().toISOString();
   const row = {
     id: crypto.randomUUID(), name, slug, root,
@@ -719,7 +716,20 @@ async function createProject(spec) {
     branchName,
     created: now, modified: now,
   };
-  db.insertProject(row);
+  let made = false;
+  try {
+    fs.mkdirSync(rootDir, { recursive: true });
+    fs.mkdirSync(root);
+    made = true;
+    const header = template ? applyTemplate(template, root, { name, slug, root }) : null;
+    writeProjectFiles(root, name, inPlace.map(f => f.path), header);
+    db.insertProject(row);
+  } catch (err) {
+    // Half a folder would stay in the way: the next try would only say that it
+    // exists. It was made just now, so nothing in it is the user's.
+    if (made) { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} }
+    return { error: `Could not create ${root}: ${err.message}` };
+  }
   inPlace.forEach((f, i) => db.upsertProjectFolder({ projectId: row.id, path: f.path, mode: 'in-place', sortOrder: i }));
   // A template's tracks start in the project folder and inherit the default CLI
   // unless the template names one.
@@ -758,6 +768,8 @@ function updateProject(id, patch) {
   if (patch?.sharedBranch !== undefined) clean.sharedBranch = !!patch.sharedBranch;
   if (patch?.branchName !== undefined) {
     clean.branchName = typeof patch.branchName === 'string' && patch.branchName.trim() ? patch.branchName.trim() : null;
+    // Asked here as when a project is made: else it is "Saved", and every worktree fails later.
+    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: `Invalid branch name: ${clean.branchName}` };
   }
   if (patch?.defaultCwd !== undefined) {
     const cwd = normalizeCwdWithinProject(row, patch.defaultCwd);
@@ -946,7 +958,16 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
 
   try {
     fs.mkdirSync(path.join(project.root, REPOS_DIR), { recursive: true });
-    await git.worktreeAdd(source, target, branch);
+    try {
+      await git.worktreeAdd(source, target, branch);
+    } catch (err) {
+      // The checkout was deleted by hand, alone or with an earlier project of
+      // this name, and the repository still has it on its list. Only the entry
+      // goes: there is no folder at `target` (asked above).
+      if (!/already registered worktree/.test(err.message)) throw err;
+      await git.worktreeRemove(source, target);
+      await git.worktreeAdd(source, target, branch);
+    }
   } catch (err) {
     return { error: `git worktree add failed: ${err.message}` };
   }
@@ -1162,11 +1183,11 @@ const SCHEDULE_TIMING_KEYS = ['every', 'atHour', 'atMinute', 'weekday', 'cron'];
 function normalizeScheduleTiming(spec, existing = null) {
   const every = spec.every === undefined ? existing?.every : spec.every;
   if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Pick when the task runs' };
-  const pick = (key, lo, hi, fallback) => {
+  const pick = (key, name, lo, hi, fallback) => {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `${key} must be between ${lo} and ${hi}` };
+    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be between ${lo} and ${hi}` };
     return n;
   };
   const timing = { every, atHour: null, atMinute: null, weekday: null, cron: null };
@@ -1179,17 +1200,17 @@ function normalizeScheduleTiming(spec, existing = null) {
     return { timing };
   }
   if (every === 'hour' || every === 'day' || every === 'weekdays' || every === 'week') {
-    const m = pick('atMinute', 0, 59, 0);
+    const m = pick('atMinute', 'minute', 0, 59, 0);
     if (m?.error) return m;
     timing.atMinute = m;
   }
   if (every === 'day' || every === 'weekdays' || every === 'week') {
-    const h = pick('atHour', 0, 23, 9);
+    const h = pick('atHour', 'hour', 0, 23, 9);
     if (h?.error) return h;
     timing.atHour = h;
   }
   if (every === 'week') {
-    const d = pick('weekday', 0, 6, 1);
+    const d = pick('weekday', 'weekday', 0, 6, 1);
     if (d?.error) return d;
     timing.weekday = d;
   }
@@ -1351,7 +1372,9 @@ function resolveScheduleLaunch(id) {
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
-  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
+  if (!isDirectory(context.target.projectPath)) {
+    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+  }
   return { schedule: scheduleNode(row), ...context };
 }
 
@@ -1503,7 +1526,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
     // minutes that already ran; a recorded run is proof one did. It cannot see
     // the DST repeat — that is a strictly later instant than the first fire,
     // so this comparison lets it through — which is why both exist.
-    const lastRunMs = Date.parse(row.lastRunAt || '');
+    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
     if (Number.isFinite(lastRunMs) && dueAt <= lastRunMs) {
       fireGate.markFired(row, dueAt);
       continue;
@@ -1679,6 +1702,12 @@ function recordLaunchAssignment(sessionId, options) {
   return { projectId, trackId };
 }
 
+/** A session's project folders, root first: the project by id, else by cwd. */
+function sessionProjectFolders({ projectId, cwd } = {}) {
+  const project = (projectId && db.getProject(projectId)) || projectForCwd(cwd);
+  return project ? [project.root, ...db.listProjectFolders(project.id).map(f => f.path)] : [];
+}
+
 // --- The tree ---
 
 /** The project whose root contains cwd, or null. Explicit filing beats this. */
@@ -1705,11 +1734,14 @@ function buildProjectTrees(folderLists) {
   const folderRows = db.listAllProjectFolders();
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
+  // Read once for all lists: this runs again at every change of any session.
+  const addedById = new Map(projectRows.map(row => [row.id, addedFilesAtRoot(row.root)]));
   const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
     row,
     folderRows.filter(f => f.projectId === row.id),
     trackRows.filter(t => t.projectId === row.id),
-    scheduleRows.filter(t => t.projectId === row.id)
+    scheduleRows.filter(t => t.projectId === row.id),
+    addedById.get(row.id)
   )]));
   const rootsById = new Map(projectRows.map(r => [r.id, realOrResolved(r.root)]));
   const cwdCache = new Map();
@@ -1740,15 +1772,14 @@ function fileSessions(folders, byId, projectIdForCwd) {
     }
   }
 
-  const byModified = (a, b) => new Date(b.modified || 0) - new Date(a.modified || 0);
   const projects = [];
   for (const node of byId.values()) {
-    node.sessions.sort(byModified);
+    newestFirst(node.sessions);
     let latest = null;
     let count = node.sessions.length;
     for (const s of node.sessions) if (!latest || s.modified > latest) latest = s.modified;
     for (const track of node.tracks) {
-      track.sessions.sort(byModified);
+      newestFirst(track.sessions);
       count += track.sessions.length;
       for (const s of track.sessions) if (!latest || s.modified > latest) latest = s.modified;
     }
@@ -1794,6 +1825,7 @@ function hasBody(content) {
 function readProjectPlan(projectId) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  watchPlanFolder(project);
   const planPath = path.join(project.root, 'plan.md');
   const trackerPath = path.join(project.root, TRACKER_FILE);
   const todosPath = path.join(project.root, TODOS_FILE);
@@ -1821,6 +1853,7 @@ function readProjectSideFile(projectId, name) {
   if (!PROJECT_SIDE_FILES.includes(name)) return { error: `Unknown file: ${String(name)}` };
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
+  watchPlanFolder(project);
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
 
@@ -1849,9 +1882,8 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
-  // The page did this, not a session: the watcher must not link it.
-  planWatchers.get(projectId)?.snapshots.set(name, result.content);
+  writeTextInPlace(filePath, result.content);
+  pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
 }
 
@@ -1868,8 +1900,16 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
-  planWatchers.get(projectId)?.snapshots.set(name, result.content);
+  writeTextInPlace(filePath, result.content);
+  pageWrote(projectId, name, found.content, result.content);
+  // The links name the item by its text: without this the sessions that worked
+  // on it are gone from its row after the smallest correction.
+  if (result.text !== result.previous) {
+    const file = kind === 'todos' ? 'todos' : 'plan';
+    for (const link of db.listPlanLinks?.(projectId) || []) {
+      if (link.file === file && link.itemText === result.previous) db.insertPlanLink({ ...link, itemText: result.text });
+    }
+  }
   return { ok: true, text: result.text, previous: result.previous, line: found.line, key: `- ${result.text}` };
 }
 
@@ -1886,8 +1926,8 @@ function appendPlanItem(projectId, kind, text) {
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const content = planParser.appendItem(disk.content, clean, heading);
-  fs.writeFileSync(filePath, content, 'utf8');
-  planWatchers.get(projectId)?.snapshots.set(name, content);
+  writeTextInPlace(filePath, content);
+  pageWrote(projectId, name, disk.content, content);
   return { ok: true };
 }
 
@@ -1919,7 +1959,7 @@ function adoptPlan(projectId, filename, { replace = false } = {}) {
 // The watcher: one fs.watch per project folder, looking only at the two
 // checklist files. When a tick appears that the page did not make, the most
 // recently started running session of that project gets the credit.
-const planWatchers = new Map(); // projectId → { watcher, snapshots: Map<name, content> }
+const planWatchers = new Map(); // projectId → { watcher, snapshots: Map<name, content>, folder: folderIdentity }
 let planCtx = null;             // { activeSessions, send }
 
 function initPlanWatch(ctx) {
@@ -1936,15 +1976,38 @@ function refreshPlanWatchers() {
     try { entry.watcher.close(); } catch {}
     planWatchers.delete(id);
   }
-  for (const row of rows) {
-    if (planWatchers.has(row.id) || !isDirectory(row.root)) continue;
-    startPlanWatcher(row);
-  }
+  for (const row of rows) watchPlanFolder(row);
 }
 
-function startPlanWatcher(row) {
-  const snapshots = new Map();
-  for (const name of [TRACKER_FILE, TODOS_FILE]) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
+/** Tells a folder from another one that has its name later. null when there is none. */
+function folderIdentity(dir) {
+  try {
+    const stat = fs.statSync(dir, { bigint: true });
+    return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeNs}` : null;
+  } catch { return null; }
+}
+
+/**
+ * Watch the project's folder, unless it is watched already. A folder that was
+ * deleted and is there again (restored, or made anew by another program) is not
+ * the one the old watch is on: that would stay silent until the next start. So
+ * this is asked again whenever a page reads the plan.
+ */
+function watchPlanFolder(row) {
+  if (!planCtx) return;
+  const folder = folderIdentity(row.root);
+  const entry = planWatchers.get(row.id);
+  if (entry && entry.folder === folder) return;
+  if (entry) {
+    try { entry.watcher.close(); } catch {}
+    planWatchers.delete(row.id);
+  }
+  if (folder) startPlanWatcher(row, folder, entry?.snapshots);
+}
+
+function startPlanWatcher(row, folder, known) {
+  const snapshots = known || new Map();
+  for (const name of [TRACKER_FILE, TODOS_FILE]) if (!snapshots.has(name)) snapshots.set(name, readTextOrEmpty(path.join(row.root, name)));
   const pending = new Set();
   let timer = null;
   let watcher;
@@ -1967,8 +2030,13 @@ function startPlanWatcher(row) {
     log.error?.(`[projects] could not watch ${row.root}`, err);
     return;
   }
-  watcher.on('error', (err) => log.error?.(`[projects] watcher error for ${row.root}`, err));
-  planWatchers.set(row.id, { watcher, snapshots });
+  watcher.on('error', (err) => {
+    log.error?.(`[projects] watcher error for ${row.root}`, err);
+    // Windows reports a deleted folder this way, and cannot let go of its name while it is watched.
+    try { watcher.close(); } catch {}
+    if (planWatchers.get(row.id)?.watcher === watcher) planWatchers.delete(row.id);
+  });
+  planWatchers.set(row.id, { watcher, snapshots, folder });
 }
 
 /** The running session of a project that most recently started, or null. */
@@ -1982,6 +2050,31 @@ function runningProjectSession(projectId) {
   return best ? best.id : null;
 }
 
+/** Link the running session to what is ticked in `next` and was not in `prev`. */
+function creditTicks(projectId, name, prev, next) {
+  if (next === prev) return;
+  const before = planParser.tickedTexts(prev);
+  const newly = [...planParser.tickedTexts(next)].filter(text => !before.has(text));
+  const sessionId = newly.length ? runningProjectSession(projectId) : null;
+  if (!sessionId) return;
+  for (const text of newly) recordPlanLink(projectId, name === TRACKER_FILE ? 'plan' : 'todos', text, sessionId, 'ticked');
+}
+
+/**
+ * The page wrote a checklist that held `before`. Its own tick is no session's,
+ * so the watcher must not link it; one a session made just before, which the
+ * watcher has not come to yet, is. The watcher finds nothing new after this:
+ * the other windows are told here.
+ */
+function pageWrote(projectId, name, before, after) {
+  const entry = planWatchers.get(projectId);
+  if (entry) {
+    creditTicks(projectId, name, entry.snapshots.get(name) || '', before);
+    entry.snapshots.set(name, after);
+  }
+  planCtx?.send?.('project-plan-changed', projectId);
+}
+
 function onPlanFileChanged(projectId, name) {
   const project = db.getProject(projectId);
   const entry = planWatchers.get(projectId);
@@ -1990,14 +2083,7 @@ function onPlanFileChanged(projectId, name) {
   const prev = entry.snapshots.get(name) || '';
   entry.snapshots.set(name, next);
   if (next === prev) return;
-  const before = planParser.tickedTexts(prev);
-  const newly = [...planParser.tickedTexts(next)].filter(text => !before.has(text));
-  if (newly.length) {
-    const sessionId = runningProjectSession(projectId);
-    if (sessionId) {
-      for (const text of newly) recordPlanLink(projectId, name === TRACKER_FILE ? 'plan' : 'todos', text, sessionId, 'ticked');
-    }
-  }
+  creditTicks(projectId, name, prev, next);
   planCtx.send?.('project-plan-changed', projectId);
 }
 
@@ -2031,6 +2117,20 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
   return status;
 }
 
+/**
+ * { git: false } | { git: true, branch } for a folder the user has only picked.
+ * The dialog asks no more than this, so the folder's files and its status are
+ * left alone until it is attached.
+ */
+async function folderGitBranch(folderPath) {
+  try {
+    if (await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
+  } catch (err) {
+    log.info?.('[projects] git branch failed for', folderPath, err.message);
+  }
+  return { git: false };
+}
+
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
   if (!db.getProject(projectId)) throw new Error('Project not found');
@@ -2049,7 +2149,11 @@ async function projectGitInfo(projectId) {
     path: folder.path,
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
-    ...(await git.snapshot(folder.path)),
+    // One that cannot be read keeps its place, with what git says about it.
+    ...(await git.snapshot(folder.path).catch((err) => {
+      log.info?.('[projects] git info failed for', folder.path, err.message);
+      return { git: false, error: err.message };
+    })),
   })));
   return { ok: true, repositories };
 }
@@ -2078,7 +2182,7 @@ module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,
@@ -2093,5 +2197,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTrees,
+  projectForCwd, buildProjectTrees, sessionProjectFolders,
 };

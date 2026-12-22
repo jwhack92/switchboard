@@ -213,17 +213,6 @@ test('take returns what a window has yet to reopen, then null', () => {
   assert.equal(h.controller.take(null), null);
 });
 
-test('take leaves out the session that is being started at that moment', () => {
-  const h = make({ record: recordOf(['p', 'q']), mode: 'auto' });
-  h.controller.accept(1);
-  const started = h.controller.noteStarting('p');
-  assert.deepEqual(h.controller.take(1).sessions, [entry('q')]);
-  h.controller.flush();
-  assert.deepEqual(h.lastIds(), [['p', 'q']], 'it is not open yet, so it stays in the record');
-  started();
-  assert.deepEqual(h.controller.take(1).sessions, [entry('p'), entry('q')], 'it did not start');
-});
-
 test('forget drops what did not reopen in that window, from the list and from the record', () => {
   const h = make({ record: recordOf(['p', 'q'], ['r']), mode: 'auto' });
   h.controller.accept(1);
@@ -381,4 +370,21 @@ test('a record that cannot be read is reported and does not stop the start', () 
   assert.equal(h.started.asking, false);
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.equal(h.writes.length, 1);
+});
+
+test('noteOpened can be taken back for a program that did not start: the session is offered again', () => {
+  const h = make({ record: recordOf(['p', 'q']), mode: 'ask' });
+  h.controller.accept(1);
+  const undo = h.controller.noteOpened('p');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['q']]);
+  undo();
+  undo();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds().flat().sort(), ['p', 'q']);
+  assert.deepEqual(h.controller.take(1).sessions.map((e) => e.sessionId).sort(), ['p', 'q']);
+  const writes = h.writes.length;
+  h.controller.noteOpened('new one')();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.equal(h.writes.length, writes, 'a session that was not waiting');
 });

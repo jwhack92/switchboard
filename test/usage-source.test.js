@@ -42,12 +42,12 @@ function makeResponse({ status = 200, body = payload(), headers = {} } = {}) {
 
 /** Install a fake environment. Returns a handle for asserting call counts. */
 function harness({ responses, creds = { accessToken: 'tok', expiresAt: 4_000_000 }, t0 = 1_000_000 } = {}) {
-  const state = { calls: 0, now: t0 };
+  const state = { calls: 0, now: t0, lines: [] };
   const queue = Array.isArray(responses) ? [...responses] : [responses];
   usage.init({
     now: () => state.now,
     getCredentials: () => creds,
-    log: { error() {}, warn() {}, info() {} },
+    log: { error() {}, warn: (line) => state.lines.push(line), info: (line) => state.lines.push(line) },
     fetchImpl: async () => {
       state.calls += 1;
       const next = queue.length > 1 ? queue.shift() : queue[0];
@@ -73,6 +73,28 @@ test('401 yields unknown — a dead token is blind, not zero', async () => {
   const v = await usage.read();
   assert.equal(v.kind, 'unknown');
   assert.equal(v.reason, 'http_401');
+});
+
+test('a refused token is not sent again for five minutes; a new one is used at once, and the log says it cleared', async () => {
+  const creds = { accessToken: 'old', expiresAt: 4_000_000 };
+  const state = harness({ responses: [makeResponse({ status: 401 }), makeResponse({ status: 401 }), makeResponse()], creds });
+  for (const now of [1_000_000, 1_045_000, 1_299_000]) {
+    state.now = now;
+    assert.equal((await usage.read()).reason, 'http_401');
+  }
+  assert.equal(state.calls, 1);
+  assert.equal(state.lines.length, 1, 'one line for the refusal');
+  state.now = 1_300_000;
+  await usage.read();
+  assert.equal(state.calls, 2, 'the same token is tried again after five minutes');
+  creds.accessToken = 'new';
+  state.now += 1000;
+  assert.equal((await usage.read()).kind, 'ok');
+  assert.equal(state.calls, 3);
+  assert.equal(state.lines[2], '[usage] readable again: the credentials are accepted');
+  state.now += 200_000;
+  await usage.read();
+  assert.equal(state.lines.length, 3, 'said once');
 });
 
 test('network failure yields unknown', async () => {
@@ -134,6 +156,24 @@ test('while rate limited, no further requests are made', async () => {
   const v = await usage.read();
   assert.equal(h.calls, callsAfterFirst, 'must respect its own backoff window');
   assert.equal(v.reason, 'http_429');
+});
+
+// ---------------------------------------------------------------- the clock is set back
+
+test('a clock that is set back does not make an old reading a fresh one', async () => {
+  const h = harness({ responses: makeResponse(), t0: 10_000_000 });
+  await usage.read();
+  h.now -= 3_600_000;
+  assert.equal(usage.isActionable(usage.lastKnown()), false);
+  assert.equal((await usage.read()).fromCache, false);
+  assert.equal(h.calls, 2);
+});
+
+test('a clock that is set back does not make a rate limit longer', async () => {
+  const h = harness({ responses: [makeResponse({ status: 429 }), makeResponse()], t0: 10_000_000 });
+  await usage.read();
+  h.now -= 3_600_000;
+  assert.equal((await usage.read()).kind, 'ok');
 });
 
 // ---------------------------------------------------------------- blocked

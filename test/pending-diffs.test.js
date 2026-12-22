@@ -17,7 +17,7 @@ const DiffDraft = require('../public/diff-draft');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-pending-diffs-'));
 process.env.HOME = process.env.USERPROFILE = TMP; // before the bridge asks for the home folder
 const bridge = require('../mcp-bridge');
-test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
+test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -178,8 +178,8 @@ function fakeEditor(text) {
     destroy() { this.destroyed = true; },
     type(next) { text = next; for (const fn of on.get('keyup') || []) fn(); },
     click() { for (const fn of on.get('click') || []) fn(); },
-    /** Reject on one chunk: it acts on the press and takes its button away, so no click follows. */
-    rejectChunk(next) { text = next; for (const fn of on.get('mousedown') || []) fn(); },
+    /** Reject on one chunk: the text has changed when its click reaches the editor. */
+    rejectChunk(next) { text = next; for (const fn of on.get('click') || []) fn(); },
   };
 }
 
@@ -193,17 +193,21 @@ function page() {
   const ctx = load(
     'let filePanelEl = null, currentPanelSessionId = "s", mcpIndicatorEl = null, filesToggleEl = null, diffMode = "inline";'
       + ' const filePanelState = new Map(), DEFAULT_PANEL_WIDTH = 1;'
+      + ' let shownTab = null;'
+      + cut('public/file-panel.js', 'function answerDiff(tab, action, content = null) {', 'function handleClose() {')
+      + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
       + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
-      + cut('public/file-panel.js', 'function destroyCurrentTab(state) {', '/**\n * Open an absolute path in the panel.')
-      + cut('public/file-panel.js', 'function closeAllDiffs(sessionId) {', '// ── Panel Show/Hide')
-      + cut('public/file-panel.js', 'function renderDiffContent(sessionId, tab) {', '// ── IDE Emulation Indicator')
-      + 'function basename(file) { return file; } function showPanel() {} function hidePanel() {}'
-      + ' function renderPanel(id) { renderDiffContent(id, getSessionState(id).currentTab); }',
-    { file: 'public/file-panel.js', globals: {
+      + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
+      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
+      + 'function basename(file) { return file; }'
+      + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
+    { file: 'public/file-panel.js', globals: { switchPanel() {},
+      createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
       diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
       window: {
+        RecentFiles: { rekey() {} },
         TextBase: require('../public/text-base'),
         createUnifiedMergeViewer: make, createMergeViewer: make,
         api: {
@@ -257,7 +261,38 @@ test('a page that lets a session go closes its diff without an answer', () => {
     forgetActivity() {}, openSessions: new Map([['s', {}]]), sessionOwners: new Map(), activeSessionId: null,
     releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, closeAllDiffs: p.ctx.closeAllDiffs,
   } });
-  assert.equal(p.ctx.getSessionState('s').currentTab, null);
+  assert.deepEqual([...p.ctx.getSessionState('s').tabs.tabs], []);
   assert.equal(p.editors[0].destroyed, true);
   assert.deepEqual(p.sent, []);
+});
+
+test('what is typed in a diff after its session got a new id is told under that id', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.ctx.rekeyFilePanelState('s', 's-new');
+  p.editors[0].type('typed');
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's-new', 'd', 'typed']]);
+});
+
+test('a diff of a file that was renamed meanwhile goes to the next window with the new name', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff(path.join('docs', 'one'));
+  await s.openDiff(path.join('docs-old', 'two'));
+  bridge.moveDiffFiles(path.join(TMP, 'docs'), path.join(TMP, 'text'));
+  const files = () => { const seen = []; b.webContents.send = (channel, _id, _diff, data) => { if (data) seen.push(data.oldFilePath); }; bridge.setMcpWindow(s.id, b); return seen; };
+  assert.deepEqual(files(), [path.join(TMP, 'text', 'one'), path.join(TMP, 'docs-old', 'two')]);
+  bridge.moveDiffFiles(path.join(TMP, 'text', 'one'), path.join(TMP, 'text', 'uno'));
+  assert.equal(files()[0], path.join(TMP, 'text', 'uno'));
+});
+
+test('a server whose lock file cannot be written does not go on listening', async (t) => {
+  const { WebSocketServer } = require('ws');
+  const closed = [];
+  const close = WebSocketServer.prototype.close;
+  t.mock.method(WebSocketServer.prototype, 'close', function (...args) { closed.push(this); return close.apply(this, args); });
+  t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC'); });
+  await assert.rejects(bridge.startMcpServer('no-lock', [TMP], null, log), /ENOSPC/);
+  assert.equal(closed.length, 1);
 });

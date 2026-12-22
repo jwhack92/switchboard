@@ -50,7 +50,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 - **Needs you** — A session that asks a question or wants a permission is highlighted, and the taskbar button of its window flashes if you are not in that window. The highlight goes when you look at the session.
 - **waiting** — This mark stays on the session, in every window, until you answer.
 - **Working and finished** — Other marks show a session that is working, and one that has finished and that you have not looked at yet.
-- **Voice** — Click **Voice off** in the status bar to turn spoken alerts on. **Global Settings** has the voice, the speed and what is spoken.
+- **Voice** — Click **Voice off** in the status bar to have replies and alerts read aloud, in every window. Several sessions are heard one after the other. **Global Settings** has the voice, the speed and what is spoken.
 
 ## File Side Panel & IDE Emulation
 
@@ -94,6 +94,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
@@ -113,7 +114,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
 | `Ctrl+V` | | Paste text | Terminal |
-| `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
+| `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
@@ -160,6 +161,8 @@ npm run smoke      # starts the real app and checks the main things
 ```
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
+- `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
+- `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
@@ -179,6 +182,8 @@ npm run build:linux       # AppImage + deb + pacman (architecture of this comput
 ```
 
 Output goes to `dist/`.
+
+The app gets the files that `build.files` in `package.json` names, and no others. `test/package-files.test.js` fails when the code loads a file that is not among them.
 
 ### Building on Arch / Manjaro
 
@@ -223,6 +228,8 @@ The installed app uses `electron-updater` to check the GitHub Releases of the re
 1. The app downloads an update in the background
 2. A message appears when it is ready
 3. **Restart** installs it now, **Later** at the next quit
+
+When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global Settings** always says which copy is running.
 
 ## Code Signing
 

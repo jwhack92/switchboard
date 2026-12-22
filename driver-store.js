@@ -26,6 +26,7 @@ const path = require('path');
 const os = require('os');
 
 const RENAME_RETRIES = 5;
+const UNREADABLE_LOCK_MS = 60 * 1000;
 const RENAME_BACKOFF_MS = [10, 25, 60, 150, 350];
 
 /**
@@ -210,6 +211,9 @@ function readEvents({ limit = 500 } = {}) {
  * dead — never on a timeout heuristic, which two simultaneously-starting
  * processes both pass.
  *
+ * `stale` in a refusal: nobody has the lock, but its file could not be deleted
+ * just now. A virus scanner that looks at it lets go within a moment.
+ *
  * @param {(pid:number)=>boolean} isPidAlive
  */
 function acquireLock(isPidAlive) {
@@ -217,24 +221,56 @@ function acquireLock(isPidAlive) {
   const payload = JSON.stringify({ pid: process.pid, startedAtMs: _now() });
   try {
     const fd = _fs.openSync(p, 'wx');
-    _fs.writeFileSync(fd, payload, 'utf8');
-    _fs.closeSync(fd);
+    try {
+      _fs.writeFileSync(fd, payload, 'utf8');
+    } catch (err) {
+      // The disk is full: a lock without a holder must not stay behind.
+      try { _fs.unlinkSync(p); } catch {}
+      throw err;
+    } finally { _fs.closeSync(fd); }
     return { ok: true, held: true };
   } catch (err) {
     if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
   }
-  const existing = readJson(p, null);
+  let raw = '';
+  try { raw = _fs.readFileSync(p, 'utf8'); } catch (err) {
+    // A scanner holds it for a moment: that says nothing about whose it is.
+    if (err.code !== 'ENOENT') return { ok: false, reason: err.message };
+  }
+  let existing = null;
+  try { existing = JSON.parse(raw); } catch { /* cut short, or being written */ }
   if (!existing || typeof existing.pid !== 'number') {
-    return { ok: false, reason: 'lock held by an unreadable record' };
+    // Written in one go right after it is made, so one that is still without a
+    // pid later was cut short (a power cut) and nobody will ever release it.
+    let age = 0;
+    // Without a sign: the clock may have been ahead when it was made.
+    try { age = Math.abs(_now() - _fs.statSync(p).mtimeMs); } catch {}
+    if (age < UNREADABLE_LOCK_MS) return { ok: false, reason: 'lock held by an unreadable record' };
+    try { _fs.unlinkSync(p); } catch (err) { return { ok: false, reason: err.message }; }
+    appendEvent('LOCK_BROKEN', { unreadable: true });
+    return acquireLock(isPidAlive);
   }
   if (existing.pid === process.pid) return { ok: true, held: true, reentrant: true };
   if (isPidAlive && isPidAlive(existing.pid)) {
-    return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid };
+    return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid, startedAtMs: existing.startedAtMs };
   }
   // Recorded holder is gone: break and retake.
-  try { _fs.unlinkSync(p); } catch {}
+  try { _fs.unlinkSync(p); } catch (err) {
+    // Tried again at once, it would call itself until the stack is full.
+    if (err.code !== 'ENOENT') return { ok: false, stale: true, reason: err.message };
+  }
   appendEvent('LOCK_BROKEN', { deadPid: existing.pid });
   return acquireLock(isPidAlive);
+}
+
+/**
+ * Is the lock still ours? Two starts at the same moment, over the lock of a dead
+ * one, can each delete it and make their own: the last one written counts. A lock
+ * that somebody deleted is made again. Only another's name in it is a no.
+ */
+function holdsLock(isPidAlive) {
+  const lock = acquireLock(isPidAlive);
+  return lock.ok || typeof lock.pid !== 'number';
 }
 
 function releaseLock() {
@@ -257,5 +293,6 @@ module.exports = {
   appendEvent,
   readEvents,
   acquireLock,
+  holdsLock,
   releaseLock,
 };

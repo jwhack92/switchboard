@@ -16,16 +16,15 @@ const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, tr
 
 /**
  * indexed()       whether there is anything to list yet; populate() fills it and tells the windows
- * reconcile()     checks every folder of the projects folder against the index; a promise
- * checkedAt()     when another one did the same last
+ * reconcile()     checks every folder of the projects folder against the index. A promise; who asks meanwhile shares it
+ * checkedAt()     when that was done last, by whom ever
+ * recheck()       the same in the background; tells the windows itself when it finds something
  * watching()      whether the watcher runs. If not, every read checks, at most once in SHARE_MS
  * stamp()         moves with everything the lists are built from
  * buildLists()    { projects, allProjects }: without and with the archived sessions
  * buildTrees(l)   one project tree for each list in l
  */
-function createProjectLists({ indexed, populate, reconcile, watching, stamp, buildLists, buildTrees, log, checkedAt: checkedElsewhere = () => -Infinity, now = () => performance.now() }) {
-  let checkedAt = -Infinity;
-  let checking = null;
+function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, log, now = () => performance.now() }) {
   let last = null; // { at, stamp, answer }
 
   function trees(lists) {
@@ -35,17 +34,6 @@ function createProjectLists({ indexed, populate, reconcile, watching, stamp, bui
     }
   }
 
-  /** One check for all who ask while it runs. */
-  function check() {
-    checking = checking || (async () => {
-      try {
-        await reconcile();
-        checkedAt = now();
-      } finally { checking = null; }
-    })();
-    return checking;
-  }
-
   /** Never rejects: a read that fails answers what the last one did. A window changes only its own copy of the answer: every reply is a copy. */
   async function read() {
     try {
@@ -53,7 +41,12 @@ function createProjectLists({ indexed, populate, reconcile, watching, stamp, bui
         populate();
         return empty();
       }
-      if (now() - Math.max(checkedAt, checkedElsewhere()) >= (watching() ? CHECK_EVERY_MS : SHARE_MS)) await check();
+      const isWatched = watching();
+      if (now() - checkedAt() >= (isWatched ? CHECK_EVERY_MS : SHARE_MS)) {
+        // The first answer has to be right. Later the check is a safety net, and nobody waits for it.
+        if (isWatched && checkedAt() > -Infinity) recheck();
+        else await reconcile();
+      }
       if (last && last.stamp === stamp() && now() - last.at < SHARE_MS) return last.answer;
       const { projects, allProjects } = buildLists();
       const [tree, treeAll] = trees([projects, allProjects]);

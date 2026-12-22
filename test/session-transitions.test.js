@@ -27,7 +27,7 @@ const claude = require('../harnesses/claude');
 const { createSessionSignals } = require('../session-signals');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-session-transitions-'));
-test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const FOLDER = 'C--work-demo';
 const NOW = Date.UTC(2026, 0, 15, 12, 0, 0);

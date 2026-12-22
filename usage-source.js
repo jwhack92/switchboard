@@ -40,6 +40,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // 429 backoff ladder. Index by consecutive 429 count, clamped to the last entry.
 const RATE_LIMIT_LADDER_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
 
+// A token that was refused is not sent again before this has passed. A new token
+// in the credentials file is used at once.
+const REFUSED_TOKEN_WAIT_MS = 300_000;
+
 // `disabled_reason` values that mean overage genuinely cannot bill. Anything
 // else — including an unrecognised string — is treated as "can bill".
 const BENIGN_DISABLED_REASONS = new Set([
@@ -81,14 +85,18 @@ function reset() {
   _inFlight = null;
   _consecutive429 = 0;
   _blockedUntilMs = 0;
+  _blockedForMs = 0;
   _schemaFingerprint = null;
+  _refused = null;
 }
 
 let _cache = null;          // { verdict, fetchedAtMs }
 let _inFlight = null;       // Promise, so N callers share one request
 let _consecutive429 = 0;
 let _blockedUntilMs = 0;    // do not attempt a request before this instant
+let _blockedForMs = 0;      // how long that wait was when it began
 let _schemaFingerprint = null;
+let _refused = null;        // { token, status, atMs } of the last 401 or 403, until a read succeeds
 
 function credentials() {
   if (_getCredentials) return _getCredentials();
@@ -261,6 +269,10 @@ async function fetchOnce() {
 
   const tokenExpiresAtMs = typeof creds.expiresAt === 'number' ? creds.expiresAt : null;
 
+  if (_refused && _refused.token === creds.accessToken && _now() - _refused.atMs < REFUSED_TOKEN_WAIT_MS) {
+    return unknown('http_401', { status: _refused.status, tokenExpiresAtMs });
+  }
+
   let res;
   try {
     res = await _fetch(USAGE_URL, {
@@ -286,6 +298,7 @@ async function fetchOnce() {
     ];
     const waitMs = Math.max(Number.isFinite(retryAfterS) ? retryAfterS * 1000 : 0, ladder);
     _blockedUntilMs = _now() + waitMs;
+    _blockedForMs = waitMs;
     // The only record that this happened. Without it a rate limit presents as
     // an empty quota bar and the only way to learn why is to call the API by
     // hand — which spends another request against the limit you are already
@@ -308,6 +321,7 @@ async function fetchOnce() {
       `[usage] credentials rejected (${res.status}) — usage is unreadable until the CLI `
       + `refreshes its token` + (requestId ? ` request-id=${requestId}` : '')
     );
+    _refused = { token: creds.accessToken, status: res.status, atMs: _now() };
     return unknown('http_401', { status: res.status, requestId, tokenExpiresAtMs });
   }
 
@@ -320,6 +334,8 @@ async function fetchOnce() {
   if (_consecutive429 > 0) {
     _log?.info?.(`[usage] readable again after ${_consecutive429} rate-limited attempt(s)`);
   }
+  if (_refused) _log?.info?.('[usage] readable again: the credentials are accepted');
+  _refused = null;
   _consecutive429 = 0;
   _blockedUntilMs = 0;
 
@@ -350,14 +366,17 @@ async function read(opts = {}) {
   const now = _now();
 
   const cachedAge = _cache ? now - _cache.fetchedAtMs : Infinity;
-  const cacheUsable = _cache && cachedAge <= Math.min(_ttlMs, maxAgeMs);
+  // Below 0 the clock was set back since: the age is not known, and the reading
+  // would pass for a fresh one until the clock has caught up.
+  const cacheUsable = _cache && cachedAge >= 0 && cachedAge <= Math.min(_ttlMs, maxAgeMs);
   if (!opts.force && cacheUsable) {
     return { ..._cache.verdict, ageMs: cachedAge, fromCache: true };
   }
 
   // Rate limited: do NOT fall through to the cached value. A refusal to refresh
   // must not silently become permission to act on an old number.
-  if (now < _blockedUntilMs) {
+  // (More left than the wait ever was: the clock was set back. Then it is over.)
+  if (now < _blockedUntilMs && _blockedUntilMs - now <= _blockedForMs) {
     // Debug, not warn: this fires on every poll for the whole backoff and the
     // 429 that caused it was already reported once, at warn.
     _log?.debug?.(
@@ -396,7 +415,7 @@ function lastKnown() {
 function isActionable(verdict, maxAgeMs = DEFAULT_MAX_AGE_MS) {
   if (!verdict || verdict.kind !== 'ok') return false;
   if (typeof verdict.ageMs !== 'number') return false;
-  return verdict.ageMs <= maxAgeMs;
+  return verdict.ageMs >= 0 && verdict.ageMs <= maxAgeMs;
 }
 
 module.exports = {
