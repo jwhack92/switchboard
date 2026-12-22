@@ -836,14 +836,35 @@ function isOnScreen(state, tab) {
   return filePanelState.get(currentPanelSessionId) === state && state.tabs.visible && state.tabs.active === tab;
 }
 
+/**
+ * A file with a place to go to takes the keyboard. When it comes late, the user may
+ * be in the middle of a sentence to the session, whose rest would go into the file.
+ * Answers what ends the listening and says whether something was typed in a field.
+ */
+function hearTyping() {
+  let typed = false;
+  const hear = (e) => {
+    // Ctrl and Alt together are AltGr, which types.
+    if (e.key.length === 1 && e.ctrlKey === e.altKey && !e.metaKey && e.target.closest?.('input, textarea')) typed = true;
+  };
+  document.addEventListener('keydown', hear, true);
+  return () => {
+    document.removeEventListener('keydown', hear, true);
+    return typed;
+  };
+}
+
 function loadTab(state, tab) {
   const request = tab.request = (tab.request || 0) + 1;
   tab.loading = true;
+  const typedElsewhere = hearTyping();
   tab.pending = (async () => {
     let result;
     try { result = await readWithEditor(tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath, { asText: !!tab.asText }), messageBodyEl); }
     catch (err) { result = { ok: false, error: err.message }; }
+    const typed = typedElsewhere();
     if (request !== tab.request) return;
+    if (typed && tab.target) tab.target = { ...tab.target, focus: false };
     tab.loading = false;
     if (!tab.closed) showLoaded(state, tab, result);
   })();

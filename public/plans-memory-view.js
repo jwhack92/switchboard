@@ -2,7 +2,8 @@
 // Depends on globals: cachedPlans, plansContent, planPanel, planViewer,
 // memoryContent, memoryPanel, memoryViewer, placeholder, terminalArea,
 // statsViewer, settingsViewer, jsonlViewer (app.js)
-// Depends on: formatDate (utils.js), pressable (press-keys.js), needEditor (editor-load.js)
+// Depends on: formatDate (utils.js), pressable (press-keys.js), needEditor (editor-load.js),
+// takeViewTurn (view-turn.js)
 
 let currentPlanContent = "";
 let currentPlanFilePath = "";
@@ -68,6 +69,7 @@ function buildPlanItem(plan) {
 }
 
 async function openPlan(plan) {
+  const stillWanted = takeViewTurn(); // the first one waits for the editor
   // Mark active in sidebar
   plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
   const items = plansContent.querySelectorAll('.plan-item');
@@ -78,6 +80,7 @@ async function openPlan(plan) {
   });
 
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
+  if (!stillWanted()) return;
   if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
@@ -270,12 +273,14 @@ function buildMemoryItem(file) {
 }
 
 async function openMemory(file) {
+  const stillWanted = takeViewTurn();
   // Mark active in sidebar
   memoryContent.querySelectorAll('.memory-item.active').forEach(el => el.classList.remove('active'));
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
   const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
+  if (!stillWanted()) return;
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
   if (error) { await alertDialog(error, { title: file.filename }); return; }
   currentMemoryFilePath = file.filePath;

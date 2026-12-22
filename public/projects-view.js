@@ -2247,7 +2247,8 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
   if (!result?.ok && PROJECT_OWN_FILES.includes(rel)) {
     const created = await window.api.createProjectFile(project.id, rel);
     if (created?.ok) {
-      try { result = await window.api.readProjectFile(project.root, rel); } catch (err) { result = { ok: false, error: err.message }; }
+      // Again with the editor: it can be what was missing.
+      try { result = await readWithEditor(window.api.readProjectFile(project.root, rel), host); } catch (err) { result = { ok: false, error: err.message }; }
       filesState(project).cache.clear();
     }
   }

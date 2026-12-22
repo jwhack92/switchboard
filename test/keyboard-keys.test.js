@@ -36,6 +36,7 @@ const READS_ONLY = {
   'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
   'editor-keys-setup': [/PASSES\.has/],
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
+  'file-panel': [/e\.key\.length === 1 .* typed = true/], // that the user types, not what
   'focus-watch': [/MODIFIER_KEYS\.has/, /Array\.from\(e\.key\)\.length/],
   'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
   'keys-settings': [/e\.code \|\| e\.key/],                 // any key: it is the new one

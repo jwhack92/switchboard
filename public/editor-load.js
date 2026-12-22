@@ -46,6 +46,7 @@
       root.showStatusNote?.({ key: 'editor-load', text: WAITS });
       return () => root.clearStatusNote?.('editor-load');
     }
+    if (place.querySelector?.('.editor-waits')) return () => {}; // two files at once: it goes with the same load
     const line = document.createElement('div');
     line.className = 'editor-waits';
     line.setAttribute('role', 'status');

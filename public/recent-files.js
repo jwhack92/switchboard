@@ -172,8 +172,10 @@
       if (!item) return;
       close({ focus: false });
       // The session on screen is still this one, but /clear may have given it another id.
+      const from = document.activeElement;
       await openFileInPanel(sessionOnScreen() || sessionId, item.filePath);
-      focusPanel();
+      // The first file waits for the editor, and the user may type to the session by then.
+      if (document.activeElement === from) focusPanel();
     }
 
     input.addEventListener('input', render);

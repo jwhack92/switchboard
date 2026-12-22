@@ -16,6 +16,7 @@ const TABS = cut('public/app.js', '// --- Tab switching ---', '// Plans & viewer
 /** The page with the history of a session on screen. */
 function boot({ tab = 'sessions', search = null } = {}) {
   const calls = [];
+  let turn = 0;
   const box = (display) => ({ style: { display }, classList: { toggle() {}, remove() {} }, querySelectorAll: () => [], querySelector: () => null });
   const clicks = {};
   const tabs = ['projects', 'sessions', 'plans', 'memory', 'stats'].map((name) => ({
@@ -32,6 +33,8 @@ function boot({ tab = 'sessions', search = null } = {}) {
     document: { querySelectorAll: () => tabs },
     CSS: { escape: String },
     needEditor: async () => '',
+    takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },
+    alertDialog: async (text) => { calls.push(['said', text]); },
     window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
@@ -56,6 +59,22 @@ test('a plan, an agent file and the Stats page take the place of the message his
   const stats = boot();
   stats.click('stats');
   assert.deepEqual(stats.shown(), ['statsViewer']);
+});
+
+test('a plan or an agent file whose editor comes late does not cover what the user went to since', async () => {
+  for (const why of ['', 'It is not there.']) {
+    for (const open of [(ctx) => ctx.openPlan({ filename: 'p.md', title: 'P' }), (ctx) => ctx.openMemory({ filename: 'CLAUDE.md', filePath: '/work/CLAUDE.md' })]) {
+      const page = boot({ tab: 'plans' });
+      let arrives;
+      page.ctx.needEditor = () => new Promise((resolve) => { arrives = resolve; });
+      const opened = open(page.ctx);
+      page.ctx.takeViewTurn(); // a session, another tab
+      arrives(why);
+      await opened;
+      assert.deepEqual([page.shown(), page.calls], [['jsonlViewer'], []]);
+      assert.equal(peek(page.ctx, 'currentPlanFilename') || peek(page.ctx, 'currentMemoryFilePath'), '', 'nor is it taken for the one that is open');
+    }
+  }
 });
 
 test('the Plans and Agent files tabs alone leave the history on screen until something is opened', () => {

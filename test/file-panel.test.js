@@ -744,6 +744,28 @@ test('a diff over a file with edits returns to the file, edits and all', async (
   assert.equal(page.text(), 'xalpha');
 });
 
+test('a file that comes while the user types somewhere else leaves the keyboard there', async () => {
+  for (const typed of [false, true]) {
+    const page = panelPage({ files: { [A]: 'alpha' } });
+    page.show('A');
+    let arrives;
+    page.context.readWithEditor = async (read) => { await new Promise(resolve => { arrives = resolve; }); return read; };
+    page.context.openFileInPanel('A', A, { line: 1 });
+    const terminal = { closest: () => ({}) };
+    const press = (more) => { for (const fn of page.keys) fn({ key: 'x', ctrlKey: false, altKey: false, metaKey: false, target: terminal, ...more }); };
+    press({ key: 'Shift' });
+    press({ ctrlKey: true });
+    press({ target: { closest: () => null } });
+    if (typed) press();
+    let focused = 0;
+    const make = page.context.window.createEditableViewer;
+    page.context.window.createEditableViewer = (...args) => { const view = make(...args); view.focus = () => { focused += 1; }; return view; };
+    arrives();
+    await tick();
+    assert.deepEqual([page.text(), focused], ['alpha', typed ? 0 : 1]);
+  }
+});
+
 test('a diff that comes before the editor waits for it, and says why when there is none', async () => {
   const page = panelPage();
   const { createMergeViewer } = page.context.window;
