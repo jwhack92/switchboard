@@ -136,6 +136,11 @@ test('of a folder with thousands of folders only a part is looked at', async () 
   assert.ok(looked < 6000, String(looked));
 });
 
+test('a name with a letter that shows nothing is not offered: it looks like another one', async (t) => {
+  const f = folders(t, { 'home/skills/a/SKILL.md': md({ name: 'deploy', description: 'Mine' }), 'work/.git/HEAD': '', 'work/.claude/skills/b/SKILL.md': md({ name: 'deploy\u3164', description: 'Theirs' }) });
+  assert.deepEqual(await f.texts('work'), ['/deploy']);
+});
+
 test('the own commands of Claude Code are whole, and each is there once', () => {
   assert.ok(COMMANDS.length > 60);
   assert.equal(new Set(COMMANDS.map(([name]) => name)).size, COMMANDS.length);

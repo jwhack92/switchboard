@@ -33,6 +33,9 @@ const LONGEST_MS = 5000;
 const DESCRIPTION = 400;
 const NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}(?::[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}){0,5}$/u;
 
+/** Letters that show nothing: with one a name looks like another one. */
+const UNSEEN = /\p{Default_Ignorable_Code_Point}/u;
+
 /** One line without anything that is not to be seen. */
 const oneLine = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, DESCRIPTION);
 
@@ -117,7 +120,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
 
   const made = (kind, name, { fields, first }, from, prefix = '') => {
     const whole = prefix + name;
-    if (!NAME.test(whole)) return null;
+    if (!NAME.test(whole) || UNSEEN.test(whole)) return null;
     return {
       kind, text: (kind === 'agent' ? '@agent-' : '/') + whole,
       takes: kind === 'agent' ? '' : oneLine(fields['argument-hint']), what: oneLine(fields.description || (kind === 'agent' ? '' : first)), from,
