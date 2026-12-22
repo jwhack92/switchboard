@@ -168,6 +168,12 @@ const SQL = {
     WHERE ts_ms >= ? AND ts_ms < ?`,
 
   // "Its own responses only": owner rows of kind main, nothing from sightings.
+  ofSession: `
+    SELECT model, ${SUMS}
+    FROM responses
+    WHERE session_id = ?
+    GROUP BY model`,
+
   contextPoints: `
     SELECT message_id, ts_ms, model, slug, input, cache_write, cache_read, output, finalized
     FROM responses
@@ -490,7 +496,7 @@ function readHandoffs(sessionId, slug, ctxDir, handoffsDir) {
 // --- the two ends of the thread boundary ---
 
 // Every field a request may carry (design section 4).
-const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs'];
+const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds'];
 const WIRE_STRING_MAX = 4096;
 
 // A value no field accepts and postMessage can always clone. A function, a
@@ -1207,6 +1213,23 @@ function createQueries(db, deps) {
     return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel) };
   }
 
+  /**
+   * { weighted: { id: tokens } }: all that these sessions used, their agents too.
+   * sessionIds: one text, with commas between them. No list goes to the worker.
+   */
+  function ofSessions(q) {
+    const ids = isPlainObject(q) && typeof q.sessionIds === 'string' ? q.sessionIds.split(',') : [];
+    if (!ids.length || !ids.every((id) => SESSION_RE.test(id))) return bad('sessionIds must be session uuids');
+    const pr = pricing();
+    const weighted = {};
+    for (const id of ids) {
+      let sum = 0;
+      for (const row of stmt('ofSession').all(id)) sum += pr.weigh(row, pr.of(row.model).w);
+      weighted[id] = Math.round(sum);
+    }
+    return { weighted };
+  }
+
   return {
     summary: guarded('summary', summary),
     models: guarded('models', models),
@@ -1214,6 +1237,7 @@ function createQueries(db, deps) {
     sessions: guarded('sessions', sessions),
     context: guarded('context', context),
     recent: guarded('recent', recent),
+    ofSessions: guarded('ofSessions', ofSessions),
   };
 }
 

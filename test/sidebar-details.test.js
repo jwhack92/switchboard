@@ -103,7 +103,7 @@ function bootCard(t) {
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
     card, rows, states, page, answers, described, details: window.SidebarDetails, ctx, window,
-    onCard: (type) => cardListeners[type]({}),
+    onCard: (type, e = {}) => cardListeners[type](e),
     over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
     fire: (type) => listeners[type]({}),
     wait: (ms) => t.mock.timers.tick(ms),
@@ -300,4 +300,27 @@ test('details: a hidden window opens no card, asks nothing and closes the one th
   page.wait(1000);
   assert.equal(page.card.hidden, true);
   assert.equal(page.answers.place.length, 1);
+});
+
+test('details: a card with buttons waits for the pointer to come over, keeps the keyboard where it is, and opens the part that is pressed', (t) => {
+  const page = bootCard(t);
+  const read = [];
+  page.ctx.showJsonlViewer = (one) => read.push(one.sessionId);
+  page.window.SessionChains = { partsOf: () => [1, 2], titleOf: (one) => one.name, addParts() {}, askTokens() {}, tokensOf() {} };
+  const open = () => { page.over('a'); page.wait(500); page.fire('pointerleave'); };
+  open();
+  page.wait(200);
+  assert.equal(page.card.hidden, false);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false, 'the pointer is on it');
+  let kept = false;
+  page.onCard('mousedown', { preventDefault: () => { kept = true; } });
+  assert.equal(kept, true);
+  page.onCard('click', { target: { closest: () => null } });
+  page.onCard('click', { target: { closest: () => ({ dataset: { part: 'a' } }) } });
+  assert.deepEqual([read, page.card.hidden], [['a'], true]);
+  open();
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'it never came');
 });

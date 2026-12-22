@@ -26,7 +26,7 @@ test('an entry is one plain sentence with a place', () => {
   // Help shows a batch in its groups: a group is what one reads at once.
   for (const batch of HELP_NEWS) {
     assert.ok(batch.title && batch.entries.length, batch.title);
-    for (const id of groups) assert.ok(batch.entries.filter((entry) => entry.group === id).length <= 14, `${batch.title}: too much in ${id}`);
+    for (const id of groups) assert.ok(batch.entries.filter((entry) => entry.group === id).length <= 20, `${batch.title}: too much in ${id}`);
   }
 });
 

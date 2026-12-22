@@ -51,7 +51,7 @@ const { parentPort, workerData, isMainThread } = require('worker_threads');
 
 const SIG_CLOSING = 0;
 const SIG_CLOSED = 1;
-const QUERY_NAMES = ['summary', 'models', 'daily', 'sessions', 'context', 'recent'];
+const QUERY_NAMES = ['summary', 'models', 'daily', 'sessions', 'context', 'recent', 'ofSessions'];
 const DEFAULT_BUSY_MS = 5000;
 
 function errText(err) {

@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('api', {
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
+  setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
+  sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),

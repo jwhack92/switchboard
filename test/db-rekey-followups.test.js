@@ -92,3 +92,25 @@ test("db re-key follow-ups: rekeyScheduleSession moves the schedule's last sessi
   `);
   assert.deepEqual(out, { last: 'new-1', old: [null, null], now: ['sched-1', '2026-01-02T00:00:00.000Z'] });
 });
+
+test('session links: a row for each session, written again when more is known; a database without the table, and one an older build left, both work', async () => {
+  const out = await inDb(`
+    db.putSessionLink('b', 'a', 'clear');
+    db.putSessionLink('c', null, 'none');
+    db.putSessionLink('c', 'b', 'handoff');
+    const before = db.listSessionLinks();
+    db.closeDb();
+    const Database = require('better-sqlite3');
+    const raw = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
+    raw.exec('DROP TABLE session_links; CREATE TABLE session_links (sessionId TEXT PRIMARY KEY)');
+    raw.close();
+    delete require.cache[require.resolve(${JSON.stringify(path.join(APP_DIR, 'db.js'))})];
+    const again = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
+    again.putSessionLink('b', 'a', 'clear');
+    const after = again.listSessionLinks();
+    again.closeDb();
+    return { before, after };
+  `);
+  const first = { sessionId: 'b', continues: 'a', kind: 'clear' };
+  assert.deepEqual(out, { before: [first, { sessionId: 'c', continues: 'b', kind: 'handoff' }], after: [first] });
+});

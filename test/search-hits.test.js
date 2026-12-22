@@ -53,7 +53,7 @@ function draw(globals) {
   const page = load(cut('public/app.js', 'function refreshSidebar(', '// --- The filters this window had before a reload'), {
     file: 'public/app.js',
     globals: {
-      pickSearchHits, isSessionRunning: never,
+      pickSearchHits, isSessionRunning: never, SessionChains: require('../test-support/no-session-chains'),
       cachedProjects: [], cachedAllProjects: [project('a', ...sessions), project('named')],
       searchMatchIds: new Set(sessions.map(s => s.sessionId)), searchMatchProjectPaths: new Set(['named']), searchLimit: LIMIT,
       searchShown: { found: 2000, noun: 'session' },

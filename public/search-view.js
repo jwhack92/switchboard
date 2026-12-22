@@ -82,6 +82,7 @@ function buildSearchPassage(sessionId) {
   line.type = 'button';
   line.className = 'session-passage';
   line.title = 'Open the message history here';
+  line.dataset.of = sessionId;   // a row can have lines of earlier parts too (session-chains.js)
   for (const { text, hit } of searchMarks(passage.snippet, searchPassageWords)) {
     const piece = document.createElement(hit ? 'mark' : 'span');
     piece.textContent = text;
@@ -92,12 +93,13 @@ function buildSearchPassage(sessionId) {
 
 /** Set after every render: morphdom keeps the elements of the last one (rebindSidebarEvents). */
 function bindSearchPassage(item, session) {
-  const line = item.querySelector('.session-passage');
-  if (!line) return;
-  line.onclick = (e) => {
-    e.stopPropagation();   // the row's own click opens the session
-    showJsonlViewer(session, searchPassages[session.sessionId]);
-  };
+  for (const line of item.querySelectorAll('.session-passage')) {
+    line.onclick = (e) => {
+      e.stopPropagation();   // the row's own click opens the session
+      const id = line.dataset.of;
+      showJsonlViewer(id === session.sessionId ? session : sessionMap.get(id), searchPassages[id]);
+    };
+  }
 }
 
 if (typeof module !== 'undefined' && module.exports) {

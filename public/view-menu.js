@@ -14,6 +14,7 @@
 
   const LABELS = { running: 'Running', pinned: 'Pinned', today: 'Today', archived: 'Archived' };
   const SCRIPTED = 'Scripted runs';
+  const ONE_ROW = 'One row for work that goes on in a new session';
   const box = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="1.5" width="11" height="11" rx="2.5" stroke-width="1.2"/>${inside}</svg>`;
   const UNTICKED = box('');
   const TICKED = box('<path d="M4 7.2 6.2 9.4 10 4.9" stroke-width="1.8"/>');
@@ -29,13 +30,16 @@
    * keys: { grid, window } as text. groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
+   * oneRow: session-chains.js
    */
-  function items(flags, act, { keys = {}, scripted = null, labels = null, groups = {} } = {}) {
+  function items(flags, act, { keys = {}, scripted = null, labels = null, oneRow = true, groups = {} } = {}) {
     return [
       ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
       ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => ({ label: name, icon: labels.on.includes(name) ? TICKED : UNTICKED, onClick: () => act.label(name) })) }] : []),
+      { sep: true },
+      { label: ONE_ROW, icon: oneRow ? TICKED : UNTICKED, title: 'After /clear or Hand off, the list has one row: the newest session', onClick: () => act.oneRow() },
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
@@ -122,6 +126,7 @@
       toggle: (name) => { setFlags(toggle(flagsNow(), name)); openViewMenu(LABELS[name]); },
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED); },
       label: (name) => window.SessionLabels.toggleFilter(name),
+      oneRow: () => { SessionChains.toggle(); refreshSidebar({ resort: true }); openViewMenu(ONE_ROW); },
       overview: toggleGridView,
       newWindow: () => window.api.newWindow(),
       resort: () => {
@@ -129,7 +134,7 @@
         loadProjects({ resort: true });
       },
       fold: (fold) => window.FoldAll.setGroups(fold),
-    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow(), oneRow: SessionChains.isOn(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 

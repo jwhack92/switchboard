@@ -687,7 +687,7 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
-      scriptedRuns: { leftOut: [], leaveOut() {} },
+      scriptedRuns: { leftOut: [], leaveOut() {} }, SessionChains: require('../test-support/no-session-chains'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],
@@ -1304,7 +1304,7 @@ function bootRenameBox(session, sync, redraw) {
     };
   };
   const globals = {
-    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
+    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]), SessionChains: require('../test-support/no-session-chains'),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };

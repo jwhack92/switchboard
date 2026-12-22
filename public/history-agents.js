@@ -116,7 +116,8 @@ const historyAgents = (() => {
 
   /** first: nothing leads back from it, as on the Agents page (agents-page.js). */
   async function open(agent, { first = false } = {}) {
-    const mine = ++opening, id = sessionId;
+    const mine = ++opening;
+    const { sessionId: id, list: others } = agent.of || { sessionId, list }; // of: of an earlier part (jsonl-viewer.js)
     const read = (before) => window.api.readSessionAgent(id, agent.key, before);
     let result, end;
     try {
@@ -128,7 +129,7 @@ const historyAgents = (() => {
     if (first) {
       giveUp();
       agentKey = agent.key;
-      show(agent, result, read, end);
+      show(agent, result, read, end, others);
       return;
     }
     // The page is kept as it is, for Back: writing a long one again takes seconds.
@@ -139,13 +140,13 @@ const historyAgents = (() => {
     left.push({ page, boxes, place, agentKey, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
     agentKey = agent.key;
     showBack();
-    show(agent, result, read, end);
+    show(agent, result, read, end, others);
   }
 
-  function show(agent, result, read, end) {
+  function show(agent, result, read, end, others) {
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
-    writeHistory(result, list, read);
+    writeHistory(result, others, read);
     if (historyPage) historyPage.end = end;
     window.AgentsPage?.shown(agent.key);
   }

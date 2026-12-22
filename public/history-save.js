@@ -3,7 +3,7 @@
 // asks where the file goes and writes it (history-export.js).
 //
 // Depends on globals: jsonlViewerTitle (app.js), createHistoryPanel
-// (history-jump.js), history-read.js, historyAgents (history-agents.js),
+// (history-jump.js), history-read.js, historyAgents (history-agents.js), historyPage (jsonl-viewer.js),
 // alertDialog (dialogs.js).
 
 if (typeof document !== 'undefined') {
@@ -22,7 +22,9 @@ if (typeof document !== 'undefined') {
       label.append(input, ` ${text}`);
       return { label, input };
     };
-    const all = choice('radio', 'The whole conversation', !only.length, 'history-save');
+    const { sessionId, agentKey } = historyAgents.shown();
+    const parts = (!agentKey && historyPage?.parts) || []; // earlier sessions shown above this one
+    const all = choice('radio', parts.length ? `The whole conversation, with ${parts.length === 1 ? 'the earlier part' : `the ${parts.length} earlier parts`} shown` : 'The whole conversation', !only.length, 'history-save');
     const some = choice('radio', only.length ? `The selected part (${messages} ${messages === 1 ? 'message' : 'messages'})` : 'The selected part (nothing is selected)', !!only.length, 'history-save');
     some.input.disabled = !only.length;
     const tools = choice('checkbox', 'With tool calls, their results and thinking', localStorage.getItem('historySaveTools') !== 'false', 'history-tools');
@@ -34,8 +36,7 @@ if (typeof document !== 'undefined') {
 
     save.addEventListener('click', async () => {
       localStorage.setItem('historySaveTools', String(tools.input.checked));
-      const { sessionId, agentKey } = historyAgents.shown();
-      const wanted = { agentKey, title: jsonlViewerTitle.textContent, tools: tools.input.checked, only: some.input.checked ? only : null };
+      const wanted = { agentKey, parts, title: jsonlViewerTitle.textContent, tools: tools.input.checked, only: some.input.checked ? only : null };
       historySavePanel.close();
       let answer;
       try { answer = await window.api.exportHistory(sessionId, wanted); } catch (err) { answer = { error: err.message }; }

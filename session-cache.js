@@ -13,6 +13,7 @@ const { timeOf, newestFirst } = require('./newest-first');
 const { inSlices, atOnce } = require('./slices');
 const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
+const { nearestParts } = require('./session-links');
 
 /**
  * Session cache module.
@@ -23,7 +24,7 @@ let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries;
 let keptRows, onScanned;
-let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount;
+let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount, listSessionLinks;
 
 /**
  * folder → the newest time up to which every transcript in it is indexed, for folders checked whole
@@ -77,6 +78,7 @@ function init(ctx) {
   // Sessions whose transcript Claude Code has deleted, and of which there is a copy (session-keep.js).
   keptRows = ctx.keptRows || (() => []);
   onScanned = ctx.onScanned || (() => {}); // the list was empty before, or old: what goes by it can begin
+  listSessionLinks = ctx.db.listSessionLinks || (() => []);
   ({ scanWorker = path.join(__dirname, 'workers', 'scan-projects.js'), scanSilentMs = SCAN_SILENT_MS, scanAgainMs = SCAN_AGAIN_MS } = ctx);
   clearTimeout(scanAgain);
   scansFailed = 0;
@@ -428,9 +430,12 @@ function buildProjectLists() {
     }
     return project;
   };
+  const isListed = (row) => !!row.projectPath && !isHidden(row.projectPath);
+  const links = listSessionLinks();
+  const listedIds = new Set(links.length ? cachedRows.filter(isListed).map((row) => row.sessionId) : []);
+  const goesOn = nearestParts(links, (id) => listedIds.has(id));
   for (const row of cachedRows) {
-    if (!row.projectPath) continue;
-    if (isHidden(row.projectPath)) continue;
+    if (!isListed(row)) continue;
     const meta = metaMap.get(row.sessionId);
     const s = {
       sessionId: row.sessionId,
@@ -457,6 +462,7 @@ function buildProjectLists() {
       projectId: meta?.projectId || null,
       trackId: meta?.trackId || null,
       formerTrackName: meta?.formerTrackName || null,
+      goesOn: goesOn.get(row.sessionId) || null, // the part before it (public/session-chains.js)
     };
     entry(all, row.projectPath).sessions.push(s);
     if (s.archived) archiveFiltered.add(row.projectPath);

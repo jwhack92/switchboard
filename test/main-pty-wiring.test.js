@@ -1952,7 +1952,7 @@ function quitFakes({ failing = [] } = {}) {
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
     memoryIndex: { close: step('memoryIndex.close') },
-    sessionCache: { close: step('sessionCache.close') },
+    sessionCache: { close: step('sessionCache.close') }, sessionLinks: { close() {} },
     searchStore: { close: step('searchStore.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },

@@ -211,7 +211,7 @@ mainStall.nameMethods(custody, { reap: 'custody.reap' });
 // guarded require and a stand-in with the same method names. On this side of
 // the reloader line for the same reason as the block above.
 const TOKEN_USAGE_METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
-  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent'];
+  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent', 'ofSessions'];
 let tokenUsage;
 let tokenUsageInitTimer = null;
 try {
@@ -1023,6 +1023,7 @@ sessionCache.init({
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
     deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
     setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
+    listSessionLinks: dbModule.listSessionLinks,
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
@@ -1823,7 +1824,31 @@ const projectLists = require('./project-lists').createProjectLists({
   buildLists: sessionCache.buildProjectLists,
   buildTrees: projects.buildProjectTrees,
 });
-ipcMain.handle('get-project-lists', () => projectLists.read());
+ipcMain.handle('get-project-lists', () => {
+  const lists = projectLists.read();
+  sessionLinks.listsRead(sessionCache.hasScanned());
+  return { ...lists, oneRow: isOneRow() };
+});
+
+// Which session goes on from which, for one row for the whole work.
+const ONE_ROW = 'oneRowForWork';
+const isOneRow = () => getSetting(ONE_ROW) !== false;
+const sessionLinks = require('./session-links').createSessionLinks({
+  projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
+  db: dbModule, sessions: getAllCached, log,
+  readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
+  isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
+  found: () => notifyRendererProjectsChanged('sessions'),
+});
+ipcMain.handle('set-one-row', (_event, on) => {
+  setSetting(ONE_ROW, on !== false);
+  notifyRendererProjectsChanged('sessions');
+});
+ipcMain.handle('session-tokens', async (_event, ids) => {
+  if (!Array.isArray(ids)) return null;
+  const answer = await tokenUsage.ofSessions({ sessionIds: ids.slice(-100).join() });
+  return answer?.error ? null : answer.weighted;
+});
 
 // --- IPC: get-plans ---
 ipcMain.handle('get-plans', () => {
@@ -2634,6 +2659,11 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
 ipcMain.handle('toggle-star', (_event, sessionId) => {
   const starred = toggleStar(sessionId);
   sessionKeep.choiceChanged(sessionId); // a pinned one has a copy
+  // The pin is on the whole work, and an earlier part had it first.
+  if (!starred && isOneRow()) for (const part of sessionLinks.pinnedBehind(sessionId)) {
+    toggleStar(part);
+    sessionKeep.choiceChanged(part);
+  }
   notifyRendererProjectsChanged('sessions'); // the lists of the other windows
   return { starred };
 });
@@ -2680,8 +2710,11 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
 // --- IPC: archive-session ---
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
-  setArchived(sessionId, val);
-  if (val) sessionAside.takeBack(sessionId); // it is put away for good, and would come back unread
+  // One row is put away with all it stands for.
+  for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val) : [])]) {
+    setArchived(id, val);
+    if (val) sessionAside.takeBack(id); // it is put away for good, and would come back unread
+  }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
 });
@@ -3045,6 +3078,11 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // is typed into a terminal that is stopping or has ended.
   if (startupLine) {
     setTimeout(() => { ptyGuard.write(session, startupLine); }, 300);
+  }
+
+  // It goes on from another one, or is a fork: in the list the first is one row with it.
+  if (startFresh && !isPlainTerminal) {
+    try { sessionLinks.started(sessionId, sessionOptions); } catch (err) { log.error('[links] not written', err); }
   }
 
   // A session launched from a project is filed there. `session.projectId` is
@@ -3575,6 +3613,7 @@ sessionTransitions.init({
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
+  linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
@@ -3621,7 +3660,9 @@ function startProjectsWatcher() {
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
-      return refreshFolder(folder, sessionIds);
+      const changed = refreshFolder(folder, sessionIds);
+      sessionLinks.changed(sessionIds, getCachedSession);
+      return changed;
     }),
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
@@ -4184,6 +4225,7 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionLinks.close();
   sessionCache.close();
   searchStore.close();
 

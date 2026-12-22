@@ -26,6 +26,12 @@ Pin the sessions you come back to all day with **Pin** in the menu of their row.
 
 Names help more than anything else here. Choose **Rename…** in the menu of a row: the session stays where it is. Or type **Rename this session** in the quick switcher.
 
+## Work that goes on in a new session
+
+After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
+
+Pinning and archiving the row is for the whole work. An earlier part that still runs has a row of its own, and so has a fork. To see every session, turn off **One row for work that goes on in a new session** in **View**.
+
 ## Answer what waits
 
 You do not have to look through the windows for questions:

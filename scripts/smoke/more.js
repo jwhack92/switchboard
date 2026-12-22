@@ -29,6 +29,7 @@ const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
 const { checkTasks, tasksStill } = require('./tasks');
+const { checkOneThread } = require('./one-thread');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -986,6 +987,12 @@ async function runChecks(run, out, results) {
   await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
     await open(SESSIONS.special);
     await checkTasks({ run, page, second, out, session: SESSIONS.special });
+  });
+
+  await check('work that went on in new sessions is one row, with its parts in the card, the search and the history', async () => {
+    await checkOneThread({ run, page, second, picture, project: { path: run.harbor } });
+    await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
+    await hasKeyboard(page, SESSIONS.main.id);
   });
 
   await check('a page that crashes comes back with its sessions', async () => {

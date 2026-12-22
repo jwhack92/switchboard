@@ -42,7 +42,7 @@ test('searchMarks: the words, whatever the case, as plain text', () => {
 /** Runs fn with a document whose elements take text only. */
 function withDocument(fn) {
   globalThis.document = { createElement: (tag) => ({
-    tag, children: [], textContent: '', appendChild(el) { this.children.push(el); },
+    tag, children: [], dataset: {}, textContent: '', appendChild(el) { this.children.push(el); },
     set innerHTML(_) { throw new Error('markup'); },
   }) };
   try { return fn(); } finally { delete globalThis.document; setSearchPassages(); }
@@ -63,18 +63,18 @@ test('a click on it opens the history there and not the session', () => {
   setSearchPassages({ a: passage }, ['needle']);
   globalThis.showJsonlViewer = (...args) => calls.push(args);
   try {
-    const line = {};
-    bindSearchPassage({ querySelector: (s) => (s === '.session-passage' ? line : null) }, session);
+    const line = { dataset: { of: 'a' } };
+    bindSearchPassage({ querySelectorAll: (s) => (s === '.session-passage' ? [line] : []) }, session);
     let stopped = 0;
     line.onclick({ stopPropagation: () => stopped++ });
     assert.equal(stopped, 1);
     assert.deepEqual(calls, [[session, passage]]);
-    bindSearchPassage({ querySelector: () => null }, session);
+    bindSearchPassage({ querySelectorAll: () => [] }, session);
   } finally { delete globalThis.showJsonlViewer; setSearchPassages(); }
 });
 
 test('the sidebar uses both', () => {
-  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /buildSearchPassage\(session\.sessionId\)/);
+  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /SessionChains\.passages\(session\)/);
   assert.match(cut('public/sidebar.js', 'function rebindSidebarEvents('), /bindSearchPassage\(item, session\)/);
 });
 
