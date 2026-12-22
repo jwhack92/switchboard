@@ -8,7 +8,7 @@ const Module = require('module');
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const {
-  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
+  rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
 
 // The quick switcher (public/quick-switcher.js): its list, its keys, and where
@@ -48,6 +48,16 @@ test('filter: every word, in any order, in the name, the folder or the project',
   assert.deepEqual(names('fix nothing'), []);
   assert.deepEqual(names('.*'), [], 'text, not a pattern');
   assert.deepEqual(names('loginwork'), [], 'a word does not run from one field into the next');
+});
+
+test('order while typing: the name before the folder, whole words before parts, then what the list goes by', () => {
+  const item = (name, more = {}) => ({ session: { sessionId: name }, name, folder: 'work/shop', project: '', status: '', time: 1, ...more });
+  const items = [item('Login page', { folder: 'work/fix' }), item('Prefix login'), item('Fix login', { time: 2 }), item('Login fix', { status: 'attention' })];
+  const names = (q, more) => findQuickSwitchItems(items, q, more).map((i) => i.name);
+  assert.deepEqual(names('login fix'), ['Login fix', 'Fix login', 'Prefix login', 'Login page']);
+  assert.deepEqual(names('the lgoin'), ['Login fix', 'Fix login', 'Prefix login', 'Login page'].sort((a, b) => names('login').indexOf(a) - names('login').indexOf(b)));
+  assert.deepEqual(names('the lgoin', { isLoose: false }), []);
+  assert.deepEqual(names('zzz', { also: new Set(['Prefix login', 'Login page']), inOrder: true }), ['Prefix login', 'Login page'], 'as main found them');
 });
 
 test('keys: by position, with exactly the platform modifier and Shift', (t) => {
@@ -172,6 +182,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   vm.createContext(ctx);
   ctx.AppKeys = require('../public/app-keys').createAppKeys();
   ctx.SessionLookup = require('../public/session-lookup');
+  ctx.SearchRank = require('../public/search-rank');
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {
@@ -890,6 +901,23 @@ test('a pull request finds the sessions main names, and a late answer counts for
   h.typeKey('Escape');
   await settled();
   assert.equal(h.names().length, 0, 'the list was closed before the answer');
+});
+
+test('words no name has are looked for in the conversations, once typing rests, and the row says where', async () => {
+  const waiting = [];
+  const h = byId({ search: () => ({ ids: [OLD], passages: { [OLD]: { snippet: 'the foghorn is green' } } }) });
+  h.setTimeout = (run, ms) => { waiting.push({ run, ms }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('lamp');
+  h.typeText('zq');
+  assert.equal(waiting.length, 0, 'found, and too short to ask for');
+  h.typeText('foghorn');
+  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [100], []]);
+  waiting[0].run();
+  await settled();
+  assert.deepEqual(h.calls, [['search', 'session', 'foghorn', false, 'switcher']]);
+  assert.deepEqual(h.names(), ['Old pier']);
+  assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
 });
 
 test('the id and the resume command of the session on screen are copied; no command for an id a shell would read', async () => {
