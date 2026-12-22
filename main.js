@@ -483,7 +483,7 @@ nextMessages = require('./next-messages').createNextMessages({
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
   app, ipcMain, registry, log, sessions: activeSessions,
   signals: () => sessionSignals.snapshot(),
-  tasks: () => [...taskManager.running(), ...gitLand.running()],
+  tasks: () => [...taskManager.running(), ...gitLand.running(), ...pullMake.running()],
   custody,
   titleOf,
   settings: settingsNow,
@@ -665,11 +665,14 @@ planUse = require('./plan-use').createPlanUse({
 planUse.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
 
+// Those that were made in the app (pulls-made.js), between the ones the index kept.
+const pullsMade = require('./pulls-made').createPullsMade({ log, load: () => getSetting('pullsMade'), save: (list) => setSetting('pullsMade', list) });
+const keptPulls = (id) => pullsMade.within(id, getCachedSession(id)?.pulls);
 // --- How the pull requests of the sessions stand, asked of the user's own gh ---
 pullChecks = require('./pull-checks').createPullChecks({
   ipcMain, registry, log, home: os.homedir(),
   isOn: () => settingsNow().pullChecks,
-  pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
+  pullsOf: (id) => require('./public/pull-requests').linksOf(keptPulls(id)).map(({ url }) => url),
   pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
   load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
 });
@@ -1106,6 +1109,7 @@ app.on('will-quit', sessionKeep.close);
 sessionCache.init({
   keptRows: sessionKeep.goneRows,
   onScanned: sessionKeep.start,
+  withMade: pullsMade.within,
   PROJECTS_DIR,
   activeSessions,
   broadcast: registry.broadcast,
@@ -1202,7 +1206,7 @@ require('./changed-by').createChangedBy({
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
   cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
-  runningIds,
+  runningIds, withMade: pullsMade.among,
 }).registerIpc(ipcMain);
 
 // --- Branches with work that is not merged, for a project's page ---
@@ -1257,6 +1261,14 @@ const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
   told: folderTold.tell,
+});
+
+// --- A pull request is made of a branch, and the log of a failed check (pull-make.js, pull-log.js) ---
+const pullMake = require('./pull-make-ipc').registerPullMakeIpc({
+  ipcMain, log, projects, made: pullsMade, keptOf: keptPulls,
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
+  isSession: (id) => !!getCachedSession(id) || !!resolveLiveSession(id).session,
+  changed: () => notifyRendererProjectsChanged('sessions'), told: folderTold.tell,
 });
 
 // --- Git history (read only) ---

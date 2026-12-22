@@ -257,7 +257,7 @@ test('a merge that runs is told to the question before a quit', needsGit, async 
   await merging;
   assert.deepEqual(land.running(), []);
   // And main.js asks for it.
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /tasks: \(\) => \[\.\.\.taskManager\.running\(\), \.\.\.gitLand\.running\(\)\]/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /tasks: \(\) => \[\.\.\.taskManager\.running\(\), \.\.\.gitLand\.running\(\)[,\]]/);
 });
 
 test('a stop before the merge has begun counts too', needsGit, async (t) => {
