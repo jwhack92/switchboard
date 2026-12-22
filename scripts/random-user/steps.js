@@ -124,6 +124,7 @@ const KINDS = [
   [2, 'newSchedule', (r) => ({ p: r.below(PROJECTS.length), end: r.one(['Ctrl+Enter', 'Escape', 'Escape']) })],
   [4, 'dragFolder', (r) => ({ from: r.below(4), to: r.below(4), after: r.chance(0.5), end: r.one(['drop', 'drop', 'Escape']) })],
   [3, 'look', (r) => ({ to: r.one(['light', 'dark', 'system']) })],
+  [2, 'besideRows', (r) => ({ right: r.chance(0.5) })],
   [12, 'button', (r) => ({ n: r.below(200) })],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];

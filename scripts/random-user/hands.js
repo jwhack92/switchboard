@@ -391,10 +391,11 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
       typing.anything.set(active, Date.now()); // the menu pastes, and a program can want the mouse
       if (select) {
         await mouse(page, 'mousePressed', box, { button: 'left', clickCount: 1 });
-        await mouse(page, 'mouseMoved', { x: Math.max(1, box.x - 90), y: box.y }, { button: 'left', buttons: 1 });
-        await mouse(page, 'mouseReleased', { x: Math.max(1, box.x - 90), y: box.y }, { button: 'left', clickCount: 1 });
+        const end = { x: box.x + (x < 0.5 ? 90 : -90), y: box.y };
+        await mouse(page, 'mouseMoved', end, { button: 'left', buttons: 1 });
+        await mouse(page, 'mouseReleased', end, { button: 'left', clickCount: 1 });
       }
-      const at = select ? { x: Math.max(1, box.x - 20), y: box.y } : box;
+      const at = select ? { x: box.x + (x < 0.5 ? 20 : -20), y: box.y } : box;
       for (const type of ['mousePressed', 'mouseReleased']) await mouse(page, type, at, { button: 'right', clickCount: 1 });
       if (!await until(page, '!!document.querySelector(".ctx-menu")')) return true; // the program has the mouse
       if (end === 'Escape') return press(page, 'Esc');
@@ -559,6 +560,13 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
       if (/paste|put|send|prompt|answer|choice|accept|reject|run|effort|ultracode|handoff|compact/i.test(label)) allStarted();
       if (!await click(page, '[data-random-user]')) return false;
       page.pressed = label.replace(/\s+/g, ' ').slice(0, 60);
+      return true;
+    },
+    /** Under the rows, or on the scroll bar, with either button: no reason to lose the keyboard. */
+    async besideRows(page, { right }) {
+      const at = await page.value(`(() => { const { right, bottom } = sidebarContent.getBoundingClientRect(); return [[100, 5], [15, 150], [3, 5]].map(([x, y]) => ({ x: right - x, y: bottom - y })).find((at) => document.elementFromPoint(at.x, at.y) === sidebarContent) || null; })()`);
+      if (!at) return false;
+      for (const type of ['mousePressed', 'mouseReleased']) await mouse(page, type, at, { button: right ? 'right' : 'left', clickCount: 1 });
       return true;
     },
     async pause(page, { ms }) { await sleep(ms); return true; },
