@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
@@ -65,6 +65,7 @@ const twoWindows = require('./two-windows');
 const smallGets5 = require('./small-gets-5');
 const textKept = require('./text-kept');
 const pullMake = require('./pull-make');
+const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
 const ipcAnswers = require('./ipc-answers');
 const twoCopies = require('./two-copies');
@@ -763,6 +764,7 @@ const SETS = {
   smallGets5,
   textKept,
   pullMake,
+  catchUp,
   answerBox,
   ipcAnswers,
   twoCopies,
@@ -846,6 +848,7 @@ async function main() {
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
+  else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
   else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
   else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
@@ -864,6 +867,7 @@ async function main() {
     await runSet(SETS.smallGets5, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.pullMake, out, results);
+    await runSet(SETS.catchUp, out, results);
     await runSet(SETS.answerBox, out, results);
     await runSet(SETS.ipcAnswers, out, results);
     await runSet(SETS.twoCopies, out, results);

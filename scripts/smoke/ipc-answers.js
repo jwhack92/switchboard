@@ -29,7 +29,7 @@ const NOT_ASKED = new Set(['restartProgram', 'updaterInstall', 'updaterCheck', '
 const ACTIONS = {
   nextMessages: ['all', 'add', 'edit', 'remove', 'move', 'pause', 'goOn', 'sendNow', 'follow', 'nothing'],
   sessionAttempts: ['list', 'plan', 'make', 'look', 'diff', 'others', 'remove', 'forget', 'stop', 'nothing'],
-  gitLand: ['look', 'merge', 'merges', 'undo', 'stop', 'nothing'],
+  gitLand: ['look', 'merge', 'merges', 'undo', 'behind', 'fetch', 'stop', 'stop-fetch', 'nothing'],
   gitWorktrees: ['list', 'details', 'size', 'check', 'merged', 'remove', 'prune', 'plan', 'add', 'stop', 'nothing'],
   startSets: ['list', 'counts', 'folders', 'save', 'rename', 'remove', 'remove-entry', 'move-entry', 'set-entry', 'add-session', 'add-new', 'undo', 'start', 'stop', 'state', 'answer', 'not-started', 'nothing'],
   savedPrompts: ['list', 'save', 'duplicate', 'move', 'remove', 'restore', 'values', 'nothing'],

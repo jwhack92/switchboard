@@ -37,6 +37,8 @@ const TEMPLATE = /^(?:\.github\/|docs\/)?pull_request_template(?:\.(?:md|txt))?$
 
 /** What git and gh printed, to be shown: an address in it can hold a password. */
 const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#'"<>]+@/gi, '$1');
+/** What git asks the other side with. Nobody can type anything here. */
+const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const sentence = (text) => (/[.!?:]$/.test(text) ? text : `${text}.`);
 const stale = (text) => Object.assign(new Error(text), { stale: true });
@@ -71,8 +73,6 @@ function wordsFor(branch, commits, total, template) {
 function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   const read = async (args, cwd, more) => (await git.read(args, cwd, more)).stdout;
   const linesOf = (text) => text.split(/\r?\n/).filter(Boolean);
-  /** What git asks the other side with. Nobody can type anything here. */
-  const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });
 
   // --- What this computer knows ---
 
@@ -328,4 +328,4 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   return { facts, look, make, stop, running };
 }
 
-module.exports = { createPullMake, wordsFor, titleOfBranch };
+module.exports = { createPullMake, wordsFor, titleOfBranch, asText, netEnv }; // the last two for branch-behind.js

@@ -919,6 +919,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     parts: SessionChains.menuItems(session),
     moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
   });
+  window.BranchBehind?.addTo(items, session);    // "Bring in main…"
   return window.PullMake?.addTo(items, session) || items;    // "Make a pull request…"
 }
 

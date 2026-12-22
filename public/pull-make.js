@@ -15,7 +15,7 @@
 // Depends on globals: makeEl, formatDate (utils.js), WorktreeDialogs
 // (git-worktrees-dialogs.js), PullRequests (pull-requests.js), alertDialog (dialogs.js),
 // tellIn (plain-words.js), sessionMap, activePtyIds (app.js), PICONS (projects-view.js),
-// GitLand (git-land.js), openWebPage, showCopyNote (copy-text.js), window.api.
+// GitLand (git-land.js), BranchBehind (branch-behind.js), openWebPage, showCopyNote (copy-text.js), window.api.
 
 (function (root) {
   const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -87,7 +87,8 @@
     const draft = Object.assign(el('input'), { type: 'checkbox' });
     draftRow.append(draft, 'As a draft: it says that it is not ready yet');
     const more = el('div', 'gl-body');
-    form.append(draftRow, more);
+    const behind = root.BranchBehind?.strip({ place, leave: () => box.close(), done: () => { done(); if (!box.closed) look(into.value); } });
+    form.append(draftRow, more, ...(behind ? [behind.root] : []));
     dialog.append(status, form, problem, actions);
 
     into.onchange = () => look(into.value);
@@ -142,6 +143,7 @@
       if (answer.why) { onlySay(answer.why); cancel.textContent = 'Close'; return; }
       seen = answer;
       problem.textContent = note;
+      if (form.hidden) behind?.load();
       paint();
     }
 
