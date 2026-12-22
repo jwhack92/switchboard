@@ -60,6 +60,7 @@
 //     `windowsHide: true` — which execFile does forward — keeps a console
 //     window from flashing on Windows on every status poll. Both match this
 //     fork's other child processes (speech-ipc.js:163, claude-auth.js:33).
+//     Which file is started for "git" is said in git-program.js.
 //
 //  3. BOUNDED UNTRACKED COUNTING. countUntrackedInsertions is the only part of
 //     this file that touched the disk on the caller's thread: upstream stats
@@ -79,6 +80,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { findGit } = require('./git-program');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 256 * 1024;
@@ -94,18 +96,22 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The execFile options every git child shares. */
-function childOptions(cwd, timeout, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
   return {
     cwd,
     maxBuffer,
     timeout,
     killSignal: 'SIGKILL',
     // Never hang on a credential prompt; a worktree add has no reason to ask.
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
     // No console window flashing on Windows for every status poll.
     windowsHide: true,
   };
 }
+
+// Looked for once (git-program.js says where), and again after a failed start:
+// git may have moved.
+let program = null;
 
 /**
  * execFile, with the child's stdin closed. execFile passes no stdio option
@@ -114,12 +120,19 @@ function childOptions(cwd, timeout, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
  * it. Ending it hands git EOF instead. See FORK NOTE 2.
  */
 function spawnGit(args, cwd, timeout, done, options) {
-  const child = execFile('git', args, childOptions(cwd, timeout, options), done);
+  program ||= findGit();
+  if (!program) {
+    process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
+    return;
+  }
+  const child = execFile(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+    if (err && err.code === 'ENOENT') program = null;
+    done(err, ...output);
+  });
   if (child.stdin) {
     child.stdin.on('error', () => {}); // a child that exits first is not an error here
     child.stdin.end();
   }
-  return child;
 }
 
 /** One Error for a failed child: git's stderr where there is any, else why it died. */
@@ -132,6 +145,8 @@ function childError(args, err, stdout, stderr, timeout) {
   let message;
   if (overflowed) message = `git ${args[0]} produced more than ${MAX_BUFFER} bytes of output`;
   else if (killed) message = `git ${args[0]} timed out after ${timeout}ms`;
+  // The same words whatever file git is, and also for a folder that is gone.
+  else if (err.code === 'ENOENT') message = 'spawn git ENOENT';
   else message = String(stderr || err.message).trim() || `git ${args[0]} failed`;
 
   const error = new Error(message);
