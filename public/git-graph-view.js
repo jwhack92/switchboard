@@ -555,7 +555,7 @@
       if (commit.body) box.append(el('div', 'gg-body', commit.body + (commit.bodyCut ? '\n… the rest of the message is not shown' : '')));
       const hash = el('span', 'gg-full-hash', commit.hash);
       const copy = button('gg-link', 'Copy', 'Copy the commit hash', () => {
-        Promise.resolve(window.api.writeClipboard(commit.hash)).then(() => { copy.textContent = 'Copied'; }, () => {});
+        copyText(commit.hash).then((copied) => { if (copied) copy.textContent = 'Copied'; });
       });
       box.append(field('Commit', hash, copy));
       if (commit.parents.length) box.append(field(commit.parents.length > 1 ? 'Parents' : 'Parent', ...commit.parents.map(commitLink)));

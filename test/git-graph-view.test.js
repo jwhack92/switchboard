@@ -188,12 +188,12 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
       gitGraphWatch: answer('watch', () => ({ ok: true, stamp: stamps.length > 1 ? stamps.shift() : stamps[0] })),
       gitGraphUnwatch: answer('unwatch', () => {}),
       onGitGraphChanged: (fn) => { assert.equal(state.onChanged, null, 'one listener for the window'); state.onChanged = fn; },
-      writeClipboard: async (text) => { state.clipboard.push(text); },
+      writeClipboard: async (text) => { if (state.clipboardHeld) throw new Error('held'); state.clipboard.push(text); },
     },
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  for (const file of ['git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
+  for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
     vm.runInContext(read(file), ctx, { filename: file });
   }
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
@@ -630,8 +630,16 @@ test('a commit: its files and the first one\'s diff, against its first parent', 
   page.row(2).fire('click');
   await page.settle();
   assert.equal(page.named('diff')[2][1].from, null, 'the first commit is shown against nothing');
-  page.document.body.all().find(el => el.textContent === 'Copy').fire('click');
-  assert.deepEqual(page.clipboard, [A]);
+  const copy = page.document.body.all().find(el => el.textContent === 'Copy');
+  page.document.querySelector = () => null;
+  page.clipboardHeld = true;
+  copy.fire('click');
+  await page.settle();
+  assert.equal(copy.textContent, 'Copy', 'a copy that failed does not say Copied');
+  page.clipboardHeld = false;
+  copy.fire('click');
+  await page.settle();
+  assert.deepEqual([page.clipboard, copy.textContent], [[A], 'Copied']);
 });
 
 test('the pane shows the commit chosen last, whichever answer comes last', async () => {

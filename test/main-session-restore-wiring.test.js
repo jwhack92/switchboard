@@ -223,7 +223,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   const noop = () => {};
   run('beforeQuit', {
     ...h.shared,
-    app: { on: (_name, fn) => { quit = fn; } },
+    app: { on: (name, fn) => { if (name === 'before-quit') quit = fn; } },
     mainFaults: { flush: noop },
     shutdownAllMcp: () => h.steps.push('mcp'),
     taskManager: { shutdown: noop },
